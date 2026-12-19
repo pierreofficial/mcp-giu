@@ -3,7 +3,7 @@ id: P06
 title: Group chat
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T08]
+related_tdrs: [D08]
 ---
 
 # P06: Group chat
@@ -27,7 +27,7 @@ All students in a course.
 | # | Requirement |
 |---|---|
 | R1 | `get_group_chat(course, season?, limit?)` returns recent messages: sender, time and text |
-| R2 | Messages are read only through the chat page's own read-only PageMethods, `GetallPosts` and `getolderposts` (POST). These are the **only** POST requests the server may send to the CMS ([T08](../tdr/T08-read-only-request-allow-list.md)) |
+| R2 | Messages are read only through the chat page's own read-only PageMethods, `GetallPosts` and `getolderposts` (POST). These are the **only** POST requests the server may send to the CMS ([D08](../tdr/D08-read-only-request-allow-list.md)) |
 | R3 | The server never posts, edits, deletes (`DeleteaPost`) or connects to the chat's SignalR hub |
 | R4 | Older messages are reached with a "next" pointer, following the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
 | R5 | The chat is cached per user for 5 minutes |
@@ -57,6 +57,6 @@ All students in a course.
 
 ## Related
 
-- TDRs: [T08](../tdr/T08-read-only-request-allow-list.md)
+- TDRs: [D08](../tdr/D08-read-only-request-allow-list.md)
 - Engineering: [cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx), [security](../engineering/security.md)
 - Milestone: M3

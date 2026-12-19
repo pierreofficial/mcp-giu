@@ -1,15 +1,15 @@
 ---
-id: Txx
+id: Dxx
 title: <Short title of the decision>
 status: Proposed         # Proposed | Open | Accepted | Superseded | Deprecated
 date: YYYY-MM-DD         # date of the decision (or of the last status change)
 deciders: <GitHub handles>
 related_prds: []         # e.g. [P02, P04]
-supersedes: null         # e.g. T05
+supersedes: null         # e.g. D05
 superseded_by: null
 ---
 
-# Txx: <Short title of the decision>
+# Dxx: <Short title of the decision>
 
 ## Context
 

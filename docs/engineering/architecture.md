@@ -5,10 +5,10 @@ Status: **planned** (no code yet). This describes the target system agreed in th
 ## Summary
 
 - One Docker image, run as two processes: **`web`** (MCP endpoint, OAuth, login page, CMS client) and **`worker`** (extraction, OCR, rendering).
-- **Postgres** holds users, the encrypted vault, OAuth records, per-user caches, the shared file cache, search indexes, announcement history and the job table ([T05](../tdr/T05-postgres-storage-and-search.md)).
+- **Postgres** holds users, the encrypted vault, OAuth records, per-user caches, the shared file cache, search indexes, announcement history and the job table ([D05](../tdr/D05-postgres-storage-and-search.md)).
 - A **disk volume** holds rendered page and slide images (and downloaded bytes until the worker has processed them).
-- Only `web` talks to `cms.giu-uni.de`, through one CMS client with the allow-list, rate limits and no-retry-on-401 ([T08](../tdr/T08-read-only-request-allow-list.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)).
-- Hosted in Europe ([T11](../tdr/T11-hosting-region-and-provider.md)). Dev mode runs the same code over stdio with one account from environment variables ([T02](../tdr/T02-hosted-remote-mcp-as-production.md)).
+- Only `web` talks to `cms.giu-uni.de`, through one CMS client with the allow-list, rate limits and no-retry-on-401 ([D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- Hosted in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)). Dev mode runs the same code over stdio with one account from environment variables ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)).
 
 ## Component overview
 
@@ -45,14 +45,14 @@ flowchart LR
 | Module | Responsibility |
 |---|---|
 | `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
-| `auth/` | Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([T04](../tdr/T04-nt-hash-vault-per-connection-key.md)) |
+| `auth/` | Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | `tools/` | The 11 MCP tools. Each call receives a `UserContext` (user, connection, CMS session handle) and nothing else |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
 | `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
-| `worker` | Separate process, same image. Polls the job table. **No credentials, no CMS client** ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)) |
+| `worker` | Separate process, same image. Polls the job table. **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 
 ## Tool call flow
 
@@ -123,7 +123,7 @@ sequenceDiagram
 
 ## File reading flow
 
-`read_file` / `view_page` ([P04](../prd/P04-file-reading.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T07](../tdr/T07-hybrid-file-reading-libreoffice.md)).
+`read_file` / `view_page` ([P04](../prd/P04-file-reading.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)).
 
 ```mermaid
 sequenceDiagram
@@ -182,7 +182,7 @@ flowchart TB
 
 ## Caching
 
-TTLs and scopes are defined in [T05](../tdr/T05-postgres-storage-and-search.md#cache-ttls). Every tool accepts `refresh: true`.
+TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls). Every tool accepts `refresh: true`.
 
 ## Planned code layout
 

@@ -4,7 +4,7 @@ title: <Short title>
 status: Draft            # Draft | Approved | Superseded | Dropped
 last_updated: YYYY-MM-DD
 owner: <GitHub handle>
-related_tdrs: []         # e.g. [T01, T05]
+related_tdrs: []         # e.g. [D01, D05]
 supersedes: null         # e.g. P03
 superseded_by: null
 ---

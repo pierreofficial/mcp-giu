@@ -1,0 +1,47 @@
+---
+id: T038
+title: PowerPoint slide rendering
+status: Blocked
+milestone: M4
+related_prds: [P04]
+related_decisions: [D07]
+depends_on: [T032, T037]
+pr: ""
+---
+
+# T038: PowerPoint slide rendering
+
+**Related:** [P04](../prd/P04-file-reading.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)  
+**Engineering:** [architecture: file reading flow](../engineering/architecture.md#file-reading-flow)  
+**Depends on:** [T032](T032-pptx-extraction.md), [T037](T037-pdf-page-rendering.md)
+
+## What
+
+Worker `render` handler for PPTX: convert once to PDF with headless LibreOffice, render slides with PyMuPDF; if conversion fails, fall back to the slide's embedded images.
+
+## Why
+
+Slide images come from LibreOffice in the image; PowerPoint is never used ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)).
+
+## How
+
+1. Run `soffice --headless --convert-to pdf` in a temporary folder with the timeout decided in Q1.
+2. Render the resulting PDF's pages like [T037](T037-pdf-page-rendering.md) (same timing and image format).
+3. On failure, store the slide's embedded images instead.
+4. Test inside the Docker image with a generated PPTX.
+
+## Acceptance criteria
+
+- [ ] A generated PPTX slide renders to a PNG inside the image (test).
+- [ ] A conversion failure falls back to embedded images (test).
+- [ ] A timed-out conversion is killed and reported.
+
+## Blockers
+
+- The render timing and image format follow [T037](T037-pdf-page-rendering.md)'s open questions.
+
+## Open questions
+
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | What is the LibreOffice conversion timeout per file? ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md#open-points)) | Open | |

@@ -1,0 +1,84 @@
+---
+id: D05
+title: Postgres for storage, jobs and search
+status: Accepted
+date: 2026-12-19
+related_prds: [P02, P03, P05, P08]
+---
+
+# D05: Postgres for storage, jobs and search
+
+## Context
+
+The hosted server needs to store, for many students:
+
+- users, OAuth clients and tokens, and the encrypted vault ([D04](D04-nt-hash-vault-per-connection-key.md));
+- a per-user cache of CMS pages with different TTLs;
+- a **shared** cache of extracted file text, OCR results and page-image metadata ([D06](D06-shared-file-cache-access-rule.md));
+- announcement version history with diffs ([D10](D10-on-demand-announcement-tracking.md));
+- full-text search across announcements, items, notifications and file text ([P05](../prd/P05-search-and-sync.md));
+- a job queue for the worker (extraction, OCR, rendering).
+
+The service starts small (roughly 5–20 USD a month) with one `web` and one `worker` container.
+
+## Decision
+
+We use **one Postgres database** for all of it:
+
+| Use | How |
+|---|---|
+| Users, connections, vault, OAuth | Ordinary tables |
+| Per-user cache | Rows keyed by user and cache key, with an expiry time |
+| Shared file cache | Rows keyed by file URL (text per page, OCR flag, image paths) |
+| Announcement history | Versions and diffs per user and course, kept |
+| Full-text search | `tsvector` columns with GIN indexes |
+| Job queue | A job table read by the worker with `SELECT ... FOR UPDATE SKIP LOCKED` (no extra queue service) |
+
+Rendered page images go on a **disk volume** (object storage later if needed). Original downloads are deleted after extraction.
+
+Dev mode runs the same Postgres in Docker, so caching behaves the same everywhere.
+
+### Cache TTLs
+
+| Data | Scope | TTL |
+|---|---|---|
+| Course list | Per user | 24 h |
+| Course page (incl. announcements) | Per user | 30 min |
+| Previous-season course pages | Per user | 7 days |
+| Notifications feed, unseen list | Per user | 10 min |
+| Group chat | Per user | 5 min |
+| Announcement version history | Per user | Kept |
+| Extracted file text, OCR, page/slide images | Shared by file URL | Permanent |
+
+Every tool accepts `refresh: true` to bypass the cache.
+
+## Options considered
+
+| Option | Pros | Cons | Verdict |
+|---|---|---|---|
+| **A: Postgres for everything** | One service to run and back up; transactions across vault, cache and jobs; good full-text search; managed options everywhere | Full-text search is less advanced than a search engine; job queue in a table needs care | **Chosen** |
+| B: SQLite | Zero setup | Weak with two processes writing; no managed hosting; harder to scale | Rejected |
+| C: Postgres + Redis (cache/queue) + a search engine | Specialised tools | Three services to run, secure and back up for a small project | Rejected for now |
+| D: Files on disk for cache (as in the first CMS investigation) | Simple for one user | No per-user isolation guarantees, no search, no multi-process safety | Rejected |
+
+## Consequences
+
+- **Positive:** Simple operations; one daily backup covers everything; isolation can be enforced in SQL (every per-user query filters by user).
+- **Negative / trade-offs:** Postgres becomes the single critical dependency. Search quality depends on the text-search configuration (mixed English, Arabic and German content).
+- **Follow-up work:** Schema in M1–M6 ([data-model](../engineering/data-model.md)); search configuration in M5; daily backups in M7.
+
+## Evidence
+
+None beyond the expected scale. Revisit if search quality or job throughput becomes a problem.
+
+## Open points
+
+- Text-search configuration (`simple` vs a language configuration) (M5).
+- Migration tool (M1).
+- When to move page images to object storage.
+
+## Related
+
+- PRDs: [P02](../prd/P02-courses-and-content.md), [P03](../prd/P03-announcements-notifications.md), [P05](../prd/P05-search-and-sync.md), [P08](../prd/P08-privacy-and-trust.md)
+- TDRs: [D04](D04-nt-hash-vault-per-connection-key.md), [D06](D06-shared-file-cache-access-rule.md), [D09](D09-web-owns-cms-worker-has-no-credentials.md), [D10](D10-on-demand-announcement-tracking.md)
+- Engineering: [data-model](../engineering/data-model.md)

@@ -21,7 +21,7 @@ Tools are the product. Every tool is read-only, runs as the calling student, and
    - Accept `refresh: bool = False` to bypass the cache.
 3. **Run as the caller.** The tool receives a `UserContext` (user ID, CMS session). Never accept a user ID as an argument. Every store call passes `ctx.user_id`.
 4. **Fetch through `cms/` only.** Never call `requests`/`httpx` directly. The CMS client applies the allow-list, rate limits, the kill switch and the no-retry-on-401 rule. Parsing goes through a parser ([add-cms-parser skill](../add-cms-parser/SKILL.md)).
-5. **Cache** with the TTL for that data ([T05](../../../docs/tdr/T05-postgres-storage-and-search.md#cache-ttls)). Per-user data goes in per-user tables. Shared file content is returned only through the access rule ([T06](../../../docs/tdr/T06-shared-file-cache-access-rule.md)).
+5. **Cache** with the TTL for that data ([D05](../../../docs/tdr/D05-postgres-storage-and-search.md#cache-ttls)). Per-user data goes in per-user tables. Shared file content is returned only through the access rule ([D06](../../../docs/tdr/D06-shared-file-cache-access-rule.md)).
 6. **Format the output** per the [design system](../../../docs/engineering/design-system.md#mcp-tool-output-conventions):
    - Markdown, a heading first, tables for rows, inline IDs (`contentId: 1234`).
    - [Chunk](../../../docs/engineering/design-system.md#chunking) large results with a copy-ready "Next:" footer.

@@ -8,10 +8,10 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 
 ## How it works (short version)
 
-- The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([T01](docs/tdr/T01-http-scraping-with-ntlm.md)).
-- **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([T02](docs/tdr/T02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
-- The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([T04](docs/tdr/T04-nt-hash-vault-per-connection-key.md)).
-- The server can only read. Every request to the CMS passes a read-only allow-list ([T08](docs/tdr/T08-read-only-request-allow-list.md)).
+- The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
+- **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([D02](docs/tdr/D02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
+- The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
+- The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)).
 
 ## Planned MCP tools
 
@@ -37,8 +37,9 @@ Start at the [docs index](docs/README.md).
 | Folder | Contents |
 |---|---|
 | [`docs/prd/`](docs/prd/) | Product requirements (P01, P02, ...): what we build and why |
-| [`docs/tdr/`](docs/tdr/) | Technical decision records (T01, T02, ...): how and why we chose it |
+| [`docs/tdr/`](docs/tdr/) | Technical decision records (D01, D02, ...): how and why we chose it |
 | [`docs/engineering/`](docs/engineering/) | Architecture, CMS reference, data model, security, design system, testing, operations, roadmap, dev setup |
+| [`docs/tasks/`](docs/tasks/) | Tasks (T001, T002, ...): the plan split into focused, testable units of work |
 | [`.github/skills/`](.github/skills/) | Agent skills for recurring tasks in this repo |
 
 AI agents working in this repository must read [AGENTS.md](AGENTS.md) first.

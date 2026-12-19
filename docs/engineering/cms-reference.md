@@ -1,6 +1,6 @@
 # CMS reference
 
-What we know about `https://cms.giu-uni.de` and how the server talks to it. Source: an authenticated, read-only investigation on 2026-12-19. Background and the "no API" verdict: [T01](../tdr/T01-http-scraping-with-ntlm.md).
+What we know about `https://cms.giu-uni.de` and how the server talks to it. Source: an authenticated, read-only investigation on 2026-12-19. Background and the "no API" verdict: [D01](../tdr/D01-http-scraping-with-ntlm.md).
 
 > **No real CMS HTML in this repository.** Selectors and structures below are described in words and in synthetic snippets. Test fixtures are hand-written with fake data ([testing](testing.md#fixtures)).
 
@@ -95,7 +95,7 @@ Synthetic shape (not real HTML):
 
 - Table `#grv_CourseContentCount`. All rows (about 30) are in the HTML; no paging needed.
 - Columns: Title, Type (Content, Week, Announcement, ...), Details, Date, posted by, Course `(|CODE|) Name (courseId)`, Season, notification ID.
-- An announcement edit appears only as "Update: Announcement" ([T10](../tdr/T10-on-demand-announcement-tracking.md)).
+- An announcement edit appears only as "Update: Announcement" ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 
 ### Notification detail (`NotificationStn.aspx?id=`)
 
@@ -113,7 +113,7 @@ Synthetic shape (not real HTML):
 ### Files (`/Uploads/...`)
 
 - Direct GET with the same NTLM session (verified `application/pdf`).
-- The URL carries an upload timestamp, so a changed file has a new URL ([T06](../tdr/T06-shared-file-cache-access-rule.md)).
+- The URL carries an upload timestamp, so a changed file has a new URL ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 - Plain GETs don't trigger the "seen" (`senddata1`) or rating (`Goajax2`) calls.
 
 ## PageMethods and scripts
@@ -131,7 +131,7 @@ The main JavaScript bundle contains only library code (jQuery, Google Maps, cale
 
 ## Allowed and blocked requests
 
-The authoritative list is [T08](../tdr/T08-read-only-request-allow-list.md). Summary:
+The authoritative list is [D08](../tdr/D08-read-only-request-allow-list.md). Summary:
 
 | Allowed | Blocked |
 |---|---|

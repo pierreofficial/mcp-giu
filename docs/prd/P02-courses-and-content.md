@@ -3,7 +3,7 @@ id: P02
 title: Courses and content
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T01, T05, T08]
+related_tdrs: [D01, D05, D08]
 ---
 
 # P02: Courses and content
@@ -37,7 +37,7 @@ All students. Previous-season access matters most for students revising for exam
 | R6 | If the season isn't given, the current season is used. Previous-season courses are reached with `season` (a season ID or `all`); see the open question for courses that are only in previous seasons |
 | R7 | A page that doesn't exist (the CMS returns HTTP 200 with a "does not exist" body) is reported as "not found", not as an empty course |
 | R8 | Results are cached per user: course list for 24 h, current course pages for 30 min, previous-season course pages for 7 days. `refresh: true` bypasses the cache |
-| R9 | A course page fetch also records which file links the student can see. This is the access rule for the shared file cache ([T06](../tdr/T06-shared-file-cache-access-rule.md)) |
+| R9 | A course page fetch also records which file links the student can see. This is the access rule for the shared file cache ([D06](../tdr/D06-shared-file-cache-access-rule.md)) |
 | R10 | Long results (a course with many weeks) follow the chunking convention in [design-system](../engineering/design-system.md#chunking) |
 | R11 | If the course page HTML no longer has the expected structure, the tool returns a clear "the CMS layout changed" error and an alert fires. It never returns an empty course silently |
 
@@ -64,6 +64,6 @@ All students. Previous-season access matters most for students revising for exam
 
 ## Related
 
-- TDRs: [T01](../tdr/T01-http-scraping-with-ntlm.md), [T05](../tdr/T05-postgres-storage-and-search.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T08](../tdr/T08-read-only-request-allow-list.md)
+- TDRs: [D01](../tdr/D01-http-scraping-with-ntlm.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D08](../tdr/D08-read-only-request-allow-list.md)
 - Engineering: [cms-reference](../engineering/cms-reference.md#course-page-courseviewstnaspx), [design-system](../engineering/design-system.md#mcp-tool-output-conventions)
 - Milestones: M1 (`list_courses`), M2 (`get_course`, previous seasons)

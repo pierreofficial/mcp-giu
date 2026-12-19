@@ -3,7 +3,7 @@ id: P01
 title: Product overview
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T01, T02, T03, T04, T08, T11]
+related_tdrs: [D01, D02, D03, D04, D08, D11]
 ---
 
 # P01: Product overview
@@ -25,7 +25,7 @@ The CMS has no API, so no assistant can reach it directly.
 | **GIU students** (primary) | Use the hosted server from Claude web, mobile or desktop as a custom connector, or from any client that supports remote MCP with OAuth |
 | **The developer** | Runs a local dev mode over stdio with their own account to build and test. Not a product audience |
 
-Production is the **hosted** server ([T02](../tdr/T02-hosted-remote-mcp-as-production.md)). Local mode is for development and testing only.
+Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)). Local mode is for development and testing only.
 
 ## Goals
 
@@ -41,7 +41,7 @@ Production is the **hosted** server ([T02](../tdr/T02-hosted-remote-mcp-as-produ
 - **An official university service.** This is an independent student project. University IT is not contacted (accepted risk, see [operations](../engineering/operations.md#known-risks)).
 - **A separate app or website for browsing the CMS.** The only UI is the login, consent and privacy pages. The AI client is the interface.
 - **Video transcription.** Videos are returned as Dacast links only.
-- **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([T10](../tdr/T10-on-demand-announcement-tracking.md)).
+- **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 - **Supporting other universities or CMSs.**
 
 ## Capabilities (one PRD each)
@@ -91,12 +91,12 @@ Exact numeric targets for latency and login success are set during the beta.
 
 | Question | Owner / when to decide |
 |---|---|
-| Hosting provider (Europe) | Before M7, see [T11](../tdr/T11-hosting-region-and-provider.md) |
+| Hosting provider (Europe) | Before M7, see [D11](../tdr/D11-hosting-region-and-provider.md) |
 | Domain name | Before M8 |
 | Which students form the beta group | Before M8 |
 | Whether VS Code and Cursor work as clients | Checked in M8 |
 
 ## Related
 
-- TDRs: [T01](../tdr/T01-http-scraping-with-ntlm.md), [T02](../tdr/T02-hosted-remote-mcp-as-production.md), [T03](../tdr/T03-python-fastmcp-streamable-http.md), [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T11](../tdr/T11-hosting-region-and-provider.md)
+- TDRs: [D01](../tdr/D01-http-scraping-with-ntlm.md), [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D03](../tdr/D03-python-fastmcp-streamable-http.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D11](../tdr/D11-hosting-region-and-provider.md)
 - Engineering: [architecture](../engineering/architecture.md), [roadmap](../engineering/roadmap.md)

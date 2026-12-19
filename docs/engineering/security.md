@@ -1,6 +1,6 @@
 # Security
 
-How the server protects students' credentials, data and university accounts, and how it stays read-only toward the CMS. Decisions: [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md). Product view: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md).
+How the server protects students' credentials, data and university accounts, and how it stays read-only toward the CMS. Decisions: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md). Product view: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md).
 
 ## Assets
 
@@ -25,7 +25,7 @@ How the server protects students' credentials, data and university accounts, and
 | S5 | A stale password causes repeated 401s and an AD lockout | [No retry on 401](#lockout-protection); the entry is invalidated on the first 401 |
 | S6 | A bug sends a write request to the CMS (mark seen, rate, delete, post) | [Request allow-list](#request-allow-list), deny by default, tested |
 | S7 | Student A sees student B's data | Every per-user query filters by `user_id`; shared file cache behind the access rule; isolation tests |
-| S8 | Malicious file (crafted PDF/PPTX/ZIP) exploits a parser | Parsing runs in the `worker`, which has no credentials and no CMS client ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)); proposed: ZIP size and depth limits and per-job timeouts |
+| S8 | Malicious file (crafted PDF/PPTX/ZIP) exploits a parser | Parsing runs in the `worker`, which has no credentials and no CMS client ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)); proposed: ZIP size and depth limits and per-job timeouts |
 | S9 | Secrets leak through logs, errors or tool output | [Logging rules](#logging-rules); secret types that redact themselves; tests that grep logs |
 | S10 | OAuth flaws (code interception, open redirect, client impersonation) | OAuth 2.1 via the SDK: PKCE required, exact redirect URI match, short-lived codes, single use |
 | S11 | Phishing: a fake page imitates our login page | Own domain with HTTPS; the student guide shows the real URL; the login page is only reached through the connector |
@@ -35,7 +35,7 @@ How the server protects students' credentials, data and university accounts, and
 
 ## Password vault
 
-([T04](../tdr/T04-nt-hash-vault-per-connection-key.md))
+([D04](../tdr/D04-nt-hash-vault-per-connection-key.md))
 
 - At login, the plain password is used once: compute the NT hash, make **one** NTLM check, then drop the password. It is never stored, logged or passed to another function that could log it.
 - The NT hash is encrypted with a **random per-connection key** (proposed: AES-256-GCM, connection ID as associated data). The key is placed inside the connection's access and refresh tokens and **not stored**.
@@ -58,12 +58,12 @@ How the server protects students' credentials, data and university accounts, and
 
 - **Never retry a 401.** Not in the login check, not in re-authentication, not in background downloads.
 - The first 401 for a stored credential marks the vault entry `invalid` and stops all CMS requests for it. The tool returns: "your university password changed, reconnect the connector".
-- Open (M6): whether the first 401 invalidates **all** of that username's connections, so a student with three clients causes one bad attempt instead of three ([T04](../tdr/T04-nt-hash-vault-per-connection-key.md#open-points)). Recommended.
+- Open (M6): whether the first 401 invalidates **all** of that username's connections, so a student with three clients causes one bad attempt instead of three ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points)). Recommended.
 - An alert fires when 401s spike (possible CMS-side change or attack).
 
 ## Request allow-list
 
-([T08](../tdr/T08-read-only-request-allow-list.md))
+([D08](../tdr/D08-read-only-request-allow-list.md))
 
 - One function in `cms/` builds and checks every outgoing request. No other module imports `requests` for the CMS.
 - Deny by default. Allowed: `GET /apps/student/*.aspx`, `GET /Uploads/...`, the login check, and the two chat POSTs (`GetallPosts`, `getolderposts`).
@@ -74,7 +74,7 @@ How the server protects students' credentials, data and university accounts, and
 ## Isolation
 
 - Tools receive a `UserContext` and can only reach the store through functions that require a `user_id`.
-- Shared file content is returned only through `file_access` ([T06](../tdr/T06-shared-file-cache-access-rule.md)).
+- Shared file content is returned only through `file_access` ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 - No admin "view as user" feature.
 - Isolation tests with two fake users cover cache, search, file access, announcement history and vault entries ([testing](testing.md#security-and-isolation-tests)).
 

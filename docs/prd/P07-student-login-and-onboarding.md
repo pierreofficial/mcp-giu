@@ -3,7 +3,7 @@ id: P07
 title: Student login and onboarding
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T02, T03, T04]
+related_tdrs: [D02, D03, D04]
 ---
 
 # P07: Student login and onboarding
@@ -33,10 +33,10 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 
 | # | Requirement |
 |---|---|
-| R1 | The server is a remote MCP server (Streamable HTTP at `/mcp`) with OAuth 2.1: authorization code with PKCE and dynamic client registration (`/authorize`, `/token`, `/register`), as Claude's custom connectors require ([T03](../tdr/T03-python-fastmcp-streamable-http.md)) |
+| R1 | The server is a remote MCP server (Streamable HTTP at `/mcp`) with OAuth 2.1: authorization code with PKCE and dynamic client registration (`/authorize`, `/token`, `/register`), as Claude's custom connectors require ([D03](../tdr/D03-python-fastmcp-streamable-http.md)) |
 | R2 | The login page asks for the CMS username and password, explains the stored-hash risk in plain words, and links the privacy page. Design: [design-system](../engineering/design-system.md#login-and-consent-page) |
 | R3 | The server checks the credentials with **one** NTLM request to the CMS. A 401 shows "wrong username or password" and is never retried |
-| R4 | On success, the server stores only the NT hash, encrypted with a new random per-connection key, and gives the client an access token and a refresh token that carry that key ([T04](../tdr/T04-nt-hash-vault-per-connection-key.md)) |
+| R4 | On success, the server stores only the NT hash, encrypted with a new random per-connection key, and gives the client an access token and a refresh token that carry that key ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | R5 | Refresh tokens last 90 days, matching the vault expiry |
 
 ### Staying logged in
@@ -90,12 +90,12 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 |---|---|
 | Exact attempt limits (the plan says "a few" failures per username per hour and per IP) and the delay curve | M6 |
 | Access-token lifetime (only the refresh-token lifetime, 90 days, is set) | M6 |
-| With several connections, a password change makes each connection's entry hit its own first 401. Should one 401 invalidate all entries for the same username, to keep the number of bad attempts toward the CMS at one? | M6, see [T04](../tdr/T04-nt-hash-vault-per-connection-key.md#open-points) |
+| With several connections, a password change makes each connection's entry hit its own first 401. Should one 401 invalidate all entries for the same username, to keep the number of bad attempts toward the CMS at one? | M6, see [D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points) |
 | The plan keeps one live CMS session per student but one vault entry per connection. Which connection's entry re-authenticates the shared session, and is the session shared across connections? | M6 |
 | How a student who lost access to their AI client (lost phone) deletes their data | M6, with [P08](P08-privacy-and-trust.md) |
 
 ## Related
 
-- TDRs: [T02](../tdr/T02-hosted-remote-mcp-as-production.md), [T03](../tdr/T03-python-fastmcp-streamable-http.md), [T04](../tdr/T04-nt-hash-vault-per-connection-key.md)
+- TDRs: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D03](../tdr/D03-python-fastmcp-streamable-http.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md)
 - Engineering: [security](../engineering/security.md), [design-system](../engineering/design-system.md#login-and-consent-page), [architecture](../engineering/architecture.md#login-flow)
 - Milestones: M1 (dev mode, no-retry-on-401), M6 (hosted login), M8 (student guide)

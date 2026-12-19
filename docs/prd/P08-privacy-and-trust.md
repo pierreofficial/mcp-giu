@@ -3,7 +3,7 @@ id: P08
 title: Privacy and trust
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T04, T06, T08, T09, T11]
+related_tdrs: [D04, D06, D08, D09, D11]
 ---
 
 # P08: Privacy and trust
@@ -33,7 +33,7 @@ All students, before connecting and any time after. Also anyone reviewing the pr
 | D1 | CMS username (needed to log in with NTLM) | Per user | Until the user's data is deleted |
 | D2 | NT hash of the password, **encrypted** with a per-connection key that is **not stored on the server** | Per connection | Until disconnect, or 90 days unused |
 | D3 | OAuth client registrations and token records (no plain tokens) | Per connection | Until revoked or expired |
-| D4 | Cached CMS pages: course list, course pages, notifications, unseen list, group chat | Per user | TTLs in [T05](../tdr/T05-postgres-storage-and-search.md) (5 min to 7 days) |
+| D4 | Cached CMS pages: course list, course pages, notifications, unseen list, group chat | Per user | TTLs in [D05](../tdr/D05-postgres-storage-and-search.md) (5 min to 7 days) |
 | D5 | Announcement version history | Per user | Kept until the user's data is deleted |
 | D6 | Extracted file text, OCR and page images | **Shared** by file URL | Permanent. Original downloads are deleted after extraction |
 | D7 | Record of which files each user may access | Per user | With the user's cached data |
@@ -46,14 +46,14 @@ Exact retention for D1, D7 and D8 is finalised in M6 (see open questions).
 
 | # | Requirement |
 |---|---|
-| R1 | The plain password is never stored, logged or written anywhere. Only the encrypted NT hash is stored ([T04](../tdr/T04-nt-hash-vault-per-connection-key.md)) |
+| R1 | The plain password is never stored, logged or written anywhere. Only the encrypted NT hash is stored ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | R2 | The login page explains, in plain words, that the server stores an encrypted form of the university password; that it could still be used to log in to NTLM services if both the database and the student's token were stolen; and how to disconnect and delete it |
 | R3 | A public **privacy page** covers: what is stored (the table above), for how long, where it is hosted (Europe), that CMS content the student asks about is sent to the student's AI provider (including group-chat messages with other students' names), the read-only guarantee, how to disconnect and delete, and a contact |
 | R4 | A **risk disclosure** says plainly that this is an independent student project, not endorsed by GIU; that the university was not asked; and that the university could block the service at any time |
-| R5 | Per-user data is never visible to another student ([T06](../tdr/T06-shared-file-cache-access-rule.md)) |
-| R6 | The server is read-only toward the CMS and can't post, rate, delete or mark content as seen ([T08](../tdr/T08-read-only-request-allow-list.md)) |
+| R5 | Per-user data is never visible to another student ([D06](../tdr/D06-shared-file-cache-access-rule.md)) |
+| R6 | The server is read-only toward the CMS and can't post, rate, delete or mark content as seen ([D08](../tdr/D08-read-only-request-allow-list.md)) |
 | R7 | Backups contain vault entries only in encrypted form; they are useless without the students' tokens |
-| R8 | Hosting is in Europe ([T11](../tdr/T11-hosting-region-and-provider.md)) |
+| R8 | Hosting is in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)) |
 | R9 | The privacy page and the login page are written with Egypt's PDPL (151/2020) and the GDPR in mind: a clear purpose, data minimisation, retention limits, and access and deletion on request |
 | R10 | No analytics, trackers or third-party scripts on the login and privacy pages |
 | R11 | Before the repository is made public, a security review checks the code and history for secrets and personal data ([operations](../engineering/operations.md#launch-checklist)) |
@@ -83,6 +83,6 @@ Exact retention for D1, D7 and D8 is finalised in M6 (see open questions).
 
 ## Related
 
-- TDRs: [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md), [T11](../tdr/T11-hosting-region-and-provider.md)
+- TDRs: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D11](../tdr/D11-hosting-region-and-provider.md)
 - Engineering: [security](../engineering/security.md), [design-system](../engineering/design-system.md#privacy-page), [data-model](../engineering/data-model.md)
 - Milestones: M6 (vault, disconnect), M8 (privacy page, security review)

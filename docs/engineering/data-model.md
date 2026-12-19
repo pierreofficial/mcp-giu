@@ -1,6 +1,6 @@
 # Data model (proposed)
 
-Status: **proposed**. Tables are built milestone by milestone (M1–M6) and this doc is updated as they land. Decisions behind it: [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T05](../tdr/T05-postgres-storage-and-search.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T10](../tdr/T10-on-demand-announcement-tracking.md).
+Status: **proposed**. Tables are built milestone by milestone (M1–M6) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md).
 
 ## Principles
 
@@ -108,7 +108,7 @@ Rows older than the longest limit window (hours) are deleted.
 | `user_id` | uuid FK | |
 | `key` | text | For example `courses:current`, `course:2617:70`, `notifications`, `unseen`, `chat:2617:70` |
 | `payload` | jsonb | Parsed result |
-| `fetched_at`, `expires_at` | timestamptz | TTLs from [T05](../tdr/T05-postgres-storage-and-search.md#cache-ttls) |
+| `fetched_at`, `expires_at` | timestamptz | TTLs from [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls) |
 | PK | (`user_id`, `key`) | |
 
 Raw HTML is **not** stored; only parsed results.
@@ -128,7 +128,7 @@ Raw HTML is **not** stored; only parsed results.
 | `diff_from_previous` | text null | Readable diff; null for the first version |
 | `shown_at` | timestamptz null | When it was last returned to the student (for "since last seen") |
 
-Kept until the user's data is deleted ([T10](../tdr/T10-on-demand-announcement-tracking.md)).
+Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 
 ## Shared file cache
 
@@ -161,7 +161,7 @@ Kept until the user's data is deleted ([T10](../tdr/T10-on-demand-announcement-t
 
 ### `file_access`
 
-The access rule ([T06](../tdr/T06-shared-file-cache-access-rule.md)).
+The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 
 | Column | Type | Notes |
 |---|---|---|

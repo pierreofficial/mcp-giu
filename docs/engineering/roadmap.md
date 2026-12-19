@@ -34,7 +34,7 @@ flowchart LR
 - 10 repeated logins from one IP were not throttled.
 - A fresh login takes about 2.3 s; Europe is about 300 ms from the CMS (Amsterdam, Germany, Finland).
 
-See [T01](../tdr/T01-http-scraping-with-ntlm.md), [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T11](../tdr/T11-hosting-region-and-provider.md).
+See [D01](../tdr/D01-http-scraping-with-ntlm.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D11](../tdr/D11-hosting-region-and-provider.md).
 
 ## M1: Skeleton and multi-user core
 
@@ -75,7 +75,7 @@ PRD: [P06](../prd/P06-group-chat.md).
 - PDF, scanned PDF, PPTX, DOCX, XLSX and ZIP return text.
 - A PDF page and a PPTX slide return images, inside the Docker image.
 
-Note: downloads are done by `web`, not the worker ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)). PRD: [P04](../prd/P04-file-reading.md).
+Note: downloads are done by `web`, not the worker ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). PRD: [P04](../prd/P04-file-reading.md).
 
 ## M5: Storage, search, change tracking
 
@@ -97,7 +97,7 @@ PRDs: [P03](../prd/P03-announcements-notifications.md), [P05](../prd/P05-search-
 - Reconnect after a simulated password change works.
 - Repeated wrong passwords are blocked before reaching the CMS.
 
-Decide the M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-questions) and [T04](../tdr/T04-nt-hash-vault-per-connection-key.md#open-points).
+Decide the M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-questions) and [D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points).
 
 ## M7: Production hardening
 
@@ -106,7 +106,7 @@ Decide the M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#op
 **Done when:**
 - Staging runs the full flow from Claude web.
 
-Needs the hosting provider decision ([T11](../tdr/T11-hosting-region-and-provider.md)). See [operations](operations.md).
+Needs the hosting provider decision ([D11](../tdr/D11-hosting-region-and-provider.md)). See [operations](operations.md).
 
 ## M8: Production launch
 

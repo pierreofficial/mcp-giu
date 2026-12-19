@@ -3,7 +3,7 @@ id: P03
 title: Announcements and notifications
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T05, T08, T10]
+related_tdrs: [D05, D08, D10]
 ---
 
 # P03: Announcements and notifications
@@ -48,7 +48,7 @@ All students, every week of the semester.
 | R5 | Each time a student's request fetches a course page, the server stores the announcements version it sees for that student, if it differs from the last stored version |
 | R6 | For each new version, the server records a dated, readable diff against the previous version (added, removed and changed lines; changed table cells shown clearly) |
 | R7 | `get_announcements` and `overview` show the diffs since the last version the student was shown |
-| R8 | Tracking is **on demand only**. The server never polls the CMS in the background, because it can't log in without the student's token ([T10](../tdr/T10-on-demand-announcement-tracking.md)). A diff therefore covers all changes since that student's previous fetch, possibly several edits merged into one |
+| R8 | Tracking is **on demand only**. The server never polls the CMS in the background, because it can't log in without the student's token ([D10](../tdr/D10-on-demand-announcement-tracking.md)). A diff therefore covers all changes since that student's previous fetch, possibly several edits merged into one |
 | R9 | Tracking starts the first time the student's request fetches the course. The first response says that history starts now |
 | R10 | Version history is per user and kept (no TTL) until the user's data is deleted ([P08](P08-privacy-and-trust.md)) |
 
@@ -94,6 +94,6 @@ All students, every week of the semester.
 
 ## Related
 
-- TDRs: [T05](../tdr/T05-postgres-storage-and-search.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T10](../tdr/T10-on-demand-announcement-tracking.md)
+- TDRs: [D05](../tdr/D05-postgres-storage-and-search.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D10](../tdr/D10-on-demand-announcement-tracking.md)
 - Engineering: [cms-reference](../engineering/cms-reference.md), [data-model](../engineering/data-model.md#announcement-history), [design-system](../engineering/design-system.md)
 - Milestones: M2 (announcements, notifications), M5 (change tracking, `overview` with linking)

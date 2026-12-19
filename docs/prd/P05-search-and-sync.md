@@ -3,7 +3,7 @@ id: P05
 title: Search and sync
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T05, T06, T09]
+related_tdrs: [D05, D06, D09]
 ---
 
 # P05: Search and sync
@@ -29,12 +29,12 @@ All students. Mostly during revision and when looking for a half-remembered deta
 |---|---|
 | R1 | `search(query, course?)` returns ranked hits across the calling student's announcements, course items (titles and descriptions), notifications, and the text of files they can see |
 | R2 | Each hit says where it is: course, week, item and `contentId`, page or slide number for files, and a short snippet. The AI can go straight to `read_file` or `view_page` |
-| R3 | Search uses Postgres full-text search (`tsvector`) ([T05](../tdr/T05-postgres-storage-and-search.md)) |
-| R4 | File text hits come from the shared file cache, but only for files the student has access to by the access rule ([T06](../tdr/T06-shared-file-cache-access-rule.md)). A student never gets a hit from another student's per-user data |
+| R3 | Search uses Postgres full-text search (`tsvector`) ([D05](../tdr/D05-postgres-storage-and-search.md)) |
+| R4 | File text hits come from the shared file cache, but only for files the student has access to by the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). A student never gets a hit from another student's per-user data |
 | R5 | `search` only covers what has been fetched or synced. Its response says how much is covered (for example which courses have been synced, and whether files were included) |
 | R6 | `sync(course?, season?, include_files?)` pre-fetches course pages, and optionally file text, so `search` covers everything. By default it syncs all current courses without files |
 | R7 | `sync` runs as background jobs and returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work |
-| R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
+| R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
 | R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
 | R10 | `sync` is never triggered automatically in the background. It runs only when the student's assistant calls it |
 
@@ -62,6 +62,6 @@ All students. Mostly during revision and when looking for a half-remembered deta
 
 ## Related
 
-- TDRs: [T05](../tdr/T05-postgres-storage-and-search.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)
+- TDRs: [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
 - Engineering: [data-model](../engineering/data-model.md#search), [architecture](../engineering/architecture.md)
 - Milestone: M5

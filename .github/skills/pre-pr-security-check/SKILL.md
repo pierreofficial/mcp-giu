@@ -41,10 +41,10 @@ Inspect each hit. Test values must be obviously fake (`fake-password`, `00000000
 
 - Did the diff touch the allow-list or add a new CMS request? Then:
   - It is read-only and documented in [cms-reference](../../../docs/engineering/cms-reference.md#allowed-and-blocked-requests).
-  - A TDR covers any new POST or new path pattern ([T08](../../../docs/tdr/T08-read-only-request-allow-list.md)).
+  - A TDR covers any new POST or new path pattern ([D08](../../../docs/tdr/D08-read-only-request-allow-list.md)).
   - Tests prove `Goajax2`, `senddata1`, `DeleteaPost`, SignalR and postbacks are still blocked.
 - No code calls `requests`/`httpx` toward the CMS outside `cms/`.
-- No retry on 401 was introduced anywhere (including the worker, which must not talk to the CMS at all; [T09](../../../docs/tdr/T09-web-owns-cms-worker-has-no-credentials.md)).
+- No retry on 401 was introduced anywhere (including the worker, which must not talk to the CMS at all; [D09](../../../docs/tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
 
 ## 5. Logging and output
 
@@ -56,8 +56,8 @@ Inspect each hit. Test values must be obviously fake (`fake-password`, `00000000
 ## 6. Isolation and vault
 
 - New per-user data has a `user_id` and every query filters by it; an isolation test covers it.
-- Shared file content is only returned through the access rule ([T06](../../../docs/tdr/T06-shared-file-cache-access-rule.md)).
-- Vault changes keep the key out of the database and logs ([T04](../../../docs/tdr/T04-nt-hash-vault-per-connection-key.md)).
+- Shared file content is only returned through the access rule ([D06](../../../docs/tdr/D06-shared-file-cache-access-rule.md)).
+- Vault changes keep the key out of the database and logs ([D04](../../../docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
 
 ## 7. Docs and tests
 

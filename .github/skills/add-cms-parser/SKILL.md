@@ -14,7 +14,7 @@ Parsers turn CMS HTML (or a PageMethod JSON response) into typed Python objects.
 ## Steps
 
 1. **Find the page in `cms-reference.md`.** Note the URL pattern, the elements the parser relies on (IDs, classes, nesting) and any open items. If the page or request is not documented, document it there first (structure only, no real content).
-2. **Check the allow-list.** The request that fetches the page must already be allowed ([T08](../../../docs/tdr/T08-read-only-request-allow-list.md)). If it isn't:
+2. **Check the allow-list.** The request that fetches the page must already be allowed ([D08](../../../docs/tdr/D08-read-only-request-allow-list.md)). If it isn't:
    - GETs outside `/apps/student/*.aspx` or `/Uploads/...` and any new POST need a TDR or a TDR update first. Do not widen the allow-list in the same PR without that.
    - Never add `Goajax2`, `senddata1`, `DeleteaPost`, SignalR or any postback.
 3. **Write synthetic fixtures** in `tests/fixtures/cms/<page>/` (see [testing](../../../docs/engineering/testing.md#fixtures)):

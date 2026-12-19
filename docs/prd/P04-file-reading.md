@@ -3,7 +3,7 @@ id: P04
 title: File reading
 status: Approved
 last_updated: 2026-12-19
-related_tdrs: [T06, T07, T09]
+related_tdrs: [D06, D07, D09]
 ---
 
 # P04: File reading
@@ -33,12 +33,12 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R1 | `read_file(contentId \| url, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
 | R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
 | R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. Word files return their embedded images |
-| R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([T07](../tdr/T07-hybrid-file-reading-libreoffice.md)) |
+| R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos return their Dacast links only |
 | R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
-| R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([T06](../tdr/T06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
+| R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
 | R8 | A file is downloaded, extracted, OCR'd and rendered **once** and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content |
-| R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)) |
+| R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 | R10 | Slide images come from LibreOffice (PPTX → PDF once, then rendered). If that fails, the slide's embedded images are returned instead. Slide **text** never depends on LibreOffice |
 | R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call |
 | R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
@@ -69,6 +69,6 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 ## Related
 
-- TDRs: [T06](../tdr/T06-shared-file-cache-access-rule.md), [T07](../tdr/T07-hybrid-file-reading-libreoffice.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)
+- TDRs: [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
 - Engineering: [architecture](../engineering/architecture.md#file-reading-flow), [data-model](../engineering/data-model.md#shared-file-cache), [design-system](../engineering/design-system.md#chunking)
 - Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule)

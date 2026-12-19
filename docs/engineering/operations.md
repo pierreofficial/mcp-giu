@@ -1,6 +1,6 @@
 # Operations
 
-How the service is deployed, run and watched. Most of this is built in M7 and M8 ([roadmap](roadmap.md)). Decisions: [T02](../tdr/T02-hosted-remote-mcp-as-production.md), [T11](../tdr/T11-hosting-region-and-provider.md).
+How the service is deployed, run and watched. Most of this is built in M7 and M8 ([roadmap](roadmap.md)). Decisions: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md).
 
 ## Environments
 
@@ -12,7 +12,7 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
 
 ## Hosting
 
-- **Region:** Europe (decided). Verified on 2026-12-19: about 300 ms to the CMS from Amsterdam, Germany and Finland ([T11](../tdr/T11-hosting-region-and-provider.md)).
+- **Region:** Europe (decided). Verified on 2026-12-19: about 300 ms to the CMS from Amsterdam, Germany and Finland ([D11](../tdr/D11-hosting-region-and-provider.md)).
 - **Provider: open.** Options: a small VPS (for example Hetzner) with `docker compose` (cheapest, more manual), or a managed container platform (for example Fly.io, Railway, Azure Container Apps) with managed Postgres (easier, a bit more expensive). Decide before M7.
 - **Domain: open.** Own domain with automatic TLS (Caddy or the provider's). Decide before M8.
 - **Scale:** start with one `web` and one `worker` container. OCR and rendering run only in the worker, so they never slow down tool calls.
