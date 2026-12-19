@@ -14,6 +14,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M6 | Hosted mode and login | Not started |
 | M7 | Production hardening | Not started |
 | M8 | Production launch | Not started |
+| M9 | Student archive | Not started (can start any time after M5) |
 
 ```mermaid
 flowchart LR
@@ -25,6 +26,7 @@ flowchart LR
     M5 --> M6[M6 Hosted + login]
     M6 --> M7[M7 Hardening]
     M7 --> M8[M8 Launch]
+    M5 --> M9[M9 Student archive]
 ```
 
 ## Feasibility (done 2026-12-19)
@@ -117,3 +119,14 @@ Needs the hosting provider decision ([D11](../tdr/D11-hosting-region-and-provide
 - A small beta group of students uses it first, then it opens to all.
 
 Needs the domain and beta group decisions. Follow the [launch checklist](operations.md#launch-checklist).
+
+## M9: Student archive
+
+**Scope:** admin-only import of the owner's local folder (past exams and quizzes, semester content, lecture notes, thesis and internship material) into the hosted server, processed once through the shared extraction, OCR and search pipeline; incremental re-import each semester; mapping to CMS courses; hiding duplicates of CMS files; `search_archive` with the "student archive, may be outdated" label; reading archive files after a hit. Tasks [T075](../tasks/T075-archive-storage.md) to [T082](../tasks/T082-archive-file-reading.md).
+
+**Done when:**
+- A synthetic test folder is imported and its past-exam text is found with `search_archive`, every hit labelled with its year or semester.
+- A re-import processes only new or changed files.
+- An archive copy of a CMS file is hidden.
+
+Can start any time after M5. The open points (import mechanism, visibility, course mapping, duplicate detection, size, file types, personal data) are listed in [P09](../prd/P09-student-archive.md#open-questions). PRD: [P09](../prd/P09-student-archive.md). Decision: [D13](../tdr/D13-student-archive-import.md).

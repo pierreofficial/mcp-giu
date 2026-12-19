@@ -32,6 +32,7 @@ How the server protects students' credentials, data and university accounts, and
 | S12 | Secrets or personal data committed to the repo (which will become public) | No real data in fixtures; [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md); secret scanning; a full history review before going public |
 | S13 | Heavy traffic gets the service blocked | Per-user and global rate limits, shared file cache, session reuse, kill switch |
 | S14 | Prompt injection in CMS content (an announcement or chat message tells the AI to do something) | Tools are read-only and only return the caller's own data, so an injected instruction can't make the server write or leak other students' data. Proposed: return content clearly delimited as data |
+| S15 | Student archive (M9): imported files contain personal data (names, IDs, grades), or someone other than the owner adds content | Import is admin-only; students can't upload; the owner removes personal data before import ([T077](../tasks/T077-archive-import.md) Q5, open); the privacy page lists the archive ([P08](../prd/P08-privacy-and-trust.md) D11) |
 
 ## Password vault
 
@@ -81,6 +82,15 @@ How the server protects students' credentials, data and university accounts, and
 - Shared file content is returned only through `file_access` ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 - No admin "view as user" feature.
 - Isolation tests with two fake users cover cache, search, file access, announcement history and vault entries ([testing](testing.md#security-and-isolation-tests)).
+
+## Student archive
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)).
+
+- Only the owner (admin) imports archive content. There is no student upload. The import mechanism is open ([T077](../tasks/T077-archive-import.md) Q1).
+- Import and archive processing make no CMS request and use no student credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- Which students see which archive content is open ([T081](../tasks/T081-search-archive-tool.md) Q1). Whatever is decided gets isolation tests ([T050](../tasks/T050-isolation-test-suite.md)).
+- Archive content is returned as data with the label "student archive, may be outdated", like CMS content (S14).
 
 ## Logging rules
 

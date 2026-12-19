@@ -27,8 +27,9 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `search` | Full-text search across the student's courses and files |
 | `overview` | What's new across all courses, linked to weeks and files |
 | `sync` | Pre-fetches courses and file text so `search` covers everything |
+| `search_archive` | Planned for M9: searches a shared student archive (mainly past exams and quizzes); every hit is labelled "student archive, may be outdated" |
 
-Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md).
+Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
 
 ## Documentation
 

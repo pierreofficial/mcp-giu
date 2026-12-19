@@ -1,6 +1,6 @@
 # Data model (proposed)
 
-Status: **proposed**. Tables are built milestone by milestone (M1–M6) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md).
+Status: **proposed**. Tables are built milestone by milestone (M1–M6, and M9 for the student archive) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md), [D13](../tdr/D13-student-archive-import.md).
 
 ## Principles
 
@@ -227,6 +227,16 @@ Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P
 | `updated_at` | timestamptz | |
 | PK | (`user_id`) | |
 
+## Student archive
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). **Not decided.** The storage shape is open in [T075](../tasks/T075-archive-storage.md) Q1. The proposal under discussion, for the owner to confirm:
+
+- reuse `files`, `file_pages` and `jobs` for archive files, so they go through the same pipeline, with a column telling archive files from CMS files;
+- add an `archive_entries` table with one row per archive file: relative path in the folder, content hash, mapped course, kind, year or semester (from [T076](../tasks/T076-archive-manifest.md)), the linked file, and whether it is hidden as a CMS duplicate ([T080](../tasks/T080-archive-duplicate-hiding.md));
+- keep the original file on the volume as for CMS files ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+
+This section is filled in when T075 Q1 is answered. Archive rows contain no per-user data and are never linked to a student.
+
 ## Settings
 
 ### `settings`
@@ -248,3 +258,4 @@ Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P
 | `files`, `file_pages`, images | Permanent (shared, no personal data) |
 | `login_attempts` | 1 hour |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| Student archive files, text and images (M9) | Shared; until removed from the owner's folder and re-imported. What removal deletes is open ([T075](../tasks/T075-archive-storage.md) Q2) |

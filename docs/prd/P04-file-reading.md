@@ -85,4 +85,5 @@ None.
 
 - TDRs: [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
 - Engineering: [architecture](../engineering/architecture.md#file-reading-flow), [data-model](../engineering/data-model.md#shared-file-cache), [design-system](../engineering/design-system.md#chunking)
-- Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule)
+- PRD: [P09](P09-student-archive.md): archive files go through the same extraction and OCR pipeline. How an archive file is read after a `search_archive` hit is open ([T082](../tasks/T082-archive-file-reading.md) Q1)
+- Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule), M9 (student archive)

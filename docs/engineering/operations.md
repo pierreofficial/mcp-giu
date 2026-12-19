@@ -74,6 +74,15 @@ One setting pauses **all** CMS traffic, for example if the university asks.
 - The rendered-image volume is not backed up; it can be regenerated from the files.
 - A student's deletion request removes their rows from the live database; backups age out within the retention window, which the privacy page states.
 
+## Student archive import
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)).
+
+- The owner imports the archive folder once and re-imports it at the end of each semester; a re-import processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
+- The procedure (CLI command or admin page, where the folder copy goes) is written here when [T077](../tasks/T077-archive-import.md) is done.
+- Watch disk use after each import; the expected folder size is open ([T077](../tasks/T077-archive-import.md) Q3).
+- Archive files are on the same volume as CMS originals and covered by the same backup rules.
+
 ## Incident basics
 
 | Situation | First action |

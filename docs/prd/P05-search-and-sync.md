@@ -70,4 +70,5 @@ None.
 
 - TDRs: [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
 - Engineering: [data-model](../engineering/data-model.md#search), [architecture](../engineering/architecture.md)
+- PRD: [P09](P09-student-archive.md): the student archive has its own tool, `search_archive`. Whether `search` also covers it is open ([T081](../tasks/T081-search-archive-tool.md) Q3)
 - Milestone: M5

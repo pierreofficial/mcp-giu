@@ -24,6 +24,7 @@ The CMS has no API, so no assistant can reach it directly.
 |---|---|
 | **GIU students** (primary) | Use the hosted server from Claude web, mobile or desktop as a custom connector, or from any client that supports remote MCP with OAuth |
 | **The developer** | Runs a local dev mode over stdio with their own account to build and test. Not a product audience |
+| **The owner (admin)** | Imports their local archive folder (past exams and quizzes, notes, thesis and internship material) for all students and re-imports it each semester ([P09](P09-student-archive.md)) |
 
 Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)). Local mode is for development and testing only.
 
@@ -55,6 +56,7 @@ Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-produ
 | [P06](P06-group-chat.md) | Read-only course group chat | `get_group_chat` |
 | [P07](P07-student-login-and-onboarding.md) | Adding the connector, login, disconnect, password change | (OAuth flow) |
 | [P08](P08-privacy-and-trust.md) | What is stored, privacy page, risk disclosure | (pages and policy) |
+| [P09](P09-student-archive.md) | Shared student archive (past exams and quizzes) imported by the owner, CMS preferred (M9) | `search_archive` |
 
 ## Example questions the product must handle
 

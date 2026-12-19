@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M8 are described in the [roadmap](../engineering/roadmap.md).
+Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M9 are described in the [roadmap](../engineering/roadmap.md).
 
 Each task file has front matter (`id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr`, `issue`) and these sections, in order: **What**, **Why**, **How**, **Acceptance criteria**, **Blockers**, **Open questions**. New tasks start from [`_template.md`](_template.md). Tasks contain no assumptions: anything the plan and docs don't decide is an open question, and every answer is recorded in the task's Open questions table.
 
@@ -37,7 +37,7 @@ Every task has one GitHub issue, titled `TXXX: <task title>`, and that issue is 
 | GitHub issue | The user story, a short summary, the acceptance checklist, the open questions or blockers, and the PR link (the PR closes the issue). |
 | Project `Status` field | The status. It always matches the task's `status:` front matter. |
 
-Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M8: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
+Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M9: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
 
 **Who sets the status:**
 
@@ -171,3 +171,11 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T072](T072-client-compatibility-check.md) | [#73](https://github.com/pierreofficial/mcp-giu/issues/73) | Client compatibility check | Ready | Check Claude mobile end-to-end, plus VS Code and Cursor. |
 | [T073](T073-beta-launch.md) | [#74](https://github.com/pierreofficial/mcp-giu/issues/74) | Beta launch | Blocked | A small beta group uses production before the public launch. |
 | [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Ready | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |
+| [T075](T075-archive-storage.md) | [#76](https://github.com/pierreofficial/mcp-giu/issues/76) | Archive storage tables | Blocked | Storage for archive files, their metadata and their removal. |
+| [T076](T076-archive-manifest.md) | [#77](https://github.com/pierreofficial/mcp-giu/issues/77) | Archive course mapping, kind and semester | Blocked | Map archive folders to CMS courses, kinds and years or semesters. |
+| [T077](T077-archive-import.md) | [#78](https://github.com/pierreofficial/mcp-giu/issues/78) | Admin archive import | Blocked | Admin-only one-time import of the owner's archive folder. |
+| [T078](T078-archive-incremental-reimport.md) | [#79](https://github.com/pierreofficial/mcp-giu/issues/79) | Incremental archive re-import | Blocked | Re-import each semester that processes only new or changed files. |
+| [T079](T079-archive-processing.md) | [#80](https://github.com/pierreofficial/mcp-giu/issues/80) | Archive processing through the shared pipeline | Blocked | Run archive files through the shared extraction, OCR and search pipeline. |
+| [T080](T080-archive-duplicate-hiding.md) | [#81](https://github.com/pierreofficial/mcp-giu/issues/81) | Hide archive files that duplicate CMS files | Blocked | Hide archive files that duplicate a CMS file. |
+| [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | Blocked | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
+| [T082](T082-archive-file-reading.md) | [#83](https://github.com/pierreofficial/mcp-giu/issues/83) | Reading and viewing archive files | Blocked | Read or view an archive file after a search_archive hit. |
