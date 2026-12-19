@@ -1,0 +1,93 @@
+"""Dev mode: `mcp-giu stdio` runs the MCP server over stdio for one account.
+
+The account comes from `GIU_USERNAME` and `GIU_PASSWORD` (P07 R14); there is no
+OAuth. The server talks to its client over stdin and stdout only and never
+listens on a network port, so it is never exposed on a network. stdout carries
+the MCP protocol: everything else, including errors, goes to stderr.
+
+Credentials are never printed. A missing variable is reported by name only, and
+when the CMS rejects the account (HTTP 401) the session pool stops sending
+requests for it, so dev mode makes at most one failed login attempt per run.
+"""
+
+import logging
+import sys
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from mcp.server.mcpserver import Context
+
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
+from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
+from giu_cms_mcp.server import GiuServer, create_server
+
+logger = logging.getLogger(__name__)
+
+DEV_USER_ID = "dev"
+"""The user ID of the one dev-mode account. Not the CMS username, which is never logged."""
+
+
+class EnvCredentialSource:
+    """The one dev-mode account, from `GIU_USERNAME` and `GIU_PASSWORD`.
+
+    The NT hash is computed once; the password itself is not kept.
+    """
+
+    __slots__ = ("_credentials",)
+
+    def __init__(self, username: Secret[str], password: Secret[str]) -> None:
+        self._credentials = CmsCredentials(username, nt_hash_from_password(password))
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "EnvCredentialSource":
+        """Raises `ConfigError` naming the missing variables."""
+        username, password = settings.dev_credentials()
+        return cls(username, password)
+
+    async def credentials(self, user_id: str) -> CmsCredentials:
+        if user_id != DEV_USER_ID:
+            raise LookupError("Dev mode has one account only.")
+        return self._credentials
+
+    async def mark_invalid(self, user_id: str) -> None:
+        logger.error(
+            "The CMS rejected the account in GIU_USERNAME and GIU_PASSWORD (HTTP 401). "
+            "It is not retried: fix the variables, then restart dev mode."
+        )
+
+    def __repr__(self) -> str:
+        return "EnvCredentialSource()"
+
+
+def _dev_user_id(_: Context[Any, Any]) -> str:
+    return DEV_USER_ID
+
+
+def create_dev_server(
+    settings: Settings,
+    *,
+    pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
+) -> GiuServer:
+    """The MCP server with every call running as the one dev-mode account.
+
+    Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
+    """
+    source = EnvCredentialSource.from_settings(settings)
+    return create_server(source, _dev_user_id, pool_factory=pool_factory)
+
+
+def main(environ: Mapping[str, str] | None = None) -> int:
+    """`mcp-giu stdio`: serves MCP on stdin and stdout until stdin closes."""
+    try:
+        server = create_dev_server(load_settings(environ))
+    except ConfigError as exc:
+        print(f"mcp-giu stdio: {exc}", file=sys.stderr)
+        return 1
+    print(
+        "mcp-giu stdio: dev mode, one account from the environment, "
+        "MCP on stdin and stdout, no network port.",
+        file=sys.stderr,
+    )
+    server.run("stdio")
+    return 0
