@@ -70,8 +70,12 @@ Required before M6 is done, and kept forever.
 
 ## CI
 
-- GitHub Actions on every PR and on `main`.
-- Steps: `ruff` lint and format check, `mypy` type check, unit and tool tests with a Postgres service container, build the Docker image, run extractor and renderer tests inside the image.
+- GitHub Actions on every PR and on `main`: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+- Jobs:
+  - **Lint, format and type check:** `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` (strict). Their settings are in `pyproject.toml`, so the same commands give the same result locally ([dev-setup](dev-setup.md#workflow)). `ruff format` also checks Python code blocks inside Markdown files.
+  - **Tests with Postgres:** `uv run pytest` with a Postgres 18 service container; `DATABASE_URL` points at it.
+  - **Docker image and tests inside it:** builds the image, checks LibreOffice, and runs `uv run pytest` inside the image without network. Extractor and renderer tests run here.
+- The workflow uploads no artifacts and uses no Actions cache.
 - A secret scan runs in CI (proposed), in addition to the [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md).
 
 ## Definition of done for a change
