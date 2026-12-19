@@ -1,7 +1,7 @@
 ---
 id: T027
 title: Job table and worker process
-status: In Review
+status: Done
 milestone: M4
 related_prds: [P04]
 related_decisions: [D05, D09]
