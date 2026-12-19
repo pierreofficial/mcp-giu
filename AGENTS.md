@@ -60,6 +60,7 @@ docs/engineering/    architecture, CMS reference, data model, security, design s
                      testing, operations, roadmap, dev setup
 docs/tasks/          tasks (T001, T002, ...) and README.md with one line per task
 .github/skills/      agent skills (SKILL.md per folder)
+.github/workflows/   CI (GitHub Actions)
 pyproject.toml       uv project (Python 3.12); uv.lock pins the dependencies
 src/giu_cms_mcp/     the application package
 tests/               pytest tests (unit/, integration/, live/) and synthetic fixtures/

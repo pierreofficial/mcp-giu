@@ -7,7 +7,7 @@
 | Tool | Why |
 |---|---|
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Builds and runs the app image (LibreOffice lives in the image) and, from [T003](../tasks/T003-docker-compose-dev.md), Postgres |
-| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
+| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)). The dev group includes ruff and mypy for checks |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
 
@@ -23,6 +23,11 @@ uv sync
 
 # Run the tests
 uv run pytest
+
+# Lint, format check and type check: the same checks CI enforces (settings in pyproject.toml)
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
 
 # Add a dependency (updates pyproject.toml and uv.lock; commit both)
 uv add <package>
@@ -58,11 +63,6 @@ docker compose up -d
 
 # Apply database migrations (T004)
 uv run alembic upgrade head
-
-# Lint, format check and type check, the same checks CI enforces (T005)
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
 
 # Run the server in stdio dev mode, one account from env vars (T011)
 uv run mcp-giu --stdio
