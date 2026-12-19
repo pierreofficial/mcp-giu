@@ -33,10 +33,10 @@ The plan uses one image for both processes and needs LibreOffice for slide image
 
 ## Acceptance criteria
 
-- [ ] The image builds locally.
-- [ ] `soffice --headless --version` runs inside the image.
-- [ ] `uv run pytest` passes inside the image.
-- [ ] No secret or `.env` file is in the image.
+- [x] The image builds locally. Evidence: `docker build -t mcp-giu:test .` on a fresh checkout of the branch succeeded in about 55 s (Docker 29.4.2, linux/amd64, GitHub-hosted `ubuntu-latest`; the development machine had no running Docker engine). Base `python:3.12-slim-trixie`; image 892 MB on disk.
+- [x] `soffice --headless --version` runs inside the image. Evidence: `docker run --rm mcp-giu:test soffice --headless --version` printed `LibreOffice 26.8.3.1 680(Build:1)`.
+- [x] `uv run pytest` passes inside the image. Evidence: `docker run --rm --network none mcp-giu:test uv run pytest -v` (Python 3.12.16, as the non-root `app` user, no network): `5 passed`, no warnings, including `tests/unit/test_entrypoint.py` for `mcp-giu web`, `mcp-giu worker` and the usage error.
+- [x] No secret or `.env` file is in the image. Evidence: canary files `.env`, `.env.local` and `src/giu_cms_mcp/.env` (holding `GIU_PASSWORD=T002-CANARY-<run id>`) were put in the build context before the build; in `docker export` of the container filesystem no `.env` path exists and the canary occurs 0 times; `/app` holds only `pyproject.toml`, `uv.lock`, `.python-version`, `src/`, `tests/` and `.venv/`; a secret-pattern grep of `/app` (outside `.venv`) found nothing; `docker inspect` env and `docker history` contain no credential and no build argument.
 
 ## Blockers
 
