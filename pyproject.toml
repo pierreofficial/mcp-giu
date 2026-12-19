@@ -1,0 +1,23 @@
+[project]
+name = "mcp-giu"
+version = "0.1.0"
+description = "Hosted MCP server that gives a GIU student's AI assistant read-only access to the GIU CMS."
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.4.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "giu_cms_mcp"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

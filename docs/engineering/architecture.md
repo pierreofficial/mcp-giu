@@ -217,9 +217,11 @@ TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#c
 
 ## Planned code layout
 
-To be created in M1. Indicative only; M1 may adjust it and must update this section.
+The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). `config.py`, `Dockerfile` and `docker-compose.yml` are added by [T006](../tasks/T006-config-and-secret-types.md), [T002](../tasks/T002-docker-image.md) and [T003](../tasks/T003-docker-compose-dev.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
 
 ```
+pyproject.toml  uv project (Python 3.12), dependencies, pytest settings
+uv.lock         locked dependency versions
 src/giu_cms_mcp/
   web/          app factory, routes (/mcp, OAuth, login, privacy, health)
   auth/         token → UserContext, vault crypto

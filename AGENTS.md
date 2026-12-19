@@ -6,7 +6,7 @@ Rules for AI coding agents (and humans) working in this repository. Read this fi
 
 `mcp-giu` is a hosted MCP server that gives a GIU student's AI assistant **read-only** access to the GIU CMS (`https://cms.giu-uni.de`). Production is a remote MCP server (Streamable HTTP + OAuth 2.1) used by many students. A local stdio mode exists only for development.
 
-Current status: **planning**. Docs exist; application code starts in milestone M1 ([roadmap](docs/engineering/roadmap.md)).
+Current status: **M1 in progress**. Docs exist and the Python project skeleton is in place (`uv`, `pytest`); application code is added task by task ([roadmap](docs/engineering/roadmap.md)).
 
 ## Read before you work
 
@@ -60,6 +60,9 @@ docs/engineering/    architecture, CMS reference, data model, security, design s
                      testing, operations, roadmap, dev setup
 docs/tasks/          tasks (T001, T002, ...) and README.md with one line per task
 .github/skills/      agent skills (SKILL.md per folder)
+pyproject.toml       uv project (Python 3.12); uv.lock pins the dependencies
+src/giu_cms_mcp/     the application package
+tests/               pytest tests (unit/, integration/, live/) and synthetic fixtures/
 ```
 
-The planned code layout (from M1) is in [architecture](docs/engineering/architecture.md#planned-code-layout).
+The code layout is in [architecture](docs/engineering/architecture.md#planned-code-layout).
