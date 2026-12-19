@@ -20,6 +20,16 @@ services:
       timeout: 5s
       retries: 30
 
+  migrate:
+    build: .
+    # Applies the database migrations, then exits. It gets DATABASE_URL only, no CMS credentials.
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   app:
     build: .
     # Runs the web process (the image's default command). There is no worker service: it must not get the CMS credentials (D09).
@@ -30,6 +40,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

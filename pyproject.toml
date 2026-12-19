@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Hosted MCP server that gives a GIU student's AI assistant read-only access to the GIU CMS."
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "mcp>=2.4.0",
+    "psycopg[binary]>=3.3.10",
+    "sqlalchemy>=2.1.10",
 ]
 
 [project.scripts]
@@ -16,6 +19,11 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "giu_cms_mcp"
+
+[tool.alembic]
+# `uv run alembic upgrade head` applies the migrations. They live inside the package
+# so the Docker image ships them (docs/engineering/dev-setup.md#database-migrations).
+script_location = "%(here)s/src/giu_cms_mcp/store/migrations"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
