@@ -4,7 +4,7 @@ An MCP server that gives AI assistants **read-only** access to the GIU universit
 
 A student adds one URL to their AI assistant (Claude web, mobile or desktop, or any client that supports remote MCP with OAuth). They log in once with their university account. From then on the assistant can list their courses, read weekly content and course announcements, follow the notification feed, read the lecture files themselves, and connect information across courses. The student does not have to download and upload PDFs, and installs nothing.
 
-> **Status: planning.** No application code exists yet. This repository currently holds the product requirements, technical decisions and engineering docs that the build will follow. Delivery happens milestone by milestone through pull requests (see the [roadmap](docs/engineering/roadmap.md)).
+> **Status: milestone M1 in progress.** The Python project skeleton exists; no features are implemented yet. This repository holds the product requirements, technical decisions and engineering docs that the build follows. Delivery happens milestone by milestone through pull requests (see the [roadmap](docs/engineering/roadmap.md)).
 
 ## How it works (short version)
 
