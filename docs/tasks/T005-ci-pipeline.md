@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D03]
 depends_on: [T001, T002]
 pr: ""
+issue: 6
 ---
 
 # T005: CI pipeline

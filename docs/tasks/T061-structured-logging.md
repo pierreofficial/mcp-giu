@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: [D04]
 depends_on: [T006]
 pr: ""
+issue: 62
 ---
 
 # T061: Structured logs without secrets

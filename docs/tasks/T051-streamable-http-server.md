@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D02, D03]
 depends_on: [T011]
 pr: ""
+issue: 52
 ---
 
 # T051: Streamable HTTP transport

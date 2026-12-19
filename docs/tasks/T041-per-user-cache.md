@@ -7,6 +7,7 @@ related_prds: [P02, P03, P06]
 related_decisions: [D05]
 depends_on: [T004, T020, T021, T022, T023, T026]
 pr: ""
+issue: 42
 ---
 
 # T041: Per-user cache with TTLs

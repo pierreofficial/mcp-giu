@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D02, D11]
 depends_on: [T064, T065, T062, T068]
 pr: ""
+issue: 70
 ---
 
 # T069: Production deployment

@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: [D06]
 depends_on: [T041, T042, T044, T045]
 pr: ""
+issue: 51
 ---
 
 # T050: Isolation test suite

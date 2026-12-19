@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T032, T037]
 pr: ""
+issue: 39
 ---
 
 # T038: PowerPoint slide rendering

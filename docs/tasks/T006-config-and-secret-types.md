@@ -7,6 +7,7 @@ related_prds: [P07, P08]
 related_decisions: [D04]
 depends_on: [T001]
 pr: ""
+issue: 7
 ---
 
 # T006: Configuration and secret types

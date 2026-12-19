@@ -68,6 +68,7 @@ For each kept case, either add an acceptance criterion that tests it, or add an 
 1. Ask the user all open questions in one message.
 2. Record each answer (Status `Answered`, the answer and the date). Update How and the criteria to match.
 3. Set `Ready` in the task and its README line only when nothing is open.
+4. Keep the issue in sync ([commands](../../../docs/tasks/README.md#commands)): update its acceptance checklist and open questions from the task (`gh issue edit <N> --repo pierreofficial/mcp-giu --body-file ...`), and set the project `Status` to the task's status (`Blocked` while anything is open, then `Ready`). Read it back.
 
 ## Checklist
 
@@ -78,3 +79,4 @@ For each kept case, either add an acceptance criterion that tests it, or add an 
 - [ ] How concrete; docs to update listed
 - [ ] No assumptions; all questions answered and recorded
 - [ ] Status and README line updated
+- [ ] Issue checklist and open questions updated; project `Status` matches the task

@@ -7,6 +7,7 @@ related_prds: [P05]
 related_decisions: [D05]
 depends_on: [T041, T042]
 pr: ""
+issue: 44
 ---
 
 # T043: Full-text index

@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D05, D09]
 depends_on: [T004, T002]
 pr: ""
+issue: 28
 ---
 
 # T027: Job table and worker process

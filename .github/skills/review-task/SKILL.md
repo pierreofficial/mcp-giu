@@ -55,10 +55,10 @@ List every finding. Then, for each one:
 - **Clear fix** (the task and docs say what is right): fix it, add or correct the test, and commit.
 - **Needs a decision** (the task and docs don't say what is right, or the fix changes scope or a rule):
   1. Stop.
-  2. Add the question to the task's Open questions table and set the status to `Blocked`.
+  2. Add the question to the task's Open questions table and set the status to `Blocked` in the task, its README line and the project ([commands](../../../docs/tasks/README.md#commands)).
   3. Ask the user.
-  4. Record the answer (Status `Answered`, the answer, the date).
-  5. Set the status back to `In Progress`, then fix.
+  4. Record the answer (Status `Answered`, the answer, the date). Update the issue's checklist and open questions to match.
+  5. Set the status back to `In Progress` (task, README line and project), then fix.
 
 After fixing, run the full test suite again and go back to step 2. Repeat until a full pass finds nothing. If the same finding comes back twice, ask the user instead of trying a third fix.
 

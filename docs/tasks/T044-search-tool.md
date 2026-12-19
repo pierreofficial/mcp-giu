@@ -7,6 +7,7 @@ related_prds: [P05]
 related_decisions: [D05, D06]
 depends_on: [T043, T015, T019]
 pr: ""
+issue: 45
 ---
 
 # T044: search tool

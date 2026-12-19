@@ -7,6 +7,7 @@ related_prds: [P02]
 related_decisions: [D01]
 depends_on: [T014]
 pr: ""
+issue: 18
 ---
 
 # T017: Course page parser: weeks and items

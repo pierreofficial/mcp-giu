@@ -7,6 +7,7 @@ related_prds: [P02]
 related_decisions: [D01]
 depends_on: [T012]
 pr: ""
+issue: 17
 ---
 
 # T016: Previous seasons in list_courses

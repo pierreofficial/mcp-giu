@@ -57,7 +57,9 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 
 ## Tasks
 
-The plan is split into tasks `T001` to `T073`, listed with their status in [tasks/README.md](tasks/README.md). Each task has What, Why, How, testable acceptance criteria, blockers and open questions. A task with any open question stays `Blocked` until the question is answered and recorded in the task. Task statuses are defined in the [tasks README](tasks/README.md#statuses).
+The plan is split into tasks `T001` to `T074`, listed with their status and GitHub issue in [tasks/README.md](tasks/README.md). Each task has What, Why, How, testable acceptance criteria, blockers and open questions. A task with any open question stays `Blocked` until the question is answered and recorded in the task. Task statuses are defined in the [tasks README](tasks/README.md#statuses).
+
+Each task also has a GitHub issue in the private [MCP GIU project](https://github.com/users/pierreofficial/projects/4), with its milestone, `area:`/`type:` labels and "blocked by" dependencies. The task file holds the details; the issue holds the user story, summary, status and PR link ([source of truth](tasks/README.md#github-issues-and-project)).
 
 ## Agent skills
 

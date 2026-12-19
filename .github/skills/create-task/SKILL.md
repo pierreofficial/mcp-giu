@@ -1,6 +1,6 @@
 ---
 name: create-task
-description: Use when the user gives a new requirement that should become a task in docs/tasks/. Reads the architecture and data model, checks whether a database change is needed, checks for a similar existing task (and asks the user what the difference is), then writes a focused task with What, Why and How, testable acceptance criteria and open questions, and adds its line to docs/tasks/README.md. Never puts an assumption in a task.
+description: Use when the user gives a new requirement that should become a task in docs/tasks/. Reads the architecture and data model, checks whether a database change is needed, checks for a similar existing task (and asks the user what the difference is), then writes a focused task with What, Why and How, testable acceptance criteria and open questions, creates its GitHub issue (user story, labels, milestone, project item, dependencies), and adds its line to docs/tasks/README.md. Never puts an assumption in a task.
 ---
 
 # Create a task
@@ -54,7 +54,7 @@ A task is one focused problem, written so that anyone can implement it without g
 ### 5. Write the task
 
 1. Copy [`docs/tasks/_template.md`](../../../docs/tasks/_template.md) to `docs/tasks/TXXX-short-kebab-slug.md`.
-2. Fill the front matter: `id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr: ""`.
+2. Fill the front matter: `id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr: ""`, `issue: ""` (set in step 7).
 3. Write the sections **in this order**, with What, Why and How in sequence:
    - **What:** the problem and the observable result, in one paragraph.
    - **Why:** the PRD requirement, decision or milestone it serves, with links.
@@ -74,20 +74,52 @@ Split the task when any of these is true:
 
 Make one task per problem, link them with `depends_on`, and give each its own ID.
 
-### 7. Add it to the index
+### 7. Create the GitHub issue
+
+Every task has one issue in `pierreofficial/mcp-giu`, added to the [MCP GIU project](https://github.com/users/pierreofficial/projects/4). The task file keeps the details; the issue keeps the user story, a summary, the status and the PR link ([source of truth](../../../docs/tasks/README.md#github-issues-and-project)). Use the commands in [docs/tasks/README.md](../../../docs/tasks/README.md#commands), with the @pierreofficial account.
+
+1. Write the body to `$env:TEMP\issue-TXXX.md`:
+   ```markdown
+   **User story:** As <a GIU student | the developer | the operator>, I want <...> so that <...>.
+
+   <Two or three lines summarising the What.>
+
+   ## Acceptance criteria
+   - [ ] <Each criterion copied from the task>
+
+   ## Open questions
+   - Q1: <question> (or "None.")
+
+   ## Blockers
+   <Blockers from the task, or "None.">
+
+   Status is tracked in the [MCP GIU project](https://github.com/users/pierreofficial/projects/4).
+   Task file: https://github.com/pierreofficial/mcp-giu/blob/main/docs/tasks/TXXX-short-slug.md
+   ```
+   - The user story comes from the task's Why. Pick the persona by who benefits: a GIU student for student-facing features, the developer for tooling and tests, the operator for deployment and monitoring. Don't add scope that isn't in the task.
+   - Write links as full `https://github.com/pierreofficial/mcp-giu/blob/main/...` URLs, because relative links don't resolve in issues.
+2. Pick the labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). Use the labels of similar tasks as a guide.
+3. Create the issue with the task's milestone (the full title, for example `M4: File reading`; list them with `gh api repos/pierreofficial/mcp-giu/milestones --jq '.[].title'`) and the labels, then add it to the project.
+4. Set the project `Status` to the task's status (`Blocked` or `Ready`) and read it back. The "Item added to project" workflow may have set another value first.
+5. For each task in `depends_on`, add a native "blocked by" dependency on that task's issue (`addBlockedBy`). If the API fails, add `Blocked by #N` lines to the body.
+6. Set `issue: <number>` in the task's front matter.
+7. Delete `$env:TEMP\issue-TXXX.md`.
+
+### 8. Add it to the index
 
 Add exactly one line to the table in [`docs/tasks/README.md`](../../../docs/tasks/README.md), in ID order:
 
 ```markdown
-| [TXXX](TXXX-short-slug.md) | Title | Blocked | One-line description |
+| [TXXX](TXXX-short-slug.md) | [#N](https://github.com/pierreofficial/mcp-giu/issues/N) | Title | Blocked | One-line description |
 ```
 
-### 8. Ask the open questions
+### 9. Ask the open questions
 
 1. Ask the user every open question in one message, with the options the docs mention.
 2. Record each answer in its row: set Status to `Answered` and put the answer (with the date) in Answer. Don't delete answered rows.
 3. Update How and the acceptance criteria to follow each answer.
 4. When every question is answered and there are no blockers, set the status to `Ready` in the task and in the README line.
+5. Keep the issue in sync: update its acceptance checklist and open questions from the task (`gh issue edit <N> --repo pierreofficial/mcp-giu --body-file ...`), and set the project `Status` to match the task.
 
 ## Checklist
 
@@ -99,4 +131,5 @@ Add exactly one line to the table in [`docs/tasks/README.md`](../../../docs/task
 - [ ] No assumptions; every undecided point is an open question
 - [ ] Status `Blocked` while anything is open
 - [ ] One problem only; split if needed
-- [ ] Sequential ID; one line added to `docs/tasks/README.md`
+- [ ] Sequential ID; one line added to `docs/tasks/README.md`, with the issue link
+- [ ] Issue created (user story, summary, checklist, open questions, labels, milestone), added to the project with the right `Status`, "blocked by" dependencies added, and `issue:` set in the task

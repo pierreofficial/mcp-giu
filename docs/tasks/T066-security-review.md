@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: [D04, D08]
 depends_on: [T064]
 pr: ""
+issue: 67
 ---
 
 # T066: Security review

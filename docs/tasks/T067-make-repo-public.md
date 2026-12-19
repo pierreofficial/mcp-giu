@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: []
 depends_on: [T066]
 pr: ""
+issue: 68
 ---
 
 # T067: Make the repository public

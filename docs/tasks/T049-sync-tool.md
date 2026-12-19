@@ -7,6 +7,7 @@ related_prds: [P05]
 related_decisions: [D09]
 depends_on: [T029, T043]
 pr: ""
+issue: 50
 ---
 
 # T049: sync tool

@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D08]
 depends_on: [T004, T008]
 pr: ""
+issue: 61
 ---
 
 # T060: Kill switch

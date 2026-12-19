@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D02, D03, D04]
 depends_on: [T051, T004]
 pr: ""
+issue: 53
 ---
 
 # T052: OAuth 2.1 authorization server

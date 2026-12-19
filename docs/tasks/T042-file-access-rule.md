@@ -7,6 +7,7 @@ related_prds: [P04, P08]
 related_decisions: [D06]
 depends_on: [T041, T039, T040]
 pr: ""
+issue: 43
 ---
 
 # T042: File access rule

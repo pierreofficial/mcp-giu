@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: [D11, D04]
 depends_on: [T064]
 pr: ""
+issue: 66
 ---
 
 # T065: Daily Postgres backups

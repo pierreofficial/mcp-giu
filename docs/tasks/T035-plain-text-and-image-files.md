@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T027, T028]
 pr: ""
+issue: 36
 ---
 
 # T035: Text, code and image files

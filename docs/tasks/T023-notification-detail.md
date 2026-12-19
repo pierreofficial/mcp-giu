@@ -7,6 +7,7 @@ related_prds: [P03]
 related_decisions: [D01]
 depends_on: [T014, T015]
 pr: ""
+issue: 24
 ---
 
 # T023: get_notification tool

@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D01, D08]
 depends_on: [T006, T007]
 pr: ""
+issue: 9
 ---
 
 # T008: CMS HTTP client with NTLM

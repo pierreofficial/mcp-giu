@@ -7,6 +7,7 @@ related_prds: [P05]
 related_decisions: [D03, D05]
 depends_on: [T003]
 pr: ""
+issue: 5
 ---
 
 # T004: Database access and migrations

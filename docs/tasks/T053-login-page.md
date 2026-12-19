@@ -7,6 +7,7 @@ related_prds: [P07, P08]
 related_decisions: [D04]
 depends_on: [T052]
 pr: ""
+issue: 54
 ---
 
 # T053: Login and consent page

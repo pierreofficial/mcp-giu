@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D08]
 depends_on: [T010]
 pr: ""
+issue: 60
 ---
 
 # T059: Global CMS request cap

@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: []
 depends_on: [T069, T070, T071, T072, T067]
 pr: ""
+issue: 74
 ---
 
 # T073: Beta launch

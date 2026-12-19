@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T027, T028]
 pr: ""
+issue: 31
 ---
 
 # T030: PDF text extraction

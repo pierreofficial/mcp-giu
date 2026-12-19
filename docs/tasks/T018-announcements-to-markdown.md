@@ -7,6 +7,7 @@ related_prds: [P03]
 related_decisions: [D01]
 depends_on: [T017]
 pr: ""
+issue: 19
 ---
 
 # T018: Announcements block to Markdown

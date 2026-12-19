@@ -7,6 +7,7 @@ related_prds: [P06, P08]
 related_decisions: [D08]
 depends_on: [T025, T015, T019]
 pr: ""
+issue: 27
 ---
 
 # T026: get_group_chat tool

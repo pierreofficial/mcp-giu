@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D04, D09]
 depends_on: [T008]
 pr: ""
+issue: 10
 ---
 
 # T009: UserContext and per-user session pool

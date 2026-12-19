@@ -7,6 +7,7 @@ related_prds: [P06, P08]
 related_decisions: [D08]
 depends_on: [T024, T007]
 pr: ""
+issue: 26
 ---
 
 # T025: Chat entries in the allow-list

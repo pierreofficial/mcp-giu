@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D08]
 depends_on: [T008]
 pr: ""
+issue: 11
 ---
 
 # T010: Per-user rate limiter toward the CMS

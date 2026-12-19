@@ -7,6 +7,7 @@ related_prds: [P02]
 related_decisions: [D01]
 depends_on: [T015, T017, T018, T019]
 pr: ""
+issue: 21
 ---
 
 # T020: get_course tool

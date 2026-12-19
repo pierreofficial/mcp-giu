@@ -7,6 +7,7 @@ related_prds: [P03]
 related_decisions: [D01]
 depends_on: [T014, T015, T019]
 pr: ""
+issue: 23
 ---
 
 # T022: Notifications feed and get_notifications

@@ -7,6 +7,7 @@ related_prds: [P03]
 related_decisions: [D10]
 depends_on: [T041, T021]
 pr: ""
+issue: 46
 ---
 
 # T045: Announcement change tracking

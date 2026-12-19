@@ -7,6 +7,7 @@ related_prds: [P07, P08]
 related_decisions: [D04]
 depends_on: [T054, T055]
 pr: ""
+issue: 58
 ---
 
 # T057: Disconnect and data deletion

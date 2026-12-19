@@ -7,6 +7,7 @@ related_prds: [P06]
 related_decisions: [D01, D08]
 depends_on: [T013]
 pr: ""
+issue: 25
 ---
 
 # T024: Group chat protocol discovery

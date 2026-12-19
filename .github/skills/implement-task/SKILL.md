@@ -34,6 +34,8 @@ description: Use to implement a Ready task from docs/tasks/. Reads the task and 
 
 Set `status: In Progress` in the task's front matter and in its line in [`docs/tasks/README.md`](../../../docs/tasks/README.md). Commit this as the first commit on the branch.
 
+Set the project `Status` of the task's issue (`issue:` in the front matter) to `In Progress` with the [commands in docs/tasks/README.md](../../../docs/tasks/README.md#commands), and read it back. The task file and the project always show the same status.
+
 ### 4. Implement
 
 1. Follow the How steps in order.
@@ -54,10 +56,10 @@ Unexpected means any of these:
 
 When it happens:
 1. Stop implementing.
-2. Add the question to the task's Open questions table (Status `Open`) and set the status to `Blocked` in the task and its README line.
+2. Add the question to the task's Open questions table (Status `Open`) and set the status to `Blocked` in the task, its README line and the project ([commands](../../../docs/tasks/README.md#commands)).
 3. Ask the user, with what you found and the options.
-4. Record the answer in the row (Status `Answered`, the answer, the date), and update How and the criteria if needed.
-5. Set the status back to `In Progress` and continue.
+4. Record the answer in the row (Status `Answered`, the answer, the date), and update How and the criteria if needed. Update the issue's checklist and open questions to match.
+5. Set the status back to `In Progress` (task, README line and project) and continue.
 
 ### 6. Verify
 
@@ -75,7 +77,7 @@ The implementation is complete only when **every** acceptance criterion is ticke
 - [ ] Task `Ready`; dependencies `Done`
 - [ ] Task, PRDs, decision records and linked docs read
 - [ ] Code checked for drift and missing pieces
-- [ ] Status `In Progress` in the task and the README line
+- [ ] Status `In Progress` in the task, the README line and the project
 - [ ] How followed; tests written; docs updated; nothing extra added
 - [ ] Unexpected findings stopped, recorded and answered
 - [ ] Full test suite passes

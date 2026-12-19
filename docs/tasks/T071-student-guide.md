@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D02]
 depends_on: [T068]
 pr: ""
+issue: 72
 ---
 
 # T071: Student guide

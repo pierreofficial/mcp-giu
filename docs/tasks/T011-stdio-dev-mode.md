@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D03]
 depends_on: [T006, T009]
 pr: ""
+issue: 12
 ---
 
 # T011: stdio dev mode

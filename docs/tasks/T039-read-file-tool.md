@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D06, D07]
 depends_on: [T029, T030, T032, T033, T034, T036, T035, T015]
 pr: ""
+issue: 40
 ---
 
 # T039: read_file tool

@@ -7,6 +7,7 @@ related_prds: [P01, P08]
 related_decisions: [D08]
 depends_on: [T001]
 pr: ""
+issue: 8
 ---
 
 # T007: CMS request allow-list

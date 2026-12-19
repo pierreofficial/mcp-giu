@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D02]
 depends_on: [T069]
 pr: ""
+issue: 73
 ---
 
 # T072: Client compatibility check

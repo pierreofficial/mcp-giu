@@ -43,6 +43,7 @@ Current status: **planning**. Docs exist; application code starts in milestone M
 
 - Delivery is by pull request into `main`. **One task per PR**, on a branch named `task/TXXX-short-slug` ([`open-pr`](.github/skills/open-pr/SKILL.md)).
 - Never put an assumption in a task. If the docs don't decide something, add it to the task's open questions, ask, and keep the task `Blocked` until it is answered.
+- Every task has a GitHub issue (`issue:` in its front matter) in the private [MCP GIU project](https://github.com/users/pierreofficial/projects/4). **Source of truth:** the task file holds the details (What, Why, How, criteria, questions and answers); the issue holds the user story, summary, status (the project `Status` field) and PR link. Keep the project `Status` equal to the task's `status:` whenever you change it; `Done` is set automatically when the PR merges. Every PR body contains `Closes #<issue>`. Commands: [tasks README](docs/tasks/README.md#github-issues-and-project).
 - Commit messages: imperative, short subject line; explain the why in the body.
 - Python 3.12, `uv`, `pytest`, Docker. Run the tests inside the Docker image when LibreOffice is involved.
 - Keep parsers small and isolated (one module per CMS page). Each parser checks that the elements it expects exist and fails loudly if they don't.

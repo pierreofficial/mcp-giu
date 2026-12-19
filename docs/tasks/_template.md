@@ -7,6 +7,7 @@ related_prds: [<Pxx>]
 related_decisions: [<Dxx>]
 depends_on: [<TXXX>]
 pr: ""
+issue: ""
 ---
 
 # TXXX: <Short title>

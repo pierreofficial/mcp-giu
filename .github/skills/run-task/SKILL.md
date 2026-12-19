@@ -18,12 +18,16 @@ Stop only for a **real blocking question**:
 - an external blocker the user must resolve (for example the hosting provider).
 
 When you stop:
-1. Record the question in the task's Open questions table and set the task `Blocked`.
+1. Record the question in the task's Open questions table and set the task `Blocked` (task file, README line and project `Status`).
 2. Ask the user all the questions of that moment in one message.
-3. Record each answer (Status `Answered`, the answer, the date) and update the task.
-4. **Continue by yourself** from the step you stopped at. Don't ask "shall I continue?".
+3. Record each answer (Status `Answered`, the answer, the date) and update the task and its issue.
+4. Set the status back (task file, README line and project) and **continue by yourself** from the step you stopped at. Don't ask "shall I continue?".
 
 Don't stop for anything else: progress reports, choices the docs already make, or clear fixes.
+
+## Keep GitHub in sync
+
+Each task has a GitHub issue (`issue:` in the front matter) in the [MCP GIU project](https://github.com/users/pierreofficial/projects/4). Its project `Status` always matches the task file: every skill sets it when it changes the task's status (`Ready`, `Blocked`, `In Progress`, `In Review`), using the [commands in docs/tasks/README.md](../../../docs/tasks/README.md#commands). `Done` is set automatically when the PR merges. The task file holds the details; the issue holds the user story, summary, status and PR link ([source of truth](../../../docs/tasks/README.md#github-issues-and-project)).
 
 ## Steps
 
@@ -64,7 +68,7 @@ Run [`review-task`](../review-task/SKILL.md), including [`pre-pr-security-check`
 
 ### 4. Open the pull request
 
-Run [`open-pr`](../open-pr/SKILL.md): one task per PR, title `TXXX: <task title>`, the structured description, task set to `In Review` with the PR link.
+Run [`open-pr`](../open-pr/SKILL.md): one task per PR, title `TXXX: <task title>`, the structured description with `Closes #<issue>`, task and project `Status` set to `In Review`, and the PR link in the task.
 
 ### 5. Report
 
@@ -82,6 +86,7 @@ The task becomes `Done` when the PR merges ([open-pr](../open-pr/SKILL.md#7-when
 - [ ] Dependencies `Done`
 - [ ] `implement-task` complete; every criterion ticked with evidence
 - [ ] `review-task` clean, including `pre-pr-security-check`
-- [ ] `open-pr` done; task `In Review` with the PR link
+- [ ] `open-pr` done; task `In Review` with the PR link; PR body has `Closes #<issue>`
+- [ ] Project `Status` matched the task file at every step
 - [ ] Stopped only for real blocking questions; every answer recorded
 - [ ] User given the PR link and a short report

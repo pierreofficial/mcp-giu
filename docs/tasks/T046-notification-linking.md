@@ -7,6 +7,7 @@ related_prds: [P03]
 related_decisions: []
 depends_on: [T022, T017, T041]
 pr: ""
+issue: 47
 ---
 
 # T046: Link notifications to course items

@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D04]
 depends_on: [T053]
 pr: ""
+issue: 56
 ---
 
 # T055: Login attempt limiter

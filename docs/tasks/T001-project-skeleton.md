@@ -7,6 +7,7 @@ related_prds: [P01]
 related_decisions: [D03]
 depends_on: []
 pr: ""
+issue: 2
 ---
 
 # T001: Python project skeleton

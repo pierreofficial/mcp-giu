@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D11]
 depends_on: [T064]
 pr: ""
+issue: 69
 ---
 
 # T068: Domain and HTTPS

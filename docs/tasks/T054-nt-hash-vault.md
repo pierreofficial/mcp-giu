@@ -7,6 +7,7 @@ related_prds: [P07, P08]
 related_decisions: [D04]
 depends_on: [T052, T053]
 pr: ""
+issue: 55
 ---
 
 # T054: NT-hash vault with per-connection key

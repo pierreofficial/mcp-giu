@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D07, D12]
 depends_on: [T037, T038, T039]
 pr: ""
+issue: 41
 ---
 
 # T040: view_page tool

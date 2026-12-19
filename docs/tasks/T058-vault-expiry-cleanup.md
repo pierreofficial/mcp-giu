@@ -7,6 +7,7 @@ related_prds: [P07]
 related_decisions: [D04]
 depends_on: [T054]
 pr: ""
+issue: 59
 ---
 
 # T058: 90-day vault expiry

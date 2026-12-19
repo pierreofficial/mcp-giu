@@ -7,6 +7,7 @@ related_prds: [P08]
 related_decisions: [D04]
 depends_on: [T053]
 pr: ""
+issue: 71
 ---
 
 # T070: Privacy and risk page
