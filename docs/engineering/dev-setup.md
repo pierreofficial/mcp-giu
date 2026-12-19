@@ -36,7 +36,7 @@ uv add --dev <package>
 
 ### stdio dev mode
 
-`mcp-giu stdio` runs the MCP server over stdin and stdout for one account: yours, from `GIU_USERNAME` and `GIU_PASSWORD` ([P07](../prd/P07-student-login-and-onboarding.md) R14, [T011](../tasks/T011-stdio-dev-mode.md)). There is no OAuth. The MCP client starts the server as a subprocess; nothing listens on a network port. It needs `DATABASE_URL` set too (see [Environment variables](#environment-variables)), but doesn't connect to the database yet. No tools are registered until [T012](../tasks/T012-list-courses-current.md).
+`mcp-giu stdio` runs the MCP server over stdin and stdout for one account: yours, from `GIU_USERNAME` and `GIU_PASSWORD` ([P07](../prd/P07-student-login-and-onboarding.md) R14, [T011](../tasks/T011-stdio-dev-mode.md)). There is no OAuth. The MCP client starts the server as a subprocess; nothing listens on a network port. It needs `DATABASE_URL` set too (see [Environment variables](#environment-variables)), but doesn't connect to the database yet. The tools so far: `list_courses` (current season, [T012](../tasks/T012-list-courses-current.md)).
 
 Put the three variables in your git-ignored `.env` (see `.env.example`) and let `uv` load it, so they never appear on a command line or in a client's config file:
 
@@ -49,6 +49,9 @@ npx @modelcontextprotocol/inspector uv run --env-file .env mcp-giu stdio
 
 # MCP Inspector, CLI: connect over stdio and list the tools
 npx @modelcontextprotocol/inspector --cli uv run --env-file .env mcp-giu stdio --method tools/list
+
+# MCP Inspector, CLI: list the current courses (logs in to the CMS once)
+npx @modelcontextprotocol/inspector --cli uv run --env-file .env mcp-giu stdio --method tools/call --tool-name list_courses
 ```
 
 For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings → Developer → Edit Config; on Windows it is `%APPDATA%\Claude\claude_desktop_config.json`), then restart Claude Desktop. Use absolute paths with forward slashes: `uv` drops backslashes from the `--env-file` path. If Claude Desktop can't find `uv`, give the full path to `uv.exe` as `command`.
