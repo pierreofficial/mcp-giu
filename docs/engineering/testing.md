@@ -44,6 +44,7 @@ Tests never reach `cms.giu-uni.de`, except the opt-in live smoke test.
 - It can answer 401 to test lockout protection, and return the "does not exist" page.
 - The `fake_cms` fixture in `tests/conftest.py` asserts at the end of every test that all recorded requests passed the allow-list.
 - The session pool tests (`tests/unit/test_session_pool.py`) build clients with `SessionPool(client_factory=...)`, and use a second `FakeCms` that accepts another fake account to check that two users never share a session.
+- The rate limiter tests (`tests/unit/test_rate_limiter.py`) pass `RateLimiter(clock=...)` a fake clock, so they check the burst and the per-minute limit without sleeping.
 
 ## Security and isolation tests
 
