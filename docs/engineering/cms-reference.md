@@ -142,6 +142,15 @@ The authoritative list is [D08](../tdr/D08-read-only-request-allow-list.md). Sum
 | | Any host other than `cms.giu-uni.de` |
 | | "Report an Issue", complaints, chat posts, ratings |
 
+The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/giu_cms_mcp/cms/allow_list.py) ([T007](../tasks/T007-cms-request-allow-list.md)). How it matches:
+
+- Only `https://cms.giu-uni.de` (port 443): no other scheme, host, port, or user info in the URL.
+- `*` in `/apps/student/*.aspx` is one path segment of letters, digits and `_`. Subfolders such as `Chat/` are not covered; the chat page and the two chat POSTs are not allowed yet ([T025](../tasks/T025-chat-allow-list-entries.md)).
+- A query string is allowed only on `/apps/student/*.aspx`. `GET /` and `GET /Uploads/...` have none. A GET has no body.
+- Paths are matched without case, like IIS. Paths with `.` or `..` segments, empty segments, backslashes, control characters, or an encoded `/` or `\` are blocked.
+- These are blocked before any allow rule is checked, so a wider rule added later can't let them through: `Goajax2`, `senddata1` and `DeleteaPost` anywhere in the decoded path or query; a `signalr` path segment; any query key starting with `__` and ASP.NET postback fields (`__VIEWSTATE`, `__EVENTTARGET`, `__EVENTARGUMENT`, `__EVENTVALIDATION`, `__CALLBACKID`, `__CALLBACKPARAM`) in the body; a body that is not text or bytes (a stream can't be inspected); an `Upgrade` or `Connection: upgrade` header; method-override headers (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`).
+- A blocked request raises `BlockedRequestError`, whose message names only the method and the path (no query, no body).
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
