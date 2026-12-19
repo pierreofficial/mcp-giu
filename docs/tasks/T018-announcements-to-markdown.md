@@ -1,7 +1,7 @@
 ---
 id: T018
 title: Announcements block to Markdown
-status: In Progress
+status: In Review
 milestone: M2
 related_prds: [P03]
 related_decisions: [D01]
