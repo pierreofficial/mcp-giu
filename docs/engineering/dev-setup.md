@@ -1,45 +1,53 @@
 # Dev setup
 
-> **Status: target workflow, to be filled in during M1.** Nothing here runs yet; there is no code in the repository. When M1 lands, replace the planned commands with the real ones and remove this note.
+> **Status: M1 in progress.** The commands under [Workflow](#workflow) work now. The ones under [Planned commands](#planned-commands) arrive with the task named next to each one; move them up when that task lands.
 
 ## Prerequisites
 
 | Tool | Why |
 |---|---|
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Runs Postgres and the app image (LibreOffice and Tesseract live in the image) |
-| `uv` | Python 3.12 and dependency management. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
+| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
 
-## Planned workflow
+## Workflow
 
 ```powershell
 # Clone and enter the repo
 gh repo clone pierreofficial/mcp-giu
 cd mcp-giu
 
-# Planned: install dependencies
+# Install Python 3.12 (if needed) and the locked dependencies into .venv
 uv sync
 
-# Planned: start Postgres (and the app image) for development
+# Run the tests
+uv run pytest
+
+# Add a dependency (updates pyproject.toml and uv.lock; commit both)
+uv add <package>
+uv add --dev <package>
+```
+
+## Planned commands
+
+```powershell
+# Start Postgres (and the app image) for development (T003)
 docker compose up -d
 
-# Planned: apply database migrations
+# Apply database migrations (T004)
 uv run alembic upgrade head
 
-# Planned: lint, format check and type check (the same checks CI enforces)
+# Lint, format check and type check, the same checks CI enforces (T005)
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
 
-# Planned: run the tests
-uv run pytest
-
-# Planned: run the server in stdio dev mode (one account from env vars)
+# Run the server in stdio dev mode, one account from env vars (T011)
 uv run mcp-giu --stdio
 ```
 
-Command and entry-point names are placeholders until M1.
+Command and entry-point names in this section are placeholders until their tasks land.
 
 ## Environment variables
 
