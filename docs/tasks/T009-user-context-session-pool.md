@@ -1,7 +1,7 @@
 ---
 id: T009
 title: UserContext and per-user session pool
-status: In Review
+status: Done
 milestone: M1
 related_prds: [P07]
 related_decisions: [D04, D09]
