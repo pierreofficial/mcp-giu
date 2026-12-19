@@ -26,12 +26,24 @@ What we know about `https://cms.giu-uni.de` and how the server talks to it. Sour
 
 ## Error-page detection
 
-Unknown or missing pages return **HTTP 200** with the site's generic error body: "An error has occurred … does not exist". Status codes can't be trusted.
+Unknown or missing pages return **HTTP 200** with the site's generic error page. Status codes can't be trusted.
+
+The same error page is used for every server-side error (verified live on 2026-12-19). Its structure:
+
+- a heading `h4.mt-2` holding `div.text-danger` "An error has occurred" and a span "Please try to login again.";
+- `div#lasterror2` holding the .NET exception: `Message:`, `Source:`, `StackTrace:` and `All:` lines.
+
+The message differs by cause:
+
+| Request | `#lasterror2` message |
+|---|---|
+| A missing page, for example `/apps/student/NoSuchPage.aspx` | `System.Web.HttpException`: "The file '…' does not exist." |
+| A course page with an unknown course ID | `System.Web.HttpUnhandledException` (an inner `FormatException`); no "does not exist" text |
 
 Rules for the CMS client:
 
-1. After every 200 HTML response, check for the error-page marker text before parsing.
-2. If found, raise `NotFound` (the tool reports "not found"), not a parser error.
+1. After every 200 HTML response, check for the error page before parsing: both the "An error has occurred" text and the `#lasterror2` element (the text alone could appear in an announcement). `CmsClient.get` does this for every response, in `cms/error_page.py` ([T014](../tasks/T014-error-page-detection.md)).
+2. If found, raise `NotFound` (error code `not_found`; the tool reports "not found"), not a parser error, whatever the message in `#lasterror2` ([T014](../tasks/T014-error-page-detection.md) Q1). The exception text is never kept in the error or the logs.
 3. If the page is neither the error page nor has the expected structure, raise `LayoutChanged` (alert, see [operations](operations.md#parser-breakage)).
 4. An expired session shows as a 401 NTLM challenge, which the client answers once from the NT hash ([authentication](#authentication)); there is no 302 to a login page. A 401 that remains after that handshake means the credentials were rejected: invalidate the entry and never retry.
 

@@ -183,7 +183,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 
 | Code | When | Message intent |
 |---|---|---|
-| `not_found` | Unknown course, content or notification, a CMS "does not exist" page, or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
+| `not_found` | Unknown course, content or notification, the CMS's error page ("does not exist" or any other message), or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |
 | `auth_invalid` | First 401 on a stored credential | Password changed; reconnect |
 | `too_many_attempts` | Login limiter | Wait {n} minutes |
