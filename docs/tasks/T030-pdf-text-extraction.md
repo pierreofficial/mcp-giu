@@ -33,9 +33,9 @@ Text first is cheap, searchable and exact ([D07](../tdr/D07-hybrid-file-reading-
 
 ## Acceptance criteria
 
-- [ ] A generated text PDF yields one `file_pages` row per page with its text.
-- [ ] Pages with images are flagged.
-- [ ] A page with no text layer queues an OCR job.
+- [x] A generated text PDF yields one `file_pages` row per page with its text. Evidence: `test_text_pdf_yields_one_page_row_per_page` in `tests/integration/test_extract_job.py` (and `test_text_pdf_yields_one_page_per_page_with_its_text` in `tests/unit/test_extract_pdf.py`).
+- [x] Pages with images are flagged. Evidence: `test_pages_with_images_are_flagged` in both test files.
+- [x] A page with no text layer queues an OCR job. Evidence: `test_page_with_no_text_layer_queues_an_ocr_job` in `tests/integration/test_extract_job.py` (one `ocr` job listing pages 2 and 4 of a four-page PDF with two scanned pages).
 
 ## Blockers
 
