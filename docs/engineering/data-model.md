@@ -134,32 +134,34 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 
 ## Shared file cache
 
+`files` and `file_pages` are created by migration `0003` ([T028](../tasks/T028-file-store-tables.md)), which also adds the foreign key from `jobs.file_id` to `files`. `file_pages.tsv` and its index are added by [T043](../tasks/T043-full-text-index.md). Paths in these tables are relative to the shared volume's root (`FILE_STORE_DIR`, see [dev setup](dev-setup.md#environment-variables)).
+
 ### `files`
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigserial PK | |
-| `url` | text unique | `/Uploads/...` path. Carries the upload timestamp |
-| `course_id`, `season_id`, `week_id` | int | Parsed from the URL |
-| `ext`, `size_bytes`, `sha256` | | |
-| `status` | text | `queued`, `processing`, `ready`, `failed` |
-| `page_count` | int | Pages or slides |
+| `url` | text unique (`files_url_key`) | `/Uploads/...` path. Carries the upload timestamp. A URL is stored only once |
+| `course_id`, `season_id`, `week_id` | int null | Parsed from the URL |
+| `ext`, `size_bytes`, `sha256` | text, bigint, text | |
+| `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`) |
+| `page_count` | int null | Pages or slides; null until extracted |
 | `error` | text null | Non-sensitive error summary |
 | `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
-| `extracted_at` | timestamptz | |
+| `extracted_at` | timestamptz null | |
 
 ### `file_pages`
 
 | Column | Type | Notes |
 |---|---|---|
-| `file_id` | bigint FK | |
-| `inner_path` | text | `''` for the file itself; path inside a ZIP otherwise |
+| `file_id` | bigint FK → `files` | Deleting a file deletes its pages |
+| `inner_path` | text | `''` (default) for the file itself; path inside a ZIP otherwise |
 | `page_no` | int | Page or slide number |
 | `text` | text | Extracted (or OCR'd) text, including text OCR'd from large embedded images under `[Image text, ...]` markers ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | `ocr` | bool | The whole page's text came from OCR (not set for embedded-image OCR) |
 | `has_images` | bool | For the "page has images" note |
 | `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
-| `tsv` | tsvector | GIN-indexed |
+| `tsv` | tsvector | GIN-indexed. Added by [T043](../tasks/T043-full-text-index.md) |
 | PK | (`file_id`, `inner_path`, `page_no`) | |
 
 ### `file_access`
@@ -205,7 +207,7 @@ A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` 
 |---|---|---|
 | `id` | bigserial PK | |
 | `kind` | text | `extract`, `ocr`, `render` (check constraint) |
-| `file_id` | bigint FK → `files` | The FK is added with `files` by [T028](../tasks/T028-file-store-tables.md) |
+| `file_id` | bigint FK → `files` | The FK (`jobs_file_id_fkey`) is added with `files` by [T028](../tasks/T028-file-store-tables.md) |
 | `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials** |
 | `status` | text | `queued` (default), `running`, `done`, `failed` (check constraint) |
 | `attempts` | int | Default 0. Times the job was claimed |
