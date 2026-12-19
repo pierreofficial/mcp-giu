@@ -8,9 +8,12 @@ HTTP 401 before any MCP message is read, with a `WWW-Authenticate` header that
 points at the protected-resource metadata
 (`/.well-known/oauth-protected-resource/mcp`).
 
-Until the OAuth server (T052) issues tokens, `mcp-giu web` uses `NoTokensYet`,
-which accepts none, and `NoCredentialVault`, which has no CMS credentials: the
-vault arrives with T054 and T056.
+The tokens come from the OAuth 2.1 authorization server at `PUBLIC_URL` itself
+(`giu_cms_mcp.auth.oauth`, T052): `/register`, `/authorize`, `/token` and
+`/revoke`. `/authorize` hands the browser to the login page at `/login`, which
+arrives with T053; until then `/login` answers 503, so no token is issued. The
+CMS credentials come from `NoCredentialVault`, which has none, until the vault
+(T054, T056).
 
 The server's settings come from `WEB_HOST`, `WEB_PORT` and `PUBLIC_URL`
 (docs/engineering/dev-setup.md#environment-variables).
@@ -26,16 +29,24 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken, TokenVerifier
-from mcp.server.auth.settings import AuthSettings
+from mcp.server.auth.provider import OAuthAuthorizationServerProvider, TokenVerifier
+from mcp.server.auth.settings import (
+    AuthSettings,
+    ClientRegistrationOptions,
+    RevocationOptions,
+)
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
 
+from giu_cms_mcp.auth.oauth import LOGIN_PATH, SCOPE, GiuOAuthProvider
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
+from giu_cms_mcp.store.db import create_engine
 
 logger = logging.getLogger(__name__)
 
@@ -113,22 +124,11 @@ def _parse_public_url(value: str | None) -> str:
     return f"{url.scheme}://{host}"
 
 
-class NoTokensYet:
-    """A token verifier that accepts no token.
-
-    No tokens are issued until the OAuth server (T052), so every request to
-    `/mcp` is rejected with HTTP 401.
-    """
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        return None
-
-
 class NoCredentialVault:
     """The hosted credential source until the NT-hash vault (T054, T056).
 
-    It holds no credentials. No caller can reach it while `NoTokensYet` rejects
-    every token.
+    It holds no credentials. No caller can reach it yet: tokens are issued only
+    after the login page (T053) has signed a student in.
     """
 
     async def credentials(self, user_id: str) -> CmsCredentials:
@@ -152,13 +152,19 @@ def token_user_id(_: Context[Any, Any]) -> str:
 def auth_settings(settings: WebSettings) -> AuthSettings:
     """The server is an OAuth protected resource at `PUBLIC_URL/mcp`.
 
-    The authorization server is at `PUBLIC_URL` itself (T052). Tokens must be
-    issued for this resource (RFC 8707), so a token for another server is refused.
+    The authorization server is at `PUBLIC_URL` itself (T052), with dynamic client
+    registration and revocation. Tokens must be issued for this resource (RFC
+    8707), so a token for another server is refused, and must carry `SCOPE`.
     """
     return AuthSettings(
         issuer_url=AnyHttpUrl(settings.public_url),
         resource_server_url=AnyHttpUrl(settings.resource_url),
         validate_token_resource=True,
+        required_scopes=[SCOPE],
+        client_registration_options=ClientRegistrationOptions(
+            enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+        ),
+        revocation_options=RevocationOptions(enabled=True),
     )
 
 
@@ -185,18 +191,45 @@ def transport_security(settings: WebSettings) -> TransportSecuritySettings:
 def create_hosted_server(
     settings: WebSettings,
     *,
-    token_verifier: TokenVerifier,
     source: CredentialSource,
+    auth_server_provider: OAuthAuthorizationServerProvider[Any, Any, Any] | None = None,
+    token_verifier: TokenVerifier | None = None,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
 ) -> GiuServer:
-    """The MCP server for hosted mode: bearer tokens required, one user per token."""
+    """The MCP server for hosted mode: bearer tokens required, one user per token.
+
+    Pass exactly one of `auth_server_provider` (production: this server issues
+    the tokens and serves the OAuth endpoints) or `token_verifier` (tests).
+    """
+    if (auth_server_provider is None) == (token_verifier is None):
+        raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
     return create_server(
         source,
         token_user_id,
         pool_factory=pool_factory,
         auth=auth_settings(settings),
         token_verifier=token_verifier,
+        auth_server_provider=auth_server_provider,
     )
+
+
+def add_login_placeholder(server: GiuServer) -> None:
+    """Serve `LOGIN_PATH` with HTTP 503 until the login page (T053) replaces it.
+
+    `/authorize` redirects the browser there, so no sign-in completes and no
+    token is issued yet.
+    """
+
+    # The SDK's `custom_route` has no return annotation.
+    @server.custom_route(  # type: ignore[untyped-decorator]
+        LOGIN_PATH, methods=["GET", "POST"], include_in_schema=False
+    )
+    async def login(_: Request) -> Response:
+        return PlainTextResponse(
+            "Signing in is not available yet.",
+            status_code=503,
+            headers={"cache-control": "no-store"},
+        )
 
 
 def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
@@ -215,21 +248,27 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
 def main(environ: Mapping[str, str] | None = None) -> int:
     """`mcp-giu web`: serves MCP over Streamable HTTP until stopped."""
     try:
-        # DATABASE_URL is required, like in every process; the web process
-        # doesn't connect to the database yet.
-        load_settings(environ)
+        config = load_settings(environ)
         settings = load_web_settings(environ)
     except ConfigError as exc:
         print(f"mcp-giu web: {exc}", file=sys.stderr)
         return 1
-    server = create_hosted_server(
-        settings, token_verifier=NoTokensYet(), source=NoCredentialVault()
+    # The engine connects on first use: the first OAuth request or token check.
+    provider = GiuOAuthProvider(
+        create_engine(config),
+        public_url=settings.public_url,
+        resource_url=settings.resource_url,
     )
+    server = create_hosted_server(
+        settings, auth_server_provider=provider, source=NoCredentialVault()
+    )
+    add_login_placeholder(server)
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
-        "Every request needs a bearer token; none is issued until OAuth (T052).",
+        f"Every request needs a bearer token from the OAuth server at "
+        f"{settings.public_url}; none is issued until the login page (T053).",
         file=sys.stderr,
     )
     logger.info(

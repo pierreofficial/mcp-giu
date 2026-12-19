@@ -26,6 +26,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import Context
 from starlette.applications import Starlette
 
+from giu_cms_mcp.auth.oauth import SCOPE
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
@@ -34,7 +35,6 @@ from giu_cms_mcp.server import SERVER_NAME, GiuServer, ServerState, user_context
 from giu_cms_mcp.web.app import (
     DEFAULT_PUBLIC_URL,
     NoCredentialVault,
-    NoTokensYet,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -65,7 +65,7 @@ class StaticTokens:
         return AccessToken(
             token=token,
             client_id="test-client",
-            scopes=[],
+            scopes=[SCOPE],
             resource=self.resource,
             subject=TOKENS[token],
         )
@@ -240,10 +240,6 @@ def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
     assert "alice" in users[0] and "bob" not in users[0]
     assert "bob" in users[1] and "alice" not in users[1]
     assert source.asked == ["alice", "bob"]
-
-
-def test_production_verifier_accepts_no_token() -> None:
-    assert asyncio.run(NoTokensYet().verify_token("alice-token")) is None
 
 
 def test_a_call_without_an_authenticated_user_is_refused(
