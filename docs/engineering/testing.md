@@ -1,0 +1,83 @@
+# Testing
+
+How the code is tested from M1 onward. Every PR keeps CI green. Related: [security](security.md), [cms-reference](cms-reference.md), [pre-PR security check skill](../../.github/skills/pre-pr-security-check/SKILL.md).
+
+## Test layers
+
+| Layer | What | Where it runs | From |
+|---|---|---|---|
+| Parser unit tests | Each CMS parser against synthetic HTML fixtures | CI, local | M1 |
+| Allow-list tests | Allowed and blocked requests | CI, local | M1 |
+| Session and auth tests | Session pool, re-authentication, no retry on 401 (fake CMS) | CI, local | M1 |
+| Tool tests | Each MCP tool end to end against a fake CMS and a real Postgres | CI, local | M1–M5 |
+| Extractor and renderer tests | Generated PDF/PPTX/DOCX/XLSX/ZIP files; text and images | Inside the Docker image (LibreOffice present) | M4 |
+| Store and search tests | Cache TTLs, `refresh: true`, full-text search, announcement diffs | CI with Postgres | M5 |
+| Security and isolation tests | Two fake users, vault, logs | CI with Postgres | M5–M6 |
+| OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
+| Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
+
+Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` for the fake CMS, `freezegun` or an injected clock for TTLs. Final choices are made in M1.
+
+## Fixtures
+
+**All fixtures are synthetic. No real CMS HTML, no real names, no real student IDs, no real messages, ever.** The repository will become public.
+
+- Location (proposed): `tests/fixtures/cms/<page>/<case>.html`, plus `tests/fixtures/files/` for generated documents.
+- Write each fixture by hand from the structure in [cms-reference](cms-reference.md): keep the element IDs, classes and nesting the parser relies on; fill text with obvious fakes (`Student One`, `Dr. Example`, `CSEN 000 – Example Course`).
+- Course and season IDs and URL patterns are fine to use (for example course 2617, season 70).
+- One fixture per case the parser must handle. Typical set for a page:
+  - `normal`: a typical page.
+  - `empty`: no items or no announcements.
+  - `edge`: long text, tables inside announcements, Arabic text, unusual item types.
+  - `does_not_exist`: the HTTP 200 "does not exist" page ([cms-reference](cms-reference.md#error-page-detection)).
+  - `layout_changed`: a required element removed, which must raise `LayoutChanged`.
+- Announcement change tracking uses two versions of the same fixture (for example a quiz moved from Sunday to Tuesday) and checks the diff.
+- Generated files (PDF, scanned PDF, PPTX, DOCX, XLSX, ZIP) are created by a script at test time or committed small and synthetic. A "scanned" PDF is an image of rendered fake text, to exercise OCR.
+- When the live CMS shows a new case, **describe** it and write a new synthetic fixture. Never save the live page into the repo ([live-cms-testing skill](../../.github/skills/live-cms-testing/SKILL.md)).
+
+## Fake CMS
+
+Tests never reach `cms.giu-uni.de`, except the opt-in live smoke test.
+
+- A fake transport serves fixtures by path and records every request.
+- It can answer 401 to test lockout protection, and return the "does not exist" page.
+- Every test session asserts at the end that all recorded requests passed the allow-list.
+
+## Security and isolation tests
+
+Required before M6 is done, and kept forever.
+
+| Test | Expectation |
+|---|---|
+| Two users, same course | User A's cached course page, announcement history, notifications and chat are never returned to user B |
+| Search isolation | A phrase only in user A's announcements is not found by user B |
+| Shared file access rule | User B can't `read_file`/`view_page` or get search hits for a file until a course page fetched with B's session links it; then B can |
+| Vault isolation | B's token can't decrypt A's entry; a stolen database row without a token can't be decrypted |
+| Disconnect | Disconnecting one connection deletes its entry and revokes its tokens; another connection of the same user keeps working |
+| No retry on 401 | After a 401, exactly one CMS request was made, the entry is `invalid` and later calls send nothing |
+| Login limiter | After the limit, attempts are rejected and the fake CMS sees no request |
+| Allow-list | Each blocked request (`Goajax2`, `senddata1`, `DeleteaPost`, SignalR, a postback, another host) raises and is never sent |
+| Logs contain no secrets | A full fake session (login, tools, 401) runs with log capture; no password, NT hash, key, token, cookie, username or message text appears |
+| Tool output contains no secrets | Same, on tool results and error messages |
+
+## Live smoke test
+
+- Opt-in: runs only when `GIU_LIVE=1`; skipped otherwise, and never in CI.
+- Uses the developer's own account from environment variables. Never prints, logs or commits them.
+- Read-only: only allow-listed requests, few of them, with the normal rate limiter.
+- Checks structure, not content: `list_courses` returns at least one course, a course page parses, notifications parse.
+- Never stores responses to disk. Follow the [live-cms-testing skill](../../.github/skills/live-cms-testing/SKILL.md).
+
+## CI
+
+- GitHub Actions on every PR and on `main`.
+- Steps (proposed): lint and format check, type check, unit and tool tests with a Postgres service container, build the Docker image, run extractor and renderer tests inside the image.
+- A secret scan runs in CI (proposed), in addition to the [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md).
+
+## Definition of done for a change
+
+- New parser or tool: fixtures and tests as above, including a `layout_changed` case.
+- New CMS request: an allow-list test.
+- New per-user data: an isolation test.
+- New log line: no secret, checked by the log test.
+- Docs updated ([AGENTS.md](../../AGENTS.md)).

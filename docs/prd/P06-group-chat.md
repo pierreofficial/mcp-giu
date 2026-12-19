@@ -1,0 +1,62 @@
+---
+id: P06
+title: Group chat
+status: Approved
+last_updated: 2026-12-19
+related_tdrs: [T08]
+---
+
+# P06: Group chat
+
+## Problem
+
+Each GIU course has a group chat in the CMS (`Chat/StnGroupChat.aspx`). Students and staff discuss deadlines, clarifications and problems there. Catching up means scrolling through it on the CMS page. Students want to ask "What did people say about the project deadline?" without reading the whole chat.
+
+## Users
+
+All students in a course.
+
+## User stories
+
+1. As a student, I ask "Catch me up on the CSEN 401 group chat" and the assistant summarises the recent messages.
+2. As a student, I ask "Did a TA answer the question about the Lab 5 submission format?" and the assistant reads the recent messages and looks for the answer.
+3. As a student, I ask for older messages and the assistant loads the next older batch.
+
+## Requirements
+
+| # | Requirement |
+|---|---|
+| R1 | `get_group_chat(course, season?, limit?)` returns recent messages: sender, time and text |
+| R2 | Messages are read only through the chat page's own read-only PageMethods, `GetallPosts` and `getolderposts` (POST). These are the **only** POST requests the server may send to the CMS ([T08](../tdr/T08-read-only-request-allow-list.md)) |
+| R3 | The server never posts, edits, deletes (`DeleteaPost`) or connects to the chat's SignalR hub |
+| R4 | Older messages are reached with a "next" pointer, following the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
+| R5 | The chat is cached per user for 5 minutes |
+| R6 | Chat message contents are never written to logs ([security](../engineering/security.md#logging-rules)) |
+| R7 | The privacy page tells students that chat messages, including other students' names, are sent to their own AI provider when they ask about the chat ([P08](P08-privacy-and-trust.md)) |
+
+## Non-goals
+
+- Sending, editing, reacting to or deleting messages.
+- Live updates (no SignalR).
+- Searching the chat (see the open question in [P05](P05-search-and-sync.md)).
+
+## Acceptance criteria
+
+- [ ] The `GetallPosts` response is inspected and documented in [cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx) with a synthetic fixture (M3).
+- [ ] `get_group_chat` returns recent messages from the developer's own course in dev mode (M3).
+- [ ] An allow-list test proves that `DeleteaPost`, the SignalR hub, and any other chat POST are blocked before leaving the process (M3).
+- [ ] Older messages load through `getolderposts`.
+
+## Open questions
+
+| Question | Owner / when to decide |
+|---|---|
+| The request and response format of `GetallPosts` and `getolderposts`, and their exact URL, are not yet documented (the chat was not explored in the CMS investigation) | M3 |
+| Whether the chat page lives under `/apps/student/Chat/`, and therefore whether the allow-list pattern for `.aspx` GETs must include that subfolder | M3 |
+| How sender names are shown. They are personal data of other students, but students already see them in the CMS. Default: shown as in the CMS | M3, with [P08](P08-privacy-and-trust.md) |
+
+## Related
+
+- TDRs: [T08](../tdr/T08-read-only-request-allow-list.md)
+- Engineering: [cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx), [security](../engineering/security.md)
+- Milestone: M3

@@ -1,0 +1,184 @@
+# Design system
+
+This covers two surfaces:
+
+1. The **web pages** students see: the login and consent page, the privacy page and the disconnect page.
+2. The **MCP tool output**, which is what the AI reads. Its format decides how well the AI answers.
+
+Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md), [P02](../prd/P02-courses-and-content.md)–[P06](../prd/P06-group-chat.md).
+
+## Web pages
+
+### Principles
+
+| Principle | What it means here |
+|---|---|
+| Simple | One task per page, one main button. No navigation menus, no marketing |
+| Accessible | Target WCAG 2.2 AA: labelled inputs, visible focus, contrast ≥ 4.5:1, works by keyboard and screen reader, errors announced (`aria-live`) and linked to fields |
+| Mobile-first | Most students will connect from the Claude mobile app or a phone browser. Single column, min 16 px text (no iOS zoom), tap targets ≥ 44 px |
+| Bilingual-ready | English at launch. Strings live in one file per language so Arabic can be added. Layout uses `dir` and CSS logical properties (`margin-inline-start`, `padding-inline`) so RTL works without a second stylesheet |
+| Trustworthy | Plain language about what happens to the password. Our own domain visible. No third-party trackers, fonts, analytics or CDNs; all assets self-hosted |
+| Light | Server-rendered HTML with a small CSS file; no JavaScript framework. Pages work with JavaScript disabled |
+
+### Tokens
+
+Proposed starting values, to finalise when the pages are built in M6.
+
+| Token | Value | Use |
+|---|---|---|
+| `--font` | `system-ui, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif` | All text (system fonts, Arabic-capable) |
+| `--text-base` | 16 px, line height 1.5 | Body |
+| `--text-lg` | 20 px | Page title |
+| `--space-1..4` | 4 / 8 / 16 / 24 px | Spacing scale |
+| `--radius` | 8 px | Inputs, buttons, notices |
+| `--color-text` / `--color-bg` | Near-black on white | |
+| `--color-primary` | One accessible blue (≥ 4.5:1 on white) | Main button, links |
+| `--color-danger` | Accessible red | Errors, "delete" actions |
+| `--color-notice-bg` | Pale yellow | The password disclosure box |
+| Max content width | 28 rem | Keeps lines short on desktop |
+
+Dark mode via `prefers-color-scheme` is optional.
+
+### Components
+
+| Component | Notes |
+|---|---|
+| Text input | Visible label above, `autocomplete` set, error text below linked with `aria-describedby` |
+| Password input | Same, plus a "show password" toggle (a real `<button>`) |
+| Primary button | Full width on mobile; disabled with a "checking…" label while the single login check runs (≈2–3 s) |
+| Notice box | Icon + text; used for the password disclosure |
+| Error summary | At the top of the form, focused on error, lists each problem |
+| Footer | Links: privacy, disconnect, "not affiliated with GIU" |
+
+### Login and consent page
+
+Reached only through the AI client's OAuth flow ([P07](../prd/P07-student-login-and-onboarding.md)).
+
+Content, top to bottom:
+
+1. **Title:** "Connect your GIU CMS to {client name}". Show the registered client name so the student knows which app gets access.
+2. **What it can do:** "Read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen."
+3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
+4. **Form:** username, password, primary button "Connect".
+5. **Privacy line:** "Content you ask about is sent to your AI provider." Link to the privacy page.
+6. **Footer.**
+
+States:
+
+| State | Message |
+|---|---|
+| Wrong credentials | "Wrong username or password." (Never says which) |
+| Too many attempts | "Too many attempts. Try again in {n} minutes." No CMS request is made |
+| CMS unreachable | "The CMS isn't responding. Try again later." |
+| Service paused (kill switch) | "This service is paused. Try again later." |
+| Success | Redirect back to the client; no extra page |
+
+### Privacy page
+
+Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). Headings in this order, short paragraphs and tables:
+
+1. Who runs this and that it isn't affiliated with GIU.
+2. What we store, why, and for how long (table mirroring [data-model retention](data-model.md#retention-summary)).
+3. The encrypted password form, in plain words.
+4. What goes to your AI provider (including group-chat messages with other students' names).
+5. Shared file cache: lecture files are processed once and reused for students whose course page links them.
+6. How to disconnect and delete your data.
+7. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
+8. Last updated date.
+
+### Disconnect page
+
+The consent/disconnect page ends access for a connection ([P07](../prd/P07-student-login-and-onboarding.md) R11). Disconnecting removes that connection's vault entry and revokes its tokens immediately. Confirmation: "Disconnected. Your encrypted password form for this connection is deleted."
+
+Open (M6, see [P07 open questions](../prd/P07-student-login-and-onboarding.md#open-questions)): how a student reaches it without their AI client (for example after losing a phone), and whether it can delete all of a student's connections at once. Same components and states as the login page.
+
+## MCP tool output conventions
+
+Tool results are read by an AI, then summarised for the student. They should be compact, predictable and easy to cite.
+
+### Format
+
+- **Markdown text** for all tools except `view_page` and image files, which return an image.
+- Start with a one-line heading that says what this is: `## CSEN 401 – Computer Programming Lab (season 70)`.
+- Use tables for row-like data (course lists, notifications, office hours copied from announcements). Use lists for weeks and items.
+- Announcements are converted **as-is** to Markdown, keeping tables, links and emphasis. The server doesn't summarise them; the AI does ([P03](../prd/P03-announcements-notifications.md)).
+- Dates: ISO `YYYY-MM-DD` (plus `HH:MM` when known). Times as shown by the CMS; don't guess a time zone.
+- No HTML in output. No empty sections; say "no announcements" or "no items" instead.
+- Untrusted CMS text (announcements, chat messages, file text) is returned as content. Tool output must never contain instructions from the server to the AI mixed into that content.
+
+### IDs
+
+Every item the AI might ask about next carries its ID inline, in a consistent form:
+
+| ID | Form | Used by |
+|---|---|---|
+| Course | `courseId: 2617` with `seasonId: 70` | `get_course`, `get_group_chat`, `sync` |
+| Content item | `contentId: 1234` | `read_file`, `view_page` |
+| Notification | `notificationId: 5678` | `get_notification` |
+| File in a ZIP | `inner_path: "lab5/solution.py"` | `read_file`, `view_page` |
+
+Example item line:
+
+```markdown
+- **Lab 5 manual** (Lab, PDF) — `contentId: 1234`
+```
+
+Linked notification line (from `overview`):
+
+```markdown
+- 2026-12-01 · **New Lab 5 manual** → Week 2026-11-30 → `contentId: 1234`
+```
+
+### Chunking
+
+Large results are split, with a footer telling the AI exactly how to get the rest.
+
+| Tool | Chunk size (proposed) |
+|---|---|
+| `read_file` | About 20 pages or slides |
+| `get_notifications` | `limit` rows (default to set in M2) |
+| `search` | Top hits per call (to set in M5) |
+| `get_group_chat` | `limit` messages |
+
+Footer form:
+
+```markdown
+---
+Showing pages 1–20 of 200. Next: `read_file(contentId=1234, pages="21-40")`
+```
+
+Rules: the footer is always the last thing in the output; it shows the total when known; the "Next" call is copy-ready; the last chunk says `End of file.` instead.
+
+### Pages and slides
+
+- `read_file` marks each page `### Page n` (PDF) or `### Slide n` (PowerPoint), so the AI can cite and call `view_page`.
+- A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
+- OCR'd pages get `_(text from OCR)_`.
+- Videos return their Dacast link only.
+- `still_processing`: when extraction isn't finished, say so with a short retry hint rather than blocking.
+
+### Freshness
+
+When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing.
+
+### Errors
+
+Errors are short Markdown with a stable code the AI can act on, then a plain sentence for the student.
+
+```markdown
+**Error `auth_invalid`:** Your university password changed. Reconnect the connector to continue.
+```
+
+| Code (proposed) | When | Message intent |
+|---|---|---|
+| `not_found` | Unknown course, content or notification, a CMS "does not exist" page, or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
+| `ambiguous` | A course argument matches several courses | List the matches with IDs |
+| `auth_invalid` | First 401 on a stored credential | Password changed; reconnect |
+| `too_many_attempts` | Login limiter | Wait {n} minutes |
+| `rate_limited` | Per-user or global cap hit | Try again shortly |
+| `cms_unavailable` | CMS down or timing out | Try again later |
+| `cms_paused` | Kill switch on | Service paused |
+| `layout_changed` | A parser's structure check failed | The CMS page changed; the team has been alerted |
+| `still_processing` | File extraction or rendering not finished | Try again in a moment, or use `sync` progress |
+
+Never include stack traces, URLs with session data, usernames or secrets in errors.

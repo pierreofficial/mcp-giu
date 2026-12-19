@@ -1,0 +1,99 @@
+---
+id: P03
+title: Announcements and notifications
+status: Approved
+last_updated: 2026-12-19
+related_tdrs: [T05, T08, T10]
+---
+
+# P03: Announcements and notifications
+
+## Problem
+
+The most time-sensitive information in the GIU CMS is in two places:
+
+1. **The course announcements section**: a free-form rich-text block at the top of each course page. Instructors put quiz dates, deadlines, TA office-hours tables, evaluation slots, submission links and Calendly links there, and edit it in place.
+2. **The notification feed** (`AllNotification.aspx`): a cross-course list of new content, new weeks and announcement updates.
+
+When an instructor edits the announcements block, the feed only says "Update: Announcement". The student has to open the course and work out for themselves what changed. With six or seven courses, students miss things like a quiz that moved from Sunday to Tuesday.
+
+## Users
+
+All students, every week of the semester.
+
+## User stories
+
+1. As a student, I ask "Any announcements I should know about?" and the assistant reads the announcements of all my current courses in one call. Courses with nothing posted say "no announcements".
+2. As a student, I ask "What changed in the CSEN 401 announcements?" and the assistant answers "the quiz moved from Sunday to Tuesday, and a new submission link was added on 2026-12-15", because the server kept the previous version.
+3. As a student, I ask "When are the TA office hours for Digital Logic?" and the office-hours table comes through as a Markdown table that the assistant can read row by row.
+4. As a student, I ask "What's new this week?" and `overview` shows new notifications **linked** to where they live: "new Lab 5 manual → Week 2026-11-30 → `contentId` 1234", plus unseen content from the home page and announcement changes with their diffs.
+5. As a student, I ask "Show me all announcement notifications for Networks since Monday" and the feed is filtered by course, type and date.
+6. As a student, I ask "Open that notification" and get its full title, summary and details.
+
+## Requirements
+
+### Course announcements
+
+| # | Requirement |
+|---|---|
+| R1 | The announcements block is converted to Markdown **as-is**: headings, emphasis, links and lists kept, and **tables kept as Markdown tables**. The server doesn't try to interpret it; the AI does |
+| R2 | `get_announcements(course?, season?)` returns the announcements of every current course in one call (or one course if given). Empty sections are listed as "no announcements" |
+| R3 | `get_course` includes the same announcements Markdown at the top ([P02](P02-courses-and-content.md)) |
+| R4 | Announcements are indexed for `search` ([P05](P05-search-and-sync.md)) |
+
+### Change tracking (on demand)
+
+| # | Requirement |
+|---|---|
+| R5 | Each time a student's request fetches a course page, the server stores the announcements version it sees for that student, if it differs from the last stored version |
+| R6 | For each new version, the server records a dated, readable diff against the previous version (added, removed and changed lines; changed table cells shown clearly) |
+| R7 | `get_announcements` and `overview` show the diffs since the last version the student was shown |
+| R8 | Tracking is **on demand only**. The server never polls the CMS in the background, because it can't log in without the student's token ([T10](../tdr/T10-on-demand-announcement-tracking.md)). A diff therefore covers all changes since that student's previous fetch, possibly several edits merged into one |
+| R9 | Tracking starts the first time the student's request fetches the course. The first response says that history starts now |
+| R10 | Version history is per user and kept (no TTL) until the user's data is deleted ([P08](P08-privacy-and-trust.md)) |
+
+### Notifications
+
+| # | Requirement |
+|---|---|
+| R11 | `get_notifications(course?, since?, type?, limit?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId` |
+| R12 | `get_notification(id)` returns the full notification: title, summary and details |
+| R13 | The feed and the home page's unseen list are cached per user for 10 minutes |
+| R14 | Reading notifications never marks anything as seen in the CMS |
+
+### Overview and linking
+
+| # | Requirement |
+|---|---|
+| R15 | `overview(days?)` (default 7 days) returns, across all current courses: recent notifications, unseen content from the home page, announcement changes with diffs, and upcoming deadlines mentioned in announcements |
+| R16 | Each notification is **linked** to its course week and item by matching course, type, title and date. A linked notification shows the week and `contentId`. An unmatched one is shown as is, never dropped |
+| R17 | Long lists follow the chunking convention in [design-system](../engineering/design-system.md#chunking) |
+
+## Non-goals
+
+- Push notifications, email digests or alerts when the student is not asking. The product only answers when asked.
+- Background polling of the CMS (see R8).
+- Interpreting announcement text into structured events on the server (beyond what R15 needs; see open questions).
+
+## Acceptance criteria
+
+- [ ] A synthetic announcements fixture with a TA office-hours table comes out as a Markdown table (M2).
+- [ ] An edited announcements fixture (quiz day changed from Sunday to Tuesday) produces a diff that shows the change, shown by both `get_announcements` and `overview` (M5).
+- [ ] The first fetch of a course says tracking starts now; it doesn't show a diff.
+- [ ] Two students fetching the same course have separate version histories (isolation test).
+- [ ] A synthetic notification "Lab 5 manual" for a course is linked to the matching week item and its `contentId`.
+- [ ] `get_notifications(type="Announcement", since=...)` filters correctly.
+
+## Open questions
+
+| Question | Owner / when to decide |
+|---|---|
+| How "upcoming deadlines mentioned in announcements" are produced in `overview`. The plan keeps announcements as-is and lets the AI interpret them. Options: a light server-side date heuristic, or return the relevant announcement text and let the AI find the dates | M5 |
+| Exact selectors for the home page's unseen-content list (not yet documented in the CMS findings) | M2 / M5, see [cms-reference](../engineering/cms-reference.md#open-items) |
+| Cache TTL for a single notification's details (not set in the plan; 10 min like the feed is the obvious default) | M2 |
+
+## Related
+
+- TDRs: [T05](../tdr/T05-postgres-storage-and-search.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T10](../tdr/T10-on-demand-announcement-tracking.md)
+- Engineering: [cms-reference](../engineering/cms-reference.md), [data-model](../engineering/data-model.md#announcement-history), [design-system](../engineering/design-system.md)
+- Milestones: M2 (announcements, notifications), M5 (change tracking, `overview` with linking)

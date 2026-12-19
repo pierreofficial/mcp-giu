@@ -1,0 +1,50 @@
+---
+name: add-mcp-tool
+description: Use when adding a new MCP tool or changing an existing tool's inputs, output or behaviour (list_courses, get_course, get_announcements, get_notifications, get_notification, get_group_chat, read_file, view_page, search, overview, sync). Covers UserContext, caching and refresh, output conventions, chunking, errors, isolation tests and PRD updates.
+---
+
+# Add or change an MCP tool
+
+Tools are the product. Every tool is read-only, runs as the calling student, and returns Markdown the AI can act on. Read these first:
+
+- The PRD that owns the tool ([docs/prd/](../../../docs/prd/)). If no PRD covers it, write or update one first ([write-prd-tdr skill](../write-prd-tdr/SKILL.md)).
+- [docs/engineering/design-system.md](../../../docs/engineering/design-system.md#mcp-tool-output-conventions): output format, IDs, chunking, errors.
+- [docs/engineering/architecture.md](../../../docs/engineering/architecture.md): request flow and modules.
+- [docs/engineering/data-model.md](../../../docs/engineering/data-model.md): cache and storage tables.
+
+## Steps
+
+1. **Confirm scope with the PRD.** Inputs, outputs and acceptance criteria must match it. Don't add features the PRD doesn't list.
+2. **Define the tool** in `tools/<group>.py` with FastMCP:
+   - A clear docstring: what it returns and when the AI should use it (the AI reads this to choose tools).
+   - Typed inputs with defaults. Course arguments accept a code (`CSEN 401`), a partial name or an ID; ambiguous matches return the candidates.
+   - Accept `refresh: bool = False` to bypass the cache.
+3. **Run as the caller.** The tool receives a `UserContext` (user ID, CMS session). Never accept a user ID as an argument. Every store call passes `ctx.user_id`.
+4. **Fetch through `cms/` only.** Never call `requests`/`httpx` directly. The CMS client applies the allow-list, rate limits, the kill switch and the no-retry-on-401 rule. Parsing goes through a parser ([add-cms-parser skill](../add-cms-parser/SKILL.md)).
+5. **Cache** with the TTL for that data ([T05](../../../docs/tdr/T05-postgres-storage-and-search.md#cache-ttls)). Per-user data goes in per-user tables. Shared file content is returned only through the access rule ([T06](../../../docs/tdr/T06-shared-file-cache-access-rule.md)).
+6. **Format the output** per the [design system](../../../docs/engineering/design-system.md#mcp-tool-output-conventions):
+   - Markdown, a heading first, tables for rows, inline IDs (`contentId: 1234`).
+   - [Chunk](../../../docs/engineering/design-system.md#chunking) large results with a copy-ready "Next:" footer.
+   - Cached results end with the "Cached N min ago" line.
+   - Errors use the stable codes (`not_found`, `auth_invalid`, `cms_paused`, `layout_changed`, …). No stack traces, usernames or secrets.
+   - Heavy work (extraction, OCR, rendering) is queued for the worker; return `still_processing` rather than blocking.
+7. **Tests** (see [testing](../../../docs/engineering/testing.md)):
+   - Tool test against the fake CMS with synthetic fixtures and real Postgres.
+   - `refresh: true` bypasses the cache; TTL expiry refetches.
+   - Chunking: the footer points at the right next range; the last chunk says so.
+   - Errors: not found, layout changed, 401 (one request, then nothing).
+   - **Isolation:** with two fake users, user B never sees user A's results ([security and isolation tests](../../../docs/engineering/testing.md#security-and-isolation-tests)).
+   - All recorded requests pass the allow-list.
+8. **Update docs:** the PRD (requirements and acceptance criteria ticked), the tool table in [README.md](../../../README.md) if the tool is new or its inputs changed, and engineering docs if the design changed.
+9. Run the [pre-PR security check](../pre-pr-security-check/SKILL.md) and open a PR.
+
+## Checklist
+
+- [ ] Matches its PRD; no extra features
+- [ ] Read-only; all CMS access through `cms/`
+- [ ] Uses `UserContext`; no user ID argument; every query filtered by user
+- [ ] Cache TTL and `refresh: true` implemented
+- [ ] Markdown output with inline IDs; chunked with a "Next:" footer where large
+- [ ] Stable error codes; no secrets or personal data in errors or logs
+- [ ] Tool, chunking, error and isolation tests pass
+- [ ] PRD and README updated

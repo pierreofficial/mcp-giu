@@ -1,0 +1,112 @@
+# Security
+
+How the server protects students' credentials, data and university accounts, and how it stays read-only toward the CMS. Decisions: [T04](../tdr/T04-nt-hash-vault-per-connection-key.md), [T06](../tdr/T06-shared-file-cache-access-rule.md), [T08](../tdr/T08-read-only-request-allow-list.md), [T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md). Product view: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md).
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Students' university passwords | Unlock every university service (email, portal, CMS) |
+| NT hashes | Log in to NTLM services (including the CMS) as the student |
+| Per-connection vault keys and OAuth tokens | Together with the database, unlock the NT hash |
+| Live CMS sessions | Act as the student in the CMS |
+| Per-user data (courses, announcements history, notifications, chat) | Personal data of the student and, in chats, of other students |
+| Students' AD accounts' availability | Too many bad logins lock the account university-wide |
+| The service's standing with the university | Write requests or heavy traffic could get it blocked |
+
+## Threat model
+
+| # | Threat | Mitigation |
+|---|---|---|
+| S1 | Database or backup is stolen | Only encrypted NT hashes; keys are not on the server ([password vault](#password-vault)); tokens stored as hashes only |
+| S2 | Server host is compromised while running | Live sessions and decrypted hashes in `web` memory are exposed. Limit: minimal host access, patched image, no plain secrets on disk, short in-memory lifetime. Accepted residual risk |
+| S3 | A student's token is stolen from their AI client | Gives access to that one connection only. The student disconnects (deletes the entry) or changes their password |
+| S4 | Password guessing against another student's username via our login page, to lock their account | [Login page protection](#login-page-protection): per-username and per-IP limits, increasing delay, at most one CMS request per attempt |
+| S5 | A stale password causes repeated 401s and an AD lockout | [No retry on 401](#lockout-protection); the entry is invalidated on the first 401 |
+| S6 | A bug sends a write request to the CMS (mark seen, rate, delete, post) | [Request allow-list](#request-allow-list), deny by default, tested |
+| S7 | Student A sees student B's data | Every per-user query filters by `user_id`; shared file cache behind the access rule; isolation tests |
+| S8 | Malicious file (crafted PDF/PPTX/ZIP) exploits a parser | Parsing runs in the `worker`, which has no credentials and no CMS client ([T09](../tdr/T09-web-owns-cms-worker-has-no-credentials.md)); proposed: ZIP size and depth limits and per-job timeouts |
+| S9 | Secrets leak through logs, errors or tool output | [Logging rules](#logging-rules); secret types that redact themselves; tests that grep logs |
+| S10 | OAuth flaws (code interception, open redirect, client impersonation) | OAuth 2.1 via the SDK: PKCE required, exact redirect URI match, short-lived codes, single use |
+| S11 | Phishing: a fake page imitates our login page | Own domain with HTTPS; the student guide shows the real URL; the login page is only reached through the connector |
+| S12 | Secrets or personal data committed to the repo (which will become public) | No real data in fixtures; [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md); secret scanning; a full history review before going public |
+| S13 | Heavy traffic gets the service blocked | Per-user and global rate limits, shared file cache, session reuse, kill switch |
+| S14 | Prompt injection in CMS content (an announcement or chat message tells the AI to do something) | Tools are read-only and only return the caller's own data, so an injected instruction can't make the server write or leak other students' data. Proposed: return content clearly delimited as data |
+
+## Password vault
+
+([T04](../tdr/T04-nt-hash-vault-per-connection-key.md))
+
+- At login, the plain password is used once: compute the NT hash, make **one** NTLM check, then drop the password. It is never stored, logged or passed to another function that could log it.
+- The NT hash is encrypted with a **random per-connection key** (proposed: AES-256-GCM, connection ID as associated data). The key is placed inside the connection's access and refresh tokens and **not stored**.
+- Tokens are stored as hashes only.
+- On each request: token → token record → connection → vault entry → decrypt with the key from the token → hash in memory.
+- Disconnect or logout deletes the entry and revokes tokens. Entries unused for 90 days are deleted.
+- Only `web` decrypts. The worker never sees keys or hashes.
+- Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks.
+
+## Login page protection
+
+- Limits per **username** per hour and per **source IP**, with an increasing delay after each failure. Exact numbers are set in M6 (the plan says "a few" failures).
+- The limiter runs **before** any CMS request. A blocked attempt never reaches the CMS.
+- At most **one** CMS request per attempt.
+- Proposed: usernames and IPs are stored as keyed hashes in `login_attempts` ([data-model](data-model.md#login_attempts)).
+- Messages don't reveal whether a username exists: "wrong username or password" / "too many attempts, try again later".
+- Proposed: the login form sets CSRF protection, `autocomplete="username"` / `"current-password"`, and is served only over HTTPS.
+
+## Lockout protection
+
+- **Never retry a 401.** Not in the login check, not in re-authentication, not in background downloads.
+- The first 401 for a stored credential marks the vault entry `invalid` and stops all CMS requests for it. The tool returns: "your university password changed, reconnect the connector".
+- Open (M6): whether the first 401 invalidates **all** of that username's connections, so a student with three clients causes one bad attempt instead of three ([T04](../tdr/T04-nt-hash-vault-per-connection-key.md#open-points)). Recommended.
+- An alert fires when 401s spike (possible CMS-side change or attack).
+
+## Request allow-list
+
+([T08](../tdr/T08-read-only-request-allow-list.md))
+
+- One function in `cms/` builds and checks every outgoing request. No other module imports `requests` for the CMS.
+- Deny by default. Allowed: `GET /apps/student/*.aspx`, `GET /Uploads/...`, the login check, and the two chat POSTs (`GetallPosts`, `getolderposts`).
+- Explicit blocks with tests: `Goajax2`, `senddata1`, `DeleteaPost`, SignalR, any postback, any other method or host.
+- A blocked request raises, increments a counter, logs the method and path (no query secrets, no body), and fires an alert. It is always a bug.
+- External links in course content are returned, never fetched.
+
+## Isolation
+
+- Tools receive a `UserContext` and can only reach the store through functions that require a `user_id`.
+- Shared file content is returned only through `file_access` ([T06](../tdr/T06-shared-file-cache-access-rule.md)).
+- No admin "view as user" feature.
+- Isolation tests with two fake users cover cache, search, file access, announcement history and vault entries ([testing](testing.md#security-and-isolation-tests)).
+
+## Logging rules
+
+| Never log | Log instead |
+|---|---|
+| Passwords, NT hashes, vault keys, tokens, auth codes, PKCE verifiers | Nothing, or `***` |
+| CMS cookies (`ASP.NET_SessionId`), `Authorization` headers | Nothing |
+| Usernames | A short keyed hash (`user=ab12cd`) |
+| Chat message contents, announcement text, file text | Counts and sizes |
+| Full request bodies to the CMS | Method, path pattern, status, duration |
+| Source IPs in application logs | A keyed hash, if needed |
+
+- Logs are structured (JSON).
+- Exceptions are logged with types and safe messages; any exception that may contain a secret is re-raised as a sanitised error.
+- A test runs a full fake session and asserts that no known secret string appears in captured logs.
+
+## Secrets management
+
+- Server secrets (signing keys, HMAC key for username and IP hashes, database URL) come from the provider's secret store in staging and production, and from a local `.env` (git-ignored) in dev.
+- Never commit secrets. `.env` files are in `.gitignore` from M1.
+- Rotate the HMAC key only with a migration plan (it keys `users.username_key`).
+
+## Infrastructure
+
+- HTTPS only, with automatic TLS on our own domain (Caddy or the provider's). Proposed: HSTS on the login and privacy pages.
+- Postgres is not exposed publicly.
+- Proposed (M7): the worker runs without outbound network access if the provider allows it, and with a read-only filesystem except the image volume.
+- Daily backups; vault entries in backups stay useless without tokens.
+- Dependencies pinned with `uv`; image rebuilt on each merge.
+
+## Before the repository goes public
+
+See the [launch checklist](operations.md#launch-checklist). At minimum: scan the full git history for secrets and personal data, confirm fixtures are synthetic, and review the allow-list and vault code.
