@@ -6,7 +6,7 @@ milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
 depends_on: [T008]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/96"
 issue: 15
 ---
 
@@ -33,9 +33,9 @@ Missing pages must be reported as not found, not as empty results (plan section 
 
 ## Acceptance criteria
 
-- [x] The synthetic "does not exist" page raises not found (test). Evidence: `tests/unit/test_cms_error_page.py::test_error_page_raises_not_found[does_not_exist]` serves `tests/fixtures/cms/error_page/does_not_exist.html` from `FakeCms`; `CmsClient.get` raises `NotFound` (code `not_found`); `test_user_context_raises_not_found_and_keeps_the_session` shows the same through `UserContext.cms_get`, without invalidating the session. `uv run pytest`: passed.
-- [x] A normal page passes through unchanged (test). Evidence: `test_normal_page_passes_through_unchanged` (the home page text is returned as-is), `test_error_text_in_a_normal_page_passes` ("An error has occurred" in an announcement without `#lasterror2`) and `test_non_html_response_is_not_checked`. `uv run pytest`: passed.
-- [x] The synthetic error page without "does not exist" (unknown course ID) also raises not found (test, Q1). Evidence: `test_error_page_raises_not_found[unhandled_exception]` with `tests/fixtures/cms/error_page/unhandled_exception.html`. `uv run pytest`: passed.
+- [x] The synthetic "does not exist" page raises not found (test). Evidence: `tests/unit/test_cms_error_page.py::test_error_page_raises_not_found[does_not_exist]` serves `tests/fixtures/cms/error_page/does_not_exist.html` from `FakeCms`; `CmsClient.get` raises `NotFound` (code `not_found`); `test_user_context_raises_not_found_and_keeps_the_session` shows the same through `UserContext.cms_get`, without invalidating the session. `pytest tests/unit`: 188 passed.
+- [x] A normal page passes through unchanged (test). Evidence: `test_normal_page_passes_through_unchanged` (the home page text is returned as-is), `test_error_text_in_a_normal_page_passes` ("An error has occurred" in an announcement without `#lasterror2`) and `test_non_html_response_is_not_checked`. `pytest tests/unit`: 188 passed.
+- [x] The synthetic error page without "does not exist" (unknown course ID) also raises not found (test, Q1). Evidence: `test_error_page_raises_not_found[unhandled_exception]` with `tests/fixtures/cms/error_page/unhandled_exception.html`. `pytest tests/unit`: 188 passed.
 
 ## Blockers
 
