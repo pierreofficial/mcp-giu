@@ -28,7 +28,7 @@ What we know about `https://cms.giu-uni.de` and how the server talks to it. Sour
 
 Unknown or missing pages return **HTTP 200** with the site's generic error page. Status codes can't be trusted.
 
-The same error page is used for every server-side error (verified live on 2026-12-19). Its structure:
+The same error page is served for a missing page and for a server-side failure (both verified live on 2026-12-19). Its structure:
 
 - a heading `h4.mt-2` holding `div.text-danger` "An error has occurred" and a span "Please try to login again.";
 - `div#lasterror2` holding the .NET exception: `Message:`, `Source:`, `StackTrace:` and `All:` lines.

@@ -75,6 +75,9 @@ def test_is_error_page() -> None:
     assert is_error_page(fixture("does_not_exist"))
     assert is_error_page(fixture("unhandled_exception"))
     assert not is_error_page(HOME_HTML)
+    assert not is_error_page(
+        '<p>An error has occurred</p><div data-id="lasterror2"></div>'
+    )
 
 
 class _Source:

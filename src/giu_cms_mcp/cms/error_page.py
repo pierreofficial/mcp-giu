@@ -15,7 +15,7 @@ import re
 import requests
 
 _HEADING = re.compile(r"An error has occurred", re.IGNORECASE)
-_DETAILS = re.compile(r"""\bid\s*=\s*["']?lasterror2\b""", re.IGNORECASE)
+_DETAILS = re.compile(r"""(?<![\w-])id\s*=\s*["']?lasterror2\b""", re.IGNORECASE)
 
 
 class NotFound(Exception):
