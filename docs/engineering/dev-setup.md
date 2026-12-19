@@ -6,7 +6,7 @@
 
 | Tool | Why |
 |---|---|
-| Docker Desktop (Windows, with WSL 2) or Docker Engine | Runs Postgres and the app image (LibreOffice and Tesseract live in the image) |
+| Docker Desktop (Windows, with WSL 2) or Docker Engine | Builds and runs the app image (LibreOffice lives in the image) and, from [T003](../tasks/T003-docker-compose-dev.md), Postgres |
 | `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
@@ -28,6 +28,27 @@ uv run pytest
 uv add <package>
 uv add --dev <package>
 ```
+
+### Docker image
+
+One image runs both processes; the command selects which. Both are stubs until [T051](../tasks/T051-streamable-http-server.md) (`web`) and [T027](../tasks/T027-job-table-and-worker.md) (`worker`). The image includes the tests, so tests that need LibreOffice run inside it.
+
+```powershell
+# Build the image
+docker build -t mcp-giu .
+
+# Run a process: web (the default command) or worker
+docker run --rm mcp-giu
+docker run --rm mcp-giu mcp-giu worker
+
+# Run the tests inside the image (LibreOffice present)
+docker run --rm mcp-giu uv run pytest
+
+# Check LibreOffice
+docker run --rm mcp-giu soffice --headless --version
+```
+
+`.dockerignore` is an allow-list: only `pyproject.toml`, `uv.lock`, `.python-version`, `src/` and `tests/` go into the build, and `.env` files never do. Credentials are never passed at build time; they are runtime environment variables.
 
 ## Planned commands
 

@@ -63,6 +63,7 @@ docs/tasks/          tasks (T001, T002, ...) and README.md with one line per tas
 pyproject.toml       uv project (Python 3.12); uv.lock pins the dependencies
 src/giu_cms_mcp/     the application package
 tests/               pytest tests (unit/, integration/, live/) and synthetic fixtures/
+Dockerfile           one image (app + headless LibreOffice) for the web and worker processes
 ```
 
 The code layout is in [architecture](docs/engineering/architecture.md#planned-code-layout).

@@ -98,7 +98,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | ID | Issue | Title | Status | Description |
 |---|---|---|---|---|
 | [T001](T001-project-skeleton.md) | [#2](https://github.com/pierreofficial/mcp-giu/issues/2) | Python project skeleton | In Review | uv project with Python 3.12, the package layout and pytest. |
-| [T002](T002-docker-image.md) | [#3](https://github.com/pierreofficial/mcp-giu/issues/3) | Docker image with LibreOffice | Ready | One Docker image with the app and headless LibreOffice, used for both web and worker. |
+| [T002](T002-docker-image.md) | [#3](https://github.com/pierreofficial/mcp-giu/issues/3) | Docker image with LibreOffice | In Review | One Docker image with the app and headless LibreOffice, used for both web and worker. |
 | [T003](T003-docker-compose-dev.md) | [#4](https://github.com/pierreofficial/mcp-giu/issues/4) | docker compose for development | Ready | docker compose with the app and Postgres for local development. |
 | [T004](T004-database-access-and-migrations.md) | [#5](https://github.com/pierreofficial/mcp-giu/issues/5) | Database access and migrations | Ready | Choose and wire the Postgres driver and migration tool; tables come in later tasks. |
 | [T005](T005-ci-pipeline.md) | [#6](https://github.com/pierreofficial/mcp-giu/issues/6) | CI pipeline | Ready | GitHub Actions running tests with a Postgres service container and building the image. |
