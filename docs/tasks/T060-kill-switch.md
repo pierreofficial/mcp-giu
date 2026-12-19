@@ -1,7 +1,7 @@
 ---
 id: T060
 title: Kill switch
-status: Ready
+status: In Review
 milestone: M7
 related_prds: [P01]
 related_decisions: [D08]
