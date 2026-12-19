@@ -57,7 +57,7 @@ docker run --rm mcp-giu soffice --headless --version
 
 ### docker compose
 
-`docker-compose.yml` starts Postgres and the app image (web and worker) for development. Values come from a local `.env` file, which is git-ignored; the compose file holds no credentials.
+`docker-compose.yml` starts Postgres and the app image (web and worker) for development, with the shared file store on a named volume. Values come from a local `.env` file, which is git-ignored; the compose file holds no credentials.
 
 ```powershell
 # Once: create .env from the template, then set POSTGRES_PASSWORD (letters and digits)
@@ -71,10 +71,10 @@ docker compose ps -a
 docker compose logs app
 docker compose logs worker
 
-# Stop and remove the containers; the database stays in the pgdata volume
+# Stop and remove the containers; the database and the stored files stay in their volumes
 docker compose down
 
-# Also delete the database volume (start from an empty database)
+# Also delete the volumes (start from an empty database and file store)
 docker compose down -v
 ```
 
@@ -82,6 +82,7 @@ docker compose down -v
 - `migrate` runs `alembic upgrade head` in the app image once Postgres is healthy, then exits with code 0. It gets `DATABASE_URL` only. Applying the migrations again (every `docker compose up`) changes nothing.
 - `app` starts once `migrate` has finished and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
 - `worker` runs `mcp-giu worker` once `migrate` has finished. It gets `DATABASE_URL` only and keeps running, claiming queued jobs, until `docker compose down` stops it. The worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)): it refuses to start, with exit code 1, if any `GIU_*` variable is set. Don't start it from the `app` service (for example with `docker compose run app mcp-giu worker`), which has `GIU_USERNAME` and `GIU_PASSWORD`.
+- `app` and `worker` both mount the named volume `filestore` at `/data/files`, the shared file store for original downloads and rendered page images ([D12](../tdr/D12-keep-originals-render-on-demand.md), [T028](../tasks/T028-file-store-tables.md)). The image creates `/data/files` owned by its `app` user (uid 10001), and a new volume copies that owner, so both containers can write to it. A volume created before that keeps its old owner: remove it with `docker compose down -v`.
 - `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
 
 ### Database migrations
@@ -124,6 +125,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)) |
 | `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` |
+| `FILE_STORE_DIR` | Web, worker | Root of the shared file store, read by `giu_cms_mcp.store.volume.FileStore.from_environ()`. Default `/data/files`, where docker compose mounts the `filestore` volume. Not a secret |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.
