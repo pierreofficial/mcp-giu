@@ -2,7 +2,6 @@ import asyncio
 from collections.abc import Iterator
 
 import pytest
-from conftest import fake_nt_hash
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_HTML, HOME_PATH, FakeCms
 
 from giu_cms_mcp.cms.allow_list import check_request
@@ -44,12 +43,16 @@ class FakeCredentialSource:
 @pytest.fixture
 def other_cms() -> Iterator[FakeCms]:
     """A second fake CMS that only accepts the other student's account."""
-    cms = FakeCms(fake_nt_hash(OTHER_PASSWORD), username=OTHER_USERNAME)
+    cms = FakeCms(nt_hash_bytes(OTHER_PASSWORD), username=OTHER_USERNAME)
     yield cms
     for recorded in cms.requests:
         check_request(
             recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
         )
+
+
+def nt_hash_bytes(password: str) -> bytes:
+    return bytes.fromhex(nt_hash_from_password(Secret(password)).get_secret_value())
 
 
 def make_pool(
@@ -186,7 +189,7 @@ def test_context_and_pool_reprs_hold_no_secrets(fake_cms: FakeCms) -> None:
     pool, _ = make_pool(fake_cms)
     ctx = UserContext(USER_A, pool)
     asyncio.run(ctx.cms_get("/"))
-    nt_hash = fake_nt_hash(FAKE_PASSWORD).hex()
+    nt_hash = nt_hash_bytes(FAKE_PASSWORD).hex()
 
     for text in (repr(ctx), repr(pool), repr(asyncio.run(pool.session(USER_A)))):
         assert FAKE_USERNAME not in text
