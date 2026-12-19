@@ -1,7 +1,7 @@
 ---
 id: T010
 title: Per-user rate limiter toward the CMS
-status: Ready
+status: In Progress
 milestone: M1
 related_prds: [P01]
 related_decisions: [D08]
