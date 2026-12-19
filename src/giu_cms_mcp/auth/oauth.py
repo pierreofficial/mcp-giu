@@ -182,7 +182,8 @@ def _hash(token: str) -> bytes:
 
 
 def _datetime(timestamp: float) -> datetime:
-    return datetime.fromtimestamp(timestamp, UTC)
+    """Whole seconds, so a stored expiry is never later than the time it came from."""
+    return datetime.fromtimestamp(int(timestamp), UTC)
 
 
 class GiuOAuthProvider(
@@ -360,8 +361,9 @@ class GiuOAuthProvider(
             return None
         if row.revoked_at is not None:
             # A code used twice may have been stolen: RFC 6749 section 4.1.2.
-            logger.warning("oauth_code_reused", extra={"client_id": row.client_id})
-            await self.revoke_connection(row.connection_id)
+            await self._revoke_after_reuse(
+                "oauth_code_reused", row.client_id, row.connection_id
+            )
             return None
         if row.expires_at.timestamp() <= self._clock():
             return None
@@ -409,11 +411,11 @@ class GiuOAuthProvider(
             return None
         if row.revoked_at is not None:
             # A rotated refresh token used again: either the client or an
-            # attacker holds a stolen copy, so the connection ends.
-            logger.warning(
-                "oauth_refresh_token_reused", extra={"client_id": row.client_id}
+            # attacker holds a stolen copy, so the connection ends (RFC 9700
+            # section 4.14.2).
+            await self._revoke_after_reuse(
+                "oauth_refresh_token_reused", row.client_id, row.connection_id
             )
-            await self.revoke_connection(row.connection_id)
             return None
         if row.expires_at.timestamp() <= self._clock():
             return None
@@ -474,23 +476,39 @@ class GiuOAuthProvider(
 
         For disconnect and logout too (T057).
         """
-        revoked_at = _datetime(self._clock())
+        await asyncio.to_thread(self._revoke_tokens, connection_id)
+        await self._connection_revoked(connection_id)
 
-        def revoke() -> None:
-            with self._engine.begin() as connection:
-                connection.execute(
-                    update(oauth_tokens)
-                    .where(
-                        oauth_tokens.c.connection_id == connection_id,
-                        oauth_tokens.c.revoked_at.is_(None),
-                    )
-                    .values(revoked_at=revoked_at)
-                )
+    async def _revoke_after_reuse(
+        self, event: str, client_id: str, connection_id: UUID
+    ) -> None:
+        """A spent code or refresh token came back: end its connection.
 
-        await asyncio.to_thread(revoke)
+        Once the connection is revoked, all its tokens are spent and would come
+        back here too, so this does something only while the connection is live.
+        """
+        if await asyncio.to_thread(self._revoke_tokens, connection_id):
+            logger.warning(event, extra={"client_id": client_id})
+            await self._connection_revoked(connection_id)
+
+    async def _connection_revoked(self, connection_id: UUID) -> None:
         logger.info("oauth_connection_revoked")
         if self._on_connection_revoked is not None:
             await self._on_connection_revoked(connection_id)
+
+    def _revoke_tokens(self, connection_id: UUID) -> int:
+        """Revoke the connection's live codes and tokens; returns how many there were."""
+        with self._engine.begin() as connection:
+            result = connection.execute(
+                update(oauth_tokens)
+                .where(
+                    oauth_tokens.c.connection_id == connection_id,
+                    oauth_tokens.c.revoked_at.is_(None),
+                    oauth_tokens.c.expires_at > _datetime(self._clock()),
+                )
+                .values(revoked_at=_datetime(self._clock()))
+            )
+            return result.rowcount
 
     # Storage
 
