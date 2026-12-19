@@ -1,7 +1,7 @@
 ---
 id: T014
 title: CMS error-page detection
-status: In Progress
+status: Blocked
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
@@ -41,4 +41,6 @@ None.
 
 ## Open questions
 
-None.
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | The live CMS (checked 2026-12-19) serves one generic HTTP 200 error page: "An error has occurred" in `div.text-danger` and the .NET exception in `div#lasterror2`. A missing `.aspx` file shows "The file '...' does not exist.", but a course page with an unknown course ID shows the same page with an unhandled exception and no "does not exist" text. Should every generic error page raise not found, or only the "does not exist" variant (and what do the others raise)? | Open | |
