@@ -34,9 +34,9 @@ M1 is done only when CI is green. The plan says CI runs everything with a Postgr
 ## Acceptance criteria
 
 - [ ] The workflow runs on a PR and reports status.
-- [ ] Tests run against the Postgres service container.
-- [ ] The image builds in CI.
-- [ ] CI fails on a ruff lint or format error and on a mypy type error.
+- [x] Tests run against the Postgres service container. Evidence: the `Tests with Postgres` job starts `postgres:18-trixie` as a service (health check `pg_isready`) and runs `uv run pytest -ra` with `DATABASE_URL` pointing at it; `tests/integration/test_database_service.py::test_postgres_answers` (Postgres wire-protocol SSLRequest to the `DATABASE_URL` host) passed, `6 passed`, nothing skipped. There are no database tests yet; T004 adds them and its migrations will run against the same service.
+- [x] The image builds in CI. Evidence: the `Docker image and tests inside it` job ran `docker build -t mcp-giu:ci .`, then `soffice --headless --version` (`LibreOffice 26.8.3.1`) and `docker run --rm --network none mcp-giu:ci uv run pytest -ra` (Python 3.12.16): `5 passed, 1 skipped` (the database check skips because the image has no `DATABASE_URL`).
+- [x] CI fails on a ruff lint or format error and on a mypy type error. Evidence: three throwaway branches (since deleted, with their runs) each added one deliberate error to this branch. An unused import failed the `uv run ruff check .` step (`F401`, `Found 1 error.`); a badly formatted file failed the `uv run ruff format --check .` step (`1 file would be reformatted`); a wrong type in an assignment failed the `uv run mypy` step (`Incompatible types in assignment`, `Found 1 error in 1 file`). In each run the check failed at that step. The same branch without the errors passed all three jobs.
 - [ ] CI is green on `main`.
 
 ## Blockers
