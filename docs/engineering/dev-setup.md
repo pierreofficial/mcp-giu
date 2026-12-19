@@ -72,14 +72,14 @@ Command and entry-point names in this section are placeholders until their tasks
 
 ## Environment variables
 
-Names are decided ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
+Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. `giu_cms_mcp.config.load_settings()` reads them and wraps each value in a `Secret`, whose `str`/`repr` print `***`. A missing required variable raises `ConfigError`, which names the variable and prints no value. An empty variable counts as unset. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
 
 | Variable | Used by | Notes |
 |---|---|---|
-| `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Never commit, never print |
-| `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Never commit, never print |
+| `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Required in dev mode. Never commit, never print |
+| `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)) |
-| `DATABASE_URL` | All | Points at the compose Postgres in dev |
+| `DATABASE_URL` | All | Required. Points at the compose Postgres in dev. Treated as a secret (it holds the database password) |
 
 - Keep them in a local `.env` file that is git-ignored, or in your shell session. Never in the repository.
 - Server secrets for hosted mode (signing keys, HMAC key) get their own variables in M6; in staging and production they come from the provider's secret store.
