@@ -1,0 +1,39 @@
+"""`UserContext`: who is calling, and their CMS session.
+
+Every tool call runs as the calling student. A tool receives a `UserContext`
+and never takes a user ID as an argument (docs/engineering/security.md#isolation).
+Dev mode (T011) and hosted mode (T056) build it the same way; only the
+credential source behind the session pool differs.
+"""
+
+import requests
+
+from giu_cms_mcp.cms.session_pool import SessionPool
+
+
+class UserContext:
+    """The calling user and access to their CMS session."""
+
+    __slots__ = ("_pool", "_user_id")
+
+    def __init__(self, user_id: str, pool: SessionPool) -> None:
+        self._user_id = user_id
+        self._pool = pool
+
+    @property
+    def user_id(self) -> str:
+        return self._user_id
+
+    async def cms_get(
+        self, path: str, *, allow_redirects: bool = True
+    ) -> requests.Response:
+        """GET `path` on the CMS with this user's session.
+
+        Raises `CmsAuthError` when the CMS rejects the user's credentials.
+        """
+        return await self._pool.get(
+            self._user_id, path, allow_redirects=allow_redirects
+        )
+
+    def __repr__(self) -> str:
+        return f"UserContext(user_id={self._user_id!r})"
