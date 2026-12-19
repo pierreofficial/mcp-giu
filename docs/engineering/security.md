@@ -46,7 +46,7 @@ How the server protects students' credentials, data and university accounts, and
 - Disconnect or logout deletes the entry and revokes tokens. Entries unused for 90 days are deleted.
 - The "disconnect all devices" page takes the username and password, goes through the [login limiter](#login-page-protection), and revokes all of the student's connections. When the last connection is removed, all the student's personal data is deleted; the shared file cache is kept.
 - The username is stored only as a keyed hash; the plain username is inside the encrypted vault entry.
-- Only `web` decrypts. The worker never sees keys or hashes.
+- Only `web` decrypts. The worker never sees keys or hashes: it reads `DATABASE_URL` only, refuses to start if any `GIU_*` variable is set, and imports none of the CMS, auth or web code ([T027](../tasks/T027-job-table-and-worker.md)).
 - Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks: `giu_cms_mcp.config.Secret` ([T006](../tasks/T006-config-and-secret-types.md)).
 
 ## Login page protection
