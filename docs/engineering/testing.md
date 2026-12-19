@@ -16,7 +16,7 @@ How the code is tested from M1 onward. Every PR keeps CI green. Related: [securi
 | OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
 | Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
 
-Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` for the fake CMS, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
+Tooling: `pytest`. The fake CMS is a custom `requests` transport adapter (see [Fake CMS](#fake-cms)). Proposed helpers: `pytest-asyncio`, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
 
 ## Fixtures
 
@@ -39,9 +39,10 @@ Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` fo
 
 Tests never reach `cms.giu-uni.de`, except the opt-in live smoke test.
 
-- A fake transport serves fixtures by path and records every request.
+- `FakeCms` in `tests/fake_cms.py` is a `requests` transport adapter, passed to `CmsClient` as its transport. It serves pages by path and records every request.
+- It runs the server side of the NTLM handshake and checks the NTLMv2 response against the fake account's NT hash, so a wrong password gets a real 401.
 - It can answer 401 to test lockout protection, and return the "does not exist" page.
-- Every test session asserts at the end that all recorded requests passed the allow-list.
+- The `fake_cms` fixture in `tests/conftest.py` asserts at the end of every test that all recorded requests passed the allow-list.
 
 ## Security and isolation tests
 

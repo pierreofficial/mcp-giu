@@ -1,0 +1,197 @@
+"""HTTP client for the GIU CMS: NTLM login, the request allow-list, no retry on 401.
+
+Every request the client sends, including each redirect hop and each leg of
+the NTLM handshake, goes through `AllowListAdapter`, which calls
+`check_request` (D08) before anything reaches the network.
+"""
+
+import asyncio
+import logging
+import threading
+from collections.abc import Mapping
+
+import requests
+from requests.adapters import BaseAdapter, HTTPAdapter
+from requests_ntlm import HttpNtlmAuth
+
+from giu_cms_mcp.cms.allow_list import CMS_HOST, BlockedRequestError, check_request
+from giu_cms_mcp.cms.nt_hash import is_nt_hash, nt_hash_from_password
+from giu_cms_mcp.config import Secret
+
+logger = logging.getLogger(__name__)
+
+CMS_BASE_URL = f"https://{CMS_HOST}"
+NTLM_DOMAIN = "GIUAS"
+DEFAULT_TIMEOUT_SECONDS = 30.0
+
+# pyspnego reads a password of the form `<LM hash>:<NT hash>` as hashes. The LM
+# hash is unused by NTLMv2, so it is zeros.
+_EMPTY_LM_HASH = "0" * 32
+
+_blocked_lock = threading.Lock()
+_blocked_count = 0
+
+
+def blocked_request_count() -> int:
+    """How many requests the allow-list has blocked in this process (T062 alerts on it)."""
+    with _blocked_lock:
+        return _blocked_count
+
+
+def _record_blocked(error: BlockedRequestError) -> None:
+    global _blocked_count
+    with _blocked_lock:
+        _blocked_count += 1
+    # Method and path only: the error never holds the query string or the body.
+    logger.error("Blocked CMS request: %s %s", error.method, error.path)
+
+
+class CmsAuthError(Exception):
+    """The CMS answered 401: the credentials were rejected. Never retried."""
+
+    def __init__(self) -> None:
+        super().__init__("The CMS rejected the credentials (HTTP 401); not retried.")
+
+
+class AllowListAdapter(BaseAdapter):
+    """Transport adapter that sends a request only if it passes the allow-list.
+
+    It wraps the real transport (`inner`). Blocked requests are logged (method
+    and path only), counted, and raised as `BlockedRequestError`.
+    """
+
+    def __init__(self, inner: BaseAdapter) -> None:
+        super().__init__()
+        self._inner = inner
+
+    def send(
+        self,
+        request: requests.PreparedRequest,
+        stream: bool = False,
+        timeout: None | float | tuple[float, float] | tuple[float, None] = None,
+        verify: bool | str = True,
+        cert: None | bytes | str | tuple[bytes | str, bytes | str] = None,
+        proxies: Mapping[str, str] | None = None,
+    ) -> requests.Response:
+        try:
+            check_request(
+                request.method or "",
+                request.url or "",
+                body=request.body,
+                headers=request.headers,
+            )
+        except BlockedRequestError as error:
+            _record_blocked(error)
+            raise
+        response = self._inner.send(
+            request,
+            stream=stream,
+            timeout=timeout,
+            verify=verify,
+            cert=cert,
+            proxies=proxies,
+        )
+        # requests-ntlm sends the handshake legs with `response.connection.send`:
+        # point it back at this adapter so they are checked too.
+        response.connection = self  # type: ignore[assignment]
+        return response
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+class CmsClient:
+    """One student's CMS session (D01).
+
+    Log in with the NT hash. After a 401 the client is invalid: it raises
+    `CmsAuthError` and sends nothing more, because a retried 401 can lock the
+    student's university account.
+    """
+
+    def __init__(
+        self,
+        username: Secret[str],
+        nt_hash: Secret[str],
+        *,
+        transport: BaseAdapter | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> None:
+        if not is_nt_hash(nt_hash.get_secret_value()):
+            raise ValueError("nt_hash must be 32 hex digits")
+        user = username.get_secret_value()
+        account = user if "\\" in user else f"{NTLM_DOMAIN}\\{user}"
+        password = f"{_EMPTY_LM_HASH}:{nt_hash.get_secret_value()}"
+
+        self._timeout = timeout
+        self._lock = threading.Lock()
+        self._invalid = False
+        self._session = requests.Session()
+        self._session.trust_env = False
+        self._session.auth = HttpNtlmAuth(account, password)
+        adapter = AllowListAdapter(transport or HTTPAdapter())
+        self._session.mount("https://", adapter)
+        self._session.mount("http://", adapter)
+
+    @classmethod
+    def from_password(
+        cls,
+        username: Secret[str],
+        password: Secret[str],
+        *,
+        transport: BaseAdapter | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> "CmsClient":
+        """Compute the NT hash once; the password itself is not kept."""
+        return cls(
+            username,
+            nt_hash_from_password(password),
+            transport=transport,
+            timeout=timeout,
+        )
+
+    @property
+    def invalid(self) -> bool:
+        """True after a 401: the client sends nothing more."""
+        return self._invalid
+
+    def get(self, path: str, *, allow_redirects: bool = True) -> requests.Response:
+        """GET `path` (with its query string) on the CMS.
+
+        Raises `CmsAuthError` on a 401 and `BlockedRequestError` for a request
+        that is not on the allow-list.
+        """
+        if not path.startswith("/"):
+            raise ValueError("path must start with '/'")
+        with self._lock:
+            if self._invalid:
+                raise CmsAuthError()
+            response = self._session.get(
+                CMS_BASE_URL + path,
+                allow_redirects=allow_redirects,
+                timeout=self._timeout,
+            )
+            if response.status_code == 401:
+                self._invalid = True
+                response.close()
+                raise CmsAuthError()
+            return response
+
+    def login(self) -> None:
+        """Log in: `GET /`, which redirects to the student home page."""
+        self.get("/").close()
+
+    async def aget(
+        self, path: str, *, allow_redirects: bool = True
+    ) -> requests.Response:
+        """`get` in a worker thread, so the event loop isn't blocked."""
+        return await asyncio.to_thread(self.get, path, allow_redirects=allow_redirects)
+
+    async def alogin(self) -> None:
+        """`login` in a worker thread."""
+        await asyncio.to_thread(self.login)
+
+    def close(self) -> None:
+        self._session.close()
+
+    def __repr__(self) -> str:
+        return f"CmsClient(invalid={self._invalid})"

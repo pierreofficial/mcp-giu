@@ -18,10 +18,11 @@ What we know about `https://cms.giu-uni.de` and how the server talks to it. Sour
 
 ## Authentication
 
-- A `requests.Session()` with `HttpNtlmAuth(username, secret)` (password in the first investigation, NT hash in production) works.
+- A `requests.Session()` with `HttpNtlmAuth(username, secret)` (password in the first investigation, NT hash in production) works. The client is `CmsClient` in `giu_cms_mcp.cms.client`.
 - `GET /` → `302` → `/apps/student/HomePageStn.aspx` (200) on success.
 - Wrong credentials → **401**. Never retry ([security](security.md#lockout-protection)).
-- Sessions expire after inactivity. The server re-authenticates from the vault.
+- NTLM authenticates the connection, not the `ASP.NET_SessionId` cookie. A request without the cookie still gets the page (200) and a new cookie.
+- **Session expiry shows as a 401 NTLM challenge, never as a 302 to a login page** (there is no login page). After 26 minutes idle, the next request got `401` (anonymous, on a new connection) → `401` (NTLM challenge) → `200`, with no new cookie. `requests-ntlm` answers the challenge from the stored NT hash, so expiry needs no extra handling. A 401 that remains after that handshake means the credentials were rejected: stop, never retry. Verified live on 2026-12-19.
 
 ## Error-page detection
 
@@ -32,7 +33,7 @@ Rules for the CMS client:
 1. After every 200 HTML response, check for the error-page marker text before parsing.
 2. If found, raise `NotFound` (the tool reports "not found"), not a parser error.
 3. If the page is neither the error page nor has the expected structure, raise `LayoutChanged` (alert, see [operations](operations.md#parser-breakage)).
-4. A 302 to a login page or a 401 mid-session means the session or credentials are gone: re-authenticate once from the vault; if that gives 401, invalidate the entry.
+4. An expired session shows as a 401 NTLM challenge, which the client answers once from the NT hash ([authentication](#authentication)); there is no 302 to a login page. A 401 that remains after that handshake means the credentials were rejected: invalidate the entry and never retry.
 
 ## Pages
 
@@ -166,4 +167,3 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
 | Season ID of the current season: read from the sidebar links or from `ViewAllCourseStn.aspx` "Active" | M1 |
-| How a session expiry shows (302 to login vs 401) | M1 |
