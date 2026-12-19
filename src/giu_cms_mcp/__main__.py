@@ -12,7 +12,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("process", choices=PROCESSES, help="the process to run")
     args = parser.parse_args(argv)
 
-    # Stubs: the web process arrives with T051 and the worker with T027.
+    if args.process == "worker":
+        # Imported here so `mcp-giu worker` loads only the worker's modules (D09).
+        from giu_cms_mcp.worker.loop import main as worker_main
+
+        return worker_main()
+
+    # Stub: the web process arrives with T051.
     print(f"mcp-giu {args.process}: not implemented yet", file=sys.stderr)
     return 0
 
