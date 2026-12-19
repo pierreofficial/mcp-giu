@@ -51,7 +51,7 @@ All students. Previous-season access matters most for students revising for exam
 ## Acceptance criteria
 
 - [x] `list_courses` returns the live courses in dev mode (M1).
-- [ ] `list_courses(season="all")` includes previous seasons with `seasonId` and the active flag.
+- [x] `list_courses(season="all")` includes previous seasons with `seasonId` and the active flag.
 - [ ] Every current and previous-season course of the developer's account parses without errors (M2).
 - [ ] A synthetic course page fixture with weeks, items, a ZIP, a video and an external link parses into the documented structure.
 - [ ] A course's code, a unique partial name and its course ID all resolve to the same course; an ambiguous partial name returns the candidates.
