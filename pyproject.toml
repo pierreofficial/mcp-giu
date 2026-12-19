@@ -20,6 +20,14 @@ module-name = "giu_cms_mcp"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ruff.lint]
+# Defaults (pycodestyle errors, pyflakes) plus import sorting, bugbear and pyupgrade.
+extend-select = ["I", "B", "UP"]
+
+[tool.mypy]
+files = ["src", "tests"]
+strict = true
+
 [dependency-groups]
 dev = [
     "mypy>=2.5.0",
