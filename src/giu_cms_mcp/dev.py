@@ -20,6 +20,7 @@ from mcp.server.mcpserver import Context
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
+from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 
 logger = logging.getLogger(__name__)
@@ -52,8 +53,13 @@ class EnvCredentialSource:
 
     async def mark_invalid(self, user_id: str) -> None:
         logger.error(
-            "The CMS rejected the account in GIU_USERNAME and GIU_PASSWORD (HTTP 401). "
-            "It is not retried: fix the variables, then restart dev mode."
+            "cms_auth_rejected",
+            extra={
+                "user_id": user_id,
+                "detail": "The CMS rejected the account in GIU_USERNAME and "
+                "GIU_PASSWORD (HTTP 401). It is not retried: fix the variables, "
+                "then restart dev mode.",
+            },
         )
 
     def __repr__(self) -> str:
@@ -84,6 +90,8 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     except ConfigError as exc:
         print(f"mcp-giu stdio: {exc}", file=sys.stderr)
         return 1
+    # Replaces the handler the SDK installs when the server is created.
+    configure_logging("stdio")
     print(
         "mcp-giu stdio: dev mode, one account from the environment, "
         "MCP on stdin and stdout, no network port.",

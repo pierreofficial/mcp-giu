@@ -156,6 +156,11 @@ def test_every_request_and_handshake_leg_goes_through_the_allow_list(
     assert checked == [r.url for r in fake_cms.requests]
 
 
+def blocked(record: logging.LogRecord) -> tuple[str, str]:
+    assert record.getMessage() == "cms_request_blocked"
+    return record.__dict__["method"], record.__dict__["path"]
+
+
 def test_blocked_request_is_logged_counted_and_never_sent(
     fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -170,19 +175,17 @@ def test_blocked_request_is_logged_counted_and_never_sent(
 
     assert blocked_request_count() == before + 1
     assert fake_cms.requests == []
-    assert [r.getMessage() for r in caplog.records] == [
-        "Blocked CMS request: GET /signalr/negotiate"
-    ]
+    assert [blocked(r) for r in caplog.records] == [("GET", "/signalr/negotiate")]
     assert "fake-query-secret" not in caplog.text
 
 
 @pytest.mark.parametrize(
     ("location", "logged"),
     [
-        ("https://evil.example/steal?session=fake-query-secret", "GET /steal"),
+        ("https://evil.example/steal?session=fake-query-secret", "/steal"),
         (
             "/apps/student/Chat/Send.aspx?__EVENTTARGET=fake-query-secret",
-            "GET /apps/student/Chat/Send.aspx",
+            "/apps/student/Chat/Send.aspx",
         ),
     ],
 )
@@ -204,9 +207,7 @@ def test_blocked_redirect_hop_is_logged_counted_and_never_sent(
     assert blocked_request_count() == before + 1
     assert len(fake_cms.requests) == sent + 1
     assert fake_cms.requests[-1].url.endswith("/apps/student/Moved.aspx")
-    assert [r.getMessage() for r in caplog.records] == [
-        f"Blocked CMS request: {logged}"
-    ]
+    assert [blocked(r) for r in caplog.records] == [("GET", logged)]
     assert "fake-query-secret" not in caplog.text
 
 

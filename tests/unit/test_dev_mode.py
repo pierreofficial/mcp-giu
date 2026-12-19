@@ -84,8 +84,9 @@ def test_rejected_account_is_reported_once_and_never_retried(
             asyncio.run(ctx.cms_get("/"))
 
     assert len(fake_cms.requests) == sent
-    reports = [r for r in caplog.records if "GIU_USERNAME" in r.getMessage()]
+    reports = [r for r in caplog.records if r.getMessage() == "cms_auth_rejected"]
     assert len(reports) == 1
+    assert "GIU_USERNAME" in reports[0].__dict__["detail"]
     for secret in (FAKE_USERNAME, wrong_password):
         assert secret not in caplog.text
         assert secret not in repr(source)

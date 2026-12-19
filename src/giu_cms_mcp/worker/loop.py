@@ -19,6 +19,7 @@ from types import FrameType
 from sqlalchemy import Engine
 
 from giu_cms_mcp.config import ConfigError
+from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.jobs import Job, claim_job, finish_job
 from giu_cms_mcp.store.vault import delete_expired_connections
@@ -75,7 +76,9 @@ def run_one(
     # A handler failure of any type must mark the job failed, not stop the worker.
     except Exception as exc:  # noqa: BLE001
         error = safe_error(exc)
-        logger.warning("Job %d (%s) failed: %s", job.id, job.kind, error)
+        logger.warning(
+            "job_failed", extra={"job_id": job.id, "kind": job.kind, "error": error}
+        )
         finish_job(engine, job, worker, "failed", error)
     else:
         finish_job(engine, job, worker, "done")
@@ -148,9 +151,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     except ConfigError as exc:
         print(f"mcp-giu worker: {exc}", file=sys.stderr)
         return 1
-    logging.basicConfig(
-        level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging("worker")
 
     stop = threading.Event()
 
@@ -162,10 +163,10 @@ def main(environ: Mapping[str, str] | None = None) -> int:
 
     engine = create_engine(settings)
     worker = worker_id()
-    logger.info("Worker %s started", worker)
+    logger.info("worker_started", extra={"worker": worker})
     try:
         run(engine, worker, stop)
     finally:
         engine.dispose()
-    logger.info("Worker %s stopped", worker)
+    logger.info("worker_stopped", extra={"worker": worker})
     return 0
