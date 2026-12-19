@@ -35,4 +35,8 @@ USER app
 ENV PATH="/app/.venv/bin:$PATH" \
     UV_NO_SYNC=1 \
     PYTEST_ADDOPTS="-p no:cacheprovider"
+# The web process listens on every interface inside the container (T051); publish
+# the port on the host's loopback only, as docker-compose.yml does.
+ENV WEB_HOST=0.0.0.0
+EXPOSE 8000
 CMD ["mcp-giu", "web"]

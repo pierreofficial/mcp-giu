@@ -79,16 +79,40 @@ For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings
 - The server logs in to the CMS on the first tool call, not at startup. If the CMS rejects the account (HTTP 401), it logs that once and sends no more requests with it: fix `.env` and restart. A wrong password counts toward the university's account lockout, so don't restart in a loop.
 - Don't rely on your shell environment: the Inspector passes the server only a few default variables (such as `PATH`) plus the ones it is given. `--env-file` gives the server the three variables.
 
+### Hosted mode (web)
+
+`mcp-giu web` serves the same MCP server, with the same tools, over Streamable HTTP at `/mcp` ([D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D03](../tdr/D03-python-fastmcp-streamable-http.md), [T051](../tasks/T051-streamable-http-server.md)). It listens on `WEB_HOST`:`WEB_PORT` (default `127.0.0.1:8000`) and needs `DATABASE_URL` set, like every process, but doesn't connect to the database yet.
+
+- Every request to `/mcp` needs a bearer token (`Authorization: Bearer <token>`). Without a valid one the server answers HTTP 401 before reading any MCP message, with a `WWW-Authenticate` header pointing at the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`, RFC 9728). The caller's user ID is the token's subject.
+- **No tokens are issued until the OAuth server ([T052](../tasks/T052-oauth-authorization-server.md)), so for now every request is rejected**; use stdio dev mode to call the tools. Tests use a test token verifier (`tests/unit/test_web.py`).
+- Tokens must be issued for this server's resource, `PUBLIC_URL/mcp` (RFC 8707); a token for another resource gets 401.
+- Requests must name the public host in `Host` (and, from a browser, the public origin in `Origin`), or they get HTTP 421 or 403 (DNS-rebinding protection). With a loopback `PUBLIC_URL` any loopback host and port is accepted.
+- There is no access log: it would hold client IPs ([security](security.md#logging-rules)).
+
+```powershell
+# Start it by hand (Ctrl+C to stop)
+uv run --env-file .env mcp-giu web
+
+# A request without a token gets 401 and the metadata URL
+curl.exe -i -X POST http://localhost:8000/mcp
+
+# The protected-resource metadata
+curl.exe http://localhost:8000/.well-known/oauth-protected-resource/mcp
+
+# MCP Inspector, CLI, once a token can be issued (T052)
+npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
+```
+
 ### Docker image
 
-One image runs both processes; the command selects which. The web process is a stub until [T051](../tasks/T051-streamable-http-server.md). The worker ([T027](../tasks/T027-job-table-and-worker.md)) needs `DATABASE_URL` and refuses to start if any `GIU_*` variable is set ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). The image includes the tests, so tests that need LibreOffice run inside it.
+One image runs both processes; the command selects which. The web process serves MCP on port 8000 ([hosted mode](#hosted-mode-web)); the image sets `WEB_HOST=0.0.0.0` so it is reachable from outside the container. The worker ([T027](../tasks/T027-job-table-and-worker.md)) needs `DATABASE_URL` and refuses to start if any `GIU_*` variable is set ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). The image includes the tests, so tests that need LibreOffice run inside it.
 
 ```powershell
 # Build the image
 docker build -t mcp-giu .
 
-# Run a process: web (the default command) or worker
-docker run --rm mcp-giu
+# Run a process: web (the default command, published on this machine only) or worker
+docker run --rm -p 127.0.0.1:8000:8000 -e DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db> mcp-giu
 docker run --rm -e DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db> mcp-giu mcp-giu worker
 
 # Run the tests inside the image (LibreOffice present)
@@ -125,7 +149,7 @@ docker compose down -v
 
 - `postgres` is Postgres 18 with its data in the named volume `pgdata`. It is published on `127.0.0.1:5432` only (change it with `POSTGRES_PORT`) for tools run outside the containers.
 - `migrate` runs `alembic upgrade head` in the app image once Postgres is healthy, then exits with code 0. It gets `DATABASE_URL` only. Applying the migrations again (every `docker compose up`) changes nothing.
-- `app` starts once `migrate` has finished and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
+- `app` starts once `migrate` has finished and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. It runs the web process ([hosted mode](#hosted-mode-web)), published on `127.0.0.1:8000` only, so the MCP endpoint is `http://localhost:8000/mcp`. It keeps running until `docker compose down` stops it.
 - `worker` runs `mcp-giu worker` once `migrate` has finished. It gets `DATABASE_URL` only and keeps running, claiming queued jobs, until `docker compose down` stops it. The worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)): it refuses to start, with exit code 1, if any `GIU_*` variable is set. Don't start it from the `app` service (for example with `docker compose run app mcp-giu worker`), which has `GIU_USERNAME` and `GIU_PASSWORD`.
 - `app` and `worker` both mount the named volume `filestore` at `/data/files`, the shared file store for original downloads and rendered page images ([D12](../tdr/D12-keep-originals-render-on-demand.md), [T028](../tasks/T028-file-store-tables.md)). The image creates `/data/files` owned by its `app` user (uid 10001), and a new volume copies that owner, so both containers can write to it. A volume created before that keeps its old owner: remove it with `docker compose down -v`.
 - `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
@@ -160,9 +184,12 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Required in dev mode. Never commit, never print |
 | `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)). Set it for one command only, not in `.env` |
-| `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Commands run on the host ([stdio dev mode](#stdio-dev-mode), `alembic`) read it from your shell or `.env`. Dev mode requires it but does not connect to the database yet |
+| `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Commands run on the host ([stdio dev mode](#stdio-dev-mode), `alembic`) read it from your shell or `.env`. Dev mode and the web process require it but don't connect to the database yet |
 | `FILE_STORE_DIR` | Web, worker | Root of the shared file store, read by `giu_cms_mcp.store.volume.FileStore.from_environ()`. Default `/data/files`, where docker compose mounts the `filestore` volume. Not a secret |
 | `MAX_DOWNLOAD_BYTES`, `DOWNLOAD_TIMEOUT_SECONDS` | Web | Limits for downloading one CMS file ([T029](../tasks/T029-file-download-in-web.md)): size in bytes (default `104857600`, 100 MB) and time in seconds (default `120`). A value that isn't a positive number raises `ConfigError`. Not secrets |
+| `WEB_HOST` | Web | Address the web process listens on. Default `127.0.0.1`; the image sets `0.0.0.0`. Not a secret |
+| `WEB_PORT` | Web | Port the web process listens on, 1 to 65535. Default `8000`. Not a secret |
+| `PUBLIC_URL` | Web | The URL clients reach the server at: scheme, host and optional port only, like `https://mcp.example.com`. The MCP endpoint is `PUBLIC_URL/mcp`; it is also the OAuth issuer and resource, and the only `Host` accepted besides loopback. Default `http://localhost:8000`. Not a secret |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.
