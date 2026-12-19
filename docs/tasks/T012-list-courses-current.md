@@ -1,7 +1,7 @@
 ---
 id: T012
 title: list_courses for the current season
-status: In Progress
+status: In Review
 milestone: M1
 related_prds: [P02]
 related_decisions: [D01]
