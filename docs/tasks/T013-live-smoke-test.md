@@ -1,7 +1,7 @@
 ---
 id: T013
 title: Opt-in live smoke test
-status: In Review
+status: Done
 milestone: M1
 related_prds: [P01]
 related_decisions: [D01]
