@@ -1,7 +1,7 @@
 ---
 id: T014
 title: CMS error-page detection
-status: Blocked
+status: In Progress
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
@@ -29,11 +29,13 @@ Missing pages must be reported as not found, not as empty results (plan section 
 1. Implement the check described in [cms-reference](../engineering/cms-reference.md#error-page-detection) in the `cms` module.
 2. Run it on every HTML response before any parser.
 3. Add a synthetic `does_not_exist` fixture and a test.
+4. Every variant of the generic error page raises not found (Q1): add a synthetic fixture of the error page for an unknown course ID and a test.
 
 ## Acceptance criteria
 
 - [ ] The synthetic "does not exist" page raises not found (test).
 - [ ] A normal page passes through unchanged (test).
+- [ ] The synthetic error page without "does not exist" (unknown course ID) also raises not found (test, Q1).
 
 ## Blockers
 
@@ -43,4 +45,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | The live CMS (checked 2026-12-19) serves one generic HTTP 200 error page: "An error has occurred" in `div.text-danger` and the .NET exception in `div#lasterror2`. A missing `.aspx` file shows "The file '...' does not exist.", but a course page with an unknown course ID shows the same page with an unhandled exception and no "does not exist" text. Should every generic error page raise not found, or only the "does not exist" variant (and what do the others raise)? | Open | |
+| Q1 | The live CMS (checked 2026-12-19) serves one generic HTTP 200 error page: "An error has occurred" in `div.text-danger` and the .NET exception in `div#lasterror2`. A missing `.aspx` file shows "The file '...' does not exist.", but a course page with an unknown course ID shows the same page with an unhandled exception and no "does not exist" text. Should every generic error page raise not found, or only the "does not exist" variant (and what do the others raise)? | Answered | Every generic error page raises `NotFound` (`not_found`), whatever its message; it is detected by its structure (the "An error has occurred" heading and `#lasterror2`), and the exception text is never kept. (2026-12-19) |
