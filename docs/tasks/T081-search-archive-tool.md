@@ -1,7 +1,7 @@
 ---
 id: T081
 title: search_archive tool
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09, P05]
 related_decisions: [D13, D05, D06]
@@ -48,8 +48,7 @@ Students use the archive mainly for past exams and quizzes, without wasting toke
 
 ## Blockers
 
-- Waits for [T076](T076-archive-manifest.md) Q3 (the `kind` values).
-- Waits for [T082](T082-archive-file-reading.md) Q1 (the ID each hit carries).
+None. The questions it waited for were answered on 2026-12-19.
 
 ## Open questions
 
@@ -57,7 +56,7 @@ The owner described the difference from [T044](T044-search-tool.md) on 2026-12-1
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Do students see the archive for all courses or only their enrolled ones? Suggested: only for courses the student has on the CMS, in any season (from their course list), in the spirit of the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Thesis and internship material is visible to every connected student. | Open | |
-| Q2 | How many hits per page? Suggested: 10, like `search` ([P05](../prd/P05-search-and-sync.md) R9). | Open | |
-| Q3 | Does `search` also cover the archive? Suggested: no. `search` stays CMS-only, and the archive is reached only through `search_archive`, so archive hits are never mixed with CMS hits. | Open | |
-| Q4 | How is the `course` argument matched? Suggested: resolved against the student's courses like other tools ([T019](T019-course-argument-resolution.md)), then matched to the archive's course mapping ([T076](T076-archive-manifest.md) Q1); an ambiguous name returns the candidates. | Open | |
+| Q1 | Do students see the archive for all courses or only their enrolled ones? Suggested: only for courses the student has on the CMS, in any season (from their course list), in the spirit of the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Thesis and internship material is visible to every connected student. | Answered | Approved as suggested (owner, 2026-12-19): only for courses the student has on the CMS, in any season (from their course list), in the spirit of the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Thesis and internship material is visible to every connected student. |
+| Q2 | How many hits per page? Suggested: 10, like `search` ([P05](../prd/P05-search-and-sync.md) R9). | Answered | Approved as suggested (owner, 2026-12-19): 10, like `search` ([P05](../prd/P05-search-and-sync.md) R9). |
+| Q3 | Does `search` also cover the archive? Suggested: no. `search` stays CMS-only, and the archive is reached only through `search_archive`, so archive hits are never mixed with CMS hits. | Answered | Approved as suggested (owner, 2026-12-19): no. `search` stays CMS-only, and the archive is reached only through `search_archive`, so archive hits are never mixed with CMS hits. |
+| Q4 | How is the `course` argument matched? Suggested: resolved against the student's courses like other tools ([T019](T019-course-argument-resolution.md)), then matched to the archive's course mapping ([T076](T076-archive-manifest.md) Q1); an ambiguous name returns the candidates. | Answered | Approved as suggested (owner, 2026-12-19): resolved against the student's courses like other tools ([T019](T019-course-argument-resolution.md)), then matched to the archive's course mapping ([T076](T076-archive-manifest.md) Q1); an ambiguous name returns the candidates. |

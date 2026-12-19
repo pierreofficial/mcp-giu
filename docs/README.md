@@ -23,7 +23,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [P06](prd/P06-group-chat.md) | Group chat | Approved |
 | [P07](prd/P07-student-login-and-onboarding.md) | Student login and onboarding | Approved |
 | [P08](prd/P08-privacy-and-trust.md) | Privacy and trust | Approved |
-| [P09](prd/P09-student-archive.md) | Student archive | Approved (open points in its tasks) |
+| [P09](prd/P09-student-archive.md) | Student archive | Approved |
 
 ## Technical decision records (TDRs)
 

@@ -52,7 +52,7 @@ flowchart LR
 | `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
-| `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Whether it runs as a CLI command or an admin page is open ([T077](../tasks/T077-archive-import.md) Q1). Never talks to the CMS |
+| `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`giu-cms-mcp archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
 | `worker` | Separate process, same image. Polls the job table. **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 
 ## Tool call flow
@@ -190,7 +190,7 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 ```mermaid
 flowchart LR
     folder["Owner's archive folder"]
-    imp["archive/ import<br/>(mechanism: T077 Q1)"]
+    imp["archive import<br/>CLI in the container"]
     vol["Volume<br/>original files"]
     pg[("Postgres<br/>archive entries, page text")]
     wk["worker<br/>extract, OCR, index"]
@@ -208,7 +208,8 @@ flowchart LR
 ```
 
 - Re-import at the end of each semester processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
-- Storage shape, course mapping, duplicate detection and visibility are open in [T075](../tasks/T075-archive-storage.md) to [T082](../tasks/T082-archive-file-reading.md).
+- Folders are mapped to courses, kinds and semesters by `archive-map.yaml` ([T076](../tasks/T076-archive-manifest.md)). Storage: [data-model](data-model.md#student-archive).
+- Duplicates of CMS files are hidden at search time ([T080](../tasks/T080-archive-duplicate-hiding.md)). A student sees archive content for their own courses in any season, and thesis and internship material ([T081](../tasks/T081-search-archive-tool.md)).
 
 ## Caching
 

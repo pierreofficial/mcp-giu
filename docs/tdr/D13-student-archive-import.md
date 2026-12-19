@@ -38,7 +38,7 @@ The owner decided this on 2026-12-19 ("option 1").
 ## Consequences
 
 - **Positive:** Past exams and quizzes become searchable for every student with no CMS traffic. The existing pipeline is reused.
-- **Negative / trade-offs:** The archive is shared content from one person and may be outdated; the label and the CMS-first tool description manage that. Storage grows with the folder. The owner is responsible for what the folder contains ([T077](../tasks/T077-archive-import.md) Q5).
+- **Negative / trade-offs:** The archive is shared content from one person and may be outdated; the label and the CMS-first tool description manage that. Storage grows with the folder. The owner removes personal data before import; the importer doesn't scan contents ([T077](../tasks/T077-archive-import.md) Q5).
 - **Follow-up work:** [T075](../tasks/T075-archive-storage.md) to [T082](../tasks/T082-archive-file-reading.md) (milestone M9, after M5).
 
 ## Evidence
@@ -47,15 +47,15 @@ None. This is a product decision by the owner.
 
 ## Open points
 
-The decision leaves these open. Each is an open question, with a suggested answer, in its task:
+None. The owner answered every follow-up question on 2026-12-19, approving the suggested answers ([P09](../prd/P09-student-archive.md#decided-2026-12-19)):
 
-- Storage shape next to the shared file cache, and removal of files deleted from the folder ([T075](../tasks/T075-archive-storage.md) Q1–Q2).
-- Folder-to-course mapping, year or semester detection, and the `kind` values ([T076](../tasks/T076-archive-manifest.md) Q1–Q3).
-- Import mechanism (CLI command or admin upload page), allowed file types, expected size, whether CMS duplicates are imported, personal data in archive files ([T077](../tasks/T077-archive-import.md) Q1–Q5).
-- Change detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md) Q1).
-- Duplicate detection method and timing ([T080](../tasks/T080-archive-duplicate-hiding.md) Q1–Q2).
-- Who sees which archive content, hits per page, whether `search` also covers the archive, course matching ([T081](../tasks/T081-search-archive-tool.md) Q1–Q4).
-- Reading whole archive files and viewing pages ([T082](../tasks/T082-archive-file-reading.md) Q1).
+- **Storage:** reuse `files`, `file_pages` and `jobs` with a `source` column (`cms` or `archive`) and an `archive:<sha256>` key, plus an `archive_entries` table; originals kept once on the volume ([D12](D12-keep-originals-render-on-demand.md)). A file removed from the folder is deleted with its entry, text, images and original ([T075](../tasks/T075-archive-storage.md)).
+- **Mapping:** `archive-map.yaml` at the folder root maps course folders to course codes and sets kind and year or semester per folder; nothing is guessed ([T076](../tasks/T076-archive-manifest.md)).
+- **Import:** a CLI command run inside the server container against a copy of the folder on the volume, with no web admin page; P04 file types; a configurable size limit; copies of CMS material are imported and hidden; the owner removes personal data before import ([T077](../tasks/T077-archive-import.md)).
+- **Re-import:** changes detected by SHA-256 ([T078](../tasks/T078-archive-incremental-reimport.md)).
+- **Duplicates:** same hash or same normalised text as a CMS file, checked at search time, hidden for everyone ([T080](../tasks/T080-archive-duplicate-hiding.md)).
+- **Tool:** visible for the student's own courses in any season, thesis and internship for everyone; 10 hits per page; `search` stays CMS-only ([T081](../tasks/T081-search-archive-tool.md)).
+- **Reading:** `read_file` and `view_page` accept an `archiveId` ([T082](../tasks/T082-archive-file-reading.md)).
 
 ## Related
 

@@ -129,4 +129,4 @@ Needs the domain and beta group decisions. Follow the [launch checklist](operati
 - A re-import processes only new or changed files.
 - An archive copy of a CMS file is hidden.
 
-Can start any time after M5. The open points (import mechanism, visibility, course mapping, duplicate detection, size, file types, personal data) are listed in [P09](../prd/P09-student-archive.md#open-questions). PRD: [P09](../prd/P09-student-archive.md). Decision: [D13](../tdr/D13-student-archive-import.md).
+Can start any time after M5. The owner answered its open points on 2026-12-19 ([P09](../prd/P09-student-archive.md#decided-2026-12-19)). PRD: [P09](../prd/P09-student-archive.md). Decision: [D13](../tdr/D13-student-archive-import.md).

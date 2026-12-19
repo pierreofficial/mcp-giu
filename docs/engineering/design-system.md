@@ -116,7 +116,7 @@ Every item the AI might ask about next carries its ID inline, in a consistent fo
 | Content item | `contentId: 1234` | `read_file`, `view_page` |
 | Notification | `notificationId: 5678` | `get_notification` |
 | File in a ZIP | `inner_path: "lab5/solution.py"` | `read_file`, `view_page` |
-| Archive file (M9, proposed) | `archiveId: 42` | `read_file`, `view_page`; pending [T082](../tasks/T082-archive-file-reading.md) Q1 |
+| Archive file (M9) | `archiveId: 42` | `read_file`, `view_page` ([T082](../tasks/T082-archive-file-reading.md)) |
 
 Example item line:
 
@@ -140,7 +140,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 | `get_notifications` | `limit` rows (default 20) |
 | `search` | 10 hits per page |
 | `get_group_chat` | `limit` messages (default 50) |
-| `search_archive` (M9) | Hits per page pending [T081](../tasks/T081-search-archive-tool.md) Q2 |
+| `search_archive` (M9) | 10 hits per page |
 
 Footer form:
 
@@ -162,7 +162,7 @@ Rules: the footer is always the last thing in the output; it shows the total whe
 
 ### Student archive hits
 
-M9 ([P09](../prd/P09-student-archive.md)). **Decided:** every `search_archive` hit, and any archive file output, carries the label "student archive, may be outdated" with the year or semester. **Proposed** example, pending [T081](../tasks/T081-search-archive-tool.md) and [T082](../tasks/T082-archive-file-reading.md):
+M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any archive file output from `read_file` or `view_page`, carries the label "student archive, may be outdated" with the year or semester ("semester unknown" when the mapping has none). Each hit shows course, kind, year or semester, file and page, a snippet and its `archiveId` ([T081](../tasks/T081-search-archive-tool.md), [T082](../tasks/T082-archive-file-reading.md)). Example:
 
 ```markdown
 - **Midterm exam** · CSEN 702 · exam · Spring 2025 · page 3 — _student archive, may be outdated_ — `archiveId: 42`

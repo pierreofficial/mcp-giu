@@ -1,7 +1,7 @@
 ---
 id: T082
 title: Reading and viewing archive files
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09, P04]
 related_decisions: [D13, D12]
@@ -40,7 +40,7 @@ A hit is a short snippet. To use a past exam, the AI may need the whole question
 
 ## Blockers
 
-- Waits for [T081](T081-search-archive-tool.md) Q1 (which students see which archive content).
+None. The questions it waited for were answered on 2026-12-19.
 
 ## Open questions
 
@@ -48,4 +48,4 @@ This is similar to [T039](T039-read-file-tool.md) and [T040](T040-view-page-tool
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Can the AI read a whole archive file or view a page after a hit, and how? Suggested: yes. `read_file` and `view_page` accept an `archiveId` (shown in each `search_archive` hit) instead of `contentId`, with the same chunking, page markers and on-demand rendering. | Open | |
+| Q1 | Can the AI read a whole archive file or view a page after a hit, and how? Suggested: yes. `read_file` and `view_page` accept an `archiveId` (shown in each `search_archive` hit) instead of `contentId`, with the same chunking, page markers and on-demand rendering. | Answered | Approved as suggested (owner, 2026-12-19): yes. `read_file` and `view_page` accept an `archiveId` (shown in each `search_archive` hit) instead of `contentId`, with the same chunking, page markers and on-demand rendering. |

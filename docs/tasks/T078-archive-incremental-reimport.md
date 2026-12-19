@@ -1,7 +1,7 @@
 ---
 id: T078
 title: Incremental archive re-import
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09]
 related_decisions: [D13]
@@ -43,10 +43,10 @@ The owner re-imports the folder at the end of each semester, and only new or cha
 
 ## Blockers
 
-- Waits for [T075](T075-archive-storage.md) Q2 (what happens to files no longer in the folder).
+None. The questions it waited for were answered on 2026-12-19.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How is a new or changed file detected? Suggested: by the SHA-256 of its content. The same hash as an existing entry means unchanged; if only the path changed, update the path and mapping without reprocessing. A new hash is processed as a new file, and the old version at that path is treated as removed ([T075](T075-archive-storage.md) Q2). | Open | |
+| Q1 | How is a new or changed file detected? Suggested: by the SHA-256 of its content. The same hash as an existing entry means unchanged; if only the path changed, update the path and mapping without reprocessing. A new hash is processed as a new file, and the old version at that path is treated as removed ([T075](T075-archive-storage.md) Q2). | Answered | Approved as suggested (owner, 2026-12-19): by the SHA-256 of its content. The same hash as an existing entry means unchanged; if only the path changed, update the path and mapping without reprocessing. A new hash is processed as a new file, and the old version at that path is treated as removed ([T075](T075-archive-storage.md) Q2). |

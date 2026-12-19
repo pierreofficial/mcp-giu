@@ -1,7 +1,7 @@
 ---
 id: T079
 title: Archive processing through the shared pipeline
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09, P04, P05]
 related_decisions: [D13, D07, D09]
@@ -40,8 +40,7 @@ Archive files are processed once through the same pipeline used for CMS files, a
 
 ## Blockers
 
-- Waits for [T075](T075-archive-storage.md) Q1 (where archive page text is stored).
-- Waits for [T077](T077-archive-import.md) Q2 (which file types are allowed).
+None. The questions it waited for were answered on 2026-12-19.
 
 ## Open questions
 

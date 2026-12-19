@@ -1,7 +1,7 @@
 ---
 id: T080
 title: Hide archive files that duplicate CMS files
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09]
 related_decisions: [D13, D06]
@@ -45,5 +45,5 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How is a duplicate detected: content hash, file name or text similarity? Suggested: an exact content match (the same SHA-256 as a CMS file in the shared file cache), or the same extracted text after normalising whitespace and case. Not by file name, which often differs between the CMS and the folder, and no fuzzy similarity threshold. | Open | |
-| Q2 | When, and for whom, is a duplicate hidden? Suggested: checked at search time, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if the CMS file arrives after the import; hidden for every student, since the CMS copy is newer. | Open | |
+| Q1 | How is a duplicate detected: content hash, file name or text similarity? Suggested: an exact content match (the same SHA-256 as a CMS file in the shared file cache), or the same extracted text after normalising whitespace and case. Not by file name, which often differs between the CMS and the folder, and no fuzzy similarity threshold. | Answered | Approved as suggested (owner, 2026-12-19): an exact content match (the same SHA-256 as a CMS file in the shared file cache), or the same extracted text after normalising whitespace and case. Not by file name, which often differs between the CMS and the folder, and no fuzzy similarity threshold. |
+| Q2 | When, and for whom, is a duplicate hidden? Suggested: checked at search time, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if the CMS file arrives after the import; hidden for every student, since the CMS copy is newer. | Answered | Approved as suggested (owner, 2026-12-19): checked at search time, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if the CMS file arrives after the import; hidden for every student, since the CMS copy is newer. |

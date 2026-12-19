@@ -79,8 +79,9 @@ One setting pauses **all** CMS traffic, for example if the university asks.
 M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)).
 
 - The owner imports the archive folder once and re-imports it at the end of each semester; a re-import processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
-- The procedure (CLI command or admin page, where the folder copy goes) is written here when [T077](../tasks/T077-archive-import.md) is done.
-- Watch disk use after each import; the expected folder size is open ([T077](../tasks/T077-archive-import.md) Q3).
+- The operator copies the folder (with its `archive-map.yaml`) onto the server volume and runs `giu-cms-mcp archive import <folder>` inside the server container. There is no web admin page. The exact steps are written here when [T077](../tasks/T077-archive-import.md) is done.
+- Before importing, the owner removes personal data (names, IDs, grades) from the folder.
+- The import refuses a folder above the configurable size limit (for example 10 GB) and reports the total size, skipped files and unmapped folders. Watch disk use after each import.
 - Archive files are on the same volume as CMS originals and covered by the same backup rules.
 
 ## Incident basics

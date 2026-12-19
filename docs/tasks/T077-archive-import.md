@@ -1,7 +1,7 @@
 ---
 id: T077
 title: Admin archive import
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09, P08]
 related_decisions: [D13, D09, D12]
@@ -52,8 +52,8 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which import mechanism: a CLI command or an admin upload page? Suggested: a CLI command (for example `giu-cms-mcp archive import <folder>`) that the operator runs inside the server container against a copy of the folder on the volume. No web admin page, so there is no new login or public endpoint to protect. | Open | |
-| Q2 | Which file types are allowed? Suggested: the same types as CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Other files are skipped and listed in the import report. | Open | |
-| Q3 | How large is the folder (total size and file count), and what limit should the import enforce? Suggested: the owner reports the current size; the import refuses a folder above a configurable limit (for example 10 GB) and reports the total size; storage is watched as in [operations](../engineering/operations.md#monitoring). | Open | |
-| Q4 | Are lecture notes and semester content that duplicate the CMS imported at all? Suggested: yes, import them; duplicates of CMS files are hidden by [T080](T080-archive-duplicate-hiding.md), so copies of material that is no longer on the CMS stay usable. | Open | |
-| Q5 | Archive files may contain personal data (names, student IDs or grades on graded exams; thesis and internship details). How is this handled? Suggested: the owner removes it before import; the importer doesn't scan file contents; the privacy page lists the archive as shared content. | Open | |
+| Q1 | Which import mechanism: a CLI command or an admin upload page? Suggested: a CLI command (for example `giu-cms-mcp archive import <folder>`) that the operator runs inside the server container against a copy of the folder on the volume. No web admin page, so there is no new login or public endpoint to protect. | Answered | Approved as suggested (owner, 2026-12-19): a CLI command (for example `giu-cms-mcp archive import <folder>`) that the operator runs inside the server container against a copy of the folder on the volume. No web admin page, so there is no new login or public endpoint to protect. |
+| Q2 | Which file types are allowed? Suggested: the same types as CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Other files are skipped and listed in the import report. | Answered | Approved as suggested (owner, 2026-12-19): the same types as CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Other files are skipped and listed in the import report. |
+| Q3 | How large is the folder (total size and file count), and what limit should the import enforce? Suggested: the owner reports the current size; the import refuses a folder above a configurable limit (for example 10 GB) and reports the total size; storage is watched as in [operations](../engineering/operations.md#monitoring). | Answered | Approved as suggested (owner, 2026-12-19): the owner reports the current size; the import refuses a folder above a configurable limit (for example 10 GB) and reports the total size; storage is watched as in [operations](../engineering/operations.md#monitoring). |
+| Q4 | Are lecture notes and semester content that duplicate the CMS imported at all? Suggested: yes, import them; duplicates of CMS files are hidden by [T080](T080-archive-duplicate-hiding.md), so copies of material that is no longer on the CMS stay usable. | Answered | Approved as suggested (owner, 2026-12-19): yes, import them; duplicates of CMS files are hidden by [T080](T080-archive-duplicate-hiding.md), so copies of material that is no longer on the CMS stay usable. |
+| Q5 | Archive files may contain personal data (names, student IDs or grades on graded exams; thesis and internship details). How is this handled? Suggested: the owner removes it before import; the importer doesn't scan file contents; the privacy page lists the archive as shared content. | Answered | Approved as suggested (owner, 2026-12-19): the owner removes it before import; the importer doesn't scan file contents; the privacy page lists the archive as shared content. |

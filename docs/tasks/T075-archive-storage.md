@@ -1,7 +1,7 @@
 ---
 id: T075
 title: Archive storage tables
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09, P08]
 related_decisions: [D13, D05, D06, D12]
@@ -49,5 +49,5 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How are archive files stored next to the shared file cache? Suggested: reuse `files`, `file_pages` and `jobs`, so extraction, OCR, rendering and the full-text index work unchanged. Add a `source` column to `files` (`cms` or `archive`) and use a key like `archive:<sha256>` instead of the `/Uploads/...` URL. Add an `archive_entries` table with the archive metadata (relative path, course, kind, year or semester, content hash, imported and updated times) pointing to `files`. Keep originals once on the volume, as for CMS files ([D12](../tdr/D12-keep-originals-render-on-demand.md)). | Open | |
-| Q2 | What happens to an archive file that is no longer in the folder at re-import? Suggested: delete its archive entry, its page text, its page images and its kept original, so it disappears from search. | Open | |
+| Q1 | How are archive files stored next to the shared file cache? Suggested: reuse `files`, `file_pages` and `jobs`, so extraction, OCR, rendering and the full-text index work unchanged. Add a `source` column to `files` (`cms` or `archive`) and use a key like `archive:<sha256>` instead of the `/Uploads/...` URL. Add an `archive_entries` table with the archive metadata (relative path, course, kind, year or semester, content hash, imported and updated times) pointing to `files`. Keep originals once on the volume, as for CMS files ([D12](../tdr/D12-keep-originals-render-on-demand.md)). | Answered | Approved as suggested (owner, 2026-12-19): reuse `files`, `file_pages` and `jobs`, so extraction, OCR, rendering and the full-text index work unchanged. Add a `source` column to `files` (`cms` or `archive`) and use a key like `archive:<sha256>` instead of the `/Uploads/...` URL. Add an `archive_entries` table with the archive metadata (relative path, course, kind, year or semester, content hash, imported and updated times) pointing to `files`. Keep originals once on the volume, as for CMS files ([D12](../tdr/D12-keep-originals-render-on-demand.md)). |
+| Q2 | What happens to an archive file that is no longer in the folder at re-import? Suggested: delete its archive entry, its page text, its page images and its kept original, so it disappears from search. | Answered | Approved as suggested (owner, 2026-12-19): delete its archive entry, its page text, its page images and its kept original, so it disappears from search. |

@@ -26,6 +26,7 @@ erDiagram
     users ||--o{ search_docs : "per-user search"
     jobs }o--|| files : processes
     users ||--o{ sync_state : "paused sync"
+    archive_entries }o--|| files : "archive file"
 ```
 
 ## Identity and vault
@@ -229,13 +230,27 @@ Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P
 
 ## Student archive
 
-M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). **Not decided.** The storage shape is open in [T075](../tasks/T075-archive-storage.md) Q1. The proposal under discussion, for the owner to confirm:
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). Decided on 2026-12-19 ([T075](../tasks/T075-archive-storage.md) Q1). Archive files reuse the shared file tables, so extraction, OCR, rendering and the full-text index work unchanged. Archive rows have no `user_id` and are never linked to a student.
 
-- reuse `files`, `file_pages` and `jobs` for archive files, so they go through the same pipeline, with a column telling archive files from CMS files;
-- add an `archive_entries` table with one row per archive file: relative path in the folder, content hash, mapped course, kind, year or semester (from [T076](../tasks/T076-archive-manifest.md)), the linked file, and whether it is hidden as a CMS duplicate ([T080](../tasks/T080-archive-duplicate-hiding.md));
-- keep the original file on the volume as for CMS files ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+- `files` gets a `source` column: `cms` or `archive`. For archive files, `url` holds the key `archive:<sha256>` instead of an `/Uploads/...` path, and the CMS course, season and week columns are null.
+- `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
 
-This section is filled in when T075 Q1 is answered. Archive rows contain no per-user data and are never linked to a student.
+### `archive_entries`
+
+One row per file in the owner's folder.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | Shown to the AI as `archiveId` ([T082](../tasks/T082-archive-file-reading.md)) |
+| `file_id` | bigint FK → `files` | Processed text and pages |
+| `rel_path` | text unique | Path inside the folder |
+| `sha256` | text | Change detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md)) |
+| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`); null for `thesis` and `internship` ([T076](../tasks/T076-archive-manifest.md)) |
+| `kind` | text | `exam`, `quiz`, `notes`, `course_material`, `thesis`, `internship` |
+| `semester` | text null | From the mapping file; null is shown as "semester unknown" |
+| `imported_at`, `updated_at` | timestamptz | |
+
+Duplicates of CMS files are not stored as a flag: they are detected at search time by matching `files.sha256`, or normalised page text, against CMS files in the shared cache ([T080](../tasks/T080-archive-duplicate-hiding.md)).
 
 ## Settings
 
@@ -258,4 +273,4 @@ This section is filled in when T075 Q1 is answered. Archive rows contain no per-
 | `files`, `file_pages`, images | Permanent (shared, no personal data) |
 | `login_attempts` | 1 hour |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
-| Student archive files, text and images (M9) | Shared; until removed from the owner's folder and re-imported. What removal deletes is open ([T075](../tasks/T075-archive-storage.md) Q2) |
+| Student archive files, text and images (M9) | Shared; until removed from the owner's folder and re-imported, which deletes the entry, page text, page images and original ([T075](../tasks/T075-archive-storage.md)) |

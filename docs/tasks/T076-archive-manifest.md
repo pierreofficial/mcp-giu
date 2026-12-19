@@ -1,7 +1,7 @@
 ---
 id: T076
 title: Archive course mapping, kind and semester
-status: Blocked
+status: Ready
 milestone: M9
 related_prds: [P09]
 related_decisions: [D13]
@@ -47,6 +47,6 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How are folder entries mapped to CMS courses? Suggested: a small mapping file (for example `archive-map.yaml`) at the folder root, written by the owner, maps each top-level course folder to a course code as shown by `list_courses` (for example `CSEN 401`), not to a numeric `courseId`. Folders not in the file are skipped and listed in the import report; nothing is guessed from folder names. | Open | |
-| Q2 | How is a file's year or semester found? Suggested: set per folder in the same mapping file (for example `semester: Spring 2025`). Files without one are labelled "semester unknown". | Open | |
-| Q3 | Which `kind` values exist, and how is a file's kind set? Suggested: `exam` (midterm and final), `quiz`, `notes`, `course_material` (semester content), `thesis` and `internship`, set per folder in the mapping file. `thesis` and `internship` have no course. | Open | |
+| Q1 | How are folder entries mapped to CMS courses? Suggested: a small mapping file (for example `archive-map.yaml`) at the folder root, written by the owner, maps each top-level course folder to a course code as shown by `list_courses` (for example `CSEN 401`), not to a numeric `courseId`. Folders not in the file are skipped and listed in the import report; nothing is guessed from folder names. | Answered | Approved as suggested (owner, 2026-12-19): a small mapping file (for example `archive-map.yaml`) at the folder root, written by the owner, maps each top-level course folder to a course code as shown by `list_courses` (for example `CSEN 401`), not to a numeric `courseId`. Folders not in the file are skipped and listed in the import report; nothing is guessed from folder names. |
+| Q2 | How is a file's year or semester found? Suggested: set per folder in the same mapping file (for example `semester: Spring 2025`). Files without one are labelled "semester unknown". | Answered | Approved as suggested (owner, 2026-12-19): set per folder in the same mapping file (for example `semester: Spring 2025`). Files without one are labelled "semester unknown". |
+| Q3 | Which `kind` values exist, and how is a file's kind set? Suggested: `exam` (midterm and final), `quiz`, `notes`, `course_material` (semester content), `thesis` and `internship`, set per folder in the mapping file. `thesis` and `internship` have no course. | Answered | Approved as suggested (owner, 2026-12-19): `exam` (midterm and final), `quiz`, `notes`, `course_material` (semester content), `thesis` and `internship`, set per folder in the mapping file. `thesis` and `internship` have no course. |
