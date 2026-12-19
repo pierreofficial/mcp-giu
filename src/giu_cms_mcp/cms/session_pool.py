@@ -96,7 +96,8 @@ class SessionPool:
 
         Raises `CmsAuthError` on a 401, and for every later call without
         sending anything. Raises `RateLimitedError` without sending anything
-        when the user is over the per-user rate limit.
+        when the user is over the per-user rate limit, and `NotFound` when the
+        CMS answers with its error page.
         """
         client = await self.session(user_id)
         self._rate_limiter.acquire(user_id)

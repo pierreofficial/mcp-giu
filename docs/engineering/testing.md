@@ -29,7 +29,7 @@ Tooling: `pytest`. The fake CMS is a custom `requests` transport adapter (see [F
   - `normal`: a typical page.
   - `empty`: no items or no announcements.
   - `edge`: long text, tables inside announcements, Arabic text, unusual item types.
-  - `does_not_exist`: the HTTP 200 "does not exist" page ([cms-reference](cms-reference.md#error-page-detection)).
+  - `does_not_exist`: the HTTP 200 "does not exist" page ([cms-reference](cms-reference.md#error-page-detection)). The client checks for the error page before any parser runs, so its fixtures are shared in `tests/fixtures/cms/error_page/`: `does_not_exist.html` (a missing page) and `unhandled_exception.html` (an unknown course ID). `tests/unit/test_cms_error_page.py` serves them from `FakeCms`.
   - `layout_changed`: a required element removed, which must raise `LayoutChanged`.
 - Announcement change tracking uses two versions of the same fixture (for example a quiz moved from Sunday to Tuesday) and checks the diff.
 - Generated files (PDF, scanned PDF, PPTX, DOCX, XLSX, ZIP) are created by a script at test time or committed small and synthetic. A "scanned" PDF is an image of rendered fake text, to exercise OCR. PDF, PPTX and DOCX fixtures with a large image of rendered fake text exercise embedded-image OCR.

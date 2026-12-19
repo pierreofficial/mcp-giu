@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the structure of the CMS's HTTP 200 error page for a missing file.
+     Written by hand from docs/engineering/cms-reference.md#error-page-detection; no real content. -->
+<html>
+<head>
+  <title></title>
+</head>
+<body>
+  <form method="post" action="./Example.aspx" id="form1">
+    <div class="d-flex h-100 justify-content-center align-items-center">
+      <div class="mx-auto app-login-box col-md-8">
+        <div class="modal-dialog w-100 mx-auto modal-lg">
+          <div class="modal-content">
+            <div class="modal-body">
+              <div class="h5 modal-title text-center">
+                <h4 class="mt-2">
+                  <div class="text-danger">An error has occurred</div>
+                  <span>Please try to login again.</span>
+                </h4>
+              </div>
+              <div id="lasterror2">
+                Message: The file '/apps/student/Example.aspx' does not exist.<br />
+                Source: System.Web<br />
+                StackTrace: at Example.Stack.Frame()<br />
+                All: System.Web.HttpException (0x80004005): The file '/apps/student/Example.aspx' does not exist.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</body>
+</html>
