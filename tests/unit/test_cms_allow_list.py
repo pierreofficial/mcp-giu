@@ -1,3 +1,4 @@
+import io
 import re
 
 import pytest
@@ -21,6 +22,8 @@ CMS = "https://cms.giu-uni.de"
         f"{CMS}/apps/student/NotificationStn.aspx?id=123",
         f"{CMS}/Uploads/70/2617/1/GIU_2617_70_1_20261219.pdf",
         f"{CMS}/Uploads/70/2617/1/Week%201%20slides.pptx",
+        f"{CMS}/Uploads/70/2617/1/Lecture5_SignalReconstruction%20(1).pdf",
+        f"{CMS}/Uploads/70/2617/1/%D9%85%D8%AD%D8%A7%D8%B6%D8%B1%D8%A9.pdf",
     ],
 )
 def test_allowed_gets_pass(url: str) -> None:
@@ -38,6 +41,12 @@ def test_allowed_get_with_ordinary_headers_and_empty_body_passes() -> None:
             "Connection": "keep-alive",
         },
     )
+
+
+def test_bytes_header_values_are_read_as_text() -> None:
+    url = f"{CMS}/apps/student/HomePageStn.aspx"
+    check_request("GET", url, headers={"Connection": b"keep-alive"})
+    _blocked("GET", url, headers={"Connection": b"Upgrade"})
 
 
 def _blocked(method: str, url: str, **kwargs: object) -> BlockedRequestError:
@@ -62,6 +71,8 @@ EXPLICITLY_BLOCKED = [
     ("GET", f"{CMS}/signalr/connect?transport=webSockets", {}),
     ("POST", f"{CMS}/SignalR/send", {"body": "data=x"}),
     ("GET", "wss://cms.giu-uni.de/signalr/connect", {}),
+    ("GET", f"{CMS}/Uploads/SignalR/hubs.pdf", {}),
+    ("GET", f"{CMS}/Uploads/%73ignalr/x.pdf", {}),
     (
         "GET",
         f"{CMS}/apps/student/HomePageStn.aspx",
@@ -87,6 +98,9 @@ EXPLICITLY_BLOCKED = [
     ("GET", f"{CMS}/apps/student/AllNotification.aspx?__EVENTTARGET=btn", {}),
     ("GET", f"{CMS}/apps/student/AllNotification.aspx?%5F%5FVIEWSTATE=fake", {}),
     ("GET", f"{CMS}/apps/student/AllNotification.aspx?__CALLBACKID=x", {}),
+    ("GET", f"{CMS}/apps/student/AllNotification.aspx?__VIEWSTATEFIELDCOUNT=1", {}),
+    ("GET", f"{CMS}/apps/student/AllNotification.aspx?__VIEWSTATEX", {}),
+    ("GET", f"{CMS}/apps/student/AllNotification.aspx?id=1&__anything=", {}),
     # Method overrides turn an allowed GET into another method.
     (
         "GET",
@@ -147,6 +161,19 @@ def test_explicit_blocks_win_over_any_allow_rule(
 )
 def test_other_posts_and_methods_raise(method: str, url: str, body: str | None) -> None:
     _blocked(method, url, body=body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (chunk for chunk in [b"__VIEWSTATE=fake"]),
+        io.BytesIO(b"__VIEWSTATE=fake"),
+        bytearray(b"__VIEWSTATE=fake"),
+        {"__VIEWSTATE": "fake"},
+    ],
+)
+def test_bodies_that_cannot_be_inspected_raise(body: object) -> None:
+    _blocked("GET", f"{CMS}/apps/student/HomePageStn.aspx", body=body)
 
 
 @pytest.mark.parametrize(

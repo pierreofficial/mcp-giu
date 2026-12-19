@@ -16,13 +16,17 @@ from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 CMS_HOST = "cms.giu-uni.de"
 
-# Names of CMS endpoints that change state. Blocked wherever they appear in the
+# Names of CMS PageMethods that change state. Blocked wherever they appear in the
 # path or query, before any allow rule is looked at (D08: "tested to be blocked,
 # even if a future pattern would match them").
-_BLOCKED_NAMES = ("goajax2", "senddata1", "deleteapost", "signalr")
+_BLOCKED_NAMES = ("goajax2", "senddata1", "deleteapost")
+
+# Any path segment with this name is the SignalR hub (live chat, can post).
+_SIGNALR_SEGMENT = "signalr"
 
 # ASP.NET WebForms treats a request carrying any of these fields as a postback
-# (form submit, event or callback), in the body and, for GET, in the query string.
+# (form submit, event or callback). In a query string, every `__` key is blocked,
+# which also covers `__VIEWSTATEFIELDCOUNT` and valueless `__VIEWSTATE...` keys.
 _POSTBACK_FIELDS = (
     "__viewstate",
     "__eventtarget",
@@ -84,10 +88,15 @@ def check_request(
     method: str,
     url: str,
     *,
-    body: bytes | str | None = None,
-    headers: Mapping[str, str] | None = None,
+    body: object = None,
+    headers: Mapping[str, str | bytes] | None = None,
 ) -> None:
-    """Raise `BlockedRequestError` unless the request is on the allow-list."""
+    """Raise `BlockedRequestError` unless the request is on the allow-list.
+
+    `body` and `headers` are what the HTTP client will send (for `requests`, the
+    prepared request's `body` and `headers`). A body that is not `str` or `bytes`
+    (a stream, a generator) is blocked because it can't be inspected.
+    """
     normalized_method = method.upper()
     safe_method = (
         normalized_method if re.fullmatch(r"[A-Z]{1,16}", normalized_method) else "?"
@@ -113,8 +122,14 @@ def check_request(
     ):
         raise blocked
 
+    if body is None or isinstance(body, str | bytes):
+        inspected_body = body
+    else:
+        raise blocked
     query_pairs = parse_qsl(parts.query, keep_blank_values=True)
-    if _is_explicitly_blocked(path, parts.query, query_pairs, body, headers or {}):
+    if _is_explicitly_blocked(
+        path, parts.query, query_pairs, inspected_body, headers or {}
+    ):
         raise blocked
     if not _is_clean_path(path):
         raise blocked
@@ -136,13 +151,15 @@ def _is_explicitly_blocked(
     query: str,
     query_pairs: list[tuple[str, str]],
     body: bytes | str | None,
-    headers: Mapping[str, str],
+    headers: Mapping[str, str | bytes],
 ) -> bool:
     target = (unquote(path) + "?" + unquote_plus(query)).lower()
     if any(name in target for name in _BLOCKED_NAMES):
         return True
+    if any(unquote(s).lower() == _SIGNALR_SEGMENT for s in path.split("/")):
+        return True
 
-    if any(key.lower() in _POSTBACK_FIELDS for key, _ in query_pairs):
+    if any(key.startswith("__") for key, _ in query_pairs):
         return True
 
     if body:
@@ -152,12 +169,16 @@ def _is_explicitly_blocked(
             return True
 
     for name, value in headers.items():
-        lowered = name.lower()
+        lowered = _text(name).lower()
         if lowered == "upgrade" or lowered in _METHOD_OVERRIDE_HEADERS:
             return True
-        if lowered == "connection" and "upgrade" in value.lower():
+        if lowered == "connection" and "upgrade" in _text(value).lower():
             return True
     return False
+
+
+def _text(value: object) -> str:
+    return value.decode("latin-1") if isinstance(value, bytes) else str(value)
 
 
 def _is_clean_path(path: str) -> bool:
