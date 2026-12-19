@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pytest
@@ -39,6 +39,7 @@ from giu_cms_mcp.web.app import (
     create_hosted_server,
     create_web_app,
     load_web_settings,
+    token_user_id,
 )
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -237,6 +238,15 @@ def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
 
 def test_production_verifier_accepts_no_token() -> None:
     assert asyncio.run(NoTokensYet().verify_token("alice-token")) is None
+
+
+def test_a_call_without_an_authenticated_user_is_refused(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Outside a request that passed the bearer gate there is no access token.
+    with pytest.raises(RuntimeError, match="no authenticated user"):
+        token_user_id(cast(Context[Any, Any], None))
+    assert [r.getMessage() for r in caplog.records] == ["token_without_subject"]
 
 
 def test_web_settings_defaults() -> None:

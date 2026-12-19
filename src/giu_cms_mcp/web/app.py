@@ -16,6 +16,7 @@ The server's settings come from `WEB_HOST`, `WEB_PORT` and `PUBLIC_URL`
 (docs/engineering/dev-setup.md#environment-variables).
 """
 
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -35,6 +36,8 @@ from starlette.applications import Starlette
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
+
+logger = logging.getLogger(__name__)
 
 MCP_PATH = "/mcp"
 DEFAULT_HOST = "127.0.0.1"
@@ -141,6 +144,7 @@ def token_user_id(_: Context[Any, Any]) -> str:
     if token is None or not token.subject:
         # The bearer gate on /mcp lets no request through without a token, so
         # this means a token verifier returned a token without a subject.
+        logger.error("token_without_subject")
         raise RuntimeError("The request has no authenticated user.")
     return token.subject
 
@@ -227,6 +231,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
         "Every request needs a bearer token; none is issued until OAuth (T052).",
         file=sys.stderr,
+    )
+    logger.info(
+        "web_started",
+        extra={
+            "resource_url": settings.resource_url,
+            "host": settings.host,
+            "port": settings.port,
+        },
     )
     # No access log: it would hold client IPs (docs/engineering/security.md#logging-rules).
     uvicorn.run(app, host=settings.host, port=settings.port, access_log=False)
