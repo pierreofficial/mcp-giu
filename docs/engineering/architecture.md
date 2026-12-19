@@ -217,12 +217,13 @@ TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#c
 
 ## Planned code layout
 
-The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). `config.py`, `Dockerfile` and `docker-compose.yml` are added by [T006](../tasks/T006-config-and-secret-types.md), [T002](../tasks/T002-docker-image.md) and [T003](../tasks/T003-docker-compose-dev.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
+The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). The `Dockerfile` and the `mcp-giu web | worker` entry point exist since [T002](../tasks/T002-docker-image.md); both processes are stubs until [T051](../tasks/T051-streamable-http-server.md) and [T027](../tasks/T027-job-table-and-worker.md). `config.py` and `docker-compose.yml` are added by [T006](../tasks/T006-config-and-secret-types.md) and [T003](../tasks/T003-docker-compose-dev.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
 
 ```
-pyproject.toml  uv project (Python 3.12), dependencies, pytest settings
+pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script
 uv.lock         locked dependency versions
 src/giu_cms_mcp/
+  __main__.py   entry point: mcp-giu web | worker
   web/          app factory, routes (/mcp, OAuth, login, privacy, health)
   auth/         token → UserContext, vault crypto
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive)
@@ -237,6 +238,7 @@ src/giu_cms_mcp/
 tests/
   fixtures/     synthetic HTML and generated files (no real data)
   unit/ integration/ live/
-Dockerfile
+Dockerfile      one image: Python 3.12, the app, headless LibreOffice; runs web or worker
+.dockerignore   allow-list; keeps .env files and everything else out of the image
 docker-compose.yml
 ```
