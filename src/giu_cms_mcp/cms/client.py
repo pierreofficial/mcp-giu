@@ -2,7 +2,8 @@
 
 Every request the client sends, including each redirect hop and each leg of
 the NTLM handshake, goes through `AllowListAdapter`, which calls
-`check_request` (D08) before anything reaches the network. Every response is
+`check_request` (D08) and then the kill switch (`kill_switch.py`) before
+anything reaches the network. Every response is
 checked for the CMS's HTTP 200 error page (`error_page.py`) before it is
 returned.
 """
@@ -20,6 +21,7 @@ from requests_ntlm import HttpNtlmAuth
 
 from giu_cms_mcp.cms.allow_list import CMS_HOST, BlockedRequestError, check_request
 from giu_cms_mcp.cms.error_page import NotFound, check_response
+from giu_cms_mcp.cms.kill_switch import KillSwitch, current_kill_switch
 from giu_cms_mcp.cms.nt_hash import is_nt_hash, nt_hash_from_password
 from giu_cms_mcp.config import Secret
 
@@ -64,13 +66,20 @@ class AllowListAdapter(BaseAdapter):
     """Transport adapter that sends a request only if it passes the allow-list.
 
     It wraps the real transport (`inner`). Blocked requests are logged (method
-    and path only), counted, and raised as `BlockedRequestError`. Sent requests
-    are logged with their method, path, status and duration.
+    and path only), counted, and raised as `BlockedRequestError`. While the
+    kill switch is on, nothing is sent and `CmsPausedError` is raised. Sent
+    requests are logged with their method, path, status and duration.
+
+    `kill_switch` defaults to the process's switch (`current_kill_switch()`),
+    looked up for every request.
     """
 
-    def __init__(self, inner: BaseAdapter) -> None:
+    def __init__(
+        self, inner: BaseAdapter, *, kill_switch: KillSwitch | None = None
+    ) -> None:
         super().__init__()
         self._inner = inner
+        self._kill_switch = kill_switch
 
     def send(
         self,
@@ -91,6 +100,8 @@ class AllowListAdapter(BaseAdapter):
         except BlockedRequestError as error:
             _record_blocked(error)
             raise
+        kill_switch = self._kill_switch or current_kill_switch()
+        kill_switch.check(request.method or "", urlsplit(request.url or "").path)
         started = time.monotonic()
         response = self._inner.send(
             request,
@@ -132,7 +143,8 @@ class CmsClient:
 
     Log in with the NT hash. After a 401 the client is invalid: it raises
     `CmsAuthError` and sends nothing more, because a retried 401 can lock the
-    student's university account.
+    student's university account. While the kill switch is on it sends
+    nothing and raises `CmsPausedError`.
     """
 
     def __init__(
@@ -142,6 +154,7 @@ class CmsClient:
         *,
         transport: BaseAdapter | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        kill_switch: KillSwitch | None = None,
     ) -> None:
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -149,7 +162,7 @@ class CmsClient:
         self._session = requests.Session()
         self._session.trust_env = False
         self._session.auth = _ntlm_auth(username, nt_hash)
-        adapter = AllowListAdapter(transport or HTTPAdapter())
+        adapter = AllowListAdapter(transport or HTTPAdapter(), kill_switch=kill_switch)
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)
 
@@ -161,6 +174,7 @@ class CmsClient:
         *,
         transport: BaseAdapter | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        kill_switch: KillSwitch | None = None,
     ) -> "CmsClient":
         """Compute the NT hash once; the password itself is not kept."""
         return cls(
@@ -168,6 +182,7 @@ class CmsClient:
             nt_hash_from_password(password),
             transport=transport,
             timeout=timeout,
+            kill_switch=kill_switch,
         )
 
     @property
@@ -191,8 +206,9 @@ class CmsClient:
         """GET `path` (with its query string) on the CMS.
 
         Raises `CmsAuthError` on a 401, `BlockedRequestError` for a request
-        that is not on the allow-list, and `NotFound` when the CMS answers
-        with its error page (HTTP 200), so no parser ever sees that page.
+        that is not on the allow-list, `CmsPausedError` while the kill switch
+        is on, and `NotFound` when the CMS answers with its error page
+        (HTTP 200), so no parser ever sees that page.
 
         With `stream`, the body is not read yet (file downloads): the caller reads
         it with `iter_content` and must close the response.

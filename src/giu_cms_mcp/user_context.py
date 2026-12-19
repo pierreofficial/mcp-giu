@@ -30,8 +30,9 @@ class UserContext:
         """GET `path` on the CMS with this user's session.
 
         Raises `CmsAuthError` when the CMS rejects the user's credentials,
-        `RateLimitedError` when the user is over the per-user rate limit, and
-        `NotFound` when the page doesn't exist (the CMS's error page). With
+        `RateLimitedError` when the user is over the per-user rate limit,
+        `CmsPausedError` while the kill switch is on, and `NotFound` when the
+        page doesn't exist (the CMS's error page). With
         `stream` (file downloads), the caller reads the body and closes the response.
         """
         return await self._pool.get(

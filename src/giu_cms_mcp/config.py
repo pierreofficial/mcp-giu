@@ -22,6 +22,9 @@ DOWNLOAD_TIMEOUT_VARIABLE = "DOWNLOAD_TIMEOUT_SECONDS"
 DEFAULT_MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
 DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 120.0
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
 
 class Secret[T]:
     """A secret value (password, NT hash, key, token) that prints as `***`.
@@ -68,6 +71,8 @@ class Settings:
     giu_password: Secret[str] | None = None
     download_limits: DownloadLimits = DownloadLimits()
     giu_hmac_key: Secret[str] | None = None
+    cms_paused: bool = False
+    """`CMS_PAUSED`: the kill switch's override, on whatever the database says."""
 
     def hmac_key(self) -> Secret[bytes]:
         """The server's key for keyed hashes of usernames, required in hosted mode.
@@ -118,6 +123,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         giu_password=_read_secret(env, "GIU_PASSWORD"),
         download_limits=load_download_limits(env),
         giu_hmac_key=_read_secret(env, HMAC_KEY_VARIABLE),
+        cms_paused=_read_flag(env, "CMS_PAUSED"),
     )
 
 
@@ -151,6 +157,15 @@ def _read_positive[N: (int, float)](
     if not value > 0 or value == float("inf"):
         raise ConfigError(f"{name} must be a positive number.")
     return value
+
+
+def _read_flag(env: Mapping[str, str], name: str) -> bool:
+    value = env.get(name, "").strip().lower()
+    if not value or value in _FALSE_VALUES:
+        return False
+    if value in _TRUE_VALUES:
+        return True
+    raise ConfigError(f"{name} must be 1, true, yes or on, or 0, false, no or off.")
 
 
 def _read_secret(env: Mapping[str, str], name: str) -> Secret[str] | None:

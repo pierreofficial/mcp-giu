@@ -25,13 +25,22 @@ def sqlalchemy_url(settings: Settings) -> URL:
     return url.set(drivername=DRIVERNAME)
 
 
-def create_engine(settings: Settings | None = None) -> Engine:
+def create_engine(
+    settings: Settings | None = None, *, connect_timeout: int | None = None
+) -> Engine:
     """An engine for `DATABASE_URL` (default: settings from the environment).
 
     `hide_parameters` keeps bound values (tokens, ciphertext) out of SQL error
-    messages and logs.
+    messages and logs. `connect_timeout` (seconds) bounds each new connection
+    attempt; without it the driver's default applies.
     """
     settings = load_settings() if settings is None else settings
+    connect_args = (
+        {} if connect_timeout is None else {"connect_timeout": connect_timeout}
+    )
     return sqlalchemy_create_engine(
-        sqlalchemy_url(settings), hide_parameters=True, pool_pre_ping=True
+        sqlalchemy_url(settings),
+        hide_parameters=True,
+        pool_pre_ping=True,
+        connect_args=connect_args,
     )
