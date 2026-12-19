@@ -41,7 +41,7 @@ flowchart LR
 | Errors | Error tracking (tool to choose in M7), with the same scrubbing as the [logging rules](security.md#logging-rules) |
 | Metrics | Request counts and latency per tool; CMS requests per second (global and per user); cache hit rate; job queue length and age; login attempts and blocks |
 | Alerts | CMS errors spike; 401s spike; [parser breakage](#parser-breakage); blocked request attempted (always a bug); job queue stuck |
-| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `job_failed` |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `job_failed`, `kill_switch_on` |
 
 ### Health endpoint
 
@@ -77,10 +77,34 @@ The CMS can change its HTML without notice.
 
 One setting pauses **all** CMS traffic, for example if the university asks.
 
-- Stored in the `settings` table ([data-model](data-model.md#settings)), with an environment variable override so it works even if the database is unhealthy.
-- While on: no CMS request leaves the server, including logins. Tools return `cms_paused`; cached data may still be served (proposed). The login page shows "This service is paused".
+- Stored as the `cms_paused` row of the `settings` table ([data-model](data-model.md#settings)), with an environment variable override (`CMS_PAUSED`) so it works even if the database is unhealthy.
+- While on: no CMS request leaves the server, including logins. The CMS client checks the switch before every request, each NTLM handshake leg and each redirect hop included ([T060](../tasks/T060-kill-switch.md)). Tools return `cms_paused` ("The service is paused for now and isn't contacting the CMS. Try again later."); cached data may still be served (proposed). The login page shows "This service is paused" ([T053](../tasks/T053-login-page.md)).
 - Turning it on is logged and alerts the maintainers.
 - Test it on staging before launch.
+
+### Flipping it
+
+Run the command where `DATABASE_URL` is set, for example in the app image (in production, the same command in the provider's app container):
+
+```sh
+docker compose run --rm app mcp-giu kill-switch on      # pause all CMS traffic
+docker compose run --rm app mcp-giu kill-switch status  # on or off, and since when
+docker compose run --rm app mcp-giu kill-switch off     # resume
+```
+
+- The worker never contacts the CMS ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)), so only the web process and dev mode check the switch. They read the setting at most once a second, so a change takes effect within about a second, without a restart. Requests already in flight finish.
+- Without the command, the same in SQL: `UPDATE settings SET value = 'true', updated_at = now() WHERE key = 'cms_paused';` (`'false'` to resume).
+- If the database is unhealthy: set `CMS_PAUSED=1` for the web process and restart it. The variable can only force the switch on; while it is set, the process stays paused whatever the database says. Unset it and restart to resume. If a process can't read the setting, it keeps the last value it read (off if it never read one) and tries again every 10 seconds.
+
+### Log events
+
+| Event | When |
+|---|---|
+| `kill_switch_set` | The command turned the switch on (warning) or off (info). Field `paused` |
+| `kill_switch_on` | A process saw the switch turn on, or started with `CMS_PAUSED` set (warning). Field `source`: `database` or `environment` |
+| `kill_switch_off` | A process saw the switch turn off (info) |
+| `cms_request_paused` | A CMS request was refused while the switch was on (info). Fields `method` and `path`, no query string |
+| `kill_switch_read_failed`, `kill_switch_read_recovered` | A process couldn't read the setting (warning, once until it recovers), then could again (info) |
 
 ## Backups
 
@@ -103,7 +127,7 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 
 | Situation | First action |
 |---|---|
-| The university asks us to stop | Turn on the kill switch |
+| The university asks us to stop | Turn on the kill switch: `mcp-giu kill-switch on` ([Flipping it](#flipping-it)) |
 | 401 spike | Check whether the CMS changed its login; the no-retry rule already limits lockouts |
 | Suspected secret leak | Rotate server keys; revoke all tokens (students reconnect); assess what leaked |
 | Parser breakage | See [Parser breakage](#parser-breakage) |
