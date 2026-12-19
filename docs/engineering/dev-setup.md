@@ -24,6 +24,9 @@ uv sync
 # Run the tests
 uv run pytest
 
+# Opt-in live smoke test against the real CMS with your account from .env (testing.md#live-smoke-test)
+$env:GIU_LIVE = "1"; uv run --env-file .env pytest tests/live; Remove-Item env:GIU_LIVE
+
 # Lint, format check and type check: the same checks CI enforces (settings in pyproject.toml)
 uv run ruff check .
 uv run ruff format --check .
@@ -156,7 +159,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 |---|---|---|
 | `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Required in dev mode. Never commit, never print |
 | `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
-| `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)) |
+| `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)). Set it for one command only, not in `.env` |
 | `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Commands run on the host ([stdio dev mode](#stdio-dev-mode), `alembic`) read it from your shell or `.env`. Dev mode requires it but does not connect to the database yet |
 | `FILE_STORE_DIR` | Web, worker | Root of the shared file store, read by `giu_cms_mcp.store.volume.FileStore.from_environ()`. Default `/data/files`, where docker compose mounts the `filestore` volume. Not a secret |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
