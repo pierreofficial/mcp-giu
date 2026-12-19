@@ -1,7 +1,7 @@
 ---
 id: T028
 title: Shared file store tables and image volume
-status: Ready
+status: In Progress
 milestone: M4
 related_prds: [P04]
 related_decisions: [D05, D06, D12]
