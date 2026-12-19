@@ -2,7 +2,9 @@
 
 Every request the client sends, including each redirect hop and each leg of
 the NTLM handshake, goes through `AllowListAdapter`, which calls
-`check_request` (D08) before anything reaches the network.
+`check_request` (D08) before anything reaches the network. Every response is
+checked for the CMS's HTTP 200 error page (`error_page.py`) before it is
+returned.
 """
 
 import asyncio
@@ -15,6 +17,7 @@ from requests.adapters import BaseAdapter, HTTPAdapter
 from requests_ntlm import HttpNtlmAuth
 
 from giu_cms_mcp.cms.allow_list import CMS_HOST, BlockedRequestError, check_request
+from giu_cms_mcp.cms.error_page import NotFound, check_response
 from giu_cms_mcp.cms.nt_hash import is_nt_hash, nt_hash_from_password
 from giu_cms_mcp.config import Secret
 
@@ -157,8 +160,9 @@ class CmsClient:
     def get(self, path: str, *, allow_redirects: bool = True) -> requests.Response:
         """GET `path` (with its query string) on the CMS.
 
-        Raises `CmsAuthError` on a 401 and `BlockedRequestError` for a request
-        that is not on the allow-list.
+        Raises `CmsAuthError` on a 401, `BlockedRequestError` for a request
+        that is not on the allow-list, and `NotFound` when the CMS answers
+        with its error page (HTTP 200), so no parser ever sees that page.
         """
         if not path.startswith("/"):
             raise ValueError("path must start with '/'")
@@ -174,7 +178,12 @@ class CmsClient:
                 self._invalid = True
                 response.close()
                 raise CmsAuthError()
-            return response
+        try:
+            check_response(response)
+        except NotFound:
+            response.close()
+            raise
+        return response
 
     def login(self) -> None:
         """Log in: `GET /`, which redirects to the student home page."""

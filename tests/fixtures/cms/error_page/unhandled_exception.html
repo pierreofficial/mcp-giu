@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the CMS's HTTP 200 error page for a server error, as served for a course
+     page with an unknown course ID. It has no "does not exist" text.
+     Written by hand from docs/engineering/cms-reference.md#error-page-detection; no real content. -->
+<html>
+<head>
+  <title></title>
+</head>
+<body>
+  <form method="post" action="./CourseViewStn.aspx?id=1&amp;sid=70" id="form1">
+    <div class="d-flex h-100 justify-content-center align-items-center">
+      <div class="mx-auto app-login-box col-md-8">
+        <div class="modal-dialog w-100 mx-auto modal-lg">
+          <div class="modal-content">
+            <div class="modal-body">
+              <div class="h5 modal-title text-center">
+                <h4 class="mt-2">
+                  <div class="text-danger">An error has occurred</div>
+                  <span>Please try to login again.</span>
+                </h4>
+              </div>
+              <div id="lasterror2">
+                Message: Exception of type 'System.Web.HttpUnhandledException' was thrown.<br />
+                InnerException: System.FormatException: Input string was not in a correct format.<br />
+                Source: System.Web<br />
+                StackTrace: at Example.Stack.Frame()
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</body>
+</html>
