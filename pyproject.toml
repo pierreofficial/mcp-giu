@@ -36,6 +36,10 @@ extend-select = ["I", "B", "UP"]
 
 [tool.mypy]
 files = ["src", "tests"]
+# Module names come from these roots, so tests/conftest.py and tests/integration/conftest.py
+# are `conftest` and `integration.conftest`, and tests can import tests/fake_cms.py.
+mypy_path = ["src", "tests"]
+explicit_package_bases = true
 strict = true
 
 [dependency-groups]
