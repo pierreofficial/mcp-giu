@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from generated_files import FakePage, make_pdf
+from generated_files import FakePage, FakeSlide, make_pdf, make_pptx
 from sqlalchemy import Engine, insert, select, text
 
 from giu_cms_mcp.store.files import file_pages, files
@@ -182,6 +182,34 @@ def test_extracting_again_replaces_the_pages(engine: Engine, store: FileStore) -
 
     assert page_rows(engine, file_id) == [("", 1, "New", False, False, None)]
     assert file_row(engine, file_id).page_count == 1
+
+
+def test_pptx_yields_one_page_row_per_slide(engine: Engine, store: FileStore) -> None:
+    data = make_pptx(
+        [
+            FakeSlide(title="Fake slides", texts=["Point"], notes="Fake note"),
+            FakeSlide(title="Diagram", image=True),
+        ]
+    )
+    file_id = queue_extract(engine, store, data, ext="pptx")
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        (
+            "",
+            1,
+            "Fake slides\n\nPoint\n\n[Speaker notes]\nFake note",
+            False,
+            False,
+            None,
+        ),
+        ("", 2, "Diagram", False, True, None),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 2, None)
+    # Slides never need OCR (D07).
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
 
 
 @pytest.mark.parametrize(

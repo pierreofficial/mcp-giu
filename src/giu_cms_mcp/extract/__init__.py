@@ -7,6 +7,7 @@ module here and one entry to `EXTRACTORS`.
 
 from giu_cms_mcp.extract.base import ExtractError, Extractor, Page
 from giu_cms_mcp.extract.pdf import extract_pdf
+from giu_cms_mcp.extract.pptx import extract_pptx
 
 __all__ = [
     "EXTRACTORS",
@@ -21,6 +22,7 @@ __all__ = [
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
 EXTRACTORS: dict[str, Extractor] = {
     "pdf": extract_pdf,
+    "pptx": extract_pptx,
 }
 
 

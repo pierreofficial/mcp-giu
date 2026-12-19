@@ -5,11 +5,21 @@ Text is fake; nothing here comes from the CMS.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from io import BytesIO
 
+import pptx
 import pymupdf
+from pptx.enum.shapes import PP_PLACEHOLDER
+from pptx.shapes.placeholder import LayoutPlaceholder
+from pptx.slide import Slide
+from pptx.util import Inches
 
 TEXT_POSITION = pymupdf.Point(72, 72)
 IMAGE_RECT = pymupdf.Rect(72, 300, 272, 500)
+
+# Slide layouts of python-pptx's default template.
+TITLE_ONLY_LAYOUT = 5
+BLANK_LAYOUT = 6
 
 
 @dataclass(frozen=True)
@@ -58,3 +68,71 @@ def plain_image() -> pymupdf.Pixmap:
     pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
     pixmap.clear_with(200)
     return pixmap
+
+
+@dataclass(frozen=True)
+class FakeSlide:
+    """`title` goes in the title placeholder (no placeholder if empty), each of `texts`
+    in its own text box, `table` (rows of cells) in a table below them and `notes` in
+    the speaker notes. `footer` adds the layout's footer placeholder holding that text.
+    `image` adds a small plain picture. `grouped` puts the text boxes and the picture
+    inside one group shape."""
+
+    title: str = ""
+    texts: Sequence[str] = ()
+    table: Sequence[Sequence[str]] = ()
+    notes: str = ""
+    footer: str = ""
+    image: bool = False
+    grouped: bool = False
+
+
+def make_pptx(slides: Sequence[FakeSlide]) -> bytes:
+    presentation = pptx.Presentation()
+    for spec in slides:
+        layout = TITLE_ONLY_LAYOUT if spec.title else BLANK_LAYOUT
+        slide = presentation.slides.add_slide(presentation.slide_layouts[layout])
+        if spec.title:
+            title = slide.shapes.title
+            assert title is not None
+            title.text_frame.text = spec.title
+        if spec.footer:
+            add_footer(slide, spec.footer)
+        shapes = slide.shapes.add_group_shape().shapes if spec.grouped else slide.shapes
+        for index, text in enumerate(spec.texts):
+            box = shapes.add_textbox(Inches(1), Inches(2 + index), Inches(6), Inches(1))
+            box.text_frame.text = text
+        if spec.image:
+            png = BytesIO(plain_image().tobytes("png"))
+            shapes.add_picture(png, Inches(7), Inches(2), Inches(2), Inches(2))
+        if spec.table:
+            rows, columns = len(spec.table), len(spec.table[0])
+            frame = slide.shapes.add_table(
+                rows, columns, Inches(1), Inches(5), Inches(6), Inches(rows * 0.4)
+            )
+            for cells, row in zip(spec.table, frame.table.rows, strict=True):
+                for text, cell in zip(cells, row.cells, strict=True):
+                    cell.text = text
+        if spec.notes:
+            notes_frame = slide.notes_slide.notes_text_frame
+            assert notes_frame is not None
+            notes_frame.text = spec.notes
+    output = BytesIO()
+    presentation.save(output)
+    return output.getvalue()
+
+
+def add_footer(slide: Slide, text: str) -> None:
+    (layout_footer,) = (
+        shape
+        for shape in slide.slide_layout.shapes
+        if isinstance(shape, LayoutPlaceholder)
+        and shape.placeholder_format.type == PP_PLACEHOLDER.FOOTER
+    )
+    slide.shapes.clone_placeholder(layout_footer)
+    (footer,) = (
+        placeholder
+        for placeholder in slide.placeholders
+        if placeholder.placeholder_format.type == PP_PLACEHOLDER.FOOTER
+    )
+    footer.text_frame.text = text
