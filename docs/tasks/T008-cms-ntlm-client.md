@@ -1,7 +1,7 @@
 ---
 id: T008
 title: CMS HTTP client with NTLM
-status: In Review
+status: Done
 milestone: M1
 related_prds: [P07]
 related_decisions: [D01, D08]
