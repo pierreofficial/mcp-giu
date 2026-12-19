@@ -62,9 +62,8 @@ Copy-Item .env.example .env
 docker compose up -d
 docker compose ps -a
 
-# Logs, and a one-off command in the app container
+# Logs of the app
 docker compose logs app
-docker compose run --rm app mcp-giu worker
 
 # Stop and remove the containers; the database stays in the pgdata volume
 docker compose down
@@ -75,6 +74,7 @@ docker compose down -v
 
 - `postgres` is Postgres 18 with its data in the named volume `pgdata`. It is published on `127.0.0.1:5432` only (change it with `POSTGRES_PORT`) for tools run outside the containers.
 - `app` starts once Postgres is healthy and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
+- There is no worker service yet. Don't start the worker from the `app` service (for example with `docker compose run app mcp-giu worker`): it would inherit `GIU_USERNAME` and `GIU_PASSWORD`, and the worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
 - `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
 
 ## Planned commands

@@ -22,7 +22,7 @@ services:
 
   app:
     build: .
-    # The default command runs the web process; `docker compose run --rm app mcp-giu worker` runs the worker.
+    # Runs the web process (the image's default command). There is no worker service: it must not get the CMS credentials (D09).
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       GIU_USERNAME: ${GIU_USERNAME:-}
