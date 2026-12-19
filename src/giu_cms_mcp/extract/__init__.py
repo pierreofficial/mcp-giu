@@ -1,0 +1,41 @@
+"""Text extraction from downloaded files: one extractor per file type (D07).
+
+`extract_file` picks the extractor by the file's extension, so the worker's `extract`
+handler and ZIP inner files (T036) use the same dispatch. A new file type adds its
+module here and one entry to `EXTRACTORS`.
+"""
+
+from giu_cms_mcp.extract.base import ExtractError, Extractor, Page
+from giu_cms_mcp.extract.pdf import extract_pdf
+
+__all__ = [
+    "EXTRACTORS",
+    "ExtractError",
+    "Extractor",
+    "Page",
+    "UnsupportedFileType",
+    "extract_file",
+    "extractor_for",
+]
+
+# Keyed by lower-case extension without the dot, as stored in `files.ext`.
+EXTRACTORS: dict[str, Extractor] = {
+    "pdf": extract_pdf,
+}
+
+
+class UnsupportedFileType(ExtractError):
+    pass
+
+
+def extractor_for(ext: str) -> Extractor:
+    """The extractor for `ext` (`pdf`, `.PDF`). Raises `UnsupportedFileType`."""
+    extractor = EXTRACTORS.get(ext.lower().lstrip("."))
+    if extractor is None:
+        # `ext` comes from a file URL, so it isn't quoted in the message.
+        raise UnsupportedFileType("This file type is not supported.")
+    return extractor
+
+
+def extract_file(ext: str, data: bytes) -> list[Page]:
+    return extractor_for(ext)(data)

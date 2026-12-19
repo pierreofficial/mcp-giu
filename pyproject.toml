@@ -47,6 +47,8 @@ files = ["src", "tests"]
 mypy_path = ["src", "tests"]
 explicit_package_bases = true
 strict = true
+# PyMuPDF ships py.typed but leaves some constructors (Document, Rect, Pixmap) unannotated.
+untyped_calls_exclude = ["pymupdf"]
 
 [dependency-groups]
 dev = [

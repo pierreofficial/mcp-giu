@@ -11,7 +11,8 @@ from sqlalchemy.exc import IntegrityError
 
 from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.jobs import Job, claim_job, finish_job, jobs
-from giu_cms_mcp.worker.loop import MAX_ERROR_LENGTH, JobError, run, run_one
+from giu_cms_mcp.worker.errors import MAX_ERROR_LENGTH, JobError
+from giu_cms_mcp.worker.loop import run, run_one
 
 FAKE_SECRET = "fake-secret-from-a-file"
 FILE_URL = "/Uploads/2617/70/1/fake.pdf"
