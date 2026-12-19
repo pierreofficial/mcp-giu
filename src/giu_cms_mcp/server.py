@@ -45,11 +45,13 @@ def create_server(
     *,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
 ) -> GiuServer:
-    """Create the MCP server.
+    """Create the MCP server with every tool.
 
     The session pool is built from `source` when the server starts and closed
     when it stops. No CMS request is sent until a tool needs one.
     """
+    # The tool modules import this module, so they are imported here.
+    from giu_cms_mcp.tools import register_tools
 
     @asynccontextmanager
     async def lifespan(_: GiuServer) -> AsyncIterator[ServerState]:
@@ -59,7 +61,11 @@ def create_server(
         finally:
             pool.close()
 
-    return MCPServer(SERVER_NAME, instructions=INSTRUCTIONS, lifespan=lifespan)
+    server: GiuServer = MCPServer(
+        SERVER_NAME, instructions=INSTRUCTIONS, lifespan=lifespan
+    )
+    register_tools(server)
+    return server
 
 
 def user_context(ctx: Context[ServerState, Any]) -> UserContext:
