@@ -33,9 +33,9 @@ The server must never write to the CMS: no marking seen, rating, posting or dele
 
 ## Acceptance criteria
 
-- [ ] Every allowed case passes and every blocked case raises (tests).
-- [ ] Requests to any other host raise.
-- [ ] The error message contains no query string or body.
+- [x] Every allowed case passes and every blocked case raises (tests). Evidence: `test_allowed_gets_pass`, `test_explicitly_blocked_requests_raise`, `test_explicit_blocks_win_over_any_allow_rule`, `test_other_posts_and_methods_raise`, `test_bodies_that_cannot_be_inspected_raise` and `test_paths_outside_the_patterns_raise` in `tests/unit/test_cms_allow_list.py` pass.
+- [x] Requests to any other host raise. Evidence: `test_other_hosts_and_malformed_urls_raise` passes.
+- [x] The error message contains no query string or body. Evidence: `test_error_names_method_and_path_only` and `test_error_leaves_out_user_info_and_other_hosts` pass.
 
 ## Blockers
 
