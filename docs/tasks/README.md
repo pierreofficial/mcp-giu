@@ -104,7 +104,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T005](T005-ci-pipeline.md) | [#6](https://github.com/pierreofficial/mcp-giu/issues/6) | CI pipeline | Done | GitHub Actions running tests with a Postgres service container and building the image. |
 | [T006](T006-config-and-secret-types.md) | [#7](https://github.com/pierreofficial/mcp-giu/issues/7) | Configuration and secret types | Ready | Settings from environment variables, with secret values wrapped so they never print. |
 | [T007](T007-cms-request-allow-list.md) | [#8](https://github.com/pierreofficial/mcp-giu/issues/8) | CMS request allow-list | Ready | One deny-by-default gate that every outgoing CMS request must pass. |
-| [T008](T008-cms-ntlm-client.md) | [#9](https://github.com/pierreofficial/mcp-giu/issues/9) | CMS HTTP client with NTLM | Ready | requests + requests-ntlm client with NT-hash login, the allow-list and no retry on 401. |
+| [T008](T008-cms-ntlm-client.md) | [#9](https://github.com/pierreofficial/mcp-giu/issues/9) | CMS HTTP client with NTLM | Ready | requests + requests-ntlm client with NT-hash login, the allow-list (blocked requests logged and counted) and no retry on 401. |
 | [T009](T009-user-context-session-pool.md) | [#10](https://github.com/pierreofficial/mcp-giu/issues/10) | UserContext and per-user session pool | Ready | Per-call UserContext and one reused, re-authenticating CMS session per user. |
 | [T010](T010-per-user-rate-limiter.md) | [#11](https://github.com/pierreofficial/mcp-giu/issues/11) | Per-user rate limiter toward the CMS | Ready | Limit CMS requests per user so one student can't flood the CMS. |
 | [T011](T011-stdio-dev-mode.md) | [#12](https://github.com/pierreofficial/mcp-giu/issues/12) | stdio dev mode | Ready | Run the MCP server over stdio with one account from env vars, for development only. |
@@ -158,7 +158,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T059](T059-global-cms-cap.md) | [#60](https://github.com/pierreofficial/mcp-giu/issues/60) | Global CMS request cap | Blocked | Cap total requests per second toward the CMS across all users. |
 | [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Ready | One setting pauses all CMS traffic. |
 | [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Ready | Structured logs that never contain secrets, with a scrub test. |
-| [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes and parser breakage. |
+| [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes, parser breakage and blocked requests. |
 | [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Ready | Health check endpoint for web, covering the database. |
 | [T064](T064-staging-deployment.md) | [#65](https://github.com/pierreofficial/mcp-giu/issues/65) | Staging deployment | Blocked | Deploy the image to staging in Europe on each merge; full flow from Claude web. |
 | [T065](T065-daily-backups.md) | [#66](https://github.com/pierreofficial/mcp-giu/issues/66) | Daily Postgres backups | Blocked | Daily Postgres backup with a tested restore. |

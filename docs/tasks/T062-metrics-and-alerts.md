@@ -18,7 +18,7 @@ issue: 63
 
 ## What
 
-Add request metrics, error tracking, and alerts when CMS errors or 401s spike and when a parser reports `layout_changed`.
+Add request metrics, error tracking, and alerts when CMS errors or 401s spike, when a parser reports `layout_changed`, and when a blocked request is attempted (the blocked-request count from [T008](T008-cms-ntlm-client.md) is above zero).
 
 ## Why
 
@@ -29,11 +29,13 @@ Parser breakage and CMS problems must be noticed, not silent ([operations](../en
 1. Use the tools decided in Q1.
 2. Send alerts to the destination decided in Q2.
 3. Metrics and error reports must follow the logging rules (no secrets, no CMS content).
+4. Alert when the blocked-request count from [T008](T008-cms-ntlm-client.md) is above zero, as decided in Q3. A blocked request is always a bug ([security](../engineering/security.md#request-allow-list)).
 
 ## Acceptance criteria
 
 - [ ] A forced `layout_changed` fires an alert.
 - [ ] A burst of 401s fires an alert.
+- [ ] A blocked request (count above zero) fires an alert.
 - [ ] No secret appears in metrics or error reports (test).
 
 ## Blockers
@@ -46,3 +48,4 @@ None.
 |---|---|---|---|
 | Q1 | Which metrics and error-tracking tools are used? | Open | |
 | Q2 | Where do alerts go (email, chat, phone)? | Open | |
+| Q3 | Which task logs, counts and alerts on a blocked request? [security](../engineering/security.md#request-allow-list) asks for all three, and [T007](T007-cms-request-allow-list.md) only raises the error. | Answered | Split: [T008](T008-cms-ntlm-client.md) logs every blocked request (method and path only) and counts it; T062 adds the alert. (2026-12-19) |
