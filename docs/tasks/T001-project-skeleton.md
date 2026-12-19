@@ -34,10 +34,10 @@ Every later task needs a place to put code and run tests. The stack (Python 3.12
 
 ## Acceptance criteria
 
-- [ ] `uv sync` succeeds on a clean clone.
-- [ ] `uv run pytest` runs and passes the placeholder test.
-- [ ] `.env` files are ignored by git.
-- [ ] dev-setup lists the real commands.
+- [x] `uv sync` succeeds on a clean clone. Evidence: fresh checkout of the branch with `uv` 0.13.15 on GitHub-hosted `ubuntu-latest` (Python 3.12.16) and `windows-latest` (Python 3.12.10): `uv sync --locked` installed the 37 locked packages, and `git status` showed `uv.lock` unchanged.
+- [x] `uv run pytest` runs and passes the placeholder test. Evidence: `uv run pytest -v` on both runners: `tests/unit/test_placeholder.py::test_package_imports PASSED`, `1 passed`.
+- [x] `.env` files are ignored by git. Evidence: `git check-ignore -v .env .env.local .env.production` matches `.gitignore:2:.env*` for each file, and `git status --untracked-files=all` lists none of them (locally and on both runners).
+- [x] dev-setup lists the real commands. Evidence: [dev-setup: Workflow](../engineering/dev-setup.md#workflow) lists `uv sync`, `uv run pytest` and `uv add`; the commands that don't exist yet are under Planned commands, each with the task that adds it (T003, T004, T005, T011).
 
 ## Blockers
 
