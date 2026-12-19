@@ -1,7 +1,7 @@
 ---
 id: T038
 title: PowerPoint slide rendering
-status: Blocked
+status: Ready
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
@@ -26,19 +26,20 @@ Slide images come from LibreOffice in the image; PowerPoint is never used ([D07]
 ## How
 
 1. Run `soffice --headless --convert-to pdf` in a temporary folder with a 2-minute timeout per file (Q1).
-2. Render the resulting PDF's pages like [T037](T037-pdf-page-rendering.md) (on demand, same image format).
+2. Render the resulting PDF's pages like [T037](T037-pdf-page-rendering.md) (on demand, PNG), scaled so the long side is about 1600 px, the same as PDF pages ([T037](T037-pdf-page-rendering.md) Q2).
 3. On failure, store the slide's embedded images instead.
 4. Test inside the Docker image with a generated PPTX.
 
 ## Acceptance criteria
 
 - [ ] A generated PPTX slide renders to a PNG inside the image (test).
+- [ ] The slide PNG's long side is about 1600 px (test).
 - [ ] A conversion failure falls back to embedded images (test).
 - [ ] A conversion running longer than 2 minutes is killed and reported (test).
 
 ## Blockers
 
-- The image resolution and format follow [T037](T037-pdf-page-rendering.md) Q2, which is still open.
+None.
 
 ## Open questions
 

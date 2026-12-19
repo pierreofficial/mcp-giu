@@ -157,7 +157,7 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `text` | text | Extracted (or OCR'd) text |
 | `ocr` | bool | Text came from OCR |
 | `has_images` | bool | For the "page has images" note |
-| `image_path` | text null | Rendered PNG on the volume. Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `tsv` | tsvector | GIN-indexed |
 | PK | (`file_id`, `inner_path`, `page_no`) | |
 

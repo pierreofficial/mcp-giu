@@ -48,7 +48,10 @@ None. This is a judgement call by the owner.
 
 ## Open points
 
-- Image resolution and format for `view_page` ([D07](D07-hybrid-file-reading-libreoffice.md#open-points), [T037](../tasks/T037-pdf-page-rendering.md) Q2).
+None.
+
+Resolved (2026-12-19):
+- `view_page` images are PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([D07](D07-hybrid-file-reading-libreoffice.md#open-points), [T037](../tasks/T037-pdf-page-rendering.md) Q2)
 
 ## Related
 

@@ -67,8 +67,8 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T034](T034-xlsx-extraction.md) | Excel extraction | Ready | Extract each sheet as a Markdown table. |
 | [T035](T035-plain-text-and-image-files.md) | Text, code and image files | Ready | Return code, txt and csv as-is; keep PNG/JPG for view_page. |
 | [T036](T036-zip-inner-files.md) | ZIP listing and inner files | Ready | List ZIP contents and read each inner file by its own type. |
-| [T037](T037-pdf-page-rendering.md) | PDF page rendering | Blocked | Render PDF pages to PNG with PyMuPDF for view_page. |
-| [T038](T038-pptx-slide-rendering.md) | PowerPoint slide rendering | Blocked | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
+| [T037](T037-pdf-page-rendering.md) | PDF page rendering | Ready | Render PDF pages to PNG with PyMuPDF for view_page. |
+| [T038](T038-pptx-slide-rendering.md) | PowerPoint slide rendering | Ready | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
 | [T039](T039-read-file-tool.md) | read_file tool | Ready | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
 | [T040](T040-view-page-tool.md) | view_page tool | Ready | Return one PDF page or PPTX slide as an image. |
 | [T041](T041-per-user-cache.md) | Per-user cache with TTLs | Ready | Postgres cache per user with the plan's TTLs and refresh: true. |

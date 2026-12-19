@@ -62,13 +62,14 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 ## Open points
 
-- Image resolution and format for `view_page` (balance legibility and tokens) (M4, [T037](../tasks/T037-pdf-page-rendering.md) Q2).
+None.
 
 Resolved (2026-12-19):
 - Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
 - Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.
+- `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)
 
 ## Related
 

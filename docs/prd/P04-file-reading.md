@@ -32,7 +32,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 |---|---|
 | R1 | `read_file(contentId \| url, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
 | R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
-| R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. Word files return their embedded images |
+| R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. Word files return their embedded images. Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos return their Dacast links only |
 | R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
@@ -63,9 +63,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 ## Open questions
 
-| Question | Owner / when to decide |
-|---|---|
-| Image resolution and format for `view_page` ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md#open-points), [T037](../tasks/T037-pdf-page-rendering.md)) | M4 |
+None.
 
 ### Decided (2026-12-19)
 
@@ -74,6 +72,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
 | How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
+| Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
 | OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
 | LibreOffice conversion timeout | 2 minutes per file (R13) |
 
