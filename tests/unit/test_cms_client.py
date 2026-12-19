@@ -109,6 +109,34 @@ def test_401_on_a_page_invalidates_the_client(fake_cms: FakeCms) -> None:
     assert client.invalid
 
 
+def test_expired_session_is_answered_by_one_handshake(fake_cms: FakeCms) -> None:
+    client = make_client(fake_cms)
+    client.login()
+    fake_cms.authenticated = False  # the CMS dropped the idle connection
+
+    response = client.get(HOME_PATH)
+
+    assert response.status_code == 200
+    assert [r.status_code for r in response.history] == [401, 401]
+    assert len(fake_cms.authenticate_messages()) == 2
+    assert not client.invalid
+
+
+def test_password_changed_after_expiry_raises_without_retry(fake_cms: FakeCms) -> None:
+    client = make_client(fake_cms)
+    client.login()
+    changed = nt_hash_from_password(Secret("Changed-Passw0rd!"))
+    fake_cms._nt_hash = bytes.fromhex(changed.get_secret_value())
+    fake_cms.authenticated = False
+
+    with pytest.raises(CmsAuthError):
+        client.get(HOME_PATH)
+
+    assert len(fake_cms.authenticate_messages()) == 2
+    assert fake_cms.requests[-1].ntlm_message_type == 3
+    assert client.invalid
+
+
 def test_every_request_and_handshake_leg_goes_through_the_allow_list(
     fake_cms: FakeCms, monkeypatch: pytest.MonkeyPatch
 ) -> None:
