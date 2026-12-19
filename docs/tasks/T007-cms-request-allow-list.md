@@ -1,7 +1,7 @@
 ---
 id: T007
 title: CMS request allow-list
-status: In Progress
+status: In Review
 milestone: M1
 related_prds: [P01, P08]
 related_decisions: [D08]
