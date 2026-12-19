@@ -65,7 +65,7 @@ pyproject.toml       uv project (Python 3.12); uv.lock pins the dependencies
 src/giu_cms_mcp/     the application package
 tests/               pytest tests (unit/, integration/, live/) and synthetic fixtures/
 Dockerfile           one image (app + headless LibreOffice) for the web and worker processes
-docker-compose.yml   local development: the app and Postgres; values from a git-ignored .env (template: .env.example)
+docker-compose.yml   local development: the app (web and worker) and Postgres; values from a git-ignored .env (template: .env.example)
 ```
 
 The code layout is in [architecture](docs/engineering/architecture.md#planned-code-layout).

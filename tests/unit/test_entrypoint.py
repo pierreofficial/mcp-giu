@@ -3,10 +3,18 @@ import pytest
 from giu_cms_mcp.__main__ import main
 
 
-@pytest.mark.parametrize("process", ["web", "worker"])
-def test_selects_process(process: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([process]) == 0
-    assert f"mcp-giu {process}:" in capsys.readouterr().err
+def test_selects_web(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["web"]) == 0
+    assert "mcp-giu web:" in capsys.readouterr().err
+
+
+def test_selects_worker(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without DATABASE_URL the worker stops at its settings, before any database work.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert main(["worker"]) == 1
+    assert "mcp-giu worker:" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [[], ["unknown"]])

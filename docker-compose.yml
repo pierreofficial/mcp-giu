@@ -1,4 +1,4 @@
-# Local development: the app image and Postgres.
+# Local development: the app image (web and worker processes) and Postgres.
 # Values come from the git-ignored .env file (copy .env.example); no credentials are written here.
 name: mcp-giu
 
@@ -32,11 +32,23 @@ services:
 
   app:
     build: .
-    # Runs the web process (the image's default command). There is no worker service: it must not get the CMS credentials (D09).
+    # Runs the web process (the image's default command). Only the web process gets the CMS credentials (D09).
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       GIU_USERNAME: ${GIU_USERNAME:-}
       GIU_PASSWORD: ${GIU_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    # Runs the job worker. It gets DATABASE_URL only and refuses to start if any GIU_* variable is set (D09).
+    command: ["mcp-giu", "worker"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     depends_on:
       postgres:
         condition: service_healthy

@@ -36,7 +36,7 @@ uv add --dev <package>
 
 ### Docker image
 
-One image runs both processes; the command selects which. Both are stubs until [T051](../tasks/T051-streamable-http-server.md) (`web`) and [T027](../tasks/T027-job-table-and-worker.md) (`worker`). The image includes the tests, so tests that need LibreOffice run inside it.
+One image runs both processes; the command selects which. The web process is a stub until [T051](../tasks/T051-streamable-http-server.md). The worker ([T027](../tasks/T027-job-table-and-worker.md)) needs `DATABASE_URL` and refuses to start if any `GIU_*` variable is set ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). The image includes the tests, so tests that need LibreOffice run inside it.
 
 ```powershell
 # Build the image
@@ -44,7 +44,7 @@ docker build -t mcp-giu .
 
 # Run a process: web (the default command) or worker
 docker run --rm mcp-giu
-docker run --rm mcp-giu mcp-giu worker
+docker run --rm -e DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db> mcp-giu mcp-giu worker
 
 # Run the tests inside the image (LibreOffice present)
 docker run --rm mcp-giu uv run pytest
@@ -57,7 +57,7 @@ docker run --rm mcp-giu soffice --headless --version
 
 ### docker compose
 
-`docker-compose.yml` starts Postgres and the app image for development. Values come from a local `.env` file, which is git-ignored; the compose file holds no credentials.
+`docker-compose.yml` starts Postgres and the app image (web and worker) for development. Values come from a local `.env` file, which is git-ignored; the compose file holds no credentials.
 
 ```powershell
 # Once: create .env from the template, then set POSTGRES_PASSWORD (letters and digits)
@@ -67,8 +67,9 @@ Copy-Item .env.example .env
 docker compose up -d
 docker compose ps -a
 
-# Logs of the app
+# Logs of the app and the worker
 docker compose logs app
+docker compose logs worker
 
 # Stop and remove the containers; the database stays in the pgdata volume
 docker compose down
@@ -80,7 +81,7 @@ docker compose down -v
 - `postgres` is Postgres 18 with its data in the named volume `pgdata`. It is published on `127.0.0.1:5432` only (change it with `POSTGRES_PORT`) for tools run outside the containers.
 - `migrate` runs `alembic upgrade head` in the app image once Postgres is healthy, then exits with code 0. It gets `DATABASE_URL` only. Applying the migrations again (every `docker compose up`) changes nothing.
 - `app` starts once `migrate` has finished and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
-- There is no worker service yet. Don't start the worker from the `app` service (for example with `docker compose run app mcp-giu worker`): it would inherit `GIU_USERNAME` and `GIU_PASSWORD`, and the worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- `worker` runs `mcp-giu worker` once `migrate` has finished. It gets `DATABASE_URL` only and keeps running, claiming queued jobs, until `docker compose down` stops it. The worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)): it refuses to start, with exit code 1, if any `GIU_*` variable is set. Don't start it from the `app` service (for example with `docker compose run app mcp-giu worker`), which has `GIU_USERNAME` and `GIU_PASSWORD`.
 - `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
 
 ### Database migrations

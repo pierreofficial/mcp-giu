@@ -204,16 +204,17 @@ A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigserial PK | |
-| `kind` | text | `extract`, `ocr`, `render` |
-| `file_id` | bigint FK | |
-| `payload` | jsonb | Volume path of the downloaded bytes, page ranges. **Never credentials** |
-| `status` | text | `queued`, `running`, `done`, `failed` |
-| `attempts` | int | |
-| `run_after`, `locked_at` | timestamptz | |
-| `locked_by` | text | Worker ID |
-| `error` | text null | |
+| `kind` | text | `extract`, `ocr`, `render` (check constraint) |
+| `file_id` | bigint FK → `files` | The FK is added with `files` by [T028](../tasks/T028-file-store-tables.md) |
+| `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials** |
+| `status` | text | `queued` (default), `running`, `done`, `failed` (check constraint) |
+| `attempts` | int | Default 0. Times the job was claimed |
+| `run_after` | timestamptz | Default `now()`. The job is not claimed before this time |
+| `locked_at` | timestamptz null | When a worker claimed the job |
+| `locked_by` | text null | Worker ID (`hostname:pid`) |
+| `error` | text null | Non-sensitive failure reason: a handler's own message, or only the exception type |
 
-The worker claims jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. `sync` progress is computed from `files` and `jobs` for the user's accessible files.
+A partial index on `(run_after, id)` where `status = 'queued'` serves the claim. The worker claims the oldest due job with `SELECT ... FOR UPDATE SKIP LOCKED`, so two workers never get the same job, and marks it `done` or `failed`. A failed job is not retried automatically, and a `running` job left by a worker that died is not reclaimed yet. `sync` progress is computed from `files` and `jobs` for the user's accessible files.
 
 ### `sync_state`
 

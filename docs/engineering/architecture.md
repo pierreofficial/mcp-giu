@@ -217,7 +217,7 @@ TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#c
 
 ## Planned code layout
 
-The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). The `Dockerfile` and the `mcp-giu web | worker` entry point exist since [T002](../tasks/T002-docker-image.md); both processes are stubs until [T051](../tasks/T051-streamable-http-server.md) and [T027](../tasks/T027-job-table-and-worker.md). `docker-compose.yml` and `.env.example` exist since [T003](../tasks/T003-docker-compose-dev.md). `config.py` is added by [T006](../tasks/T006-config-and-secret-types.md). `store/db.py` (the SQLAlchemy Core engine) and `store/migrations/` (Alembic) are added by [T004](../tasks/T004-database-access-and-migrations.md). `user_context.py` and `cms/session_pool.py` are added by [T009](../tasks/T009-user-context-session-pool.md). `cms/rate_limiter.py` (the per-user rate limiter) is added by [T010](../tasks/T010-per-user-rate-limiter.md). `cms/error_page.py` (error-page detection) is added by [T014](../tasks/T014-error-page-detection.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
+The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). The `Dockerfile` and the `mcp-giu web | worker` entry point exist since [T002](../tasks/T002-docker-image.md); the web process is a stub until [T051](../tasks/T051-streamable-http-server.md). `docker-compose.yml` and `.env.example` exist since [T003](../tasks/T003-docker-compose-dev.md). `config.py` is added by [T006](../tasks/T006-config-and-secret-types.md). `store/db.py` (the SQLAlchemy Core engine) and `store/migrations/` (Alembic) are added by [T004](../tasks/T004-database-access-and-migrations.md). `user_context.py` and `cms/session_pool.py` are added by [T009](../tasks/T009-user-context-session-pool.md). `cms/rate_limiter.py` (the per-user rate limiter) is added by [T010](../tasks/T010-per-user-rate-limiter.md). `cms/error_page.py` (error-page detection) is added by [T014](../tasks/T014-error-page-detection.md). `store/jobs.py` (the `jobs` table), `worker/loop.py` (the job loop) and `worker/settings.py` (the worker's `DATABASE_URL`-only settings) are added by [T027](../tasks/T027-job-table-and-worker.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
 
 ```
 pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script
@@ -233,7 +233,7 @@ src/giu_cms_mcp/
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
   store/        db, migrations, cache, files, search, announcements, jobs
-  worker/       job loop
+  worker/       job loop, settings (DATABASE_URL only, refuses GIU_* variables)
   config.py     settings (env vars), kill switch
   user_context.py  UserContext: the calling user and their CMS session
 tests/
@@ -241,6 +241,6 @@ tests/
   unit/ integration/ live/
 Dockerfile      one image: Python 3.12, the app, headless LibreOffice; runs web or worker
 .dockerignore   allow-list; keeps .env files and everything else out of the image
-docker-compose.yml  development only: the app image and Postgres (named volume), configured from .env
+docker-compose.yml  development only: the app image (web and worker) and Postgres (named volume), configured from .env
 .env.example    template for the git-ignored .env (no values)
 ```
