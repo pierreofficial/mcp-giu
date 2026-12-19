@@ -13,7 +13,8 @@ from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
-from giu_cms_mcp.parsers.home import Course
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
+from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.tools.courses import format_courses
 
@@ -81,15 +82,123 @@ def test_lists_the_current_courses(fake_cms: FakeCms) -> None:
     assert pages == [f"https://cms.giu-uni.de{HOME_PATH}"]
 
 
-def test_season_defaults_to_current_and_accepts_only_current(fake_cms: FakeCms) -> None:
+def test_season_current_is_the_default_and_reads_the_home_page(
+    fake_cms: FakeCms,
+) -> None:
     fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
     server = dev_server(fake_cms)
 
-    current = call(server, season="current")
-    other = call(server, season="all")
+    default = call(server)
+    current = call(server, season=" Current ")
 
     assert not current.is_error
-    assert other.is_error
+    assert text(current) == text(default)
+    pages = {r.url for r in fake_cms.requests if r.ntlm_message_type is None}
+    assert pages == {f"https://cms.giu-uni.de{HOME_PATH}"}
+
+
+def test_season_all_lists_every_season_newest_first(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
+
+    result = call(dev_server(fake_cms), season="all")
+
+    assert not result.is_error
+    assert text(result) == (
+        "## All courses (3 seasons, 5 courses)\n"
+        "\n"
+        "### Winter 2026 (`seasonId: 70`, current)\n"
+        "\n"
+        "| Code | Name | courseId | seasonId | Active |\n"
+        "|---|---|---|---|---|\n"
+        "| CSEN 401 | Example Programming Lab | 2617 | 70 | yes |\n"
+        "| MATH 000 | Example Mathematics | 2618 | 70 | yes |\n"
+        "\n"
+        "### Spring 2026 (`seasonId: 65`)\n"
+        "\n"
+        "| Code | Name | courseId | seasonId | Active |\n"
+        "|---|---|---|---|---|\n"
+        "| CSEN 301 | Example Data Structures | 2501 | 65 | yes |\n"
+        "| PHYS 000 | Example Physics | 2502 | 65 | no (Canceled) |\n"
+        "\n"
+        "### Winter 2025 (`seasonId: 60`)\n"
+        "\n"
+        "| Code | Name | courseId | seasonId | Active |\n"
+        "|---|---|---|---|---|\n"
+        "| CSEN 101 | Example Introduction | 2401 | 60 | yes |"
+    )
+    pages = [r.url for r in fake_cms.requests if r.ntlm_message_type is None]
+    assert pages == [f"https://cms.giu-uni.de{ALL_COURSES_PATH}"]
+
+
+def test_season_all_edge_cases(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("edge", page="all_courses"), headers=HTML
+    )
+
+    result = text(call(dev_server(fake_cms), season="all"))
+
+    assert result.splitlines()[0] == "## All courses (3 seasons, 3 courses)"
+    assert "### Summer 2026 (`seasonId: 69`)" in result
+    assert "### season (`seasonId: 58`)\n\nNo courses in this season." in result
+    assert "current" not in result
+
+
+def test_season_all_without_courses(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("empty", page="all_courses"), headers=HTML
+    )
+
+    result = call(dev_server(fake_cms), season="all")
+
+    assert not result.is_error
+    assert text(result) == "## All courses\n\nNo courses in any season."
+
+
+@pytest.mark.parametrize("season", [65, "65"])
+def test_season_id_lists_that_season_only(fake_cms: FakeCms, season: Any) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
+
+    result = call(dev_server(fake_cms), season=season)
+
+    assert not result.is_error
+    assert text(result) == (
+        "## Courses in Spring 2026 (`seasonId: 65`)\n"
+        "\n"
+        "| Code | Name | courseId | seasonId | Active |\n"
+        "|---|---|---|---|---|\n"
+        "| CSEN 301 | Example Data Structures | 2501 | 65 | yes |\n"
+        "| PHYS 000 | Example Physics | 2502 | 65 | no (Canceled) |"
+    )
+
+
+def test_unknown_season_id_is_not_found(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
+
+    result = call(dev_server(fake_cms), season=99)
+
+    assert result.is_error
+    assert text(result).endswith(
+        "**Error `not_found`:** You have no courses in season 99. Call "
+        '`list_courses(season="all")` to see every season with its seasonId.'
+    )
+
+
+@pytest.mark.parametrize("season", ["last", "-70", "7.5", "٧٠", 0, -3, ""])
+def test_invalid_season_is_not_found_without_a_request(
+    fake_cms: FakeCms, season: Any
+) -> None:
+    result = call(dev_server(fake_cms), season=season)
+
+    assert result.is_error
+    assert "**Error `not_found`:** season must be" in text(result)
+    assert 'list_courses(season="all")' in text(result)
+    assert not [r for r in fake_cms.requests if r.ntlm_message_type is None]
 
 
 def test_no_courses(fake_cms: FakeCms) -> None:
@@ -133,6 +242,31 @@ def test_cms_failures_are_tool_errors_with_a_code(
 
     assert result.is_error
     assert f"**Error `{code}`:**" in text(result)
+    assert "<" not in text(result)
+
+
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        (
+            Page(body=fixture("layout_changed", page="all_courses"), headers=HTML),
+            "**Error `layout_changed`:**",
+        ),
+        (
+            Page(body=fixture("does_not_exist", page="error_page"), headers=HTML),
+            "**Error `not_found`:** The CMS page with all your courses was not found.",
+        ),
+    ],
+)
+def test_all_courses_failures_are_tool_errors(
+    fake_cms: FakeCms, page: Page, message: str
+) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = page
+
+    result = call(dev_server(fake_cms), season=70)
+
+    assert result.is_error
+    assert message in text(result)
     assert "<" not in text(result)
 
 
