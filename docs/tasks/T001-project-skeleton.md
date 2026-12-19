@@ -1,7 +1,7 @@
 ---
 id: T001
 title: Python project skeleton
-status: Ready
+status: In Progress
 milestone: M1
 related_prds: [P01]
 related_decisions: [D03]
