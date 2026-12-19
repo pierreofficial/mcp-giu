@@ -1,0 +1,78 @@
+# CI for every pull request and every push to main (docs/engineering/testing.md#ci).
+# Nothing here uploads artifacts or uses the Actions cache.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Lint, format and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  tests:
+    name: Tests with Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-trixie
+        env:
+          # Throwaway database that only exists for this job.
+          POSTGRES_USER: giu
+          POSTGRES_PASSWORD: giu-ci
+          POSTGRES_DB: giu
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U giu -d giu"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://giu:giu-ci@localhost:5432/giu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run pytest -ra
+
+  image:
+    name: Docker image and tests inside it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t mcp-giu:ci .
+      - run: docker run --rm mcp-giu:ci soffice --headless --version
+      # Tests that need LibreOffice run here: no network, as the image's non-root user.
+      - run: docker run --rm --network none mcp-giu:ci uv run pytest -ra
