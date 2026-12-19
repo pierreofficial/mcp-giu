@@ -1,7 +1,7 @@
 ---
 id: T017
 title: Course page parser: weeks and items
-status: In Review
+status: Done
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
