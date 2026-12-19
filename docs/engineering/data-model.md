@@ -1,0 +1,276 @@
+# Data model (proposed)
+
+Status: **proposed**. Tables are built milestone by milestone (M1–M6, and M9 for the student archive) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md), [D13](../tdr/D13-student-archive-import.md).
+
+## Principles
+
+1. **Every per-user table has a `user_id`**, and every query on it filters by the caller's `user_id`. Isolation tests check this ([testing](testing.md#security-and-isolation-tests)).
+2. **No secret in plain form.** The vault stores only ciphertext; token tables store only token hashes.
+3. **Shared tables contain no personal data**: only file URLs and content derived from course files.
+4. Deleting a user cascades to all their per-user rows ([P08](../prd/P08-privacy-and-trust.md)).
+5. Timestamps are `timestamptz` in UTC.
+
+## Overview
+
+```mermaid
+erDiagram
+    users ||--o{ connections : has
+    connections ||--o| vault_entries : "encrypted hash"
+    connections ||--o{ oauth_tokens : issues
+    oauth_clients ||--o{ connections : "registered client"
+    users ||--o{ cache_entries : "per-user cache"
+    users ||--o{ announcement_versions : history
+    users ||--o{ file_access : "may read"
+    files ||--o{ file_access : "granted by page fetch"
+    files ||--o{ file_pages : contains
+    users ||--o{ search_docs : "per-user search"
+    jobs }o--|| files : processes
+    users ||--o{ sync_state : "paused sync"
+    archive_entries }o--|| files : "archive file"
+```
+
+## Identity and vault
+
+### `users`
+
+One row per CMS account.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | Internal ID |
+| `username_key` | bytea unique | Keyed hash (HMAC with a server secret) of the normalised CMS username. Used for lookups and login-attempt limits |
+| `created_at`, `last_seen_at` | timestamptz | |
+
+The plain username is **not** stored here. It is needed for NTLM, so it lives only inside the encrypted vault entry, and the database alone doesn't list who uses the service (decided 2026-12-19, [P08](../prd/P08-privacy-and-trust.md) D1).
+
+### `oauth_clients`
+
+Dynamic client registrations (`/register`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `client_id` | text PK | |
+| `metadata` | jsonb | Redirect URIs, name, grant types |
+| `created_at` | timestamptz | |
+
+### `connections`
+
+One per OAuth grant (one per AI client a student connects). "One login per connection".
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `user_id` | uuid FK → users | |
+| `client_id` | text FK → oauth_clients | |
+| `created_at`, `last_used_at` | timestamptz | `last_used_at` drives the 90-day expiry |
+| `status` | text | `active`, `invalid` (password changed), `revoked` |
+
+### `vault_entries`
+
+| Column | Type | Notes |
+|---|---|---|
+| `connection_id` | uuid PK FK → connections | One entry per connection |
+| `ciphertext` | bytea | NT hash and username, encrypted with the per-connection key. The key is **not** stored |
+| `nonce` | bytea | |
+| `version` | smallint | Crypto format version |
+| `created_at` | timestamptz | |
+
+Deleted on disconnect, logout, or 90 days unused. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16).
+
+### `oauth_tokens`
+
+| Column | Type | Notes |
+|---|---|---|
+| `token_hash` | bytea PK | Hash of the token. The token (and the key inside it) is never stored |
+| `connection_id` | uuid FK | |
+| `kind` | text | `access`, `refresh`, `auth_code` |
+| `expires_at` | timestamptz | Refresh: 90 days. Access: 1 hour |
+| `revoked_at` | timestamptz null | |
+
+### `login_attempts`
+
+For login-page protection ([security](security.md#login-page-protection)).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | |
+| `username_key` | bytea | Same keyed hash as `users.username_key` |
+| `ip_key` | bytea | Keyed hash of the source IP |
+| `at` | timestamptz | |
+| `outcome` | text | `ok`, `bad_credentials`, `blocked` |
+
+Limit windows: 5 failed attempts per `username_key` per 15 minutes, 20 attempts per `ip_key` per hour ([security](security.md#login-page-protection)). Rows older than the longest window (1 hour) are deleted.
+
+## Per-user cache
+
+### `cache_entries`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid FK | |
+| `key` | text | For example `courses:current`, `course:2617:70`, `notifications`, `unseen`, `notification:<id>` (24 h TTL), `chat:2617:70` |
+| `payload` | jsonb | Parsed result |
+| `fetched_at`, `expires_at` | timestamptz | TTLs from [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls) |
+| PK | (`user_id`, `key`) | |
+
+Raw HTML is **not** stored; only parsed results.
+
+## Announcement history
+
+### `announcement_versions`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | |
+| `user_id` | uuid FK | |
+| `course_id`, `season_id` | int | |
+| `markdown` | text | Announcements block as Markdown |
+| `content_hash` | bytea | To detect changes cheaply |
+| `seen_at` | timestamptz | When this user's request fetched it |
+| `diff_from_previous` | text null | Readable diff; null for the first version |
+| `shown_at` | timestamptz null | When it was last returned to the student (for "since last seen") |
+
+Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+
+## Shared file cache
+
+### `files`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | |
+| `url` | text unique | `/Uploads/...` path. Carries the upload timestamp |
+| `course_id`, `season_id`, `week_id` | int | Parsed from the URL |
+| `ext`, `size_bytes`, `sha256` | | |
+| `status` | text | `queued`, `processing`, `ready`, `failed` |
+| `page_count` | int | Pages or slides |
+| `error` | text null | Non-sensitive error summary |
+| `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| `extracted_at` | timestamptz | |
+
+### `file_pages`
+
+| Column | Type | Notes |
+|---|---|---|
+| `file_id` | bigint FK | |
+| `inner_path` | text | `''` for the file itself; path inside a ZIP otherwise |
+| `page_no` | int | Page or slide number |
+| `text` | text | Extracted (or OCR'd) text, including text OCR'd from large embedded images under `[Image text, ...]` markers ([T074](../tasks/T074-embedded-image-ocr.md)) |
+| `ocr` | bool | The whole page's text came from OCR (not set for embedded-image OCR) |
+| `has_images` | bool | For the "page has images" note |
+| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| `tsv` | tsvector | GIN-indexed |
+| PK | (`file_id`, `inner_path`, `page_no`) | |
+
+### `file_access`
+
+The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid FK | |
+| `file_url` | text | Seen in a course page fetched with this user's session |
+| `content_id` | int | For `contentId` lookups |
+| `course_id`, `season_id`, `week_label` | | For linking and search hits |
+| `first_seen_at` | timestamptz | |
+| `last_seen_at` | timestamptz | Refreshed each time a course page fetch shows the link again |
+| PK | (`user_id`, `file_url`) | |
+
+Rows don't expire. They are deleted only with the user's data.
+
+`read_file`, `view_page` and file search hits join through this table. No row → "not found".
+
+## Search
+
+### `search_docs`
+
+Per-user searchable items other than file text. Group-chat messages are never indexed (privacy). The text-search configuration is `simple`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid FK | |
+| `kind` | text | `announcement`, `item`, `notification` |
+| `ref` | jsonb | Course, season, week, `contentId` or `notificationId` |
+| `title`, `body` | text | |
+| `tsv` | tsvector | GIN-indexed |
+| `updated_at` | timestamptz | |
+
+A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` joined through `file_access` (filtered by `user_id`).
+
+## Jobs
+
+### `jobs`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | |
+| `kind` | text | `extract`, `ocr`, `render` |
+| `file_id` | bigint FK | |
+| `payload` | jsonb | Volume path of the downloaded bytes, page ranges. **Never credentials** |
+| `status` | text | `queued`, `running`, `done`, `failed` |
+| `attempts` | int | |
+| `run_after`, `locked_at` | timestamptz | |
+| `locked_by` | text | Worker ID |
+| `error` | text null | |
+
+The worker claims jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. `sync` progress is computed from `files` and `jobs` for the user's accessible files.
+
+### `sync_state`
+
+Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P05-search-and-sync.md) R11). The sync resumes on the student's next tool call; no vault key is kept for background work.
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid FK | |
+| `scope` | jsonb | What the sync covers (courses, seasons) |
+| `position` | jsonb | Next course, week or file to fetch |
+| `status` | text | `paused`, `done` |
+| `updated_at` | timestamptz | |
+| PK | (`user_id`) | |
+
+## Student archive
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). Decided on 2026-12-19 ([T075](../tasks/T075-archive-storage.md) Q1). Archive files reuse the shared file tables, so extraction, OCR, rendering and the full-text index work unchanged. Archive rows have no `user_id` and are never linked to a student.
+
+- `files` gets a `source` column: `cms` or `archive`. For archive files, `url` holds the key `archive:<sha256>` instead of an `/Uploads/...` path, and the CMS course, season and week columns are null.
+- `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+
+### `archive_entries`
+
+One row per file in the owner's folder.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial PK | Shown to the AI as `archiveId` ([T082](../tasks/T082-archive-file-reading.md)) |
+| `file_id` | bigint FK → `files` | Processed text and pages |
+| `rel_path` | text unique | Path inside the folder |
+| `sha256` | text | Change detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md)) |
+| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`); null for `thesis` and `internship` ([T076](../tasks/T076-archive-manifest.md)) |
+| `kind` | text | `exam`, `quiz`, `notes`, `course_material`, `thesis`, `internship` |
+| `semester` | text null | From the mapping file; null is shown as "semester unknown" |
+| `imported_at`, `updated_at` | timestamptz | |
+
+Duplicates of CMS files are not stored as a flag: they are detected at search time by matching `files.sha256`, or normalised page text, against CMS files in the shared cache ([T080](../tasks/T080-archive-duplicate-hiding.md)).
+
+## Settings
+
+### `settings`
+
+| Key | Value |
+|---|---|
+| `cms_paused` | Kill switch ([operations](operations.md#kill-switch)). Also overridable by an environment variable |
+
+## Retention summary
+
+| Data | Retention |
+|---|---|
+| `users` and all per-user rows | Deleted when the user's last connection is removed |
+| `vault_entries` | Until disconnect or 90 days unused |
+| `oauth_tokens` | Until expiry or revocation |
+| `cache_entries` | Expire by TTL; deleted with the user |
+| `announcement_versions` | Kept; deleted with the user |
+| `file_access`, `search_docs`, `sync_state` | Deleted with the user |
+| `files`, `file_pages`, images | Permanent (shared, no personal data) |
+| `login_attempts` | 1 hour |
+| Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| Student archive files, text and images (M9) | Shared; until removed from the owner's folder and re-imported, which deletes the entry, page text, page images and original ([T075](../tasks/T075-archive-storage.md)) |

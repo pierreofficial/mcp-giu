@@ -1,0 +1,80 @@
+---
+id: D07
+title: Hybrid file reading with LibreOffice
+status: Accepted
+date: 2026-12-19
+related_prds: [P04]
+---
+
+# D07: Hybrid file reading with LibreOffice
+
+## Context
+
+The AI needs the content of course files: PDFs (most files, some scanned), PowerPoint, Word, Excel, ZIP archives, code and text. Two ways to give it to the AI:
+
+- **As text:** about 300–500 tokens a page, searchable, exact, cheap. Loses diagrams, charts and equations drawn as images.
+- **As images:** about 1,500 tokens a page. Shows diagrams, but costs three to five times more, isn't searchable, and the AI may misread small text.
+
+Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn't available on a Linux server and must not be used. LibreOffice can convert PPTX to PDF headless.
+
+## Decision
+
+**Hybrid: text first, images on demand.**
+
+- `read_file` returns text with `Page n` / `Slide n` markers and notes which pages contain images.
+- `view_page` returns one PDF page or one PPTX slide as an image, only when the AI asks for it (a diagram, chart or equation).
+
+| File type | Text | Images |
+|---|---|---|
+| PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
+| PowerPoint | `python-pptx` per slide: title, text boxes, tables, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
+| Word | `python-docx`: headings, paragraphs and tables in order; OCR of large embedded images | Embedded images |
+| Excel | `openpyxl`: each sheet as a Markdown table | None |
+| ZIP | `zipfile`: listing; each inner file read by its own type through `inner_path` | Through `inner_path` |
+| Code, txt, csv | As-is | None |
+| PNG/JPG | None | Returned as an image |
+| Video | Dacast link only | None |
+
+- Slide **text** never depends on LibreOffice.
+- LibreOffice is installed in the single Docker image used by `web` and `worker`. It only runs in the worker.
+- No Microsoft PowerPoint anywhere.
+- **Amended 2026-12-19 (owner decision):** OCR also runs on **large embedded images** (for example screenshots of code or tables) in PDF pages that have a text layer, in PPTX slides and in DOCX files, so their text is readable in `read_file` and searchable. It shares the 5-minute per-file OCR budget and is English only ([T074](../tasks/T074-embedded-image-ocr.md)).
+
+## Options considered
+
+| Option | Pros | Cons | Verdict |
+|---|---|---|---|
+| **A: Text first, images on demand; LibreOffice for slides** | Cheap and searchable by default; diagrams still reachable; open-source renderer in the image | Large image (LibreOffice); conversion can be slow or imperfect for some decks | **Chosen** |
+| B: Images only | Sees everything | 3–5× tokens; not searchable; poor on phones with limited context | Rejected |
+| C: Text only | Cheapest | Diagrams and equations lost | Rejected |
+| D: Microsoft PowerPoint / Office for rendering | Best fidelity | Windows-only, licensing, can't run in a Linux container | Rejected |
+| E: Embedded slide images only (no LibreOffice) | No extra dependency | Misses shapes, SmartArt, layout and text drawn on slides | Kept as fallback only |
+| F: OCR every PDF page | Uniform | Slow and noisy on pages that already have text | Rejected; OCR on pages without text, plus large embedded images only |
+
+## Consequences
+
+- **Positive:** Most questions are answered from text at low token cost; the AI looks at a diagram only when it matters. Text from all files feeds full-text search ([P05](../prd/P05-search-and-sync.md)).
+- **Negative / trade-offs:** The Docker image grows by several hundred MB. LibreOffice conversion and OCR are CPU-heavy, so they run only in the worker, never in a tool call's request path ([D09](D09-web-owns-cms-worker-has-no-credentials.md)). Rendering fidelity for unusual decks may be imperfect.
+- **Follow-up work:** Extractor and renderer tests with small generated files inside the Docker image (M4).
+
+## Evidence
+
+- Token estimates (300–500 per text page vs about 1,500 per image) are from the plan; to be confirmed in M4.
+
+## Open points
+
+None.
+
+Resolved (2026-12-19):
+- Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
+- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
+- OCR language: English only for now (Arabic may be added later).
+- `read_file` waits 20 seconds before returning `still_processing`.
+- `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)
+- Embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3): an image is large if it covers at least about 25% of the page or slide area, or is at least 300×300 px (pixel size only for DOCX). Its text is appended to the page or slide under `[Image text, page n]` / `[Image text, slide n]`, or placed where the image appears in DOCX under `[Image text]`, and stored in `file_pages.text` (no schema change; `ocr` still means the whole page came from OCR). Within the 5-minute budget, pages with no text layer come first, then images in page order; images not reached are skipped and `read_file` says so.
+
+## Related
+
+- PRDs: [P04](../prd/P04-file-reading.md)
+- TDRs: [D06](D06-shared-file-cache-access-rule.md), [D09](D09-web-owns-cms-worker-has-no-credentials.md)
+- Engineering: [architecture](../engineering/architecture.md#file-reading-flow), [testing](../engineering/testing.md)

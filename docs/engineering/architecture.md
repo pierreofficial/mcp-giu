@@ -1,0 +1,240 @@
+# Architecture
+
+Status: **planned** (no code yet). This describes the target system agreed in the [PRDs](../prd/) and [TDRs](../tdr/). Update it whenever the code diverges.
+
+## Summary
+
+- One Docker image, run as two processes: **`web`** (MCP endpoint, OAuth, login page, CMS client) and **`worker`** (extraction, OCR, rendering).
+- **Postgres** holds users, the encrypted vault, OAuth records, per-user caches, the shared file cache, search indexes, announcement history and the job table ([D05](../tdr/D05-postgres-storage-and-search.md)).
+- A **disk volume** holds rendered page and slide images (and downloaded bytes until the worker has processed them).
+- Only `web` talks to `cms.giu-uni.de`, through one CMS client with the allow-list, rate limits and no-retry-on-401 ([D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- Hosted in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)). Dev mode runs the same code over stdio with one account from environment variables ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)).
+
+## Component overview
+
+```mermaid
+flowchart LR
+    client["AI client<br/>Claude web / mobile / desktop,<br/>VS Code, Cursor"]
+    subgraph app["giu-cms-mcp (Docker, Europe)"]
+        mcp["MCP endpoint /mcp<br/>Streamable HTTP"]
+        oauth["OAuth server + login page<br/>/authorize /token /register"]
+        tools["tools/<br/>12 MCP tools"]
+        cms["cms/ client<br/>sessions, allow-list,<br/>rate limits"]
+        parsers["parsers/"]
+        worker["worker process<br/>extract, OCR, render"]
+    end
+    pg[("Postgres")]
+    vol[("Image volume")]
+    cmsext["cms.giu-uni.de<br/>HTTPS + NTLM"]
+
+    client -->|"HTTPS + OAuth bearer"| mcp
+    client -->|"login (browser)"| oauth
+    mcp --> tools
+    tools --> cms
+    cms --> parsers
+    cms -->|"GET + 2 chat POSTs"| cmsext
+    tools --> pg
+    oauth --> pg
+    worker --> pg
+    worker --> vol
+    cms -->|"downloaded bytes"| vol
+```
+
+## Modules (inside `web` unless noted)
+
+| Module | Responsibility |
+|---|---|
+| `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
+| `auth/` | Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
+| `tools/` | The 12 MCP tools (`search_archive` from M9). Each call receives a `UserContext` (user, connection, CMS session handle) and nothing else |
+| `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
+| `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
+| `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) |
+| `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
+| `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
+| `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`giu-cms-mcp archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
+| `worker` | Separate process, same image. Polls the job table. **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
+
+## Tool call flow
+
+A typical cached-or-fresh read, for example `get_course`.
+
+```mermaid
+sequenceDiagram
+    participant C as AI client
+    participant W as web (tools)
+    participant A as auth
+    participant S as store (Postgres)
+    participant K as cms client
+    participant G as cms.giu-uni.de
+    C->>W: tools/call get_course (bearer token)
+    W->>A: resolve token
+    A->>S: token record + vault entry
+    A-->>W: UserContext (hash decrypted in memory)
+    W->>S: per-user cache lookup
+    alt cache fresh and no refresh
+        S-->>W: cached course
+    else miss or refresh
+        W->>K: GET CourseViewStn.aspx?id=&sid=
+        K->>K: allow-list, rate limits, kill switch
+        K->>G: GET (reused NTLM session)
+        G-->>K: HTML
+        K-->>W: HTML (error page detected here)
+        W->>S: store course, file access, announcement version
+    end
+    W-->>C: Markdown result (chunked if large)
+```
+
+Notes:
+
+- If the CMS session expired, the CMS client logs in again from the decrypted hash (about 2.3 s). A 401 marks the vault entry invalid and returns "reconnect the connector". It is never retried.
+- In dev mode, `auth` is replaced by a `UserContext` built from environment variables.
+
+## Login flow
+
+How a student connects (details in [P07](../prd/P07-student-login-and-onboarding.md) and [security](security.md)).
+
+```mermaid
+sequenceDiagram
+    participant C as AI client
+    participant B as Student's browser
+    participant O as web (OAuth + login page)
+    participant L as login limiter
+    participant G as cms.giu-uni.de
+    participant S as Postgres
+    C->>O: POST /register (dynamic client registration)
+    C->>B: open /authorize (PKCE)
+    B->>O: GET login page
+    B->>O: POST username + password
+    O->>L: check attempts (username, IP)
+    alt over the limit
+        O-->>B: "too many attempts, try later" (no CMS request)
+    else allowed
+        O->>G: one NTLM request (NT hash)
+        alt 401
+            O-->>B: "wrong username or password"
+        else 200
+            O->>S: vault entry (hash encrypted with new per-connection key)
+            O-->>B: redirect with authorization code
+            C->>O: POST /token (code + PKCE verifier)
+            O-->>C: access + refresh token (carry the key)
+        end
+    end
+```
+
+## File reading flow
+
+`read_file` / `view_page` ([P04](../prd/P04-file-reading.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)).
+
+```mermaid
+sequenceDiagram
+    participant C as AI client
+    participant W as web
+    participant S as Postgres
+    participant G as cms.giu-uni.de
+    participant V as volume
+    participant K as worker
+    C->>W: read_file(contentId, pages)
+    W->>S: access rule: did this user's page fetch show this file URL?
+    alt no access
+        W-->>C: not found
+    else already extracted
+        S-->>W: text for the requested pages
+        W-->>C: text + "next" pointer
+    else not yet extracted
+        W->>G: GET /Uploads/... (user's session)
+        G-->>W: file bytes
+        W->>V: write bytes
+        W->>S: queue extraction job
+        K->>S: claim job (SKIP LOCKED)
+        K->>V: read bytes (original kept)
+        K->>S: page text, OCR
+        W-->>C: text (waits up to 20 s), or "still processing, retry"
+    end
+```
+
+Page and slide images are rendered **on demand**: when `view_page` asks for a page with no image yet, `web` queues a `render` job and the worker renders it from the kept original. No CMS request is needed ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+
+## Data flow and trust boundaries
+
+```mermaid
+flowchart TB
+    subgraph secret["Secrets (memory of web only)"]
+        pw["Plain password<br/>login request only"]
+        key["Vault key<br/>inside the token"]
+        hash["NT hash<br/>decrypted per request"]
+    end
+    subgraph db["Postgres"]
+        vault["Vault entry<br/>encrypted hash"]
+        peruser["Per-user cache<br/>+ announcement history"]
+        shared["Shared file cache<br/>+ access records"]
+    end
+    ai["Student's AI provider"]
+    logs["Logs / metrics"]
+
+    pw -->|"MD4, then discarded"| hash
+    hash -->|"encrypt with key"| vault
+    key --> hash
+    peruser -->|"tool output for that student only"| ai
+    shared -->|"only if access record exists"| ai
+    db -.->|"never secrets or message contents"| logs
+```
+
+- What reaches the AI provider is exactly what the tools return to that student. The provider is chosen by the student ([P08](../prd/P08-privacy-and-trust.md)).
+- Secrets (password, hash, key, tokens, CMS cookies) never cross into Postgres in plain form, logs, tool output or the worker.
+
+## Student archive flow
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). The owner's folder is imported once for all students and processed by the same worker pipeline as CMS files. No CMS request and no student credentials are involved.
+
+```mermaid
+flowchart LR
+    folder["Owner's archive folder"]
+    imp["archive import<br/>CLI in the container"]
+    vol["Volume<br/>original files"]
+    pg[("Postgres<br/>archive entries, page text")]
+    wk["worker<br/>extract, OCR, index"]
+    tool["search_archive"]
+    ai["Student's AI"]
+
+    folder --> imp
+    imp --> vol
+    imp -->|"new or changed files"| pg
+    pg -->|"jobs"| wk
+    vol --> wk
+    wk -->|"page text, search index"| pg
+    pg -->|"hits, CMS duplicates hidden"| tool
+    tool -->|"labelled 'may be outdated'"| ai
+```
+
+- Re-import at the end of each semester processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
+- Folders are mapped to courses, kinds and semesters by `archive-map.yaml` ([T076](../tasks/T076-archive-manifest.md)). Storage: [data-model](data-model.md#student-archive).
+- Duplicates of CMS files are hidden at search time ([T080](../tasks/T080-archive-duplicate-hiding.md)). A student sees archive content for their own courses in any season, and thesis and internship material ([T081](../tasks/T081-search-archive-tool.md)).
+
+## Caching
+
+TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls). Every tool accepts `refresh: true`.
+
+## Planned code layout
+
+To be created in M1. Indicative only; M1 may adjust it and must update this section.
+
+```
+src/giu_cms_mcp/
+  web/          app factory, routes (/mcp, OAuth, login, privacy, health)
+  auth/         token → UserContext, vault crypto
+  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive)
+  cms/          client, session pool, allow-list, rate limiter, error-page detection
+  parsers/      home, all_courses, course_page, notifications, notification, chat
+  extract/      pdf, ocr, pptx, docx, xlsx, zip, text
+  render/       pdf_page, pptx_slide
+  archive/      import, course mapping, change detection (M9)
+  store/        db, migrations, cache, files, search, announcements, jobs
+  worker/       job loop
+  config.py     settings (env vars), kill switch
+tests/
+  fixtures/     synthetic HTML and generated files (no real data)
+  unit/ integration/ live/
+Dockerfile
+docker-compose.yml
+```

@@ -1,1 +1,54 @@
 # mcp-giu
+
+An MCP server that gives AI assistants **read-only** access to the GIU university CMS (`https://cms.giu-uni.de`).
+
+A student adds one URL to their AI assistant (Claude web, mobile or desktop, or any client that supports remote MCP with OAuth). They log in once with their university account. From then on the assistant can list their courses, read weekly content and course announcements, follow the notification feed, read the lecture files themselves, and connect information across courses. The student does not have to download and upload PDFs, and installs nothing.
+
+> **Status: planning.** No application code exists yet. This repository currently holds the product requirements, technical decisions and engineering docs that the build will follow. Delivery happens milestone by milestone through pull requests (see the [roadmap](docs/engineering/roadmap.md)).
+
+## How it works (short version)
+
+- The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
+- **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([D02](docs/tdr/D02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
+- The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
+- The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)).
+
+## Planned MCP tools
+
+| Tool | What it does |
+|---|---|
+| `list_courses` | Courses from the current and previous seasons |
+| `get_course` | A course's announcements (as Markdown) and its weeks and items |
+| `get_announcements` | Announcements of all courses at once, with what changed since last seen |
+| `get_notifications` / `get_notification` | The cross-course notification feed and single notifications |
+| `get_group_chat` | Recent course group-chat messages (read-only) |
+| `read_file` | Text of a course file (PDF with OCR, PPTX, DOCX, XLSX, ZIP, text) |
+| `view_page` | One PDF page or PPTX slide as an image |
+| `search` | Full-text search across the student's courses and files |
+| `overview` | What's new across all courses, linked to weeks and files |
+| `sync` | Pre-fetches courses and file text so `search` covers everything |
+| `search_archive` | Planned for M9: searches a shared student archive (mainly past exams and quizzes); every hit is labelled "student archive, may be outdated" |
+
+Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
+
+## Documentation
+
+Start at the [docs index](docs/README.md).
+
+| Folder | Contents |
+|---|---|
+| [`docs/prd/`](docs/prd/) | Product requirements (P01, P02, ...): what we build and why |
+| [`docs/tdr/`](docs/tdr/) | Technical decision records (D01, D02, ...): how and why we chose it |
+| [`docs/engineering/`](docs/engineering/) | Architecture, CMS reference, data model, security, design system, testing, operations, roadmap, dev setup |
+| [`docs/tasks/`](docs/tasks/) | Tasks (T001, T002, ...): the plan split into focused, testable units of work |
+| [`.github/skills/`](.github/skills/) | Agent skills for recurring tasks in this repo |
+
+AI agents working in this repository must read [AGENTS.md](AGENTS.md) first.
+
+## Privacy and safety in one paragraph
+
+The server only reads from the CMS and cannot post, rate, delete or mark anything as seen. Each student's data is visible only to that student. Content the student asks about, including group-chat messages that contain other students' names, is sent to the student's own AI provider. The server stores an encrypted form of the university password (the NT hash) that it can only unlock with a key held in the student's token. Disconnecting deletes it. See [P08](docs/prd/P08-privacy-and-trust.md) and [security](docs/engineering/security.md).
+
+## Disclaimer
+
+This is an independent student project. It is not affiliated with or endorsed by the German International University (GIU).

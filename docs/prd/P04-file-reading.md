@@ -1,0 +1,89 @@
+---
+id: P04
+title: File reading
+status: Approved
+last_updated: 2026-12-19
+related_tdrs: [D06, D07, D09]
+---
+
+# P04: File reading
+
+## Problem
+
+Most GIU course content is files: lecture slides as PDF or PowerPoint, lab manuals, assignment specs, Excel sheets with evaluation slots, and ZIP archives with starter code. Some PDFs are scans with no text layer. To ask an assistant about them today, a student downloads each file and uploads it into the chat, which is slow on a phone and fills the context with whole files.
+
+## Users
+
+All students. Especially students revising a lecture, doing a lab, or reading an assignment spec on their phone.
+
+## User stories
+
+1. As a student, I ask "Summarise the Week 2026-11-30 lecture in CSEN 401" and the assistant reads the slides as text, slide by slide, without me downloading anything.
+2. As a student, I ask "Explain the diagram on slide 14" and the assistant looks at that one slide as an image.
+3. As a student, I ask about a scanned PDF of old exam questions and the assistant still reads it, because scanned pages are OCR'd.
+4. As a student, I ask about a code screenshot pasted into a lecture PDF or slide, and the assistant reads the code, because large embedded images are OCR'd too (R15).
+5. As a student, I ask "What's in the Lab 5 starter ZIP?" and get the file listing, then "Show me `Main.java`" and get that file's text.
+6. As a student, I ask about a 200-page reference PDF and the assistant reads the first part, then asks for the next pages only if it needs them.
+7. As a student, I ask "When is my evaluation slot?" and the Excel sheet comes through as a Markdown table.
+8. As a student, I ask about a recorded lecture and get its Dacast link (no transcript).
+
+## Requirements
+
+| # | Requirement |
+|---|---|
+| R1 | `read_file(contentId \| url, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
+| R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
+| R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. Word files return their embedded images. Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
+| R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
+| R5 | Videos return their Dacast links only |
+| R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
+| R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
+| R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
+| R10 | Slide images come from LibreOffice (PPTX → PDF once, then rendered). If that fails, the slide's embedded images are returned instead. Slide **text** never depends on LibreOffice |
+| R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call: `read_file` waits up to 20 seconds before saying the file is still being processed |
+| R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
+| R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
+| R14 | OCR reads English text only for now |
+| R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). "Large" means covering at least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word files). The text is added at the end of its page or slide under `[Image text, page n]` / `[Image text, slide n]`, or where the image appears in a Word file under `[Image text]`. When the budget runs out, pages with no text layer are OCR'd first, then images in page order; images not reached are skipped and `read_file` says so ([T074](../tasks/T074-embedded-image-ocr.md)) |
+
+## Non-goals
+
+- Video or audio transcription.
+- Editing, converting or re-uploading files.
+- Using Microsoft PowerPoint anywhere.
+- Arabic OCR, for now (R14). It may be added later.
+
+## Acceptance criteria
+
+- [ ] PDF, scanned PDF, PPTX, DOCX, XLSX and ZIP fixtures return text inside the Docker image (M4).
+- [ ] A PDF page and a PPTX slide return images inside the Docker image (M4).
+- [ ] A large image of text inside a PDF page that has a text layer, a PPTX slide and a DOCX file returns its text (M4, R15).
+- [ ] A 200-page generated PDF returns about 20 pages and a "next" pointer.
+- [ ] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing.
+- [ ] Student B can't read a file that only appeared in student A's course page (isolation test, M5).
+- [ ] A phrase inside a lecture PDF is found by `search` after reading or `sync` (M5, see [P05](P05-search-and-sync.md)).
+
+## Open questions
+
+None.
+
+### Decided (2026-12-19)
+
+| Question | Decision |
+|---|---|
+| Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
+| How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
+| OCR of large embedded images on pages that have text, and in PPTX and DOCX | Yes (R15) |
+| Which embedded images count as large, how their text is shown, and the OCR order when the budget runs out | At least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word); `[Image text, page n]` / `[Image text, slide n]` at the end of the page or slide, `[Image text]` in place in Word; pages with no text layer first, then images in page order, skipped images noted (R15, [T074](../tasks/T074-embedded-image-ocr.md)) |
+| Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
+| OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
+| LibreOffice conversion timeout | 2 minutes per file (R13) |
+
+## Related
+
+- TDRs: [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
+- Engineering: [architecture](../engineering/architecture.md#file-reading-flow), [data-model](../engineering/data-model.md#shared-file-cache), [design-system](../engineering/design-system.md#chunking)
+- PRD: [P09](P09-student-archive.md): archive files go through the same extraction and OCR pipeline. After a `search_archive` hit, `read_file` and `view_page` accept an `archiveId` ([T082](../tasks/T082-archive-file-reading.md))
+- Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule), M9 (student archive)

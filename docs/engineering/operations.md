@@ -1,0 +1,121 @@
+# Operations
+
+How the service is deployed, run and watched. Most of this is built in M7 and M8 ([roadmap](roadmap.md)). Decisions: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md).
+
+## Environments
+
+| Environment | Where | Accounts | Purpose |
+|---|---|---|---|
+| `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
+| `staging` | Hosting provider, Europe | Test accounts | Same image as production; full OAuth flow from Claude web |
+| `production` | Hosting provider, Europe | All GIU students (beta group first) | The public service |
+
+## Hosting
+
+- **Region:** Europe (decided). Verified on 2026-12-19: about 300 ms to the CMS from Amsterdam, Germany and Finland ([D11](../tdr/D11-hosting-region-and-provider.md)).
+- **Provider: open.** Options: a small VPS (for example Hetzner) with `docker compose` (cheapest, more manual), or a managed container platform (for example Fly.io, Railway, Azure Container Apps) with managed Postgres (easier, a bit more expensive). Decide before M7.
+- **Domain: open.** Own domain with automatic TLS (Caddy or the provider's). Decide before M8.
+- **Scale:** start with one `web` and one `worker` container. OCR and rendering run only in the worker, so they never slow down tool calls.
+- **Cost:** roughly 5–20 USD a month at launch (one small VM or container app plus Postgres). Students' AI usage is on their own AI accounts.
+
+## Deployment
+
+```mermaid
+flowchart LR
+    PR[PR merged to main] --> CI[GitHub Actions: test + build image]
+    CI --> STG[Deploy to staging]
+    TAG[Release tag] --> PROD[Deploy to production]
+    CI -.same image.-> PROD
+```
+
+- GitHub Actions builds the image on each merge and deploys to staging.
+- Production deploys by tag.
+- Database migrations run before the new version starts (tool to choose in M1).
+- Secrets (server signing keys, HMAC key, database URL) come from the provider's secret store; never in the repo or the image.
+
+## Monitoring
+
+| Signal | How |
+|---|---|
+| Health | Health endpoint: process up, Postgres reachable, worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
+| Errors | Error tracking (tool to choose in M7), with the same scrubbing as the [logging rules](security.md#logging-rules) |
+| Metrics | Request counts and latency per tool; CMS requests per second (global and per user); cache hit rate; job queue length and age; login attempts and blocks |
+| Alerts | CMS errors spike; 401s spike; [parser breakage](#parser-breakage); blocked request attempted (always a bug); job queue stuck |
+| Logs | Structured, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)) |
+
+## Parser breakage
+
+The CMS can change its HTML without notice.
+
+- Each parser checks that the elements it expects exist ([cms-reference](cms-reference.md)). If not, it raises `LayoutChanged`.
+- The tool returns the `layout_changed` error ([design-system](design-system.md#errors)) instead of empty results, and an alert fires with the page type (not the HTML, not the user).
+- Fix: describe the change, write a new synthetic fixture, update the parser ([add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md)), ship through a PR.
+- Cached good data for other pages keeps working.
+
+## Rate limits
+
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19). The global cap is set in M7, starting conservatively.
+- One reused CMS session per student (a fresh login costs about 2.3 s).
+- The shared file cache means each lecture file is downloaded and processed once.
+
+## Kill switch
+
+One setting pauses **all** CMS traffic, for example if the university asks.
+
+- Stored in the `settings` table ([data-model](data-model.md#settings)), with an environment variable override so it works even if the database is unhealthy.
+- While on: no CMS request leaves the server, including logins. Tools return `cms_paused`; cached data may still be served (proposed). The login page shows "This service is paused".
+- Turning it on is logged and alerts the maintainers.
+- Test it on staging before launch.
+
+## Backups
+
+- Daily Postgres backup. Vault entries in backups stay useless without the students' tokens.
+- Retention (proposed): 7 daily backups. Restores are tested on staging before launch.
+- The rendered-image volume is not backed up; it can be regenerated from the files.
+- A student's deletion request removes their rows from the live database; backups age out within the retention window, which the privacy page states.
+
+## Student archive import
+
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)).
+
+- The owner imports the archive folder once and re-imports it at the end of each semester; a re-import processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
+- The operator copies the folder (with its `archive-map.yaml`) onto the server volume and runs `giu-cms-mcp archive import <folder>` inside the server container. There is no web admin page. The exact steps are written here when [T077](../tasks/T077-archive-import.md) is done.
+- Before importing, the owner removes personal data (names, IDs, grades) from the folder.
+- The import refuses a folder above the configurable size limit (for example 10 GB) and reports the total size, skipped files and unmapped folders. Watch disk use after each import.
+- Archive files are on the same volume as CMS originals and covered by the same backup rules.
+
+## Incident basics
+
+| Situation | First action |
+|---|---|
+| The university asks us to stop | Turn on the kill switch |
+| 401 spike | Check whether the CMS changed its login; the no-retry rule already limits lockouts |
+| Suspected secret leak | Rotate server keys; revoke all tokens (students reconnect); assess what leaked |
+| Parser breakage | See [Parser breakage](#parser-breakage) |
+| CMS down | Nothing to do; tools return `cms_unavailable` |
+
+## Known risks
+
+From the plan. Only the beta will tell.
+
+| Risk | Mitigation |
+|---|---|
+| The CMS may slow down or block one IP serving hundreds of students (only 10 logins were tested) | Global request cap, shared file cache, one reused session per user, beta before the public launch |
+| The university notices the traffic and blocks the server or objects. **Decided: IT is not contacted**, so there is no prior approval (accepted risk) | Kill switch, polite rate limits, read-only allow-list, small beta first |
+| The CMS changes its HTML | Parser checks and alerts, synthetic fixtures make fixes quick |
+| The volume grows, because original downloads are kept ([D12](../tdr/D12-keep-originals-render-on-demand.md)) | Monitor disk use; move files to object storage when needed ([D05](../tdr/D05-postgres-storage-and-search.md#open-points)) |
+
+## Launch checklist
+
+Before making the repo public and opening production (M8):
+
+- [ ] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)).
+- [ ] Full git history scanned for secrets and personal data; fixtures confirmed synthetic.
+- [ ] Repository made public only after the two items above.
+- [ ] Hosting provider and domain chosen; HTTPS working.
+- [ ] Production deployed by tag; backups running; a restore tested.
+- [ ] Monitoring, alerts and the kill switch tested on staging.
+- [ ] Privacy and risk page live ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)); contact address set.
+- [ ] Student guide ("add custom connector") published.
+- [ ] Works end to end from the Claude mobile app; VS Code and Cursor checked.
+- [ ] Beta group chosen and onboarded before opening to all.

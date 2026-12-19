@@ -1,0 +1,181 @@
+# Tasks
+
+Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M9 are described in the [roadmap](../engineering/roadmap.md).
+
+Each task file has front matter (`id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr`, `issue`) and these sections, in order: **What**, **Why**, **How**, **Acceptance criteria**, **Blockers**, **Open questions**. New tasks start from [`_template.md`](_template.md). Tasks contain no assumptions: anything the plan and docs don't decide is an open question, and every answer is recorded in the task's Open questions table.
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| `Blocked` | Has an open question or an external blocker. Can't be implemented until they are closed ([plan-task](../../.github/skills/plan-task/SKILL.md) closes questions) |
+| `Ready` | Fully specified, no open questions. Can start once every task in `depends_on` is `Done` |
+| `In Progress` | Being implemented, reviewed or fixed |
+| `In Review` | All acceptance criteria met and reviewed; the pull request is open |
+| `Done` | The pull request is merged |
+
+## Workflow skills
+
+| Skill | Use it to |
+|---|---|
+| [create-task](../../.github/skills/create-task/SKILL.md) | Turn a new requirement into a task file |
+| [plan-task](../../.github/skills/plan-task/SKILL.md) | Settle scope, rules and edge cases before implementing |
+| [implement-task](../../.github/skills/implement-task/SKILL.md) | Implement a `Ready` task and verify its acceptance criteria |
+| [review-task](../../.github/skills/review-task/SKILL.md) | Review the implementation and fix defects |
+| [open-pr](../../.github/skills/open-pr/SKILL.md) | Open the task's pull request (closes its issue on merge) |
+| [run-task](../../.github/skills/run-task/SKILL.md) | Run all of the above end to end |
+
+## GitHub issues and project
+
+Every task has one GitHub issue, titled `TXXX: <task title>`, and that issue is an item in the private [MCP GIU project](https://github.com/users/pierreofficial/projects/4) (owner `pierreofficial`, project number 4). The issue number is in the task's `issue:` front matter and in the Issue column below.
+
+**Source of truth:**
+
+| Where | Holds |
+|---|---|
+| Task file (`docs/tasks/TXXX-....md`) | The details: What, Why, How, acceptance criteria, blockers, open questions and answers. Always edit the task file first. |
+| GitHub issue | The user story, a short summary, the acceptance checklist, the open questions or blockers, and the PR link (the PR closes the issue). |
+| Project `Status` field | The status. It always matches the task's `status:` front matter. |
+
+Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M9: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
+
+**Who sets the status:**
+
+| Status | Set by |
+|---|---|
+| `Blocked` / `Ready` | [create-task](../../.github/skills/create-task/SKILL.md) and [plan-task](../../.github/skills/plan-task/SKILL.md) |
+| `In Progress` | [implement-task](../../.github/skills/implement-task/SKILL.md) (and [review-task](../../.github/skills/review-task/SKILL.md) when it goes back to fixing) |
+| `In Review` | [open-pr](../../.github/skills/open-pr/SKILL.md), after the PR exists |
+| `Done` | The project's built-in workflows, automatically, when the PR merges (`Closes #N` closes the issue) |
+
+The project also has the built-in workflows "Item added to project" and "Pull request linked to issue", which can change the status on their own. That's why every skill sets the status explicitly **after** adding an item or opening a PR, then reads it back.
+
+### Commands
+
+Use the @pierreofficial account for every `gh` call:
+
+```powershell
+$env:GH_HOST = "github.com"
+$env:GH_TOKEN = $env:COPILOT_GH_ACCOUNT_github_2E_com_pierreofficial
+```
+
+Set the project status of a task's issue (`$issue` from the task's `issue:`, `$status` one of `Blocked`, `Ready`, `In Progress`, `In Review`, `Done`):
+
+```powershell
+$projectId = gh project view 4 --owner pierreofficial --format json --jq .id
+$field     = gh project field-list 4 --owner pierreofficial --format json --jq '.fields[] | select(.name=="Status")' | ConvertFrom-Json
+$optionId  = ($field.options | Where-Object name -eq $status).id
+$itemId    = gh project item-list 4 --owner pierreofficial --limit 500 --format json --jq ".items[] | select(.content.number==$issue) | .id"
+gh project item-edit --project-id $projectId --id $itemId --field-id $field.id --single-select-option-id $optionId
+# Read it back:
+gh project item-list 4 --owner pierreofficial --limit 500 --format json --jq ".items[] | select(.content.number==$issue) | .status"
+```
+
+Create the issue for a new task and add it to the project ([create-task](../../.github/skills/create-task/SKILL.md) writes the body):
+
+```powershell
+$url = gh issue create --repo pierreofficial/mcp-giu --title "TXXX: <task title>" --body-file $env:TEMP\issue-TXXX.md `
+  --milestone "<Mx: milestone title>" --label "area:<area>" --label "type:<type>"
+gh project item-add 4 --owner pierreofficial --url $url
+```
+
+Add a "blocked by" dependency (the new issue is blocked by the issue of each task in `depends_on`):
+
+```powershell
+function Get-IssueNodeId($n) {
+  gh api graphql -f query='query($n:Int!){repository(owner:"pierreofficial",name:"mcp-giu"){issue(number:$n){id}}}' -F n=$n --jq .data.repository.issue.id
+}
+gh api graphql -f query='mutation($i:ID!,$b:ID!){addBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{number}}}' `
+  -f i=(Get-IssueNodeId <new issue>) -f b=(Get-IssueNodeId <blocking issue>)
+```
+
+If `addBlockedBy` fails, add a line `Blocked by #N` to the issue body instead.
+
+## All tasks
+
+One line per task. Keep this table in sync with each task's front matter.
+
+| ID | Issue | Title | Status | Description |
+|---|---|---|---|---|
+| [T001](T001-project-skeleton.md) | [#2](https://github.com/pierreofficial/mcp-giu/issues/2) | Python project skeleton | Ready | uv project with Python 3.12, the package layout and pytest. |
+| [T002](T002-docker-image.md) | [#3](https://github.com/pierreofficial/mcp-giu/issues/3) | Docker image with LibreOffice | Ready | One Docker image with the app and headless LibreOffice, used for both web and worker. |
+| [T003](T003-docker-compose-dev.md) | [#4](https://github.com/pierreofficial/mcp-giu/issues/4) | docker compose for development | Ready | docker compose with the app and Postgres for local development. |
+| [T004](T004-database-access-and-migrations.md) | [#5](https://github.com/pierreofficial/mcp-giu/issues/5) | Database access and migrations | Ready | Choose and wire the Postgres driver and migration tool; tables come in later tasks. |
+| [T005](T005-ci-pipeline.md) | [#6](https://github.com/pierreofficial/mcp-giu/issues/6) | CI pipeline | Ready | GitHub Actions running tests with a Postgres service container and building the image. |
+| [T006](T006-config-and-secret-types.md) | [#7](https://github.com/pierreofficial/mcp-giu/issues/7) | Configuration and secret types | Ready | Settings from environment variables, with secret values wrapped so they never print. |
+| [T007](T007-cms-request-allow-list.md) | [#8](https://github.com/pierreofficial/mcp-giu/issues/8) | CMS request allow-list | Ready | One deny-by-default gate that every outgoing CMS request must pass. |
+| [T008](T008-cms-ntlm-client.md) | [#9](https://github.com/pierreofficial/mcp-giu/issues/9) | CMS HTTP client with NTLM | Ready | requests + requests-ntlm client with NT-hash login, the allow-list and no retry on 401. |
+| [T009](T009-user-context-session-pool.md) | [#10](https://github.com/pierreofficial/mcp-giu/issues/10) | UserContext and per-user session pool | Ready | Per-call UserContext and one reused, re-authenticating CMS session per user. |
+| [T010](T010-per-user-rate-limiter.md) | [#11](https://github.com/pierreofficial/mcp-giu/issues/11) | Per-user rate limiter toward the CMS | Ready | Limit CMS requests per user so one student can't flood the CMS. |
+| [T011](T011-stdio-dev-mode.md) | [#12](https://github.com/pierreofficial/mcp-giu/issues/12) | stdio dev mode | Ready | Run the MCP server over stdio with one account from env vars, for development only. |
+| [T012](T012-list-courses-current.md) | [#13](https://github.com/pierreofficial/mcp-giu/issues/13) | list_courses for the current season | Ready | Course list parser and the list_courses tool for the current season. |
+| [T013](T013-live-smoke-test.md) | [#14](https://github.com/pierreofficial/mcp-giu/issues/14) | Opt-in live smoke test | Ready | Read-only smoke test against the real CMS, only when GIU_LIVE=1. |
+| [T014](T014-error-page-detection.md) | [#15](https://github.com/pierreofficial/mcp-giu/issues/15) | CMS error-page detection | Ready | Detect the HTTP 200 'does not exist' page and report not found. |
+| [T015](T015-tool-output-helpers.md) | [#16](https://github.com/pierreofficial/mcp-giu/issues/16) | Tool output helpers | Ready | Shared helpers for Markdown output, inline IDs, error codes and chunk footers. |
+| [T016](T016-all-courses-previous-seasons.md) | [#17](https://github.com/pierreofficial/mcp-giu/issues/17) | Previous seasons in list_courses | Ready | Parse the all-courses page and support season=all or a season ID. |
+| [T017](T017-course-page-parser.md) | [#18](https://github.com/pierreofficial/mcp-giu/issues/18) | Course page parser: weeks and items | Ready | Parse a course page into weeks and items with contentIds. |
+| [T018](T018-announcements-to-markdown.md) | [#19](https://github.com/pierreofficial/mcp-giu/issues/19) | Announcements block to Markdown | Ready | Convert a course's announcements block to Markdown as-is, keeping tables and links. |
+| [T019](T019-course-argument-resolution.md) | [#20](https://github.com/pierreofficial/mcp-giu/issues/20) | Course argument resolution | Ready | Resolve a course argument given as a code, partial name or ID. |
+| [T020](T020-get-course-tool.md) | [#21](https://github.com/pierreofficial/mcp-giu/issues/21) | get_course tool | Ready | Return a course's announcements, then weeks and items with contentIds. |
+| [T021](T021-get-announcements-tool.md) | [#22](https://github.com/pierreofficial/mcp-giu/issues/22) | get_announcements tool | Ready | Return every course's announcements in one call. |
+| [T022](T022-notifications-feed.md) | [#23](https://github.com/pierreofficial/mcp-giu/issues/23) | Notifications feed and get_notifications | Ready | Parse the notification feed and expose get_notifications with filters and chunking. |
+| [T023](T023-notification-detail.md) | [#24](https://github.com/pierreofficial/mcp-giu/issues/24) | get_notification tool | Ready | Return one notification's title, summary and details. |
+| [T024](T024-chat-protocol-discovery.md) | [#25](https://github.com/pierreofficial/mcp-giu/issues/25) | Group chat protocol discovery | Ready | Document the chat page path, PageMethod URLs and formats; build synthetic fixtures. |
+| [T025](T025-chat-allow-list-entries.md) | [#26](https://github.com/pierreofficial/mcp-giu/issues/26) | Chat entries in the allow-list | Ready | Allow exactly the two read-only chat POSTs (and the chat page path if needed). |
+| [T026](T026-get-group-chat-tool.md) | [#27](https://github.com/pierreofficial/mcp-giu/issues/27) | get_group_chat tool | Ready | Parse chat messages and expose get_group_chat, read-only. |
+| [T027](T027-job-table-and-worker.md) | [#28](https://github.com/pierreofficial/mcp-giu/issues/28) | Job table and worker process | Ready | jobs table and a worker loop that claims jobs with SKIP LOCKED and has no credentials. |
+| [T028](T028-file-store-tables.md) | [#29](https://github.com/pierreofficial/mcp-giu/issues/29) | Shared file store tables and image volume | Ready | files and file_pages tables plus the disk volume for downloads and images. |
+| [T029](T029-file-download-in-web.md) | [#30](https://github.com/pierreofficial/mcp-giu/issues/30) | File download in the web process | Ready | Web downloads /Uploads files with the student's session and queues an extract job. |
+| [T030](T030-pdf-text-extraction.md) | [#31](https://github.com/pierreofficial/mcp-giu/issues/31) | PDF text extraction | Ready | Extract PDF text per page with PyMuPDF and flag pages with images. |
+| [T031](T031-pdf-ocr.md) | [#32](https://github.com/pierreofficial/mcp-giu/issues/32) | OCR for scanned PDF pages | Ready | OCR scanned PDF pages with rapidocr in the worker. |
+| [T032](T032-pptx-extraction.md) | [#33](https://github.com/pierreofficial/mcp-giu/issues/33) | PowerPoint text extraction | Ready | Extract slide title, text boxes, tables and speaker notes per slide. |
+| [T033](T033-docx-extraction.md) | [#34](https://github.com/pierreofficial/mcp-giu/issues/34) | Word text extraction | Ready | Extract Word headings, paragraphs and tables in order. |
+| [T034](T034-xlsx-extraction.md) | [#35](https://github.com/pierreofficial/mcp-giu/issues/35) | Excel extraction | Ready | Extract each sheet as a Markdown table. |
+| [T035](T035-plain-text-and-image-files.md) | [#36](https://github.com/pierreofficial/mcp-giu/issues/36) | Text, code and image files | Ready | Return code, txt and csv as-is; keep PNG/JPG for view_page. |
+| [T036](T036-zip-inner-files.md) | [#37](https://github.com/pierreofficial/mcp-giu/issues/37) | ZIP listing and inner files | Ready | List ZIP contents and read each inner file by its own type. |
+| [T037](T037-pdf-page-rendering.md) | [#38](https://github.com/pierreofficial/mcp-giu/issues/38) | PDF page rendering | Ready | Render PDF pages to PNG with PyMuPDF for view_page. |
+| [T038](T038-pptx-slide-rendering.md) | [#39](https://github.com/pierreofficial/mcp-giu/issues/39) | PowerPoint slide rendering | Ready | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
+| [T039](T039-read-file-tool.md) | [#40](https://github.com/pierreofficial/mcp-giu/issues/40) | read_file tool | Ready | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
+| [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | Ready | Return one PDF page or PPTX slide as an image. |
+| [T041](T041-per-user-cache.md) | [#42](https://github.com/pierreofficial/mcp-giu/issues/42) | Per-user cache with TTLs | Ready | Postgres cache per user with the plan's TTLs and refresh: true. |
+| [T042](T042-file-access-rule.md) | [#43](https://github.com/pierreofficial/mcp-giu/issues/43) | File access rule | Ready | file_access table; shared file content only for students whose own course page shows the link. |
+| [T043](T043-full-text-index.md) | [#44](https://github.com/pierreofficial/mcp-giu/issues/44) | Full-text index | Ready | search_docs table and tsvector indexes for announcements, items, notifications and file text. |
+| [T044](T044-search-tool.md) | [#45](https://github.com/pierreofficial/mcp-giu/issues/45) | search tool | Ready | Ranked search across the student's announcements, items, notifications and visible files. |
+| [T045](T045-announcement-change-tracking.md) | [#46](https://github.com/pierreofficial/mcp-giu/issues/46) | Announcement change tracking | Ready | Store each announcements version seen per user and show dated diffs. |
+| [T046](T046-notification-linking.md) | [#47](https://github.com/pierreofficial/mcp-giu/issues/47) | Link notifications to course items | Ready | Match each notification to its course week/item/contentId. |
+| [T047](T047-unseen-content-parser.md) | [#48](https://github.com/pierreofficial/mcp-giu/issues/48) | Home page unseen-content parser | Ready | Discover and parse the home page's unseen content list, read-only. |
+| [T048](T048-overview-tool.md) | [#49](https://github.com/pierreofficial/mcp-giu/issues/49) | overview tool | Ready | What's new across all courses: linked notifications, unseen content, announcement changes, deadlines. |
+| [T049](T049-sync-tool.md) | [#50](https://github.com/pierreofficial/mcp-giu/issues/50) | sync tool | Ready | Pre-fetch courses and optionally file text so search covers everything; returns progress. |
+| [T050](T050-isolation-test-suite.md) | [#51](https://github.com/pierreofficial/mcp-giu/issues/51) | Isolation test suite | Ready | Two fake users; prove no tool returns the other user's data. |
+| [T051](T051-streamable-http-server.md) | [#52](https://github.com/pierreofficial/mcp-giu/issues/52) | Streamable HTTP transport | Ready | Serve the same MCP tools over Streamable HTTP at /mcp. |
+| [T052](T052-oauth-authorization-server.md) | [#53](https://github.com/pierreofficial/mcp-giu/issues/53) | OAuth 2.1 authorization server | Ready | Authorization code with PKCE, dynamic client registration, access and refresh tokens. |
+| [T053](T053-login-page.md) | [#54](https://github.com/pierreofficial/mcp-giu/issues/54) | Login and consent page | Ready | Login page that checks credentials with one NTLM request and explains the stored-hash risk. |
+| [T054](T054-nt-hash-vault.md) | [#55](https://github.com/pierreofficial/mcp-giu/issues/55) | NT-hash vault with per-connection key | Ready | Store only the NT hash, AES-256-GCM encrypted with a per-connection key carried in the token. |
+| [T055](T055-login-attempt-limiter.md) | [#56](https://github.com/pierreofficial/mcp-giu/issues/56) | Login attempt limiter | Ready | Limit failed attempts per username and per IP with an increasing delay. |
+| [T056](T056-hosted-user-context.md) | [#57](https://github.com/pierreofficial/mcp-giu/issues/57) | Hosted UserContext and re-authentication | Ready | Build UserContext from the token and vault; re-authenticate; first 401 invalidates. |
+| [T057](T057-disconnect-and-delete.md) | [#58](https://github.com/pierreofficial/mcp-giu/issues/58) | Disconnect and data deletion | Ready | Disconnect deletes the vault entry and revokes tokens; define full data deletion. |
+| [T058](T058-vault-expiry-cleanup.md) | [#59](https://github.com/pierreofficial/mcp-giu/issues/59) | 90-day vault expiry | Ready | Delete vault entries unused for 90 days. |
+| [T059](T059-global-cms-cap.md) | [#60](https://github.com/pierreofficial/mcp-giu/issues/60) | Global CMS request cap | Blocked | Cap total requests per second toward the CMS across all users. |
+| [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Ready | One setting pauses all CMS traffic. |
+| [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Ready | Structured logs that never contain secrets, with a scrub test. |
+| [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes and parser breakage. |
+| [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Ready | Health check endpoint for web, covering the database. |
+| [T064](T064-staging-deployment.md) | [#65](https://github.com/pierreofficial/mcp-giu/issues/65) | Staging deployment | Blocked | Deploy the image to staging in Europe on each merge; full flow from Claude web. |
+| [T065](T065-daily-backups.md) | [#66](https://github.com/pierreofficial/mcp-giu/issues/66) | Daily Postgres backups | Blocked | Daily Postgres backup with a tested restore. |
+| [T066](T066-security-review.md) | [#67](https://github.com/pierreofficial/mcp-giu/issues/67) | Security review | Blocked | Security review before the repository goes public. |
+| [T067](T067-make-repo-public.md) | [#68](https://github.com/pierreofficial/mcp-giu/issues/68) | Make the repository public | Ready | Switch the repository to public after the security review passes. |
+| [T068](T068-domain-and-https.md) | [#69](https://github.com/pierreofficial/mcp-giu/issues/69) | Domain and HTTPS | Blocked | Own domain with automatic TLS. |
+| [T069](T069-production-deployment.md) | [#70](https://github.com/pierreofficial/mcp-giu/issues/70) | Production deployment | Blocked | Production in Europe, deployed by tag. |
+| [T070](T070-privacy-and-risk-page.md) | [#71](https://github.com/pierreofficial/mcp-giu/issues/71) | Privacy and risk page | Blocked | Privacy page written with Egypt's PDPL 151/2020 and GDPR in mind. |
+| [T071](T071-student-guide.md) | [#72](https://github.com/pierreofficial/mcp-giu/issues/72) | Student guide | Blocked | Guide to adding the custom connector in Claude. |
+| [T072](T072-client-compatibility-check.md) | [#73](https://github.com/pierreofficial/mcp-giu/issues/73) | Client compatibility check | Ready | Check Claude mobile end-to-end, plus VS Code and Cursor. |
+| [T073](T073-beta-launch.md) | [#74](https://github.com/pierreofficial/mcp-giu/issues/74) | Beta launch | Blocked | A small beta group uses production before the public launch. |
+| [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Ready | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |
+| [T075](T075-archive-storage.md) | [#76](https://github.com/pierreofficial/mcp-giu/issues/76) | Archive storage tables | Ready | Storage for archive files, their metadata and their removal. |
+| [T076](T076-archive-manifest.md) | [#77](https://github.com/pierreofficial/mcp-giu/issues/77) | Archive course mapping, kind and semester | Ready | Map archive folders to CMS courses, kinds and years or semesters. |
+| [T077](T077-archive-import.md) | [#78](https://github.com/pierreofficial/mcp-giu/issues/78) | Admin archive import | Ready | Admin-only one-time import of the owner's archive folder. |
+| [T078](T078-archive-incremental-reimport.md) | [#79](https://github.com/pierreofficial/mcp-giu/issues/79) | Incremental archive re-import | Ready | Re-import each semester that processes only new or changed files. |
+| [T079](T079-archive-processing.md) | [#80](https://github.com/pierreofficial/mcp-giu/issues/80) | Archive processing through the shared pipeline | Ready | Run archive files through the shared extraction, OCR and search pipeline. |
+| [T080](T080-archive-duplicate-hiding.md) | [#81](https://github.com/pierreofficial/mcp-giu/issues/81) | Hide archive files that duplicate CMS files | Ready | Hide archive files that duplicate a CMS file. |
+| [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | Ready | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
+| [T082](T082-archive-file-reading.md) | [#83](https://github.com/pierreofficial/mcp-giu/issues/83) | Reading and viewing archive files | Ready | Read or view an archive file after a search_archive hit. |

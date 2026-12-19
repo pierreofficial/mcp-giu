@@ -1,0 +1,160 @@
+# CMS reference
+
+What we know about `https://cms.giu-uni.de` and how the server talks to it. Source: an authenticated, read-only investigation on 2026-12-19. Background and the "no API" verdict: [D01](../tdr/D01-http-scraping-with-ntlm.md).
+
+> **No real CMS HTML in this repository.** Selectors and structures below are described in words and in synthetic snippets. Test fixtures are hand-written with fake data ([testing](testing.md#fixtures)).
+
+## Platform
+
+| Property | Value |
+|---|---|
+| Stack | ASP.NET WebForms on IIS 10, server-rendered HTML |
+| Auth | NTLM / Negotiate. Domain `GIUAS` (accounts show as `GIUAS\<username>`) |
+| Session cookie | `ASP.NET_SessionId` |
+| Login with NT hash | Works (verified) |
+| Fresh login cost | About 2.3 s |
+| JavaScript needed to read data | No |
+| API | None (`/api`, `/swagger`, `/odata`, `/help`, `/cmis`, `/_vti_bin/cmis/rest`, `/mobile`, `/Services/` → 404; `*.asmx`, `?WSDL` → generic error page) |
+
+## Authentication
+
+- A `requests.Session()` with `HttpNtlmAuth(username, secret)` (password in the first investigation, NT hash in production) works.
+- `GET /` → `302` → `/apps/student/HomePageStn.aspx` (200) on success.
+- Wrong credentials → **401**. Never retry ([security](security.md#lockout-protection)).
+- Sessions expire after inactivity. The server re-authenticates from the vault.
+
+## Error-page detection
+
+Unknown or missing pages return **HTTP 200** with the site's generic error body: "An error has occurred … does not exist". Status codes can't be trusted.
+
+Rules for the CMS client:
+
+1. After every 200 HTML response, check for the error-page marker text before parsing.
+2. If found, raise `NotFound` (the tool reports "not found"), not a parser error.
+3. If the page is neither the error page nor has the expected structure, raise `LayoutChanged` (alert, see [operations](operations.md#parser-breakage)).
+4. A 302 to a login page or a 401 mid-session means the session or credentials are gone: re-authenticate once from the vault; if that gives 401, invalidate the entry.
+
+## Pages
+
+All student pages are under `/apps/student/`.
+
+| Data | URL | Parser | Milestone |
+|---|---|---|---|
+| Home (sidebar courses, unseen content) | `HomePageStn.aspx` | `home` | M1 / M5 |
+| All courses incl. previous seasons | `ViewAllCourseStn.aspx` | `all_courses` | M2 |
+| Course page | `CourseViewStn.aspx?id={courseId}&sid={seasonId}` | `course_page` | M2 |
+| Notification feed | `AllNotification.aspx` | `notifications` | M2 |
+| Notification detail | `NotificationStn.aspx?id={notificationId}` | `notification` | M2 |
+| Group chat | `Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}` (path to confirm) | `chat` | M3 |
+| Files | `/Uploads/{seasonId}/{courseId}/{weekId}/GIU_{courseId}_{seasonId}_{weekId}_{timestamp}.{ext}` | (download) | M4 |
+
+### Course list (sidebar and `HomePageStn.aspx`)
+
+- Current courses appear as links in the sidebar of every page and on the home page.
+- Link: `CourseViewStn.aspx?id={courseId}&sid={seasonId}`.
+- Label format: `(|CODE|) Name (courseId)`, for example `(|CSEN 401|) Example Course Name (2617)` (synthetic example).
+
+### All courses (`ViewAllCourseStn.aspx`)
+
+- A table with columns **Name, Active, ID, SeasonId**.
+- Previous-season course pages open directly with `CourseViewStn.aspx?id=&sid=`. **No postback is needed.**
+
+### Course page (`CourseViewStn.aspx`)
+
+About 200 KB of HTML. One current course had 9 weeks and 30 files; an older one had 10 weeks and 40 files.
+
+| Element | Selector / shape |
+|---|---|
+| Course announcements (rich HTML: headings, links, tables) | `#ContentPlaceHolderright_ContentPlaceHoldercontent_desc` |
+| Hidden course and season IDs | inputs `HiddenFieldcourseid`, `HiddenFieldseasonid` (ASP.NET may prefix the IDs; match by suffix) |
+| Week container | `div.weeksdata` (one per week) |
+| Week heading | `h2` with text `Week: YYYY-M-D` (no zero padding) |
+| Week announcement / description | Blocks labelled "Announcement" (often hidden when empty) and "Description" |
+| Content card | `div#content{contentId}` containing `<strong>{n} - {title}</strong> ({type})`, followed by a description div |
+| File link | `a.contentbtn[data-contentid][href]` → file URL under `/Uploads/` |
+| Video | `input.vodbutton[data-url]` → Dacast player ID |
+
+- Content types seen: Lecture slides, Lab manual, Assignment, Project, Other.
+- File types seen: PDF (most), PPTX, ZIP, XLSX. Items may also link to external URLs (GitHub, Google Forms, Calendly). External links are returned, never fetched.
+
+Synthetic shape (not real HTML):
+
+```html
+<div class="weeksdata">
+  <h2>Week: 2026-11-30</h2>
+  <div id="content1234">
+    <strong>3 - Lab 5 manual</strong> (Lab manual)
+    <div>Fake description for a test fixture.</div>
+    <a class="contentbtn" data-contentid="1234"
+       href="/Uploads/70/2617/9999/GIU_2617_70_9999_20261130120000.pdf">Download</a>
+  </div>
+</div>
+```
+
+### Notification feed (`AllNotification.aspx`)
+
+- Table `#grv_CourseContentCount`. All rows (about 30) are in the HTML; no paging needed.
+- Columns: Title, Type (Content, Week, Announcement, ...), Details, Date, posted by, Course `(|CODE|) Name (courseId)`, Season, notification ID.
+- An announcement edit appears only as "Update: Announcement" ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+
+### Notification detail (`NotificationStn.aspx?id=`)
+
+- Fields: Title, Flag, Summary, Details.
+- The feed's "View" button is a postback that simply 302-redirects here. **Use the direct GET; never post back.**
+
+### Group chat (`Chat/StnGroupChat.aspx`)
+
+**Not yet explored** (to do in M3). Known so far:
+
+- Read-only PageMethods `GetallPosts` (recent posts) and `getolderposts` (older posts), called by POST. These are the only POSTs the server may send.
+- Write paths on the same page: `DeleteaPost` and a SignalR hub. **Blocked.**
+- M3 must document: the exact page path, the PageMethod URLs, request bodies, the response format, and a synthetic fixture.
+
+### Files (`/Uploads/...`)
+
+- Direct GET with the same NTLM session (verified `application/pdf`).
+- The URL carries an upload timestamp, so a changed file has a new URL ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
+- Plain GETs don't trigger the "seen" (`senddata1`) or rating (`Goajax2`) calls.
+
+## PageMethods and scripts
+
+| Name | Page | Effect | Status |
+|---|---|---|---|
+| `Goajax2` | `CourseViewStn.aspx` | Rates content | **Blocked** |
+| `senddata1` | Course page click handlers | Marks content "seen" | **Blocked** |
+| `GetallPosts` | Group chat | Reads recent posts | Allowed (POST) |
+| `getolderposts` | Group chat | Reads older posts | Allowed (POST) |
+| `DeleteaPost` | Group chat | Deletes a post | **Blocked** |
+| SignalR hub | Group chat | Live chat (can post) | **Blocked** |
+
+The main JavaScript bundle contains only library code (jQuery, Google Maps, calendar, DataTables).
+
+## Allowed and blocked requests
+
+The authoritative list is [D08](../tdr/D08-read-only-request-allow-list.md). Summary:
+
+| Allowed | Blocked |
+|---|---|
+| `GET /` (login check) | Any form postback (`__VIEWSTATE`, `__EVENTTARGET`) |
+| `GET /apps/student/*.aspx` | `Goajax2`, `senddata1`, `DeleteaPost` |
+| `GET /Uploads/...` | SignalR (`/signalr`, WebSocket) |
+| `POST` chat `GetallPosts`, `getolderposts` | Any other POST, any `PUT`/`PATCH`/`DELETE` |
+| | Any host other than `cms.giu-uni.de` |
+| | "Report an Issue", complaints, chat posts, ratings |
+
+## Politeness
+
+- One reused session per student; no parallel logins for the same student.
+- Per-user rate limit (30 requests per minute, burst 10) and a global cap on requests per second (set and tuned in M7).
+- Kill switch pauses all CMS traffic ([operations](operations.md#kill-switch)).
+- `User-Agent`: an honest, fixed string identifying the service (decide the exact value in M1).
+
+## Open items
+
+| Item | Milestone |
+|---|---|
+| Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
+| Group chat page path, PageMethod URLs, request and response format | M3 |
+| Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
+| Season ID of the current season: read from the sidebar links or from `ViewAllCourseStn.aspx` "Active" | M1 |
+| How a session expiry shows (302 to login vs 401) | M1 |
