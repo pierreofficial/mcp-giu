@@ -217,7 +217,7 @@ TTLs and scopes are defined in [D05](../tdr/D05-postgres-storage-and-search.md#c
 
 ## Planned code layout
 
-The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). The `Dockerfile` and the `mcp-giu web | worker` entry point exist since [T002](../tasks/T002-docker-image.md); both processes are stubs until [T051](../tasks/T051-streamable-http-server.md) and [T027](../tasks/T027-job-table-and-worker.md). `docker-compose.yml` and `.env.example` exist since [T003](../tasks/T003-docker-compose-dev.md). `config.py` is added by [T006](../tasks/T006-config-and-secret-types.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
+The package folders below exist since [T001](../tasks/T001-project-skeleton.md) (empty for now). The `Dockerfile` and the `mcp-giu web | worker` entry point exist since [T002](../tasks/T002-docker-image.md); both processes are stubs until [T051](../tasks/T051-streamable-http-server.md) and [T027](../tasks/T027-job-table-and-worker.md). `docker-compose.yml` and `.env.example` exist since [T003](../tasks/T003-docker-compose-dev.md). `config.py` is added by [T006](../tasks/T006-config-and-secret-types.md). `store/db.py` (the SQLAlchemy Core engine) and `store/migrations/` (Alembic) are added by [T004](../tasks/T004-database-access-and-migrations.md). The modules listed in each folder are indicative; a task that changes the layout must update this section.
 
 ```
 pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script

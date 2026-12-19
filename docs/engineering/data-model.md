@@ -1,6 +1,6 @@
 # Data model (proposed)
 
-Status: **proposed**. Tables are built milestone by milestone (M1–M6, and M9 for the student archive) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md), [D13](../tdr/D13-student-archive-import.md).
+Status: **proposed**. Tables are built milestone by milestone (M1–M6, and M9 for the student archive) and this doc is updated as they land. Each table is added by an Alembic revision in `src/giu_cms_mcp/store/migrations/versions/` ([dev-setup](dev-setup.md#database-migrations)). Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md), [D13](../tdr/D13-student-archive-import.md).
 
 ## Principles
 
