@@ -54,7 +54,7 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Values are set in M1 (per user) and M7 (global), starting conservatively.
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19). The global cap is set in M7, starting conservatively.
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 
@@ -93,6 +93,7 @@ From the plan. Only the beta will tell.
 | The CMS may slow down or block one IP serving hundreds of students (only 10 logins were tested) | Global request cap, shared file cache, one reused session per user, beta before the public launch |
 | The university notices the traffic and blocks the server or objects. **Decided: IT is not contacted**, so there is no prior approval (accepted risk) | Kill switch, polite rate limits, read-only allow-list, small beta first |
 | The CMS changes its HTML | Parser checks and alerts, synthetic fixtures make fixes quick |
+| The volume grows, because original downloads are kept ([D12](../tdr/D12-keep-originals-render-on-demand.md)) | Monitor disk use; move files to object storage when needed ([D05](../tdr/D05-postgres-storage-and-search.md#open-points)) |
 
 ## Launch checklist
 

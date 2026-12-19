@@ -1,7 +1,7 @@
 ---
 id: T006
 title: Configuration and secret types
-status: Blocked
+status: Ready
 milestone: M1
 related_prds: [P07, P08]
 related_decisions: [D04]
@@ -25,10 +25,10 @@ Dev mode reads one account from env vars, and secrets must never appear in logs,
 
 ## How
 
-1. Add a settings module that reads the dev credentials and `DATABASE_URL` from the environment, using the names decided in Q1.
+1. Add a settings module that reads the dev credentials and `DATABASE_URL` from the environment: `GIU_USERNAME` and `GIU_PASSWORD` (Q1).
 2. Add a secret wrapper type with a method to get the real value and a `repr`/`str` of `***`.
 3. Use the wrapper for the password from the first line that reads it.
-4. Update [dev-setup](../engineering/dev-setup.md#environment-variables) with the final variable names.
+4. Update [dev-setup](../engineering/dev-setup.md#environment-variables) and mark the variable names as confirmed.
 
 ## Acceptance criteria
 
@@ -44,4 +44,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Confirm the dev credential variable names `GIU_USERNAME` and `GIU_PASSWORD`. They come from the feasibility probe script and are marked proposed in dev-setup. | Open | |
+| Q1 | Confirm the dev credential variable names `GIU_USERNAME` and `GIU_PASSWORD`. They come from the feasibility probe script and are marked proposed in dev-setup. | Answered | Confirmed: `GIU_USERNAME` and `GIU_PASSWORD`. (2026-12-19) |

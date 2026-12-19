@@ -47,7 +47,10 @@ None; this is a security design choice.
 
 - The roadmap lists "download" in the worker milestone (M4). Under this decision, M4 builds the download step in the web process and the processing steps in the worker.
 - Whether the worker container gets no outbound network at all (M7).
-- Size limits and timeouts for downloads in the web process (M4).
+
+Resolved (2026-12-19):
+- Download limits in the web process: 100 MB per file, 2-minute timeout ([T029](../tasks/T029-file-download-in-web.md)).
+
 
 ## Related
 

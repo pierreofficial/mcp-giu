@@ -26,6 +26,7 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 6. After I change my university password, the assistant tells me "your university password changed, reconnect the connector" instead of failing repeatedly.
 7. I disconnect the connector, and the server deletes my stored password hash for that connection.
 8. Someone who knows my username tries passwords on the login page. After a few failures they are slowed down and then blocked, before my university account locks.
+9. I lose my phone. On the "disconnect all devices" page I enter my username and password, and all my connections are revoked.
 
 ## Requirements
 
@@ -37,22 +38,22 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 | R2 | The login page asks for the CMS username and password, explains the stored-hash risk in plain words, and links the privacy page. Design: [design-system](../engineering/design-system.md#login-and-consent-page) |
 | R3 | The server checks the credentials with **one** NTLM request to the CMS. A 401 shows "wrong username or password" and is never retried |
 | R4 | On success, the server stores only the NT hash, encrypted with a new random per-connection key, and gives the client an access token and a refresh token that carry that key ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
-| R5 | Refresh tokens last 90 days, matching the vault expiry |
+| R5 | Refresh tokens last 90 days, matching the vault expiry. Access tokens last 1 hour and are renewed with the refresh token |
 
 ### Staying logged in
 
 | # | Requirement |
 |---|---|
 | R6 | When the CMS session expires, the server re-authenticates from the vault without involving the student |
-| R7 | Each student keeps one live, reused CMS session (a fresh login costs about 2.3 s) |
+| R7 | Each student keeps one live, reused CMS session (a fresh login costs about 2.3 s), shared by all their connections. Whichever connection makes a request while it is expired logs in again with its own vault entry |
 | R8 | **One login per connection.** Each AI client connection has its own vault entry and key. Disconnecting one leaves the others working |
 
 ### Password change and lockout safety
 
 | # | Requirement |
 |---|---|
-| R9 | The first 401 from the CMS for a stored credential marks the vault entry invalid, stops all retries, and returns "your university password changed, reconnect the connector" |
-| R10 | Failed attempts on the login page are limited per username per hour and per source IP, with an increasing delay after each failure. The server sends at most one CMS request per attempt. Blocked attempts never reach the CMS |
+| R9 | The first 401 from the CMS for a stored credential marks **all** of that username's vault entries and connections invalid at once, stops all retries, and returns "your university password changed, reconnect the connector" |
+| R10 | Attempts on the login page are limited: at most 5 failed attempts per username per 15 minutes, and 20 attempts per source IP per hour, with a delay of 1, 2, 4, then 8 seconds after failures. The server sends at most one CMS request per attempt. Blocked attempts never reach the CMS |
 
 ### Disconnect and deletion
 
@@ -61,6 +62,8 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 | R11 | Disconnecting or logging out deletes that connection's vault entry and revokes its tokens |
 | R12 | Vault entries unused for 90 days are deleted |
 | R13 | The privacy page explains how to disconnect and how to get all of a student's data deleted ([P08](P08-privacy-and-trust.md)) |
+| R15 | A "disconnect all devices" page lets a student who lost their AI client (for example a lost phone) enter their username and password to revoke all their connections. It goes through the same attempt limits as the login page (R10) |
+| R16 | When a student's last connection is removed (disconnect, "disconnect all devices", or 90 days unused), all their personal data is deleted. The shared file cache is kept ([P08](P08-privacy-and-trust.md)) |
 
 ### Dev mode
 
@@ -73,26 +76,31 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 - Single sign-on with the university (there is none for third parties, and IT is not contacted).
 - Storing the plain password.
 - Accounts or passwords separate from the CMS account.
-- A student dashboard. The only pages are login, consent/disconnect and privacy.
+- A student dashboard. The only pages are login and consent, disconnect (including "disconnect all devices") and privacy.
 
 ## Acceptance criteria
 
 - [ ] A wrong password gives exactly one 401 from the CMS and a clear message (M1, dev mode; M6, login page).
 - [ ] Two test accounts work side by side and can't see each other's data (M6).
-- [ ] After a simulated password change, the first 401 marks the entry invalid, no further CMS request is sent for it, and reconnecting works (M6).
+- [ ] After a simulated password change, the first 401 invalidates all of that student's entries, no further CMS request is sent for any of them, and reconnecting works (M6).
 - [ ] Repeated wrong passwords for one username are blocked before reaching the CMS (M6).
 - [ ] Disconnecting one of two connections leaves the other working (M6).
+- [ ] The "disconnect all devices" page revokes all of a student's connections, and removing the last connection deletes their personal data (M6).
 - [ ] The full flow works from Claude web on staging (M7) and from the Claude mobile app in production (M8).
 
 ## Open questions
 
-| Question | Owner / when to decide |
+None.
+
+### Decided (2026-12-19)
+
+| Question | Decision |
 |---|---|
-| Exact attempt limits (the plan says "a few" failures per username per hour and per IP) and the delay curve | M6 |
-| Access-token lifetime (only the refresh-token lifetime, 90 days, is set) | M6 |
-| With several connections, a password change makes each connection's entry hit its own first 401. Should one 401 invalidate all entries for the same username, to keep the number of bad attempts toward the CMS at one? | M6, see [D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points) |
-| The plan keeps one live CMS session per student but one vault entry per connection. Which connection's entry re-authenticates the shared session, and is the session shared across connections? | M6 |
-| How a student who lost access to their AI client (lost phone) deletes their data | M6, with [P08](P08-privacy-and-trust.md) |
+| Exact login attempt limits and delay curve | 5 failed attempts per username per 15 minutes; 20 attempts per IP per hour; delay of 1, 2, 4, then 8 seconds (R10) |
+| Access-token lifetime | 1 hour, renewed with the refresh token (R5) |
+| Should one 401 invalidate all entries for the same username? | Yes, all at once, to avoid repeated attempts that could lock the university account (R9) |
+| Is the CMS session shared across connections, and which entry re-authenticates it? | One shared session per student; whichever connection makes a request while it is expired logs in again (R7) |
+| How a student who lost their AI client deletes their data | A "disconnect all devices" page: re-enter username and password to revoke all connections (R15). Removing the last connection deletes all personal data (R16) |
 
 ## Related
 

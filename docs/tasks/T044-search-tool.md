@@ -1,7 +1,7 @@
 ---
 id: T044
 title: search tool
-status: Blocked
+status: Ready
 milestone: M5
 related_prds: [P05]
 related_decisions: [D05, D06]
@@ -27,14 +27,14 @@ Students ask where something was mentioned without knowing the course or file ([
 
 1. Union `search_docs` (by `user_id`) with `file_pages` joined through `file_access` (by `user_id`).
 2. Each hit shows its location (course, week, `contentId`, page) and a snippet.
-3. Page size as decided in Q1, with a next pointer.
+3. 10 hits per page (Q1), with a next pointer.
 4. Use the add-mcp-tool skill.
 
 ## Acceptance criteria
 
 - [ ] Hits are ranked and show their location (test).
 - [ ] A file the student can't access never appears (test).
-- [ ] Results are chunked with a correct next pointer.
+- [ ] Results come 10 hits per page with a correct next pointer (test).
 
 ## Blockers
 
@@ -44,4 +44,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How many hits per page does `search` return? | Open | |
+| Q1 | How many hits per page does `search` return? | Answered | 10. (2026-12-19) |

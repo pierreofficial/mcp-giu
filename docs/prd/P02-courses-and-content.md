@@ -39,6 +39,7 @@ All students. Previous-season access matters most for students revising for exam
 | R8 | Results are cached per user: course list for 24 h, current course pages for 30 min, previous-season course pages for 7 days. `refresh: true` bypasses the cache |
 | R9 | A course page fetch also records which file links the student can see. This is the access rule for the shared file cache ([D06](../tdr/D06-shared-file-cache-access-rule.md)) |
 | R10 | Long results (a course with many weeks) follow the chunking convention in [design-system](../engineering/design-system.md#chunking) |
+| R11 | When no season is given and a course exists in several seasons, or only in previous seasons, the latest season that has it is used, and the reply says which season was chosen |
 | R11 | If the course page HTML no longer has the expected structure, the tool returns a clear "the CMS layout changed" error and an alert fires. It never returns an empty course silently |
 
 ## Non-goals
@@ -55,12 +56,18 @@ All students. Previous-season access matters most for students revising for exam
 - [ ] A synthetic course page fixture with weeks, items, a ZIP, a video and an external link parses into the documented structure.
 - [ ] A course's code, a unique partial name and its course ID all resolve to the same course; an ambiguous partial name returns the candidates.
 - [ ] A missing course returns "not found".
+- [ ] A course found in several seasons resolves to the latest one, and the reply names that season.
 
 ## Open questions
 
-| Question | Owner / when to decide |
+None.
+
+### Decided (2026-12-19)
+
+| Question | Decision |
 |---|---|
-| What `get_course` does when a course matches only in previous seasons, or in several seasons, and no season is given (use the most recent vs. return the candidates) | M2, while writing `get_course` |
+| What `get_course` does when a course matches only in previous seasons, or in several seasons, and no season is given | Use the latest season and say in the reply which season was chosen (R11) |
+| What happens when a partial name matches several courses | Return all candidates and let the AI ask the student (R5) |
 
 ## Related
 

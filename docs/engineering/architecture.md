@@ -146,11 +146,13 @@ sequenceDiagram
         W->>V: write bytes
         W->>S: queue extraction job
         K->>S: claim job (SKIP LOCKED)
-        K->>V: read bytes, write page images
-        K->>S: page text, OCR, image paths, delete bytes
-        W-->>C: text, or "still processing, retry"
+        K->>V: read bytes (original kept)
+        K->>S: page text, OCR
+        W-->>C: text (waits up to 20 s), or "still processing, retry"
     end
 ```
+
+Page and slide images are rendered **on demand**: when `view_page` asks for a page with no image yet, `web` queues a `render` job and the worker renders it from the kept original. No CMS request is needed ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
 
 ## Data flow and trust boundaries
 

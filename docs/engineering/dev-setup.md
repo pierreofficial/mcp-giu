@@ -7,7 +7,7 @@
 | Tool | Why |
 |---|---|
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Runs Postgres and the app image (LibreOffice and Tesseract live in the image) |
-| `uv` | Python 3.12 and dependency management |
+| `uv` | Python 3.12 and dependency management. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
 
@@ -24,6 +24,14 @@ uv sync
 # Planned: start Postgres (and the app image) for development
 docker compose up -d
 
+# Planned: apply database migrations
+uv run alembic upgrade head
+
+# Planned: lint, format check and type check (the same checks CI enforces)
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+
 # Planned: run the tests
 uv run pytest
 
@@ -35,7 +43,7 @@ Command and entry-point names are placeholders until M1.
 
 ## Environment variables
 
-Proposed names. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
+Names are decided ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
 
 | Variable | Used by | Notes |
 |---|---|---|

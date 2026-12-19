@@ -1,6 +1,6 @@
 # Data model (proposed)
 
-Status: **proposed**. Tables are built milestone by milestone (M1–M6) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md).
+Status: **proposed**. Tables are built milestone by milestone (M1–M6) and this doc is updated as they land. Decisions behind it: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D05](../tdr/D05-postgres-storage-and-search.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D12](../tdr/D12-keep-originals-render-on-demand.md).
 
 ## Principles
 
@@ -25,6 +25,7 @@ erDiagram
     files ||--o{ file_pages : contains
     users ||--o{ search_docs : "per-user search"
     jobs }o--|| files : processes
+    users ||--o{ sync_state : "paused sync"
 ```
 
 ## Identity and vault
@@ -39,7 +40,7 @@ One row per CMS account.
 | `username_key` | bytea unique | Keyed hash (HMAC with a server secret) of the normalised CMS username. Used for lookups and login-attempt limits |
 | `created_at`, `last_seen_at` | timestamptz | |
 
-Open: whether the plain username is stored here or only inside the encrypted vault entry (it is needed for NTLM). Proposed: inside the vault, so the database alone doesn't list who uses the service ([P08](../prd/P08-privacy-and-trust.md#open-questions)).
+The plain username is **not** stored here. It is needed for NTLM, so it lives only inside the encrypted vault entry, and the database alone doesn't list who uses the service (decided 2026-12-19, [P08](../prd/P08-privacy-and-trust.md) D1).
 
 ### `oauth_clients`
 
@@ -68,12 +69,12 @@ One per OAuth grant (one per AI client a student connects). "One login per conne
 | Column | Type | Notes |
 |---|---|---|
 | `connection_id` | uuid PK FK → connections | One entry per connection |
-| `ciphertext` | bytea | NT hash (and username, if adopted) encrypted with the per-connection key. The key is **not** stored |
+| `ciphertext` | bytea | NT hash and username, encrypted with the per-connection key. The key is **not** stored |
 | `nonce` | bytea | |
 | `version` | smallint | Crypto format version |
 | `created_at` | timestamptz | |
 
-Deleted on disconnect, logout, or 90 days unused.
+Deleted on disconnect, logout, or 90 days unused. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16).
 
 ### `oauth_tokens`
 
@@ -82,7 +83,7 @@ Deleted on disconnect, logout, or 90 days unused.
 | `token_hash` | bytea PK | Hash of the token. The token (and the key inside it) is never stored |
 | `connection_id` | uuid FK | |
 | `kind` | text | `access`, `refresh`, `auth_code` |
-| `expires_at` | timestamptz | Refresh: 90 days. Access: to set in M6 |
+| `expires_at` | timestamptz | Refresh: 90 days. Access: 1 hour |
 | `revoked_at` | timestamptz null | |
 
 ### `login_attempts`
@@ -97,7 +98,7 @@ For login-page protection ([security](security.md#login-page-protection)).
 | `at` | timestamptz | |
 | `outcome` | text | `ok`, `bad_credentials`, `blocked` |
 
-Rows older than the longest limit window (hours) are deleted.
+Limit windows: 5 failed attempts per `username_key` per 15 minutes, 20 attempts per `ip_key` per hour ([security](security.md#login-page-protection)). Rows older than the longest window (1 hour) are deleted.
 
 ## Per-user cache
 
@@ -106,7 +107,7 @@ Rows older than the longest limit window (hours) are deleted.
 | Column | Type | Notes |
 |---|---|---|
 | `user_id` | uuid FK | |
-| `key` | text | For example `courses:current`, `course:2617:70`, `notifications`, `unseen`, `chat:2617:70` |
+| `key` | text | For example `courses:current`, `course:2617:70`, `notifications`, `unseen`, `notification:<id>` (24 h TTL), `chat:2617:70` |
 | `payload` | jsonb | Parsed result |
 | `fetched_at`, `expires_at` | timestamptz | TTLs from [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls) |
 | PK | (`user_id`, `key`) | |
@@ -143,6 +144,7 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `status` | text | `queued`, `processing`, `ready`, `failed` |
 | `page_count` | int | Pages or slides |
 | `error` | text null | Non-sensitive error summary |
+| `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `extracted_at` | timestamptz | |
 
 ### `file_pages`
@@ -155,7 +157,7 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `text` | text | Extracted (or OCR'd) text |
 | `ocr` | bool | Text came from OCR |
 | `has_images` | bool | For the "page has images" note |
-| `image_path` | text null | Rendered PNG on the volume |
+| `image_path` | text null | Rendered PNG on the volume. Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `tsv` | tsvector | GIN-indexed |
 | PK | (`file_id`, `inner_path`, `page_no`) | |
 
@@ -170,7 +172,10 @@ The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 | `content_id` | int | For `contentId` lookups |
 | `course_id`, `season_id`, `week_label` | | For linking and search hits |
 | `first_seen_at` | timestamptz | |
+| `last_seen_at` | timestamptz | Refreshed each time a course page fetch shows the link again |
 | PK | (`user_id`, `file_url`) | |
+
+Rows don't expire. They are deleted only with the user's data.
 
 `read_file`, `view_page` and file search hits join through this table. No row → "not found".
 
@@ -178,7 +183,7 @@ The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
 
 ### `search_docs`
 
-Per-user searchable items other than file text.
+Per-user searchable items other than file text. Group-chat messages are never indexed (privacy). The text-search configuration is `simple`.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -209,6 +214,19 @@ A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` 
 
 The worker claims jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. `sync` progress is computed from `files` and `jobs` for the user's accessible files.
 
+### `sync_state`
+
+Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P05-search-and-sync.md) R11). The sync resumes on the student's next tool call; no vault key is kept for background work.
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid FK | |
+| `scope` | jsonb | What the sync covers (courses, seasons) |
+| `position` | jsonb | Next course, week or file to fetch |
+| `status` | text | `paused`, `done` |
+| `updated_at` | timestamptz | |
+| PK | (`user_id`) | |
+
 ## Settings
 
 ### `settings`
@@ -221,11 +239,12 @@ The worker claims jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. `sync` progress
 
 | Data | Retention |
 |---|---|
+| `users` and all per-user rows | Deleted when the user's last connection is removed |
 | `vault_entries` | Until disconnect or 90 days unused |
 | `oauth_tokens` | Until expiry or revocation |
 | `cache_entries` | Expire by TTL; deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
-| `file_access`, `search_docs` | Deleted with the user |
+| `file_access`, `search_docs`, `sync_state` | Deleted with the user |
 | `files`, `file_pages`, images | Permanent (shared, no personal data) |
-| `login_attempts` | Hours |
-| Downloaded original bytes | Deleted after extraction |
+| `login_attempts` | 1 hour |
+| Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |

@@ -29,19 +29,20 @@ All students. Mostly during revision and when looking for a half-remembered deta
 |---|---|
 | R1 | `search(query, course?)` returns ranked hits across the calling student's announcements, course items (titles and descriptions), notifications, and the text of files they can see |
 | R2 | Each hit says where it is: course, week, item and `contentId`, page or slide number for files, and a short snippet. The AI can go straight to `read_file` or `view_page` |
-| R3 | Search uses Postgres full-text search (`tsvector`) ([D05](../tdr/D05-postgres-storage-and-search.md)) |
+| R3 | Search uses Postgres full-text search (`tsvector`) with the `simple` configuration ([D05](../tdr/D05-postgres-storage-and-search.md)). Group-chat messages are never indexed (privacy) |
 | R4 | File text hits come from the shared file cache, but only for files the student has access to by the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). A student never gets a hit from another student's per-user data |
 | R5 | `search` only covers what has been fetched or synced. Its response says how much is covered (for example which courses have been synced, and whether files were included) |
 | R6 | `sync(course?, season?, include_files?)` pre-fetches course pages, and optionally file text, so `search` covers everything. By default it syncs all current courses without files |
 | R7 | `sync` runs as background jobs and returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work |
 | R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
-| R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
+| R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)). `search` returns 10 hits per page |
 | R10 | `sync` is never triggered automatically in the background. It runs only when the student's assistant calls it |
+| R11 | If the CMS session expires during `sync`, the sync stops and saves its position, then resumes on the student's next tool call. The server never keeps a vault key to continue in the background |
 
 ## Non-goals
 
 - Semantic or embedding-based search (not in the plan; full-text search first).
-- Searching other students' data or the group chat of courses the student isn't in.
+- Searching other students' data, or any group chat (chat messages are not indexed, for privacy).
 - Continuous background syncing.
 
 ## Acceptance criteria
@@ -54,11 +55,16 @@ All students. Mostly during revision and when looking for a half-remembered deta
 
 ## Open questions
 
-| Question | Owner / when to decide |
+None.
+
+### Decided (2026-12-19)
+
+| Question | Decision |
 |---|---|
-| Whether group-chat messages are searchable (the plan lists announcements, items, notifications and files only; chat is not listed) | M5. Default: not searchable |
-| Search language configuration. Content is mostly English, with some Arabic and German; the `tsvector` configuration (for example `simple` vs `english`) affects matching | M5 |
-| The web process can keep downloading for a long `sync` only while the student's CMS session is alive. If the session expires mid-sync, the server can't log in again until the student's next request (the vault key is only in the token). How progress is reported in that case | M5 |
+| Are group-chat messages searchable? | No, for privacy (R3) |
+| Search language configuration | `simple` (R3) |
+| Hits per page for `search` | 10 (R9) |
+| What happens when the CMS session expires mid-sync | Stop and save the sync position, then resume on the student's next tool call. Never keep a key to continue in the background (R11) |
 
 ## Related
 

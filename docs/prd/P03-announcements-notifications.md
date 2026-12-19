@@ -46,7 +46,7 @@ All students, every week of the semester.
 | # | Requirement |
 |---|---|
 | R5 | Each time a student's request fetches a course page, the server stores the announcements version it sees for that student, if it differs from the last stored version |
-| R6 | For each new version, the server records a dated, readable diff against the previous version (added, removed and changed lines; changed table cells shown clearly) |
+| R6 | For each new version, the server records a dated, readable diff against the previous version (added, removed and changed lines; changed table cells shown per row, for example `Dr. Ahmed row: Sun 10 → Tue 12`) |
 | R7 | `get_announcements` and `overview` show the diffs since the last version the student was shown |
 | R8 | Tracking is **on demand only**. The server never polls the CMS in the background, because it can't log in without the student's token ([D10](../tdr/D10-on-demand-announcement-tracking.md)). A diff therefore covers all changes since that student's previous fetch, possibly several edits merged into one |
 | R9 | Tracking starts the first time the student's request fetches the course. The first response says that history starts now |
@@ -56,8 +56,8 @@ All students, every week of the semester.
 
 | # | Requirement |
 |---|---|
-| R11 | `get_notifications(course?, since?, type?, limit?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId` |
-| R12 | `get_notification(id)` returns the full notification: title, summary and details |
+| R11 | `get_notifications(course?, since?, type?, limit?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId`. The default `limit` is 20 |
+| R12 | `get_notification(id)` returns the full notification: title, summary and details. Details are cached per user for 24 hours |
 | R13 | The feed and the home page's unseen list are cached per user for 10 minutes |
 | R14 | Reading notifications never marks anything as seen in the CMS |
 
@@ -65,7 +65,7 @@ All students, every week of the semester.
 
 | # | Requirement |
 |---|---|
-| R15 | `overview(days?)` (default 7 days) returns, across all current courses: recent notifications, unseen content from the home page, announcement changes with diffs, and upcoming deadlines mentioned in announcements |
+| R15 | `overview(days?)` (default 7 days) returns, across all current courses: recent notifications, unseen content from the home page, announcement changes with diffs, and the announcement text for upcoming deadlines. The server doesn't detect deadlines; the AI reads them from the text |
 | R16 | Each notification is **linked** to its course week and item by matching course, type, title and date. A linked notification shows the week and `contentId`. An unmatched one is shown as is, never dropped |
 | R17 | Long lists follow the chunking convention in [design-system](../engineering/design-system.md#chunking) |
 
@@ -73,7 +73,7 @@ All students, every week of the semester.
 
 - Push notifications, email digests or alerts when the student is not asking. The product only answers when asked.
 - Background polling of the CMS (see R8).
-- Interpreting announcement text into structured events on the server (beyond what R15 needs; see open questions).
+- Interpreting announcement text into structured events on the server, including deadline detection (R15).
 
 ## Acceptance criteria
 
@@ -88,9 +88,16 @@ All students, every week of the semester.
 
 | Question | Owner / when to decide |
 |---|---|
-| How "upcoming deadlines mentioned in announcements" are produced in `overview`. The plan keeps announcements as-is and lets the AI interpret them. Options: a light server-side date heuristic, or return the relevant announcement text and let the AI find the dates | M5 |
 | Exact selectors for the home page's unseen-content list (not yet documented in the CMS findings) | M2 / M5, see [cms-reference](../engineering/cms-reference.md#open-items) |
-| Cache TTL for a single notification's details (not set in the plan; 10 min like the feed is the obvious default) | M2 |
+
+### Decided (2026-12-19)
+
+| Question | Decision |
+|---|---|
+| How upcoming deadlines are produced in `overview` | No server-side heuristic. The server returns the announcement text and the AI interprets it (R15) |
+| Cache TTL for a single notification's details | 24 hours (R12) |
+| Default `limit` for `get_notifications` | 20 (R11) |
+| How table changes are shown in a diff | Per row, for example `Dr. Ahmed row: Sun 10 → Tue 12` (R6) |
 
 ## Related
 

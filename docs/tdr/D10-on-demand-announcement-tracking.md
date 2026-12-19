@@ -51,8 +51,10 @@ None beyond the CMS behaviour ("Update: Announcement" only) observed on 2026-12-
 
 ## Open points
 
-- Diff format for changed table cells (for example the TA office-hours table) (M5).
 - Whether to keep every version or only the last N (default: keep all, per the plan).
+
+Resolved (2026-12-19):
+- Table changes are shown per row, for example `Dr. Ahmed row: Sun 10 → Tue 12` ([T045](../tasks/T045-announcement-change-tracking.md)).
 
 ## Related
 

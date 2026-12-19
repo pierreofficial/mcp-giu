@@ -1,7 +1,7 @@
 ---
 id: T026
 title: get_group_chat tool
-status: Blocked
+status: Ready
 milestone: M3
 related_prds: [P06, P08]
 related_decisions: [D08]
@@ -26,14 +26,16 @@ Course group chats hold questions and answers students need ([P06](../prd/P06-gr
 ## How
 
 1. Write the parser on the synthetic fixtures with the [add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md).
-2. Add the tool with the [add-mcp-tool skill](../../.github/skills/add-mcp-tool/SKILL.md): newest messages first, `limit` default from Q1, older messages through `getolderposts`.
-3. Show sender names as decided in Q2, and add the first-time notice only if Q3 says so.
+2. Add the tool with the [add-mcp-tool skill](../../.github/skills/add-mcp-tool/SKILL.md): newest messages first, `limit` default 50 (Q1), older messages through `getolderposts`.
+3. Show sender names exactly as they appear in the CMS (Q2). Add no first-time notice; the privacy page covers group chat (Q3).
 4. Test that a full tool call sends only allow-listed requests.
 
 ## Acceptance criteria
 
 - [ ] Recent messages are returned from the fixtures and live (live-cms-testing).
 - [ ] A test proves no blocked request is ever sent during a call.
+- [ ] Without `limit`, 50 messages are returned (test).
+- [ ] Sender names match the CMS text (fixture test).
 - [ ] `limit` and older messages work (tests).
 
 ## Blockers
@@ -44,6 +46,6 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | What is the default `limit` (messages per call) for `get_group_chat`? | Open | |
-| Q2 | How are sender names shown? [P06](../prd/P06-group-chat.md#open-questions) proposes "as in the CMS", but it is not decided. | Open | |
-| Q3 | Should the AI client be told to show a short notice the first time group-chat content is returned? ([P08](../prd/P08-privacy-and-trust.md#open-questions)) | Open | |
+| Q1 | What is the default `limit` (messages per call) for `get_group_chat`? | Answered | 50 messages. (2026-12-19) |
+| Q2 | How are sender names shown? [P06](../prd/P06-group-chat.md#open-questions) proposes "as in the CMS", but it is not decided. | Answered | As they appear in the CMS. (2026-12-19) |
+| Q3 | Should the AI client be told to show a short notice the first time group-chat content is returned? ([P08](../prd/P08-privacy-and-trust.md#open-questions)) | Answered | No. The privacy page covers it. (2026-12-19) |

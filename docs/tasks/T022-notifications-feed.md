@@ -1,7 +1,7 @@
 ---
 id: T022
 title: Notifications feed and get_notifications
-status: Blocked
+status: Ready
 milestone: M2
 related_prds: [P03]
 related_decisions: [D01]
@@ -26,13 +26,14 @@ The feed is the cross-course "what's new" list ([P03](../prd/P03-announcements-n
 ## How
 
 1. Write the parser (columns in [cms-reference](../engineering/cms-reference.md#notification-feed-allnotificationaspx)).
-2. Filter by course, since and type; apply `limit` with the default from Q1; chunk with a next pointer.
+2. Filter by course, since and type; apply `limit` with a default of 20 (Q1); chunk with a next pointer.
 3. Use the add-mcp-tool skill.
 
 ## Acceptance criteria
 
 - [ ] Feed rows parse from fixtures.
 - [ ] Each filter works (tests).
+- [ ] Without `limit`, 20 rows are returned (test).
 - [ ] Long feeds are chunked with a correct next pointer.
 
 ## Blockers
@@ -43,4 +44,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | What is the default `limit` (rows per call) for `get_notifications`? | Open | |
+| Q1 | What is the default `limit` (rows per call) for `get_notifications`? | Answered | 20. (2026-12-19) |

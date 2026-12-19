@@ -97,7 +97,7 @@ PRDs: [P03](../prd/P03-announcements-notifications.md), [P05](../prd/P05-search-
 - Reconnect after a simulated password change works.
 - Repeated wrong passwords are blocked before reaching the CMS.
 
-Decide the M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-questions) and [D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points).
+The M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-questions) and [D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points) were decided on 2026-12-19 (attempt limits, token lifetime, shared session, 401 handling, disconnect all devices). The token format inside the SDK stays open.
 
 ## M7: Production hardening
 

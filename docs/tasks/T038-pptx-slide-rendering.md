@@ -25,8 +25,8 @@ Slide images come from LibreOffice in the image; PowerPoint is never used ([D07]
 
 ## How
 
-1. Run `soffice --headless --convert-to pdf` in a temporary folder with the timeout decided in Q1.
-2. Render the resulting PDF's pages like [T037](T037-pdf-page-rendering.md) (same timing and image format).
+1. Run `soffice --headless --convert-to pdf` in a temporary folder with a 2-minute timeout per file (Q1).
+2. Render the resulting PDF's pages like [T037](T037-pdf-page-rendering.md) (on demand, same image format).
 3. On failure, store the slide's embedded images instead.
 4. Test inside the Docker image with a generated PPTX.
 
@@ -34,14 +34,14 @@ Slide images come from LibreOffice in the image; PowerPoint is never used ([D07]
 
 - [ ] A generated PPTX slide renders to a PNG inside the image (test).
 - [ ] A conversion failure falls back to embedded images (test).
-- [ ] A timed-out conversion is killed and reported.
+- [ ] A conversion running longer than 2 minutes is killed and reported (test).
 
 ## Blockers
 
-- The render timing and image format follow [T037](T037-pdf-page-rendering.md)'s open questions.
+- The image resolution and format follow [T037](T037-pdf-page-rendering.md) Q2, which is still open.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | What is the LibreOffice conversion timeout per file? ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md#open-points)) | Open | |
+| Q1 | What is the LibreOffice conversion timeout per file? ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md#open-points)) | Answered | 2 minutes. (2026-12-19) |

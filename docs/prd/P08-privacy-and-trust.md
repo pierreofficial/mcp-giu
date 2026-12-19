@@ -30,17 +30,18 @@ All students, before connecting and any time after. Also anyone reviewing the pr
 
 | # | Data | Scope | Retention |
 |---|---|---|---|
-| D1 | CMS username (needed to log in with NTLM) | Per user | Until the user's data is deleted |
-| D2 | NT hash of the password, **encrypted** with a per-connection key that is **not stored on the server** | Per connection | Until disconnect, or 90 days unused |
+| D1 | CMS username: stored only as a keyed hash. The plain username, needed for NTLM, is only inside the encrypted vault entry (D2) | Per user | Until the user's data is deleted |
+| D2 | NT hash of the password (with the username), **encrypted** with a per-connection key that is **not stored on the server** | Per connection | Until disconnect, or 90 days unused |
 | D3 | OAuth client registrations and token records (no plain tokens) | Per connection | Until revoked or expired |
 | D4 | Cached CMS pages: course list, course pages, notifications, unseen list, group chat | Per user | TTLs in [D05](../tdr/D05-postgres-storage-and-search.md) (5 min to 7 days) |
 | D5 | Announcement version history | Per user | Kept until the user's data is deleted |
-| D6 | Extracted file text, OCR and page images | **Shared** by file URL | Permanent. Original downloads are deleted after extraction |
-| D7 | Record of which files each user may access | Per user | With the user's cached data |
+| D6 | Original file downloads, extracted file text, OCR and page images | **Shared** by file URL | Permanent. Each original is kept once (not per user) so pages can be rendered on demand ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| D7 | Record of which files each user may access | Per user | Doesn't expire; refreshed on each course page fetch; deleted with the user's data |
 | D8 | Failed-login counters | Per username and per IP | Short-lived (hours) |
 | D9 | Logs and metrics | Service | Never contain passwords, hashes, tokens or message contents |
+| D10 | Sync position, saved when a `sync` stops because the CMS session expired ([P05](P05-search-and-sync.md) R11) | Per user | Until the sync finishes or the user's data is deleted |
 
-Exact retention for D1, D7 and D8 is finalised in M6 (see open questions).
+When a student's last connection is removed (disconnect, "disconnect all devices", or 90 days unused), all their per-user data (D1, D3, D4, D5, D7, D10) is deleted. Shared data (D6) is kept ([P07](P07-student-login-and-onboarding.md) R16).
 
 ### Rules
 
@@ -77,9 +78,14 @@ Exact retention for D1, D7 and D8 is finalised in M6 (see open questions).
 |---|---|
 | Whether a legal review of the privacy page is needed, and by whom | Before M8 |
 | Contact channel for privacy and deletion requests | Before M8 |
-| Retention of the username and per-user cache after the last connection is gone (proposed: delete all of a user's data when their last connection is deleted or expires) | M6 |
-| Whether to tell the AI client to show a short notice the first time group-chat content is returned | M3 |
-| Whether the username itself should be stored encrypted (inside the vault) with only a keyed hash used as the user key | M6, see [data-model](../engineering/data-model.md) |
+
+### Decided (2026-12-19)
+
+| Question | Decision |
+|---|---|
+| Retention after the last connection is gone | Delete all personal data; keep the shared file cache |
+| Whether the AI client shows a notice the first time group-chat content is returned | No. The privacy page covers it |
+| Whether the username is stored in plain text | No. Keyed hash only; the plain username is only inside the encrypted vault entry (D1) |
 
 ## Related
 

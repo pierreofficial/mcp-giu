@@ -62,9 +62,13 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 ## Open points
 
-- Eager vs on-demand rendering, given originals are deleted after extraction ([P04](../prd/P04-file-reading.md#open-questions)).
-- Image resolution and format for `view_page` (balance legibility and tokens) (M4).
-- Timeouts for LibreOffice conversion and OCR per file (M4).
+- Image resolution and format for `view_page` (balance legibility and tokens) (M4, [T037](../tasks/T037-pdf-page-rendering.md) Q2).
+
+Resolved (2026-12-19):
+- Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
+- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
+- OCR language: English only for now (Arabic may be added later).
+- `read_file` waits 20 seconds before returning `still_processing`.
 
 ## Related
 

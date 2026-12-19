@@ -26,7 +26,7 @@ All students in a course.
 
 | # | Requirement |
 |---|---|
-| R1 | `get_group_chat(course, season?, limit?)` returns recent messages: sender, time and text |
+| R1 | `get_group_chat(course, season?, limit?)` returns recent messages: sender, time and text. The default `limit` is 50 messages. Sender names are shown as they appear in the CMS |
 | R2 | Messages are read only through the chat page's own read-only PageMethods, `GetallPosts` and `getolderposts` (POST). These are the **only** POST requests the server may send to the CMS ([D08](../tdr/D08-read-only-request-allow-list.md)) |
 | R3 | The server never posts, edits, deletes (`DeleteaPost`) or connects to the chat's SignalR hub |
 | R4 | Older messages are reached with a "next" pointer, following the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
@@ -38,7 +38,7 @@ All students in a course.
 
 - Sending, editing, reacting to or deleting messages.
 - Live updates (no SignalR).
-- Searching the chat (see the open question in [P05](P05-search-and-sync.md)).
+- Searching the chat. Chat messages are not indexed, for privacy ([P05](P05-search-and-sync.md) R3).
 
 ## Acceptance criteria
 
@@ -53,7 +53,14 @@ All students in a course.
 |---|---|
 | The request and response format of `GetallPosts` and `getolderposts`, and their exact URL, are not yet documented (the chat was not explored in the CMS investigation) | M3 |
 | Whether the chat page lives under `/apps/student/Chat/`, and therefore whether the allow-list pattern for `.aspx` GETs must include that subfolder | M3 |
-| How sender names are shown. They are personal data of other students, but students already see them in the CMS. Default: shown as in the CMS | M3, with [P08](P08-privacy-and-trust.md) |
+
+### Decided (2026-12-19)
+
+| Question | Decision |
+|---|---|
+| How sender names are shown | As they appear in the CMS (R1) |
+| Default `limit` for `get_group_chat` | 50 messages (R1) |
+| Whether the AI client is told to show a notice the first time chat content is returned | No. The privacy page covers it (R7, [P08](P08-privacy-and-trust.md)) |
 
 ## Related
 

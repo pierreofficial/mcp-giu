@@ -33,12 +33,13 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D03](tdr/D03-python-fastmcp-streamable-http.md) | Python 3.12, FastMCP and Streamable HTTP | Accepted |
 | [D04](tdr/D04-nt-hash-vault-per-connection-key.md) | NT-hash vault with a per-connection key | Accepted |
 | [D05](tdr/D05-postgres-storage-and-search.md) | Postgres for storage, jobs and search | Accepted |
-| [D06](tdr/D06-shared-file-cache-access-rule.md) | Shared file cache with an access rule | Accepted |
+| [D06](tdr/D06-shared-file-cache-access-rule.md) | Shared file cache with an access rule | Accepted (point 5 superseded by D12) |
 | [D07](tdr/D07-hybrid-file-reading-libreoffice.md) | Hybrid file reading with LibreOffice | Accepted |
 | [D08](tdr/D08-read-only-request-allow-list.md) | Read-only request allow-list | Accepted |
 | [D09](tdr/D09-web-owns-cms-worker-has-no-credentials.md) | Web owns the CMS, worker has no credentials | Accepted |
 | [D10](tdr/D10-on-demand-announcement-tracking.md) | On-demand announcement tracking | Accepted |
 | [D11](tdr/D11-hosting-region-and-provider.md) | Hosting region and provider | Accepted (region) / Open (provider) |
+| [D12](tdr/D12-keep-originals-render-on-demand.md) | Keep original downloads and render pages on demand | Accepted |
 
 ## Engineering docs
 

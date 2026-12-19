@@ -1,7 +1,7 @@
 ---
 id: T015
 title: Tool output helpers
-status: Blocked
+status: Ready
 milestone: M2
 related_prds: [P02, P04]
 related_decisions: [D03]
@@ -26,7 +26,7 @@ Consistent output lets the AI chain tools reliably. The plan requires chunking w
 ## How
 
 1. Implement helpers for headings, tables, ID formatting (`contentId: 1234`) and Markdown escaping.
-2. Implement the error formatter with the codes confirmed in Q1.
+2. Implement the error formatter with the approved codes in [design-system](../engineering/design-system.md#errors) (Q1).
 3. Implement the chunk footer (always last, total when known, copy-ready next call, `End of ...` on the last chunk).
 4. Update design-system if anything changes.
 
@@ -44,4 +44,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Confirm the error codes in design-system (`not_found`, `ambiguous`, `auth_invalid`, `too_many_attempts`, `rate_limited`, `cms_unavailable`, `cms_paused`, `layout_changed`, `still_processing`). They are marked proposed. | Open | |
+| Q1 | Confirm the error codes in design-system (`not_found`, `ambiguous`, `auth_invalid`, `too_many_attempts`, `rate_limited`, `cms_unavailable`, `cms_paused`, `layout_changed`, `still_processing`). They are marked proposed. | Answered | Approved as is. (2026-12-19) |

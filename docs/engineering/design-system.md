@@ -2,7 +2,7 @@
 
 This covers two surfaces:
 
-1. The **web pages** students see: the login and consent page, the privacy page and the disconnect page.
+1. The **web pages** students see: the login and consent page, the privacy page and the disconnect pages.
 2. The **MCP tool output**, which is what the AI reads. Its format decides how well the AI answers.
 
 Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md), [P02](../prd/P02-courses-and-content.md)–[P06](../prd/P06-group-chat.md).
@@ -86,11 +86,11 @@ Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). Headings in th
 7. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
 8. Last updated date.
 
-### Disconnect page
+### Disconnect pages
 
 The consent/disconnect page ends access for a connection ([P07](../prd/P07-student-login-and-onboarding.md) R11). Disconnecting removes that connection's vault entry and revokes its tokens immediately. Confirmation: "Disconnected. Your encrypted password form for this connection is deleted."
 
-Open (M6, see [P07 open questions](../prd/P07-student-login-and-onboarding.md#open-questions)): how a student reaches it without their AI client (for example after losing a phone), and whether it can delete all of a student's connections at once. Same components and states as the login page.
+A separate **"Disconnect all devices"** page is for a student who lost their AI client (for example a lost phone) ([P07](../prd/P07-student-login-and-onboarding.md) R15). The student enters their username and password; the same attempt limits and messages as the login page apply. On success, all their connections are revoked. Confirmation: "All devices disconnected. Your stored data is deleted." When the last connection goes, all personal data is deleted (R16). Same components and states as the login page.
 
 ## MCP tool output conventions
 
@@ -133,12 +133,12 @@ Linked notification line (from `overview`):
 
 Large results are split, with a footer telling the AI exactly how to get the rest.
 
-| Tool | Chunk size (proposed) |
+| Tool | Chunk size |
 |---|---|
 | `read_file` | About 20 pages or slides |
-| `get_notifications` | `limit` rows (default to set in M2) |
-| `search` | Top hits per call (to set in M5) |
-| `get_group_chat` | `limit` messages |
+| `get_notifications` | `limit` rows (default 20) |
+| `search` | 10 hits per page |
+| `get_group_chat` | `limit` messages (default 50) |
 
 Footer form:
 
@@ -155,7 +155,7 @@ Rules: the footer is always the last thing in the output; it shows the total whe
 - A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
 - OCR'd pages get `_(text from OCR)_`.
 - Videos return their Dacast link only.
-- `still_processing`: when extraction isn't finished, say so with a short retry hint rather than blocking.
+- `still_processing`: `read_file` waits up to 20 seconds; if extraction still isn't finished, it says so with a short retry hint rather than blocking longer.
 
 ### Freshness
 
@@ -169,7 +169,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 **Error `auth_invalid`:** Your university password changed. Reconnect the connector to continue.
 ```
 
-| Code (proposed) | When | Message intent |
+| Code | When | Message intent |
 |---|---|---|
 | `not_found` | Unknown course, content or notification, a CMS "does not exist" page, or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |

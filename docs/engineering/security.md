@@ -20,7 +20,7 @@ How the server protects students' credentials, data and university accounts, and
 |---|---|---|
 | S1 | Database or backup is stolen | Only encrypted NT hashes; keys are not on the server ([password vault](#password-vault)); tokens stored as hashes only |
 | S2 | Server host is compromised while running | Live sessions and decrypted hashes in `web` memory are exposed. Limit: minimal host access, patched image, no plain secrets on disk, short in-memory lifetime. Accepted residual risk |
-| S3 | A student's token is stolen from their AI client | Gives access to that one connection only. The student disconnects (deletes the entry) or changes their password |
+| S3 | A student's token is stolen from their AI client | Gives access to that one connection only. The student disconnects it, uses the "disconnect all devices" page, or changes their password |
 | S4 | Password guessing against another student's username via our login page, to lock their account | [Login page protection](#login-page-protection): per-username and per-IP limits, increasing delay, at most one CMS request per attempt |
 | S5 | A stale password causes repeated 401s and an AD lockout | [No retry on 401](#lockout-protection); the entry is invalidated on the first 401 |
 | S6 | A bug sends a write request to the CMS (mark seen, rate, delete, post) | [Request allow-list](#request-allow-list), deny by default, tested |
@@ -41,16 +41,19 @@ How the server protects students' credentials, data and university accounts, and
 - The NT hash is encrypted with a **random per-connection key** (proposed: AES-256-GCM, connection ID as associated data). The key is placed inside the connection's access and refresh tokens and **not stored**.
 - Tokens are stored as hashes only.
 - On each request: token → token record → connection → vault entry → decrypt with the key from the token → hash in memory.
+- Access tokens last 1 hour and are renewed with the refresh token (90 days).
 - Disconnect or logout deletes the entry and revokes tokens. Entries unused for 90 days are deleted.
+- The "disconnect all devices" page takes the username and password, goes through the [login limiter](#login-page-protection), and revokes all of the student's connections. When the last connection is removed, all the student's personal data is deleted; the shared file cache is kept.
+- The username is stored only as a keyed hash; the plain username is inside the encrypted vault entry.
 - Only `web` decrypts. The worker never sees keys or hashes.
 - Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks.
 
 ## Login page protection
 
-- Limits per **username** per hour and per **source IP**, with an increasing delay after each failure. Exact numbers are set in M6 (the plan says "a few" failures).
+- At most **5 failed attempts per username per 15 minutes** and **20 attempts per source IP per hour**, with a delay of 1, 2, 4, then 8 seconds after failures.
 - The limiter runs **before** any CMS request. A blocked attempt never reaches the CMS.
 - At most **one** CMS request per attempt.
-- Proposed: usernames and IPs are stored as keyed hashes in `login_attempts` ([data-model](data-model.md#login_attempts)).
+- Usernames and IPs are stored as keyed hashes in `login_attempts` ([data-model](data-model.md#login_attempts)).
 - Messages don't reveal whether a username exists: "wrong username or password" / "too many attempts, try again later".
 - Proposed: the login form sets CSRF protection, `autocomplete="username"` / `"current-password"`, and is served only over HTTPS.
 
@@ -58,7 +61,8 @@ How the server protects students' credentials, data and university accounts, and
 
 - **Never retry a 401.** Not in the login check, not in re-authentication, not in background downloads.
 - The first 401 for a stored credential marks the vault entry `invalid` and stops all CMS requests for it. The tool returns: "your university password changed, reconnect the connector".
-- Open (M6): whether the first 401 invalidates **all** of that username's connections, so a student with three clients causes one bad attempt instead of three ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md#open-points)). Recommended.
+- The first 401 invalidates **all** of that username's vault entries and connections at once, so a student with three clients causes one bad attempt instead of three ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)).
+- One CMS session per student is shared by all their connections. Whichever connection makes a request while it is expired logs in again.
 - An alert fires when 401s spike (possible CMS-side change or attack).
 
 ## Request allow-list

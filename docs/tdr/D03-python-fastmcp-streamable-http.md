@@ -54,8 +54,11 @@ We use **Python 3.12** with the official **`mcp` Python SDK (`FastMCP`)**.
 
 ## Open points
 
-- Postgres driver and whether to use an ORM or plain SQL (decide in M1; record a TDR if it's not obvious).
 - How the per-connection vault key is carried in the SDK's token model ([D04](D04-nt-hash-vault-per-connection-key.md#open-points)).
+
+Resolved (2026-12-19):
+- Postgres access: SQLAlchemy Core (not the ORM) with the psycopg 3 driver; Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)).
+- Linting and type checking: ruff (lint and format) and mypy, both enforced in CI ([T005](../tasks/T005-ci-pipeline.md)).
 
 ## Related
 

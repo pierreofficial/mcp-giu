@@ -1,7 +1,7 @@
 ---
 id: T039
 title: read_file tool
-status: Blocked
+status: Ready
 milestone: M4
 related_prds: [P04]
 related_decisions: [D06, D07]
@@ -26,7 +26,7 @@ Reading course files is the core study use case ([P04](../prd/P04-file-reading.m
 ## How
 
 1. Resolve `contentId` from the student's own course page, then download if needed ([T029](T029-file-download-in-web.md)).
-2. If extraction isn't finished, wait up to the time decided in Q1, then return `still_processing`.
+2. If extraction isn't finished, wait up to 20 seconds (Q1), then return `still_processing`.
 3. Format with the output helpers; videos return their Dacast links.
 4. Use the add-mcp-tool skill.
 
@@ -34,7 +34,7 @@ Reading course files is the core study use case ([P04](../prd/P04-file-reading.m
 
 - [ ] A PDF, a scanned PDF, a PPTX, a DOCX, an XLSX and a ZIP all return text (M4 milestone check).
 - [ ] A 200-page PDF returns about 20 pages and a correct next pointer.
-- [ ] An unfinished file returns `still_processing`.
+- [ ] A file not extracted within 20 seconds returns `still_processing` (fake clock test).
 - [ ] A video item returns only its Dacast link.
 
 ## Blockers
@@ -45,4 +45,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How long does `read_file` wait for the worker before returning `still_processing`? ([P04](../prd/P04-file-reading.md#open-questions)) | Open | |
+| Q1 | How long does `read_file` wait for the worker before returning `still_processing`? ([P04](../prd/P04-file-reading.md#open-questions)) | Answered | 20 seconds. (2026-12-19) |

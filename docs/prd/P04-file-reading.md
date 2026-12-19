@@ -37,18 +37,20 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R5 | Videos return their Dacast links only |
 | R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
 | R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
-| R8 | A file is downloaded, extracted, OCR'd and rendered **once** and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content |
+| R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 | R10 | Slide images come from LibreOffice (PPTX → PDF once, then rendered). If that fails, the slide's embedded images are returned instead. Slide **text** never depends on LibreOffice |
-| R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call |
+| R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call: `read_file` waits up to 20 seconds before saying the file is still being processed |
 | R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
+| R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
+| R14 | OCR reads English text only for now |
 
 ## Non-goals
 
 - Video or audio transcription.
 - Editing, converting or re-uploading files.
 - Using Microsoft PowerPoint anywhere.
-- Keeping original downloads after extraction (they are deleted; see open questions).
+- Arabic OCR, for now (R14). It may be added later.
 
 ## Acceptance criteria
 
@@ -63,9 +65,17 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 | Question | Owner / when to decide |
 |---|---|
-| Are page and slide images rendered for all pages at extraction time, or on demand? The plan deletes original downloads after extraction, so on-demand rendering of a later page would need a new download by the web process. Options: render all pages eagerly; keep the original until rendering is done; re-download on demand | M4 |
-| Size limit for a single download (very large ZIPs) | M4 |
-| How long `read_file` waits for the worker before returning "still processing" | M4 |
+| Image resolution and format for `view_page` ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md#open-points), [T037](../tasks/T037-pdf-page-rendering.md)) | M4 |
+
+### Decided (2026-12-19)
+
+| Question | Decision |
+|---|---|
+| Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
+| How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
+| OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
+| LibreOffice conversion timeout | 2 minutes per file (R13) |
 
 ## Related
 

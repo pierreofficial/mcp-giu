@@ -1,7 +1,7 @@
 ---
 id: T043
 title: Full-text index
-status: Blocked
+status: Ready
 milestone: M5
 related_prds: [P05]
 related_decisions: [D05]
@@ -26,14 +26,15 @@ Add `search_docs` and the `tsvector` columns and GIN indexes, and fill them when
 ## How
 
 1. Add migrations for `search_docs` and the `file_pages.tsv` index.
-2. Use the text-search configuration decided in Q1.
+2. Use the `simple` text-search configuration (Q1).
 3. Index announcements, items and notifications per user; file text through `file_pages`.
-4. Index group-chat messages only if Q2 says so.
+4. Never index group-chat messages (Q2, privacy).
 
 ## Acceptance criteria
 
 - [ ] A phrase inside a lecture PDF page is found by a query (M5 milestone check).
 - [ ] Rows are written per user and never shared (test).
+- [ ] No group-chat message is written to the index (test).
 
 ## Blockers
 
@@ -43,5 +44,5 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which text-search configuration (`simple` or a language configuration)? Content is mostly English with some Arabic and German ([P05](../prd/P05-search-and-sync.md#open-questions), [D05](../tdr/D05-postgres-storage-and-search.md#open-points)). | Open | |
-| Q2 | Are group-chat messages searchable? The plan lists announcements, items, notifications and files only ([P05](../prd/P05-search-and-sync.md#open-questions)). | Open | |
+| Q1 | Which text-search configuration (`simple` or a language configuration)? Content is mostly English with some Arabic and German ([P05](../prd/P05-search-and-sync.md#open-questions), [D05](../tdr/D05-postgres-storage-and-search.md#open-points)). | Answered | `simple`. (2026-12-19) |
+| Q2 | Are group-chat messages searchable? The plan lists announcements, items, notifications and files only ([P05](../prd/P05-search-and-sync.md#open-questions)). | Answered | No. Group chat is not searchable (privacy). (2026-12-19) |

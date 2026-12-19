@@ -26,7 +26,7 @@ Facts that shape the decision:
 3. **The key travels inside the student's OAuth tokens** (access and refresh), which only their AI client holds. On each request, the server takes the key from the token, decrypts the hash in memory, and uses or refreshes the student's CMS session.
 4. **One login per connection.** Each connection has its own entry and key. Disconnecting one leaves the others working.
 5. **Deletion:** disconnect or logout deletes the entry and revokes its tokens. Entries unused for 90 days are deleted. Refresh tokens last 90 days to match.
-6. **Password change:** the first 401 marks the entry invalid, stops all retries, and tells the AI "your university password changed, reconnect the connector".
+6. **Password change:** the first 401 marks **all** of that username's entries and connections invalid at once (resolved 2026-12-19, see Open points), stops all retries, and tells the AI "your university password changed, reconnect the connector".
 7. **Secrets never appear in logs, errors, tool output or backups in plain form.** Backups only contain encrypted entries, useless without the tokens.
 8. **Only the web process ever decrypts the vault.** The worker never sees credentials or keys ([D09](D09-web-owns-cms-worker-has-no-credentials.md)).
 
@@ -65,10 +65,13 @@ Facts that shape the decision:
 
 ## Open points
 
-- **Several connections and a password change.** Each connection's entry holds the old hash. If each one is allowed its own "first 401", a student with three connections causes three bad attempts. Proposed: the first 401 for a username invalidates all entries for that username. To decide in M6.
-- **One live CMS session per student vs. one entry per connection.** The plan keeps one reused session per student. Which connection's entry (re)authenticates it, and whether the session is shared across connections, is decided in M6.
 - **Token format inside the SDK.** How the key is embedded in tokens issued through the `mcp` SDK's OAuth provider ([D03](D03-python-fastmcp-streamable-http.md)).
-- **Access-token lifetime** (only the 90-day refresh token lifetime is set).
+
+Resolved (2026-12-19):
+- **Several connections and a password change:** the first 401 for a username invalidates all entries and connections for that username at once, so the CMS sees only one bad attempt.
+- **One live CMS session per student:** the session is shared across all of the student's connections. Whichever connection makes a request while it is expired logs in again with its own entry.
+- **Access-token lifetime:** 1 hour, renewed with the refresh token (90 days).
+- **Lost client:** a "disconnect all devices" page (username and password) revokes all connections; removing the last connection deletes all personal data ([P07](../prd/P07-student-login-and-onboarding.md) R15–R16).
 
 ## Related
 

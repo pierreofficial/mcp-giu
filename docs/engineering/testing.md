@@ -16,7 +16,7 @@ How the code is tested from M1 onward. Every PR keeps CI green. Related: [securi
 | OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
 | Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
 
-Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` for the fake CMS, `freezegun` or an injected clock for TTLs. Final choices are made in M1.
+Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` for the fake CMS, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
 
 ## Fixtures
 
@@ -71,7 +71,7 @@ Required before M6 is done, and kept forever.
 ## CI
 
 - GitHub Actions on every PR and on `main`.
-- Steps (proposed): lint and format check, type check, unit and tool tests with a Postgres service container, build the Docker image, run extractor and renderer tests inside the image.
+- Steps: `ruff` lint and format check, `mypy` type check, unit and tool tests with a Postgres service container, build the Docker image, run extractor and renderer tests inside the image.
 - A secret scan runs in CI (proposed), in addition to the [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md).
 
 ## Definition of done for a change

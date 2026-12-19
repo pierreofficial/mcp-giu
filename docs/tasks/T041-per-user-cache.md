@@ -1,7 +1,7 @@
 ---
 id: T041
 title: Per-user cache with TTLs
-status: Blocked
+status: Ready
 milestone: M5
 related_prds: [P02, P03, P06]
 related_decisions: [D05]
@@ -26,7 +26,7 @@ Fewer CMS requests and faster answers, with per-user data never visible to anoth
 ## How
 
 1. Add the `users` table (internal ID and `username_key`) and `cache_entries` as in [data-model](../engineering/data-model.md#per-user-cache). The username storage question is handled in [T054](T054-nt-hash-vault.md).
-2. TTLs from the plan: course list 24 h; course page 30 min; previous-season course pages 7 days; notifications feed and unseen list 10 min; group chat 5 min. Notification detail as decided in Q1.
+2. TTLs from the plan: course list 24 h; course page 30 min; previous-season course pages 7 days; notifications feed and unseen list 10 min; group chat 5 min. Notification detail 24 h (Q1).
 3. Every cache read and write is keyed by the calling user's ID.
 4. Add `refresh: true` to every tool.
 
@@ -44,4 +44,4 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | What TTL applies to a single notification's details? The plan sets none ([P03](../prd/P03-announcements-notifications.md#open-questions)). | Open | |
+| Q1 | What TTL applies to a single notification's details? The plan sets none ([P03](../prd/P03-announcements-notifications.md#open-questions)). | Answered | 24 hours. (2026-12-19) |

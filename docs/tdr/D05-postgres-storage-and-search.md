@@ -3,6 +3,7 @@ id: D05
 title: Postgres for storage, jobs and search
 status: Accepted
 date: 2026-12-19
+superseded_by: D12 (only the sentence on original downloads)
 related_prds: [P02, P03, P05, P08]
 ---
 
@@ -34,7 +35,7 @@ We use **one Postgres database** for all of it:
 | Full-text search | `tsvector` columns with GIN indexes |
 | Job queue | A job table read by the worker with `SELECT ... FOR UPDATE SKIP LOCKED` (no extra queue service) |
 
-Rendered page images go on a **disk volume** (object storage later if needed). Original downloads are deleted after extraction.
+Rendered page images go on a **disk volume** (object storage later if needed). Original downloads are also kept on the volume, once per file URL (this sentence was changed by [D12](D12-keep-originals-render-on-demand.md); originally they were deleted after extraction).
 
 Dev mode runs the same Postgres in Docker, so caching behaves the same everywhere.
 
@@ -73,9 +74,12 @@ None beyond the expected scale. Revisit if search quality or job throughput beco
 
 ## Open points
 
-- Text-search configuration (`simple` vs a language configuration) (M5).
-- Migration tool (M1).
-- When to move page images to object storage.
+- When to move page images and originals to object storage.
+
+Resolved (2026-12-19):
+- Text-search configuration: `simple`. Group-chat messages are not indexed ([T043](../tasks/T043-full-text-index.md)).
+- Database access and migrations: SQLAlchemy Core with psycopg 3; Alembic ([T004](../tasks/T004-database-access-and-migrations.md)).
+- Notification-detail cache TTL: 24 hours ([T041](../tasks/T041-per-user-cache.md)).
 
 ## Related
 
