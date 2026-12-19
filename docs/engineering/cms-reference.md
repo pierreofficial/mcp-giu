@@ -74,8 +74,13 @@ Checked live on 2026-12-19 ([T012](../tasks/T012-list-courses-current.md)). The 
 
 ### All courses (`ViewAllCourseStn.aspx`)
 
-- One table per season, IDs ending `GridView1_{n}` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_r1_GridView1_{n}`), with columns: an unlabelled button column, **Name, Active, ID, SeasonId**. The seasons are not in date order (checked 2026-12-19).
-- **Active** is `Active` for every course the student didn't drop, in every season, and `Canceled` for a dropped course (no button). It doesn't mark the current season.
+Checked live on 2026-12-20 ([T016](../tasks/T016-all-courses-previous-seasons.md)). The `all_courses` parser reads every season; `list_courses(season="all" | <seasonId>)` uses it, while `season="current"` stays on the home page.
+
+- One table per season, IDs ending `GridView1_{n}` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_r1_GridView1_{n}`), with columns: an unlabelled button column, **Name, Active, ID, SeasonId**. The seasons are not in date order (checked 2026-12-19). Name has the same `(|CODE|) Name (courseId)` format as the home page.
+- Each table sits in its own `div.card`. The card header `div.dropdown-menu-header` holds `div.menu-header-title` with text `Season : {seasonId} , Title: {Winter|Spring} {YYYY}`, and a right-aligned `div.menu-header-title.text-right` that is empty except on the current season's card, where it reads **Current Season** (it matched the home page's SeasonId). Every row's SeasonId equals its card's season.
+- **Active** is `Active` for every course the student didn't drop, in every season, and `Canceled` for a dropped course (no button). It doesn't mark the current season; the card's **Current Season** label does.
+- Higher season IDs were later seasons in the checked account; `list_courses` lists seasons newest (highest ID) first.
+- Not seen live: a season card with no rows, or a student with no seasons. The parser treats no tables with no sidebar course links as an empty list, and course links without any table as `layout_changed`.
 - Previous-season course pages open directly with `CourseViewStn.aspx?id=&sid=`. **No postback is needed.**
 
 ### Course page (`CourseViewStn.aspx`)
