@@ -1,7 +1,7 @@
 ---
 id: T016
 title: Previous seasons in list_courses
-status: In Review
+status: Done
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
