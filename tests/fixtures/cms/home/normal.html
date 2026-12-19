@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the home page with three current courses. Fake names; structure from docs/engineering/cms-reference.md. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <div class="app-sidebar">
+    <ul class="vertical-nav-menu">
+      <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+      <li>
+        <a href="#"><i class="metismenu-icon"></i>Courses</a>
+        <ul>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i class="metismenu-icon"></i>(|CSEN 401|) Example Programming Lab</a></li>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2618&amp;sid=70"><i class="metismenu-icon"></i>(|MATH 000|) Example Mathematics</a></li>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2619&amp;sid=70"><i class="metismenu-icon"></i>(|ENGL 000|) Example Writing</a></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+  <div class="app-main">
+    <h3>Welcome, Student One</h3>
+    <div class="table-responsive">
+      <table class="table table-hover table-striped table-bordered" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewcourses">
+        <tr><th scope="col">&nbsp;</th><th scope="col">Name</th><th scope="col">Active</th><th scope="col">Season</th><th scope="col">ID</th><th scope="col">SeasonId</th></tr>
+        <tr>
+          <td><input type="submit" value="View" /></td>
+          <td>(|CSEN 401|) Example Programming Lab (2617)</td>
+          <td>Active</td>
+          <td>Example Season 2026</td>
+          <td>2617</td>
+          <td>70</td>
+        </tr>
+        <tr>
+          <td><input type="submit" value="View" /></td>
+          <td>(|MATH 000|) Example Mathematics (2618)</td>
+          <td>Active</td>
+          <td>Example Season 2026</td>
+          <td>2618</td>
+          <td>70</td>
+        </tr>
+        <tr>
+          <td><input type="submit" value="View" /></td>
+          <td>(|ENGL 000|) Example Writing (2619)</td>
+          <td>Active</td>
+          <td>Example Season 2026</td>
+          <td>2619</td>
+          <td>70</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -63,13 +63,19 @@ All student pages are under `/apps/student/`.
 
 ### Course list (sidebar and `HomePageStn.aspx`)
 
-- Current courses appear as links in the sidebar of every page and on the home page.
-- Link: `CourseViewStn.aspx?id={courseId}&sid={seasonId}`.
-- Label format: `(|CODE|) Name (courseId)`, for example `(|CSEN 401|) Example Course Name (2617)` (synthetic example).
+Checked live on 2026-12-19 ([T012](../tasks/T012-list-courses-current.md)). The `home` parser reads the home page table; the sidebar is only a structure check.
+
+- **Sidebar** (every page): `ul.vertical-nav-menu`, with one link per current course at `li > ul > li > a`, each holding an `<i>` icon. Link: `CourseViewStn.aspx?id={courseId}&sid={seasonId}`. The label is `(|CODE|)` followed by a short title, with no space after `|)` and no course ID, so it isn't used for names.
+- **Home page table**: `table` whose ID ends with `GridViewcourses` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewcourses`). Header row of `th`: an unlabelled column with a "View" submit button (never used), **Name, Active, Season, ID, SeasonId**. One row per current course; the parser finds columns by header text.
+- Name format: `(|CODE|) Name (courseId)`, for example `(|CSEN 401|) Example Course Name (2617)` (synthetic example). The code may lack a space.
+- **Current season ID**: the SeasonId column of this table. Every row is in the current season, and the sidebar links' `sid` carry the same ID. The "Active" column of `ViewAllCourseStn.aspx` can't tell it (see below).
+- A student with no current courses: no course links and no table, which is an empty list. Course links without the table, or no sidebar, is `layout_changed`.
+- The home page also has `GridViewunseen` (CourseName, UnSeen_Content) and `GridViewunseencontent` (Course, Content_Title, Type, Date, Teacher), for the unseen-content open item below.
 
 ### All courses (`ViewAllCourseStn.aspx`)
 
-- A table with columns **Name, Active, ID, SeasonId**.
+- One table per season, IDs ending `GridView1_{n}` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_r1_GridView1_{n}`), with columns: an unlabelled button column, **Name, Active, ID, SeasonId**. The seasons are not in date order (checked 2026-12-19).
+- **Active** is `Active` for every course the student didn't drop, in every season, and `Canceled` for a dropped course (no button). It doesn't mark the current season.
 - Previous-season course pages open directly with `CourseViewStn.aspx?id=&sid=`. **No postback is needed.**
 
 ### Course page (`CourseViewStn.aspx`)
@@ -178,4 +184,3 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
-| Season ID of the current season: read from the sidebar links or from `ViewAllCourseStn.aspx` "Active" | M1 |

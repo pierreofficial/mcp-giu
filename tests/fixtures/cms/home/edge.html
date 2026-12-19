@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: unusual rows. A dropped (Canceled) course, a name with parentheses and a pipe, Arabic text, a code without a space, extra whitespace, and a column order that differs from the normal page. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <ul class="vertical-nav-menu">
+    <li><ul>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=3001&amp;sid=71"><i></i>(|DMET000|) Example Media</a></li>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=3002&amp;sid=71"><i></i>(|ARAB 000|) مقرر تجريبي</a></li>
+    </ul></li>
+  </ul>
+  <table class="table" id="ctl00_ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewcourses">
+    <tr><th>&nbsp;</th><th>ID</th><th>SeasonId</th><th>Name</th><th>Season</th><th>Active</th></tr>
+    <tr>
+      <td></td>
+      <td>3001</td>
+      <td>71</td>
+      <td>
+        (|DMET000|)
+        Example Media (Lab | Tutorial)   (3001)
+      </td>
+      <td>Example Season 2027</td>
+      <td>Active</td>
+    </tr>
+    <tr>
+      <td><input type="submit" value="View" /></td>
+      <td>3002</td>
+      <td>71</td>
+      <td>(| ARAB 000 |) مقرر تجريبي للغة العربية (3002)</td>
+      <td>Example Season 2027</td>
+      <td>Active</td>
+    </tr>
+    <tr>
+      <td></td>
+      <td>3003</td>
+      <td>71</td>
+      <td>(|CSEN 000|) Example Course With A Very Long Name That Goes On And On For Testing Purposes Only (3003)</td>
+      <td>Example Season 2027</td>
+      <td>Canceled</td>
+    </tr>
+  </table>
+</body>
+</html>

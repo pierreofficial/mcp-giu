@@ -95,7 +95,7 @@ def test_every_call_gets_its_own_user_context(fake_cms: FakeCms) -> None:
     server = create_dev_server(dev_settings(), pool_factory=fake_pool_factory(fake_cms))
     contexts: list[UserContext] = []
 
-    # A test-only tool: dev mode registers no tools of its own (T012 adds the first).
+    # A test-only tool that returns the HTTP status, to look at the user context.
     @server.tool()
     async def home_status(ctx: Context[ServerState, Any]) -> int:
         user = user_context(ctx)
@@ -127,7 +127,7 @@ def test_dev_server_starts_without_contacting_the_cms(fake_cms: FakeCms) -> None
     name, tools = asyncio.run(run())
 
     assert name == SERVER_NAME
-    assert tools == []
+    assert tools == ["list_courses"]
     assert fake_cms.requests == []
 
 
