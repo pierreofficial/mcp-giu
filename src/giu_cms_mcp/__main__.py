@@ -12,7 +12,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "process",
         choices=PROCESSES,
-        help="the process to run (stdio: dev mode, one account from the environment)",
+        help=(
+            "the process to run (web: hosted mode, MCP over Streamable HTTP; "
+            "stdio: dev mode, one account from the environment)"
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -27,9 +30,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return dev_main()
 
-    # Stub: the web process arrives with T051.
-    print(f"mcp-giu {args.process}: not implemented yet", file=sys.stderr)
-    return 0
+    from giu_cms_mcp.web.app import main as web_main
+
+    return web_main()
 
 
 if __name__ == "__main__":

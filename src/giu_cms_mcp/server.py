@@ -13,6 +13,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
@@ -44,11 +46,17 @@ def create_server(
     resolve_user_id: UserIdResolver,
     *,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
+    auth: AuthSettings | None = None,
+    token_verifier: TokenVerifier | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
     The session pool is built from `source` when the server starts and closed
     when it stops. No CMS request is sent until a tool needs one.
+
+    `auth` and `token_verifier` are for hosted mode: over Streamable HTTP they
+    make every request to `/mcp` carry a bearer token that `token_verifier`
+    accepts. Over stdio there is no HTTP layer and they are not used.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -62,7 +70,11 @@ def create_server(
             pool.close()
 
     server: GiuServer = MCPServer(
-        SERVER_NAME, instructions=INSTRUCTIONS, lifespan=lifespan
+        SERVER_NAME,
+        instructions=INSTRUCTIONS,
+        lifespan=lifespan,
+        auth=auth,
+        token_verifier=token_verifier,
     )
     register_tools(server)
     return server
