@@ -35,7 +35,7 @@ The CMS has no API and uses NTLM ([D01](../tdr/D01-http-scraping-with-ntlm.md)).
 
 ## Acceptance criteria
 
-- [ ] A wrong password produces exactly one request and a clear error (fake CMS test).
+- [ ] A wrong password produces one login attempt (one NTLM authenticate message), no request after the 401, and a clear error (fake CMS test).
 - [ ] Login with an NT hash works against the fake CMS.
 - [ ] Every request passes the allow-list (tests assert this).
 - [ ] Every blocked request is logged (method and path only) and counted (test).
@@ -50,3 +50,4 @@ None.
 | # | Question | Status | Answer |
 |---|---|---|---|
 | Q1 | Which task logs, counts and alerts on a blocked request? [security](../engineering/security.md#request-allow-list) asks for all three, and [T007](T007-cms-request-allow-list.md) only raises the error. | Answered | Split: T008 logs every blocked request (method and path only) and counts it; [T062](T062-metrics-and-alerts.md) adds the alert. (2026-12-19) |
+| Q2 | "A wrong password produces exactly one request" can't hold with NTLM: a login takes three exchanges (anonymous → 401, negotiate → challenge, authenticate → 401), and only the authenticate message is a login attempt that counts towards lockout. What should the criterion say? | Answered | One login attempt (one NTLM authenticate message), no request after the 401, and a clear error. (2026-12-19) |
