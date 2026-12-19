@@ -1,7 +1,7 @@
 ---
 id: T027
 title: Job table and worker process
-status: In Progress
+status: Blocked
 milestone: M4
 related_prds: [P04]
 related_decisions: [D05, D09]
@@ -43,4 +43,8 @@ None.
 
 ## Open questions
 
-None.
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | [data-model](../engineering/data-model.md#jobs) gives `jobs.file_id` a foreign key to `files`, but `files` is added by [T028](T028-file-store-tables.md), which doesn't depend on this task, and this task's migration comes first (`0002`, T028 is `0003`). Proposed: `0002` creates `file_id bigint NOT NULL` without the foreign key, and T028's migration adds the foreign key once `files` exists. | Open | |
+| Q2 | [T028](T028-file-store-tables.md) adds the volume "for both `web` and `worker`" in docker compose, but there is no `worker` service yet and [dev-setup](../engineering/dev-setup.md#docker-compose) says not to run the worker from `app` (it would inherit the CMS credentials). Proposed: this task adds a `worker` compose service that runs `mcp-giu worker` with `DATABASE_URL` only, and the worker refuses to start if a `GIU_*` variable is set ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). | Open | |
+| Q3 | Retries: the table has `attempts` and `run_after`, but no doc gives a retry policy. Proposed: a failing handler marks the job `failed` at once (no automatic retry); `attempts` counts claims; the worker claims only jobs whose `run_after` has passed. Reclaiming a job left `running` by a crashed worker is a follow-up, not part of this task. | Open | |
