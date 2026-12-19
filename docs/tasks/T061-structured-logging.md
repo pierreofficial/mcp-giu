@@ -1,7 +1,7 @@
 ---
 id: T061
 title: Structured logs without secrets
-status: In Progress
+status: In Review
 milestone: M7
 related_prds: [P08]
 related_decisions: [D04]
