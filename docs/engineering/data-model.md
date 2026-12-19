@@ -154,8 +154,8 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `file_id` | bigint FK | |
 | `inner_path` | text | `''` for the file itself; path inside a ZIP otherwise |
 | `page_no` | int | Page or slide number |
-| `text` | text | Extracted (or OCR'd) text |
-| `ocr` | bool | Text came from OCR |
+| `text` | text | Extracted (or OCR'd) text, including text OCR'd from large embedded images under `[Image text, ...]` markers ([T074](../tasks/T074-embedded-image-ocr.md)) |
+| `ocr` | bool | The whole page's text came from OCR (not set for embedded-image OCR) |
 | `has_images` | bool | For the "page has images" note |
 | `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `tsv` | tsvector | GIN-indexed |

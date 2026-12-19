@@ -170,4 +170,4 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T071](T071-student-guide.md) | [#72](https://github.com/pierreofficial/mcp-giu/issues/72) | Student guide | Blocked | Guide to adding the custom connector in Claude. |
 | [T072](T072-client-compatibility-check.md) | [#73](https://github.com/pierreofficial/mcp-giu/issues/73) | Client compatibility check | Ready | Check Claude mobile end-to-end, plus VS Code and Cursor. |
 | [T073](T073-beta-launch.md) | [#74](https://github.com/pierreofficial/mcp-giu/issues/74) | Beta launch | Blocked | A small beta group uses production before the public launch. |
-| [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Blocked | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |
+| [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Ready | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |

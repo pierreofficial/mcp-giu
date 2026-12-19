@@ -63,7 +63,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 ## Open points
 
-- Which embedded images count as large, how their OCR text is shown and stored, and the OCR order when the 5-minute budget runs out (M4, [T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3).
+None.
 
 Resolved (2026-12-19):
 - Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
@@ -71,6 +71,7 @@ Resolved (2026-12-19):
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.
 - `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)
+- Embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3): an image is large if it covers at least about 25% of the page or slide area, or is at least 300×300 px (pixel size only for DOCX). Its text is appended to the page or slide under `[Image text, page n]` / `[Image text, slide n]`, or placed where the image appears in DOCX under `[Image text]`, and stored in `file_pages.text` (no schema change; `ocr` still means the whole page came from OCR). Within the 5-minute budget, pages with no text layer come first, then images in page order; images not reached are skipped and `read_file` says so.
 
 ## Related
 

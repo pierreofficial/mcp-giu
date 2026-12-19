@@ -45,7 +45,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
 | R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
 | R14 | OCR reads English text only for now |
-| R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). The size threshold, output format and budget order are open ([T074](../tasks/T074-embedded-image-ocr.md)) |
+| R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). "Large" means covering at least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word files). The text is added at the end of its page or slide under `[Image text, page n]` / `[Image text, slide n]`, or where the image appears in a Word file under `[Image text]`. When the budget runs out, pages with no text layer are OCR'd first, then images in page order; images not reached are skipped and `read_file` says so ([T074](../tasks/T074-embedded-image-ocr.md)) |
 
 ## Non-goals
 
@@ -66,9 +66,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 ## Open questions
 
-| Question | Owner / when to decide |
-|---|---|
-| Which embedded images are "large", how their OCR text is shown and stored, and what is OCR'd first when the 5-minute budget runs out (R15) | Owner, before [T074](../tasks/T074-embedded-image-ocr.md) (M4) |
+None.
 
 ### Decided (2026-12-19)
 
@@ -77,7 +75,8 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
 | How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
-| OCR of large embedded images on pages that have text, and in PPTX and DOCX | Yes (R15); the threshold, output format and budget order are still open |
+| OCR of large embedded images on pages that have text, and in PPTX and DOCX | Yes (R15) |
+| Which embedded images count as large, how their text is shown, and the OCR order when the budget runs out | At least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word); `[Image text, page n]` / `[Image text, slide n]` at the end of the page or slide, `[Image text]` in place in Word; pages with no text layer first, then images in page order, skipped images noted (R15, [T074](../tasks/T074-embedded-image-ocr.md)) |
 | Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
 | OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
 | LibreOffice conversion timeout | 2 minutes per file (R13) |
