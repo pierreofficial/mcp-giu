@@ -1,15 +1,19 @@
-"""Entry point: `mcp-giu web` or `mcp-giu worker` selects the process to run."""
+"""Entry point: `mcp-giu web | worker | stdio` selects the process to run."""
 
 import argparse
 import sys
 from collections.abc import Sequence
 
-PROCESSES = ("web", "worker")
+PROCESSES = ("web", "worker", "stdio")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mcp-giu", description=__doc__)
-    parser.add_argument("process", choices=PROCESSES, help="the process to run")
+    parser.add_argument(
+        "process",
+        choices=PROCESSES,
+        help="the process to run (stdio: dev mode, one account from the environment)",
+    )
     args = parser.parse_args(argv)
 
     if args.process == "worker":
@@ -17,6 +21,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from giu_cms_mcp.worker.loop import main as worker_main
 
         return worker_main()
+
+    if args.process == "stdio":
+        from giu_cms_mcp.dev import main as dev_main
+
+        return dev_main()
 
     # Stub: the web process arrives with T051.
     print(f"mcp-giu {args.process}: not implemented yet", file=sys.stderr)
