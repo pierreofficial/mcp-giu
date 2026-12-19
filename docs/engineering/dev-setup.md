@@ -1,6 +1,6 @@
 # Dev setup
 
-> **Status: M1 in progress.** The commands under [Workflow](#workflow) work now. The ones under [Planned commands](#planned-commands) arrive with the task named next to each one; move them up when that task lands.
+> **Status: M1 in progress.** The commands below work now. Commands for later tasks are added here when those tasks land.
 
 ## Prerequisites
 
@@ -33,6 +33,45 @@ uv run mypy
 uv add <package>
 uv add --dev <package>
 ```
+
+### stdio dev mode
+
+`mcp-giu stdio` runs the MCP server over stdin and stdout for one account: yours, from `GIU_USERNAME` and `GIU_PASSWORD` ([P07](../prd/P07-student-login-and-onboarding.md) R14, [T011](../tasks/T011-stdio-dev-mode.md)). There is no OAuth. The MCP client starts the server as a subprocess; nothing listens on a network port. It needs `DATABASE_URL` set too (see [Environment variables](#environment-variables)), but doesn't connect to the database yet. No tools are registered until [T012](../tasks/T012-list-courses-current.md).
+
+Put the three variables in your git-ignored `.env` (see `.env.example`) and let `uv` load it, so they never appear on a command line or in a client's config file:
+
+```powershell
+# Start it by hand: it waits for an MCP client on stdin (Ctrl+C to stop)
+uv run --env-file .env mcp-giu stdio
+
+# MCP Inspector, web UI (run from the repo root; the Inspector opens its own UI on localhost, dev mode does not)
+npx @modelcontextprotocol/inspector uv run --env-file .env mcp-giu stdio
+
+# MCP Inspector, CLI: connect over stdio and list the tools
+npx @modelcontextprotocol/inspector --cli uv run --env-file .env mcp-giu stdio --method tools/list
+```
+
+For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings → Developer → Edit Config; on Windows it is `%APPDATA%\Claude\claude_desktop_config.json`), then restart Claude Desktop. Use absolute paths with forward slashes: `uv` drops backslashes from the `--env-file` path. If Claude Desktop can't find `uv`, give the full path to `uv.exe` as `command`.
+
+```json
+{
+  "mcpServers": {
+    "giu-cms": {
+      "command": "uv",
+      "args": [
+        "run", "--directory", "C:/path/to/mcp-giu",
+        "--env-file", "C:/path/to/mcp-giu/.env",
+        "mcp-giu", "stdio"
+      ]
+    }
+  }
+}
+```
+
+- stdout carries the MCP protocol. Messages go to stderr: Claude Desktop keeps them in its MCP logs (`mcp-server-giu-cms.log`), the Inspector shows them in its UI.
+- Credentials are never printed. A missing variable is reported by name only, and the process exits with code 1.
+- The server logs in to the CMS on the first tool call, not at startup. If the CMS rejects the account (HTTP 401), it logs that once and sends no more requests with it: fix `.env` and restart. A wrong password counts toward the university's account lockout, so don't restart in a loop.
+- Don't rely on your shell environment: the Inspector passes the server only a few default variables (such as `PATH`) plus the ones it is given. `--env-file` gives the server the three variables.
 
 ### Docker image
 
@@ -106,15 +145,6 @@ uv run alembic revision -m "Add the jobs table" --rev-id 0002
 - Use SQLAlchemy Core (`sqlalchemy.Table`, `op.create_table`), not ORM models.
 - Integration tests use the `migrated_engine` fixture (`tests/integration/conftest.py`), which applies the migrations first. They are skipped when `DATABASE_URL` is not set.
 
-## Planned commands
-
-```powershell
-# Run the server in stdio dev mode, one account from env vars (T011)
-uv run mcp-giu --stdio
-```
-
-Command and entry-point names in this section are placeholders until their tasks land.
-
 ## Environment variables
 
 Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. `giu_cms_mcp.config.load_settings()` reads them and wraps each value in a `Secret`, whose `str`/`repr` print `***`. A missing required variable raises `ConfigError`, which names the variable and prints no value. An empty variable counts as unset. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
@@ -124,7 +154,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Required in dev mode. Never commit, never print |
 | `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)) |
-| `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` |
+| `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Commands run on the host ([stdio dev mode](#stdio-dev-mode), `alembic`) read it from your shell or `.env`. Dev mode requires it but does not connect to the database yet |
 | `FILE_STORE_DIR` | Web, worker | Root of the shared file store, read by `giu_cms_mcp.store.volume.FileStore.from_environ()`. Default `/data/files`, where docker compose mounts the `filestore` volume. Not a secret |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
