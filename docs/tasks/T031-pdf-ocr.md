@@ -1,7 +1,7 @@
 ---
 id: T031
 title: OCR for scanned PDF pages
-status: Ready
+status: In Progress
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
