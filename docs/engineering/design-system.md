@@ -154,6 +154,7 @@ Rules: the footer is always the last thing in the output; it shows the total whe
 - `read_file` marks each page `### Page n` (PDF) or `### Slide n` (PowerPoint), so the AI can cite and call `view_page`.
 - A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
 - OCR'd pages get `_(text from OCR)_`.
+- Text OCR'd from large embedded images is shown in a format still to be decided ([T074](../tasks/T074-embedded-image-ocr.md) Q2).
 - Videos return their Dacast link only.
 - `still_processing`: `read_file` waits up to 20 seconds; if extraction still isn't finished, it says so with a short retry hint rather than blocking longer.
 

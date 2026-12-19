@@ -21,10 +21,11 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 1. As a student, I ask "Summarise the Week 2026-11-30 lecture in CSEN 401" and the assistant reads the slides as text, slide by slide, without me downloading anything.
 2. As a student, I ask "Explain the diagram on slide 14" and the assistant looks at that one slide as an image.
 3. As a student, I ask about a scanned PDF of old exam questions and the assistant still reads it, because scanned pages are OCR'd.
-4. As a student, I ask "What's in the Lab 5 starter ZIP?" and get the file listing, then "Show me `Main.java`" and get that file's text.
-5. As a student, I ask about a 200-page reference PDF and the assistant reads the first part, then asks for the next pages only if it needs them.
-6. As a student, I ask "When is my evaluation slot?" and the Excel sheet comes through as a Markdown table.
-7. As a student, I ask about a recorded lecture and get its Dacast link (no transcript).
+4. As a student, I ask about a code screenshot pasted into a lecture PDF or slide, and the assistant reads the code, because large embedded images are OCR'd too (R15).
+5. As a student, I ask "What's in the Lab 5 starter ZIP?" and get the file listing, then "Show me `Main.java`" and get that file's text.
+6. As a student, I ask about a 200-page reference PDF and the assistant reads the first part, then asks for the next pages only if it needs them.
+7. As a student, I ask "When is my evaluation slot?" and the Excel sheet comes through as a Markdown table.
+8. As a student, I ask about a recorded lecture and get its Dacast link (no transcript).
 
 ## Requirements
 
@@ -44,6 +45,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
 | R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
 | R14 | OCR reads English text only for now |
+| R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). The size threshold, output format and budget order are open ([T074](../tasks/T074-embedded-image-ocr.md)) |
 
 ## Non-goals
 
@@ -56,6 +58,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 - [ ] PDF, scanned PDF, PPTX, DOCX, XLSX and ZIP fixtures return text inside the Docker image (M4).
 - [ ] A PDF page and a PPTX slide return images inside the Docker image (M4).
+- [ ] A large image of text inside a PDF page that has a text layer, a PPTX slide and a DOCX file returns its text (M4, R15).
 - [ ] A 200-page generated PDF returns about 20 pages and a "next" pointer.
 - [ ] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing.
 - [ ] Student B can't read a file that only appeared in student A's course page (isolation test, M5).
@@ -63,7 +66,9 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 ## Open questions
 
-None.
+| Question | Owner / when to decide |
+|---|---|
+| Which embedded images are "large", how their OCR text is shown and stored, and what is OCR'd first when the 5-minute budget runs out (R15) | Owner, before [T074](../tasks/T074-embedded-image-ocr.md) (M4) |
 
 ### Decided (2026-12-19)
 
@@ -72,6 +77,7 @@ None.
 | Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
 | How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
+| OCR of large embedded images on pages that have text, and in PPTX and DOCX | Yes (R15); the threshold, output format and budget order are still open |
 | Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
 | OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
 | LibreOffice conversion timeout | 2 minutes per file (R13) |

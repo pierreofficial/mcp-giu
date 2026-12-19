@@ -26,9 +26,9 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 | File type | Text | Images |
 |---|---|---|
-| PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR only on pages with no text layer | Page rendered by PyMuPDF |
-| PowerPoint | `python-pptx` per slide: title, text boxes, tables, speaker notes | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
-| Word | `python-docx`: headings, paragraphs and tables in order | Embedded images |
+| PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
+| PowerPoint | `python-pptx` per slide: title, text boxes, tables, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
+| Word | `python-docx`: headings, paragraphs and tables in order; OCR of large embedded images | Embedded images |
 | Excel | `openpyxl`: each sheet as a Markdown table | None |
 | ZIP | `zipfile`: listing; each inner file read by its own type through `inner_path` | Through `inner_path` |
 | Code, txt, csv | As-is | None |
@@ -38,6 +38,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 - Slide **text** never depends on LibreOffice.
 - LibreOffice is installed in the single Docker image used by `web` and `worker`. It only runs in the worker.
 - No Microsoft PowerPoint anywhere.
+- **Amended 2026-12-19 (owner decision):** OCR also runs on **large embedded images** (for example screenshots of code or tables) in PDF pages that have a text layer, in PPTX slides and in DOCX files, so their text is readable in `read_file` and searchable. It shares the 5-minute per-file OCR budget and is English only ([T074](../tasks/T074-embedded-image-ocr.md)).
 
 ## Options considered
 
@@ -48,7 +49,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 | C: Text only | Cheapest | Diagrams and equations lost | Rejected |
 | D: Microsoft PowerPoint / Office for rendering | Best fidelity | Windows-only, licensing, can't run in a Linux container | Rejected |
 | E: Embedded slide images only (no LibreOffice) | No extra dependency | Misses shapes, SmartArt, layout and text drawn on slides | Kept as fallback only |
-| F: OCR every PDF page | Uniform | Slow and noisy on pages that already have text | Rejected; OCR only on pages without text |
+| F: OCR every PDF page | Uniform | Slow and noisy on pages that already have text | Rejected; OCR on pages without text, plus large embedded images only |
 
 ## Consequences
 
@@ -62,7 +63,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 ## Open points
 
-None.
+- Which embedded images count as large, how their OCR text is shown and stored, and the OCR order when the 5-minute budget runs out (M4, [T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3).
 
 Resolved (2026-12-19):
 - Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).

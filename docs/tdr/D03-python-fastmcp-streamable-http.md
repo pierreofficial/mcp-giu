@@ -28,7 +28,7 @@ We use **Python 3.12** with the official **`mcp` Python SDK (`FastMCP`)**.
 | HTTP to CMS | `requests` + `requests-ntlm`, run in a thread pool (both libraries are synchronous) |
 | HTML | `beautifulsoup4` + `lxml` |
 | File text | `pymupdf`, `python-pptx`, `python-docx`, `openpyxl`, `zipfile` |
-| OCR | `rapidocr-onnxruntime`, only on PDF pages without a text layer |
+| OCR | `rapidocr-onnxruntime`, on PDF pages without a text layer and on large embedded images in PDF, PPTX and DOCX ([D07](D07-hybrid-file-reading-libreoffice.md)) |
 | Database driver | To be chosen in M1 (see open points) |
 | Packaging | `uv` project; one Docker image (app + LibreOffice) for both `web` and `worker`; `docker compose` for dev and a first deployment |
 | Tests | `pytest` |

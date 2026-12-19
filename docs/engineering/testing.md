@@ -32,7 +32,7 @@ Tooling: `pytest`. Proposed helpers: `pytest-asyncio`, `respx` or `responses` fo
   - `does_not_exist`: the HTTP 200 "does not exist" page ([cms-reference](cms-reference.md#error-page-detection)).
   - `layout_changed`: a required element removed, which must raise `LayoutChanged`.
 - Announcement change tracking uses two versions of the same fixture (for example a quiz moved from Sunday to Tuesday) and checks the diff.
-- Generated files (PDF, scanned PDF, PPTX, DOCX, XLSX, ZIP) are created by a script at test time or committed small and synthetic. A "scanned" PDF is an image of rendered fake text, to exercise OCR.
+- Generated files (PDF, scanned PDF, PPTX, DOCX, XLSX, ZIP) are created by a script at test time or committed small and synthetic. A "scanned" PDF is an image of rendered fake text, to exercise OCR. PDF, PPTX and DOCX fixtures with a large image of rendered fake text exercise embedded-image OCR.
 - When the live CMS shows a new case, **describe** it and write a new synthetic fixture. Never save the live page into the repo ([live-cms-testing skill](../../.github/skills/live-cms-testing/SKILL.md)).
 
 ## Fake CMS

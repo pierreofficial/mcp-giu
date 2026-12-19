@@ -7,6 +7,7 @@ related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T030]
 pr: ""
+issue: 32
 ---
 
 # T031: OCR for scanned PDF pages
@@ -17,7 +18,7 @@ pr: ""
 
 ## What
 
-Worker `ocr` handler: OCR PDF pages with no text layer using `rapidocr-onnxruntime`, store the text with `ocr = true`.
+Worker `ocr` handler: OCR PDF pages with no text layer using `rapidocr-onnxruntime`, store the text with `ocr = true`. Large embedded images on pages that do have a text layer are handled in [T074](T074-embedded-image-ocr.md).
 
 ## Why
 
