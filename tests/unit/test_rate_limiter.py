@@ -1,0 +1,154 @@
+import asyncio
+
+import pytest
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms
+
+from giu_cms_mcp.cms.allow_list import check_request
+from giu_cms_mcp.cms.client import CmsClient
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.rate_limiter import RateLimitedError, RateLimiter
+from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
+from giu_cms_mcp.config import Secret
+from giu_cms_mcp.user_context import UserContext
+
+# The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
+)
+
+USER_A = "user-a"
+USER_B = "user-b"
+OTHER_USERNAME = "other.student"
+OTHER_PASSWORD = "Other-Passw0rd!"
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class FakeCredentialSource:
+    def __init__(self, accounts: dict[str, tuple[str, str]]) -> None:
+        self._accounts = accounts
+
+    async def credentials(self, user_id: str) -> CmsCredentials:
+        username, password = self._accounts[user_id]
+        return CmsCredentials(Secret(username), nt_hash_from_password(Secret(password)))
+
+    async def mark_invalid(self, user_id: str) -> None:
+        raise AssertionError("no 401 expected")
+
+
+def make_pool(
+    clock: FakeClock, cms_a: FakeCms, cms_b: FakeCms | None = None
+) -> SessionPool:
+    source = FakeCredentialSource(
+        {
+            USER_A: (FAKE_USERNAME, FAKE_PASSWORD),
+            USER_B: (OTHER_USERNAME, OTHER_PASSWORD),
+        }
+    )
+    transports = {FAKE_USERNAME: cms_a, OTHER_USERNAME: cms_b or cms_a}
+
+    def factory(credentials: CmsCredentials) -> CmsClient:
+        transport = transports[credentials.username.get_secret_value()]
+        return CmsClient(credentials.username, credentials.nt_hash, transport=transport)
+
+    return SessionPool(
+        source, client_factory=factory, rate_limiter=RateLimiter(clock=clock)
+    )
+
+
+def allowed(limiter: RateLimiter, user_id: str) -> bool:
+    try:
+        limiter.acquire(user_id)
+    except RateLimitedError:
+        return False
+    return True
+
+
+def test_requests_above_the_limit_are_not_sent_and_return_rate_limited(
+    fake_cms: FakeCms,
+) -> None:
+    clock = FakeClock()
+    ctx = UserContext(USER_A, make_pool(clock, fake_cms))
+
+    async def run() -> None:
+        for _ in range(10):
+            assert (await ctx.cms_get(HOME_PATH)).status_code == 200
+        sent = len(fake_cms.requests)
+
+        for _ in range(3):
+            with pytest.raises(RateLimitedError) as raised:
+                await ctx.cms_get(HOME_PATH)
+            assert raised.value.code == "rate_limited"
+        assert len(fake_cms.requests) == sent
+
+        # A refused request used nothing up: one token later, one request goes out.
+        clock.now += 2.0
+        assert (await ctx.cms_get(HOME_PATH)).status_code == 200
+        assert len(fake_cms.requests) > sent
+        with pytest.raises(RateLimitedError):
+            await ctx.cms_get(HOME_PATH)
+
+    asyncio.run(run())
+
+
+def test_at_most_10_at_once_and_30_in_a_minute() -> None:
+    clock = FakeClock()
+    limiter = RateLimiter(clock=clock)
+
+    # Burst: 10 at once, then nothing until a token refills.
+    assert [allowed(limiter, USER_A) for _ in range(11)] == [True] * 10 + [False]
+
+    # Send as fast as allowed, in 0.1 s steps, for five minutes.
+    start = clock.now
+    sent = [start] * 10
+    for step in range(1, 3000):
+        clock.now = start + step / 10
+        while allowed(limiter, USER_A):
+            sent.append(clock.now)
+            assert sent.count(clock.now) <= 10
+
+    # At most 30 in any minute, and the full 30 are available each minute.
+    for first in range(len(sent)):
+        in_window = [t for t in sent[first:] if t < sent[first] + 60]
+        assert len(in_window) <= 30
+    for minute in range(5):
+        lo = start + 60 * minute
+        assert len([t for t in sent if lo <= t < lo + 60]) == 30
+
+    # After a long pause, the burst is 10 again, not 30.
+    clock.now += 3600
+    assert [allowed(limiter, USER_A) for _ in range(11)] == [True] * 10 + [False]
+
+
+def test_one_user_at_the_limit_does_not_affect_another(fake_cms: FakeCms) -> None:
+    other_cms = FakeCms(
+        bytes.fromhex(nt_hash_from_password(Secret(OTHER_PASSWORD)).get_secret_value()),
+        username=OTHER_USERNAME,
+    )
+    clock = FakeClock()
+    pool = make_pool(clock, fake_cms, other_cms)
+
+    async def run() -> None:
+        for _ in range(10):
+            await pool.get(USER_A, HOME_PATH)
+        with pytest.raises(RateLimitedError):
+            await pool.get(USER_A, HOME_PATH)
+
+        for _ in range(10):
+            assert (await pool.get(USER_B, HOME_PATH)).status_code == 200
+        with pytest.raises(RateLimitedError):
+            await pool.get(USER_B, HOME_PATH)
+
+    asyncio.run(run())
+
+    assert len(other_cms.requests) > 0
+    for recorded in other_cms.requests:
+        check_request(
+            recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
+        )
