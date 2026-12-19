@@ -1,7 +1,7 @@
 ---
 id: T005
 title: CI pipeline
-status: In Review
+status: Done
 milestone: M1
 related_prds: [P01]
 related_decisions: [D03]
