@@ -7,7 +7,7 @@
 | Tool | Why |
 |---|---|
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Builds and runs the app image (LibreOffice lives in the image) and, from [T003](../tasks/T003-docker-compose-dev.md), Postgres |
-| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)). The dev group includes ruff and mypy for checks |
+| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. The app talks to Postgres through SQLAlchemy Core (not the ORM) with the psycopg 3 driver, and Alembic manages the schema ([T004](../tasks/T004-database-access-and-migrations.md)). The dev group includes ruff and mypy for checks |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
 
@@ -78,16 +78,35 @@ docker compose down -v
 ```
 
 - `postgres` is Postgres 18 with its data in the named volume `pgdata`. It is published on `127.0.0.1:5432` only (change it with `POSTGRES_PORT`) for tools run outside the containers.
-- `app` starts once Postgres is healthy and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
+- `migrate` runs `alembic upgrade head` in the app image once Postgres is healthy, then exits with code 0. It gets `DATABASE_URL` only. Applying the migrations again (every `docker compose up`) changes nothing.
+- `app` starts once `migrate` has finished and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
 - There is no worker service yet. Don't start the worker from the `app` service (for example with `docker compose run app mcp-giu worker`): it would inherit `GIU_USERNAME` and `GIU_PASSWORD`, and the worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
 - `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
+
+### Database migrations
+
+The schema is managed with Alembic ([T004](../tasks/T004-database-access-and-migrations.md)). Revisions live in `src/giu_cms_mcp/store/migrations/versions/` so the image ships them; `[tool.alembic]` in `pyproject.toml` points the `alembic` command there. Code reaches Postgres through `giu_cms_mcp.store.db.create_engine()` (SQLAlchemy Core with psycopg 3), which reads `DATABASE_URL` from the [settings](#environment-variables).
+
+```powershell
+# Apply the migrations to the database in DATABASE_URL (docker compose's migrate service does this for you)
+$env:DATABASE_URL = "postgresql://giu:<password>@localhost:5432/giu"
+uv run alembic upgrade head
+
+# Show the applied revision, or print the SQL without connecting
+uv run alembic current
+uv run alembic upgrade head --sql
+
+# Add a revision: number it after the current head, then write upgrade() and downgrade()
+uv run alembic revision -m "Add the jobs table" --rev-id 0002
+```
+
+- Applying the migrations is idempotent: at head it does nothing.
+- Use SQLAlchemy Core (`sqlalchemy.Table`, `op.create_table`), not ORM models.
+- Integration tests use the `migrated_engine` fixture (`tests/integration/conftest.py`), which applies the migrations first. They are skipped when `DATABASE_URL` is not set.
 
 ## Planned commands
 
 ```powershell
-# Apply database migrations (T004)
-uv run alembic upgrade head
-
 # Run the server in stdio dev mode, one account from env vars (T011)
 uv run mcp-giu --stdio
 ```
