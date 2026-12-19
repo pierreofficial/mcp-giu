@@ -1,7 +1,7 @@
 ---
 id: T006
 title: Configuration and secret types
-status: In Progress
+status: In Review
 milestone: M1
 related_prds: [P07, P08]
 related_decisions: [D04]
