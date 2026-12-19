@@ -1,7 +1,7 @@
 ---
 id: T014
 title: CMS error-page detection
-status: Ready
+status: In Progress
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
