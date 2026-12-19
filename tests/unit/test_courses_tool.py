@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import fake_nt_hash
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
 from mcp.client import Client
 from mcp.server.mcpserver import Context
@@ -183,7 +182,8 @@ class TwoAccounts:
 
 
 def test_each_user_sees_only_their_own_courses(fake_cms: FakeCms) -> None:
-    other_cms = FakeCms(fake_nt_hash("Other-Passw0rd!"), username="other.student")
+    other_hash = nt_hash_from_password(Secret("Other-Passw0rd!")).get_secret_value()
+    other_cms = FakeCms(bytes.fromhex(other_hash), username="other.student")
     fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
     other_cms.pages[HOME_PATH] = Page(body=fixture("edge"), headers=HTML)
     transports = {FAKE_USERNAME: fake_cms, "other.student": other_cms}
