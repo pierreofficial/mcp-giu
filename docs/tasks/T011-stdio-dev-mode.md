@@ -1,7 +1,7 @@
 ---
 id: T011
 title: stdio dev mode
-status: Ready
+status: In Progress
 milestone: M1
 related_prds: [P07]
 related_decisions: [D03]
