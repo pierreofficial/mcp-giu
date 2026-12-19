@@ -1,7 +1,7 @@
 ---
 id: T003
 title: docker compose for development
-status: Ready
+status: In Progress
 milestone: M1
 related_prds: [P01]
 related_decisions: [D05]
