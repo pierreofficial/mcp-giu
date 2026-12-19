@@ -7,7 +7,7 @@
 | Tool | Why |
 |---|---|
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Builds and runs the app image (LibreOffice lives in the image) and, from [T003](../tasks/T003-docker-compose-dev.md), Postgres |
-| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)); ruff and mypy for checks ([T005](../tasks/T005-ci-pipeline.md)) |
+| `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. Planned libraries include SQLAlchemy Core with psycopg 3 and Alembic for migrations ([T004](../tasks/T004-database-access-and-migrations.md)). The dev group includes ruff and mypy for checks |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
 | An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
 
@@ -23,6 +23,11 @@ uv sync
 
 # Run the tests
 uv run pytest
+
+# Lint, format check and type check: the same checks CI enforces (settings in pyproject.toml)
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
 
 # Add a dependency (updates pyproject.toml and uv.lock; commit both)
 uv add <package>
@@ -50,19 +55,38 @@ docker run --rm mcp-giu soffice --headless --version
 
 `.dockerignore` is an allow-list: only `pyproject.toml`, `uv.lock`, `.python-version`, `src/` and `tests/` go into the build, and `.env` files never do. Credentials are never passed at build time; they are runtime environment variables.
 
+### docker compose
+
+`docker-compose.yml` starts Postgres and the app image for development. Values come from a local `.env` file, which is git-ignored; the compose file holds no credentials.
+
+```powershell
+# Once: create .env from the template, then set POSTGRES_PASSWORD (letters and digits)
+Copy-Item .env.example .env
+
+# Start Postgres and the app (builds the image the first time; add --build after code changes)
+docker compose up -d
+docker compose ps -a
+
+# Logs of the app
+docker compose logs app
+
+# Stop and remove the containers; the database stays in the pgdata volume
+docker compose down
+
+# Also delete the database volume (start from an empty database)
+docker compose down -v
+```
+
+- `postgres` is Postgres 18 with its data in the named volume `pgdata`. It is published on `127.0.0.1:5432` only (change it with `POSTGRES_PORT`) for tools run outside the containers.
+- `app` starts once Postgres is healthy and gets `DATABASE_URL=postgresql://<user>:<password>@postgres:5432/<db>`, built from the `POSTGRES_*` values, plus `GIU_USERNAME` and `GIU_PASSWORD` from `.env`. Until [T051](../tasks/T051-streamable-http-server.md) the web process is a stub, so `app` exits with code 0 right after it starts.
+- There is no worker service yet. Don't start the worker from the `app` service (for example with `docker compose run app mcp-giu worker`): it would inherit `GIU_USERNAME` and `GIU_PASSWORD`, and the worker must have no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- `docker compose config` prints the values from `.env`, including passwords: don't paste its output anywhere.
+
 ## Planned commands
 
 ```powershell
-# Start Postgres (and the app image) for development (T003)
-docker compose up -d
-
 # Apply database migrations (T004)
 uv run alembic upgrade head
-
-# Lint, format check and type check, the same checks CI enforces (T005)
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
 
 # Run the server in stdio dev mode, one account from env vars (T011)
 uv run mcp-giu --stdio
@@ -79,9 +103,10 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_USERNAME` | Dev mode, live smoke test | Your CMS username. Required in dev mode. Never commit, never print |
 | `GIU_PASSWORD` | Dev mode, live smoke test | Your CMS password. Required in dev mode. Never commit, never print |
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)) |
-| `DATABASE_URL` | All | Required. Points at the compose Postgres in dev. Treated as a secret (it holds the database password) |
+| `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
-- Keep them in a local `.env` file that is git-ignored, or in your shell session. Never in the repository.
+- Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.
 - Server secrets for hosted mode (signing keys, HMAC key) get their own variables in M6; in staging and production they come from the provider's secret store.
 
 ## Rules while developing
