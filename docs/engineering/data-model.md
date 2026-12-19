@@ -45,12 +45,12 @@ The plain username is **not** stored here. It is needed for NTLM, so it lives on
 
 ### `oauth_clients`
 
-Dynamic client registrations (`/register`).
+Dynamic client registrations (`/register`, [T052](../tasks/T052-oauth-authorization-server.md)).
 
 | Column | Type | Notes |
 |---|---|---|
 | `client_id` | text PK | |
-| `metadata` | jsonb | Redirect URIs, name, grant types |
+| `metadata` | jsonb | The SDK's client information: redirect URIs, name, grant types, scope, token endpoint auth method and, for confidential clients, the client secret (the SDK compares it in plain) |
 | `created_at` | timestamptz | |
 
 ### `connections`
@@ -79,13 +79,21 @@ Deleted on disconnect, logout, or 90 days unused. The first CMS 401 for a userna
 
 ### `oauth_tokens`
 
+Authorization codes, access tokens and refresh tokens ([T052](../tasks/T052-oauth-authorization-server.md)). A token is a random secret followed by the connection's vault key, base64url-encoded behind a kind prefix (`giu_ac_`, `giu_at_`, `giu_rt_`); only its hash is stored.
+
 | Column | Type | Notes |
 |---|---|---|
-| `token_hash` | bytea PK | Hash of the token. The token (and the key inside it) is never stored |
-| `connection_id` | uuid FK | |
-| `kind` | text | `access`, `refresh`, `auth_code` |
-| `expires_at` | timestamptz | Refresh: 90 days. Access: 1 hour |
-| `revoked_at` | timestamptz null | |
+| `token_hash` | bytea PK | SHA-256 of the token. The token (and the key inside it) is never stored |
+| `kind` | text | `auth_code`, `access`, `refresh` (check constraint) |
+| `client_id` | text FK → oauth_clients | `ON DELETE CASCADE` |
+| `connection_id` | uuid | Indexed. The FK → connections comes with the `connections` table ([T054](../tasks/T054-nt-hash-vault.md)) |
+| `user_id` | uuid | The token's subject. Until [T054](../tasks/T054-nt-hash-vault.md) adds `users` and `connections` there is no FK; T054 may derive it from the connection instead |
+| `scopes` | text[] | `cms:read` |
+| `resource` | text | `PUBLIC_URL/mcp` (RFC 8707) |
+| `code_challenge`, `redirect_uri`, `redirect_uri_provided_explicitly` | text, text, boolean | Authorization codes only (PKCE, redirect URI check) |
+| `created_at` | timestamptz | |
+| `expires_at` | timestamptz | Indexed. Code: 5 minutes. Access: 1 hour. Refresh: 90 days from when it was issued; each refresh rotates it, so a connection expires after 90 days unused |
+| `revoked_at` | timestamptz null | Set when a code or refresh token is spent, on refresh for the connection's earlier access tokens, and on revocation. Reusing a spent code or refresh token revokes the whole connection |
 
 ### `login_attempts`
 
@@ -269,7 +277,7 @@ Duplicates of CMS files are not stored as a flag: they are detected at search ti
 |---|---|
 | `users` and all per-user rows | Deleted when the user's last connection is removed |
 | `vault_entries` | Until disconnect or 90 days unused |
-| `oauth_tokens` | Until expiry or revocation |
+| `oauth_tokens` | Until expiry. Revoked rows are kept until then so a reused code or refresh token is recognised; expired rows are deleted each time a client connects ([T052](../tasks/T052-oauth-authorization-server.md)) |
 | `cache_entries` | Expire by TTL; deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
