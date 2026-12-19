@@ -1,7 +1,7 @@
 ---
 id: T002
 title: Docker image with LibreOffice
-status: In Progress
+status: In Review
 milestone: M1
 related_prds: [P04]
 related_decisions: [D03, D07, D09]
