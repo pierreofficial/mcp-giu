@@ -157,7 +157,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T058](T058-vault-expiry-cleanup.md) | [#59](https://github.com/pierreofficial/mcp-giu/issues/59) | 90-day vault expiry | Done | Delete vault entries unused for 90 days. |
 | [T059](T059-global-cms-cap.md) | [#60](https://github.com/pierreofficial/mcp-giu/issues/60) | Global CMS request cap | Blocked | Cap total requests per second toward the CMS across all users. |
 | [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Ready | One setting pauses all CMS traffic. |
-| [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | In Review | Structured logs that never contain secrets, with a scrub test. |
+| [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Done | Structured logs that never contain secrets, with a scrub test. |
 | [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes, parser breakage and blocked requests. |
 | [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Done | Health check endpoint for web, covering the database. |
 | [T064](T064-staging-deployment.md) | [#65](https://github.com/pierreofficial/mcp-giu/issues/65) | Staging deployment | Blocked | Deploy the image to staging in Europe on each merge; full flow from Claude web. |
