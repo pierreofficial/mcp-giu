@@ -9,16 +9,28 @@ import pytest
 from sqlalchemy import Engine, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 
+from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.jobs import Job, claim_job, finish_job, jobs
 from giu_cms_mcp.worker.loop import MAX_ERROR_LENGTH, JobError, run, run_one
 
 FAKE_SECRET = "fake-secret-from-a-file"
+FILE_URL = "/Uploads/2617/70/1/fake.pdf"
 
 
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs RESTART IDENTITY"))
+        connection.execute(text("TRUNCATE jobs, file_pages, files RESTART IDENTITY"))
+        # Every job points at a file (jobs_file_id_fkey).
+        connection.execute(
+            insert(files).values(
+                url=FILE_URL,
+                ext="pdf",
+                size_bytes=9,
+                sha256="0" * 64,
+                original_path="originals/fake.pdf",
+            )
+        )
     yield migrated_engine
 
 
@@ -27,6 +39,9 @@ def queue_jobs(
 ) -> list[int]:
     run_after = func.now() if delay is None else func.now() + delay
     with engine.begin() as connection:
+        file_id = connection.execute(
+            select(files.c.id).where(files.c.url == FILE_URL)
+        ).scalar_one()
         return list(
             connection.execute(
                 insert(jobs)
@@ -35,7 +50,7 @@ def queue_jobs(
                 [
                     {
                         "kind": kind,
-                        "file_id": 1,
+                        "file_id": file_id,
                         "payload": {"path": "originals/fake.pdf"},
                     }
                     for kind in kinds
