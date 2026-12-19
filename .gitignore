@@ -1,5 +1,7 @@
 # Environment files hold local credentials (GIU_USERNAME, GIU_PASSWORD) and must never be committed.
 .env*
+# The template has no values and is committed.
+!.env.example
 
 # Virtual environments
 .venv/
