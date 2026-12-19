@@ -85,32 +85,51 @@ Checked live on 2026-12-20 ([T016](../tasks/T016-all-courses-previous-seasons.md
 
 ### Course page (`CourseViewStn.aspx`)
 
-About 200 KB of HTML. One current course had 9 weeks and 30 files; an older one had 10 weeks and 40 files.
+Checked live on 2026-12-20 ([T017](../tasks/T017-course-page-parser.md)) over every course of one student, current and previous seasons: 34 pages, 409 weeks, 1658 items. The `course_page` parser reads it. A page is about 200 KB of HTML. The same URL serves previous seasons. A course the student dropped (`Canceled` on `ViewAllCourseStn.aspx`) returns the generic error page, which is `not_found`.
 
 | Element | Selector / shape |
 |---|---|
-| Course announcements (rich HTML: headings, links, tables) | `#ContentPlaceHolderright_ContentPlaceHoldercontent_desc` |
-| Hidden course and season IDs | inputs `HiddenFieldcourseid`, `HiddenFieldseasonid` (ASP.NET may prefix the IDs; match by suffix) |
-| Week container | `div.weeksdata` (one per week) |
-| Week heading | `h2` with text `Week: YYYY-M-D` (no zero padding) |
-| Week announcement / description | Blocks labelled "Announcement" (often hidden when empty) and "Description" |
-| Content card | `div#content{contentId}` containing `<strong>{n} - {title}</strong> ({type})`, followed by a description div |
-| File link | `a.contentbtn[data-contentid][href]` → file URL under `/Uploads/` |
-| Video | `input.vodbutton[data-url]` → Dacast player ID |
+| Course label | label ending `LabelCourseName`: `(\|CODE\|) Name (courseId)`, the same format as the course tables; its ID equals the hidden course ID |
+| Season title | label ending `LabelseasonName`, for example `Winter 2026` |
+| Week count | label ending `Labeltotalweeks`, equal to the number of `div.weeksdata` on every page checked. `Labelposts` never matched the item count, and `Labelunseencontent` and `Labelstatus` are not used |
+| Course announcements (rich HTML: headings, links, tables) | `#ContentPlaceHolderright_ContentPlaceHoldercontent_desc`, may be empty |
+| Hidden course and season IDs | inputs `HiddenFieldcourseid`, `HiddenFieldseasonid` (ASP.NET may prefix the IDs; match by suffix). `HiddenFieldstaffid` and `HiddenFieldcomplaintid` are not used |
+| Week container | `div.card.weeksdata` (one per week), newest week first. Its `data-id` is empty or not a number, so weeks have no usable ID |
+| Week heading | the one `h2` in `div.card-header`, text `Week: YYYY-M-D` (no zero padding) |
+| Week announcement / description | `<div><strong>Announcement</strong></div><p>…</p>` (the block is `display:none` when empty) and the same with "Description" |
+| Week content | after a `<strong><span>Content</span></strong>` label, one `div.card > div.card-body` per item. A week without content has an empty `<strong>` and no cards |
+| Content card | `div#content{contentId}` containing `<strong>{n} - {title}</strong> ({type})`, followed by a description div that may hold external links |
+| File link | `a.contentbtn[data-contentid][data-seen][href]` "Download Content", the file URL under `/Uploads/`. `href` is empty for an item without a file |
+| Video | `input.vodbutton.contentbtn[data-url][data-contentid]` "Watch Video". **Every card has one, with `data-url` equal to the download `href`.** It is shown only on video items, which hide the download link instead |
+| Seen mark | `data-seen` `yes` or `no` on both buttons, also shown as `i.fa-eye` / `i.fa-eye-slash` |
 
-- Content types seen: Lecture slides, Lab manual, Assignment, Project, Other.
-- File types seen: PDF (most), PPTX, ZIP, XLSX. Items may also link to external URLs (GitHub, Google Forms, Calendly). External links are returned, never fetched.
+- Content types seen: Lecture slides, Lecture notes, Tutorial notes, Lab manual, Supplementary notes, Exercise, Assignment (written `Assignment ` with a trailing space), Assignment solution, Quiz, Quiz solution, Exam, Exam solution, Project, VoD, Other.
+- File types seen: PDF (most), ZIP, PPTX, DOCX, PPT, XLSX, PNG, RAR. Videos are files too: MP4, MKV and WMV under `/Uploads/`. **No Dacast IDs were found**; the `VoD` items play `/Uploads/` files.
+- 19 items had neither a file nor a video. 20 items had external links (Google Docs, Drive and Forms, GitHub, SharePoint, Medium). External links are returned, never fetched.
+- Content IDs are unique on a page. The CMS reuses content across courses, so an item's `/Uploads/` path can carry another course's or season's IDs; the parser doesn't check them.
 
 Synthetic shape (not real HTML):
 
 ```html
-<div class="weeksdata">
-  <h2>Week: 2026-11-30</h2>
-  <div id="content1234">
-    <strong>3 - Lab 5 manual</strong> (Lab manual)
-    <div>Fake description for a test fixture.</div>
-    <a class="contentbtn" data-contentid="1234"
-       href="/Uploads/70/2617/9999/GIU_2617_70_9999_20261130120000.pdf">Download</a>
+<div class="card mb-5 weeksdata" data-id="">
+  <div class="card-header"><h2 class="text-big">Week: 2026-11-30</h2></div>
+  <div class="p-3">
+    <div style="display:none;"><div><strong>Announcement</strong></div><p></p></div>
+    <div><div><strong>Description</strong></div><p>Week 9</p></div>
+    <div>
+      <strong><span>Content</span></strong>
+      <div class="card mb-2"><div class="card-body">
+        <div id="content1234"><strong>3 - Lab 5 manual</strong> (Lab manual)</div>
+        <div>Fake description for a test fixture.</div>
+        <div>
+          <a class="btn contentbtn" data-contentid="1234" data-seen="no" download
+             href="/Uploads/70/2617/9999/GIU_2617_70_9999_20261130120000.pdf">Download Content</a>
+          <input type="button" value="Watch Video" class="btn vodbutton contentbtn" style="display:none;"
+                 data-contentid="1234" data-seen="no"
+                 data-url="/Uploads/70/2617/9999/GIU_2617_70_9999_20261130120000.pdf" />
+        </div>
+      </div></div>
+    </div>
   </div>
 </div>
 ```
@@ -138,6 +157,7 @@ Synthetic shape (not real HTML):
 
 - Direct GET with the same NTLM session (verified `application/pdf`).
 - The URL carries an upload timestamp, so a changed file has a new URL ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
+- Older uploads are named `GUC_{n}_{n}_{n}_{YYYY-MM-DDTHH_MM_SS}_{n}.{ext}`, and reused content keeps the path of the course and season it was first uploaded to.
 - Plain GETs don't trigger the "seen" (`senddata1`) or rating (`Goajax2`) calls.
 
 ## PageMethods and scripts
@@ -187,5 +207,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Item | Milestone |
 |---|---|
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
+| Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system, T020 and T039 still say Dacast | M2 / M4 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
