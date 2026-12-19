@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the course table lost its SeasonId column. The parser must raise LayoutChanged, not return courses without a season. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <ul class="vertical-nav-menu">
+    <li><ul>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i></i>(|CSEN 401|) Example Programming Lab</a></li>
+    </ul></li>
+  </ul>
+  <table class="table" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewcourses">
+    <tr><th>&nbsp;</th><th>Name</th><th>Active</th><th>Season</th><th>ID</th></tr>
+    <tr>
+      <td><input type="submit" value="View" /></td>
+      <td>(|CSEN 401|) Example Programming Lab (2617)</td>
+      <td>Active</td>
+      <td>Example Season 2026</td>
+      <td>2617</td>
+    </tr>
+  </table>
+</body>
+</html>
