@@ -38,8 +38,7 @@ def cms_errors(not_found: str) -> Iterator[None]:
         raise tool_error(
             "auth_invalid",
             "The CMS rejected your university username or password, so the "
-            "server stopped and won't try them again. Update the password and "
-            "reconnect.",
+            "server won't send them again. Update the password and reconnect.",
         ) from None
     except NotFound:
         raise tool_error(NotFound.code, not_found) from None
