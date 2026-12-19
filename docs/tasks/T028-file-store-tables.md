@@ -32,9 +32,9 @@ Extracted text and images are shared by file URL and kept permanently ([D06](../
 
 ## Acceptance criteria
 
-- [ ] Migrations create both tables.
-- [ ] Both containers can read and write the volume in docker compose.
-- [ ] A file URL can be stored only once (unique constraint test).
+- [x] Migrations create both tables. Migration `0003` creates `files` and `file_pages` and adds `jobs_file_id_fkey`; `tests/integration/test_file_store.py::test_migration_creates_both_tables` checks the columns, keys and foreign keys, and `test_downgrade_removes_the_tables_and_upgrade_restores_them` downgrades to `0002` and back. In docker compose, `migrate` leaves the database at `0003` with both tables (checked on a GitHub runner).
+- [x] Both containers can read and write the volume in docker compose. Checked on a GitHub runner with `docker compose up -d --build`: the `worker` wrote `originals/from-worker.txt` with `FileStore`, `app` (uid 10001) read it and wrote `pages/from-app.txt`, and the `worker` (uid 10001, no `GIU_*` variables) read that back. `/data/files` on the `filestore` volume is owned by `app`. `tests/unit/test_file_store_volume.py` covers the storage module.
+- [x] A file URL can be stored only once (unique constraint test). `tests/integration/test_file_store.py::test_a_file_url_is_stored_only_once` inserts the same URL twice and expects `files_url_key` to reject the second row.
 
 ## Blockers
 
