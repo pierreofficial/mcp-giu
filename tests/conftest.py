@@ -6,6 +6,9 @@ from fake_cms import FAKE_PASSWORD, FakeCms
 from giu_cms_mcp.cms.allow_list import check_request
 from giu_cms_mcp.cms.nt_hash import md4
 
+# `pytester` runs pytest on generated test folders (tests/unit/test_live_guard.py).
+pytest_plugins = ["pytester"]
+
 
 def fake_nt_hash(password: str) -> bytes:
     return md4(password.encode("utf-16-le"))

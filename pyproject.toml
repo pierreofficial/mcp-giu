@@ -31,6 +31,9 @@ script_location = "%(here)s/src/giu_cms_mcp/store/migrations"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "live: calls the real CMS; skipped unless GIU_LIVE=1, never in CI (tests/live/conftest.py)",
+]
 
 [tool.ruff.lint]
 # Defaults (pycodestyle errors, pyflakes) plus import sorting, bugbear and pyupgrade.
