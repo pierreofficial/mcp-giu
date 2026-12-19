@@ -29,7 +29,8 @@ class UserContext:
     ) -> requests.Response:
         """GET `path` on the CMS with this user's session.
 
-        Raises `CmsAuthError` when the CMS rejects the user's credentials.
+        Raises `CmsAuthError` when the CMS rejects the user's credentials, and
+        `RateLimitedError` when the user is over the per-user rate limit.
         """
         return await self._pool.get(
             self._user_id, path, allow_redirects=allow_redirects

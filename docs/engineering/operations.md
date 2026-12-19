@@ -54,7 +54,7 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19). The global cap is set in M7, starting conservatively.
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. The global cap is set in M7, starting conservatively.
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 

@@ -155,7 +155,7 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
-- Per-user rate limit (30 requests per minute, burst 10) and a global cap on requests per second (set and tuned in M7).
+- Per-user rate limit (30 requests per minute, burst 10) and a global cap on requests per second (set and tuned in M7). The per-user limit is `RateLimiter` in `cms/rate_limiter.py` ([T010](../tasks/T010-per-user-rate-limiter.md)): a token bucket of 10 that refills at 30 per minute sets the burst, and a sliding 60-second window keeps any minute at 30. `SessionPool.get` checks it before each request; a request over the limit is not sent and raises `RateLimitedError` (error code `rate_limited`). One `SessionPool.get` counts as one request, including its NTLM handshake legs and redirect hops.
 - Kill switch pauses all CMS traffic ([operations](operations.md#kill-switch)).
 - `User-Agent`: an honest, fixed string identifying the service (decide the exact value in M1).
 
