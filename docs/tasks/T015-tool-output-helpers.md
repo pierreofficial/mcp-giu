@@ -1,7 +1,7 @@
 ---
 id: T015
 title: Tool output helpers
-status: In Review
+status: Done
 milestone: M2
 related_prds: [P02, P04]
 related_decisions: [D03]
