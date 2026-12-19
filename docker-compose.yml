@@ -1,4 +1,4 @@
-# Local development: the app image (web and worker processes) and Postgres.
+# Local development: the app image (web and worker processes), Postgres and the shared file store.
 # Values come from the git-ignored .env file (copy .env.example); no credentials are written here.
 name: mcp-giu
 
@@ -37,6 +37,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       GIU_USERNAME: ${GIU_USERNAME:-}
       GIU_PASSWORD: ${GIU_PASSWORD:-}
+    # The shared file store (FILE_STORE_DIR defaults to /data/files); the worker mounts the same volume.
+    volumes:
+      - filestore:/data/files
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,6 +52,8 @@ services:
     command: ["mcp-giu", "worker"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - filestore:/data/files
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,3 +62,4 @@ services:
 
 volumes:
   pgdata:
+  filestore:

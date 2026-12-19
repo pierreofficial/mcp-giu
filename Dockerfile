@@ -25,6 +25,9 @@ COPY tests ./tests
 RUN uv sync --locked
 
 RUN useradd --create-home --uid 10001 app
+# The shared file store (T028). A new named volume mounted here copies this owner,
+# so uid 10001 can write to it in both the web and the worker container.
+RUN mkdir -p /data/files && chown app:app /data/files
 USER app
 
 # The environment is fixed at build time: `uv run` must not try to sync it again,
