@@ -1,0 +1,106 @@
+"""The shared volume module, on a temporary folder."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from giu_cms_mcp.store.volume import (
+    DEFAULT_FILE_STORE_DIR,
+    FileStore,
+    InvalidStorePath,
+)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> FileStore:
+    return FileStore(tmp_path / "files")
+
+
+def test_write_then_read_creates_the_folders(store: FileStore) -> None:
+    written = store.write("originals/abc123.pdf", b"%PDF-fake")
+
+    assert written == store.root.resolve() / "originals" / "abc123.pdf"
+    assert store.read("originals/abc123.pdf") == b"%PDF-fake"
+    assert store.path("originals/abc123.pdf").read_bytes() == b"%PDF-fake"
+
+
+def test_write_replaces_a_file_and_leaves_no_temporary_file(store: FileStore) -> None:
+    store.write("pages/1/page-1.png", b"old")
+    store.write("pages/1/page-1.png", b"new")
+
+    assert store.read("pages/1/page-1.png") == b"new"
+    assert os.listdir(store.path("pages/1")) == ["page-1.png"]
+
+
+def test_failed_write_keeps_the_old_file_and_removes_the_temporary_one(
+    store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.write("originals/a.pdf", b"old")
+
+    def fail(src: str, dst: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="disk full"):
+        store.write("originals/a.pdf", b"new")
+    assert store.read("originals/a.pdf") == b"old"
+    assert os.listdir(store.path("originals")) == ["a.pdf"]
+
+
+def test_reading_a_missing_file_fails(store: FileStore) -> None:
+    with pytest.raises(FileNotFoundError):
+        store.read("originals/missing.pdf")
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "",
+        "/etc/passwd",
+        "../outside.pdf",
+        "originals/../../outside.pdf",
+        "originals/./a.pdf",
+        "originals//a.pdf",
+        "originals/",
+        ".hidden",
+        "originals/.tmp-123",
+        "originals\\..\\outside.pdf",
+        "C:/outside.pdf",
+        "originals/a\x00.pdf",
+        "originals/a b.pdf",
+    ],
+)
+def test_paths_outside_the_allowed_shape_are_refused(
+    store: FileStore, relative: str
+) -> None:
+    with pytest.raises(InvalidStorePath) as excinfo:
+        store.write(relative, b"x")
+    # The message never quotes the path.
+    assert str(excinfo.value) == "Invalid file store path."
+    with pytest.raises(InvalidStorePath):
+        store.read(relative)
+    assert not store.root.exists()
+
+
+def test_a_symlink_out_of_the_root_is_refused(store: FileStore, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    store.root.mkdir()
+    try:
+        (store.root / "originals").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available here")
+
+    with pytest.raises(InvalidStorePath, match="leaves the store root"):
+        store.write("originals/a.pdf", b"x")
+    assert list(outside.iterdir()) == []
+
+
+def test_root_comes_from_file_store_dir(tmp_path: Path) -> None:
+    assert FileStore.from_environ({"FILE_STORE_DIR": str(tmp_path)}).root == tmp_path
+
+
+@pytest.mark.parametrize("environ", [{}, {"FILE_STORE_DIR": ""}])
+def test_root_defaults_to_the_compose_mount(environ: dict[str, str]) -> None:
+    assert FileStore.from_environ(environ).root == DEFAULT_FILE_STORE_DIR
