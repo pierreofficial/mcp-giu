@@ -7,9 +7,10 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import Engine, func, insert, select, text
+from sqlalchemy.exc import IntegrityError
 
-from giu_cms_mcp.store.jobs import Job, claim_job, jobs
-from giu_cms_mcp.worker.loop import JobError, run, run_one
+from giu_cms_mcp.store.jobs import Job, claim_job, finish_job, jobs
+from giu_cms_mcp.worker.loop import MAX_ERROR_LENGTH, JobError, run, run_one
 
 FAKE_SECRET = "fake-secret-from-a-file"
 
@@ -124,6 +125,29 @@ def test_job_error_message_is_recorded(engine: Engine) -> None:
 
     run_one(engine, "worker-a", {"render": fail})
     assert job_row(engine, job_id)["error"] == "Unsupported file format"
+
+
+def test_long_job_error_message_is_truncated(engine: Engine) -> None:
+    (job_id,) = queue_jobs(engine, "render")
+
+    def fail(job: Job) -> None:
+        raise JobError("x" * (MAX_ERROR_LENGTH + 100))
+
+    run_one(engine, "worker-a", {"render": fail})
+    assert job_row(engine, job_id)["error"] == "x" * MAX_ERROR_LENGTH
+
+
+def test_worker_cannot_finish_a_job_it_did_not_claim(engine: Engine) -> None:
+    (job_id,) = queue_jobs(engine, "extract")
+    job = claim_job(engine, "worker-a")
+    assert job is not None
+    finish_job(engine, job, "worker-b", "done")
+    assert job_row(engine, job_id)["status"] == "running"
+
+
+def test_unknown_kind_is_rejected(engine: Engine) -> None:
+    with pytest.raises(IntegrityError, match="jobs_kind_check"):
+        queue_jobs(engine, "download")
 
 
 def test_job_without_a_handler_fails(engine: Engine) -> None:
