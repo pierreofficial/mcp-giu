@@ -1,7 +1,7 @@
 ---
 id: T051
 title: Streamable HTTP transport
-status: Ready
+status: In Review
 milestone: M6
 related_prds: [P07]
 related_decisions: [D02, D03]
