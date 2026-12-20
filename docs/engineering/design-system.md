@@ -22,7 +22,7 @@ Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](.
 
 ### Tokens
 
-Proposed starting values, to finalise when the pages are built in M6.
+The values in `src/giu_cms_mcp/web/assets/site.css`, the one stylesheet of all pages ([T053](../tasks/T053-login-page.md)).
 
 | Token | Value | Use |
 |---|---|---|
@@ -31,13 +31,17 @@ Proposed starting values, to finalise when the pages are built in M6.
 | `--text-lg` | 20 px | Page title |
 | `--space-1..4` | 4 / 8 / 16 / 24 px | Spacing scale |
 | `--radius` | 8 px | Inputs, buttons, notices |
-| `--color-text` / `--color-bg` | Near-black on white | |
-| `--color-primary` | One accessible blue (≥ 4.5:1 on white) | Main button, links |
-| `--color-danger` | Accessible red | Errors, "delete" actions |
-| `--color-notice-bg` | Pale yellow | The password disclosure box |
-| Max content width | 28 rem | Keeps lines short on desktop |
+| `--color-text` / `--color-muted` / `--color-bg` | `#1a1a1a` / `#4a4a4a` / `#ffffff` | Text, secondary text, background |
+| `--color-border` | `#6b6b6b` | Input borders (≥ 3:1 on white) |
+| `--color-primary` / `--color-focus` | `#0b57d0` (hover `#0842a0`) | Main button, links, focus outline |
+| `--color-danger` | `#b3261e` | Errors, "delete" actions |
+| `--color-notice-bg` / `--color-notice-border` | `#fff6cc` / `#8a6d00` | The password disclosure box |
+| `--max-width` | 28 rem | Keeps lines short on desktop |
+| `--tap` | 44 px | Minimum height of buttons and inputs |
 
-Dark mode via `prefers-color-scheme` is optional.
+Dark mode via `prefers-color-scheme` is optional; the pages are light only for now.
+
+Page text lives in `src/giu_cms_mcp/web/strings/<lang>.json` (`en.json` at launch). Each file also sets the page's `lang` and `dir`, so adding `ar.json` with `"dir": "rtl"` is the whole Arabic change apart from choosing the language.
 
 ### Components
 
@@ -59,7 +63,7 @@ Content, top to bottom:
 1. **Title:** "Connect your GIU CMS to {client name}". Show the registered client name so the student knows which app gets access.
 2. **What it can do:** "Read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen."
 3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
-4. **Form:** username, password, primary button "Connect".
+4. **Form:** username, password, primary button "Connect", and a secondary "Cancel" that sends the student back to the AI app (`access_denied`).
 5. **Privacy line:** "Content you ask about is sent to your AI provider." Link to the privacy page.
 6. **Footer.**
 
@@ -71,6 +75,10 @@ States:
 | Too many attempts | "Too many attempts. Try again in {n} minutes." No CMS request is made |
 | CMS unreachable | "The CMS isn't responding. Try again later." |
 | Service paused (kill switch) | "This service is paused. Try again later." |
+| Empty field | "Enter your username." / "Enter your password.", below the field and in the error summary. No CMS request is made |
+| Second "Connect" while checking | "Still checking your last attempt. Wait a moment, then try again." |
+| Sign-in link expired or unknown | Page "This sign-in link has expired": go back to the AI app and connect again |
+| Opened in another browser | Page "This sign-in was started in another browser" (the request is bound to the browser that opened it) |
 | Success | Redirect back to the client; no extra page |
 
 ### Privacy page

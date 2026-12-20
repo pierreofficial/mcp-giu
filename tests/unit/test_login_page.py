@@ -1,0 +1,683 @@
+"""The login and consent page (T053): served over HTTP, with the fake CMS."""
+
+import asyncio
+import dataclasses
+import logging
+import re
+import threading
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from html import escape, unescape
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import httpx2
+import pytest
+import requests
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
+from hosted_app import serve
+from mcp.server.auth.provider import AccessToken
+
+from giu_cms_mcp.auth.oauth import (
+    LOGIN_PATH,
+    ConnectionGrant,
+    PendingAuthorization,
+    new_connection_key,
+)
+from giu_cms_mcp.cms.client import CmsAuthError
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.config import Secret
+from giu_cms_mcp.web import login
+from giu_cms_mcp.web.app import (
+    NoCredentialVault,
+    WebSettings,
+    create_hosted_server,
+    create_web_app,
+)
+from giu_cms_mcp.web.login import (
+    CmsCredentialCheck,
+    CmsUnavailableError,
+    LoginAttempt,
+    LoginOutcome,
+    LoginPage,
+    SignedInStudent,
+    UnsavedConnections,
+    add_login_page,
+    load_strings,
+)
+
+# The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
+)
+
+SETTINGS = WebSettings()
+TEXT = load_strings()
+REQUEST_ID = "req-1"
+CALLBACK = "https://client.example/callback"
+FAKE_NT_HASH = nt_hash_from_password(Secret(FAKE_PASSWORD)).get_secret_value()
+
+
+class FakeRequests:
+    """The waiting `/authorize` requests, in memory, like `GiuOAuthProvider`."""
+
+    def __init__(self) -> None:
+        self.pending: dict[str, PendingAuthorization] = {}
+        self.completed: list[tuple[str, ConnectionGrant]] = []
+        self.denied: list[str] = []
+        self.fail_completion: Exception | None = None
+
+    def add(
+        self,
+        request_id: str = REQUEST_ID,
+        *,
+        client_name: str | None = "Claude",
+        lifetime: float = 600,
+    ) -> None:
+        self.pending[request_id] = PendingAuthorization(
+            request_id=request_id,
+            client_id="client-1",
+            client_name=client_name,
+            scopes=["cms.read"],
+            resource=SETTINGS.resource_url,
+            code_challenge="challenge",
+            redirect_uri=CALLBACK,
+            redirect_uri_provided_explicitly=True,
+            state="s",
+            expires_at=time.time() + lifetime,
+        )
+
+    def pending_authorization(self, request_id: str) -> PendingAuthorization | None:
+        pending = self.pending.get(request_id)
+        if pending is None or pending.expires_at <= time.time():
+            return None
+        return pending
+
+    async def complete_authorization(
+        self, request_id: str, grant: ConnectionGrant
+    ) -> str:
+        if self.fail_completion is not None:
+            raise self.fail_completion
+        if self.pending.pop(request_id, None) is None:
+            raise LookupError(request_id)
+        self.completed.append((request_id, grant))
+        return f"{CALLBACK}?code=the-code&state=s"
+
+    def deny_authorization(self, request_id: str) -> str:
+        if self.pending.pop(request_id, None) is None:
+            raise LookupError(request_id)
+        self.denied.append(request_id)
+        return f"{CALLBACK}?error=access_denied&state=s"
+
+
+class RecordingVault:
+    """Records the students it was given; returns a known connection."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.students: list[SignedInStudent] = []
+        self.discarded: list[ConnectionGrant] = []
+
+    async def create_connection(
+        self, student: SignedInStudent, connection_key: Secret[bytes]
+    ) -> ConnectionGrant:
+        self.students.append(student)
+        if self.fail:
+            raise RuntimeError("vault down")
+        return ConnectionGrant(UUID(int=1), UUID(int=2), connection_key)
+
+    async def discard_connection(self, grant: ConnectionGrant) -> None:
+        self.discarded.append(grant)
+
+
+class RecordingLimiter:
+    def __init__(self, wait: float | None = None) -> None:
+        self.wait = wait
+        self.asked: list[LoginAttempt] = []
+        self.recorded: list[tuple[str, str | None, LoginOutcome]] = []
+
+    async def retry_after(self, attempt: LoginAttempt) -> float | None:
+        self.asked.append(attempt)
+        return self.wait
+
+    async def record(self, attempt: LoginAttempt, outcome: LoginOutcome) -> None:
+        self.recorded.append(
+            (attempt.username.get_secret_value(), attempt.client_ip, outcome)
+        )
+
+
+class NoTokens:
+    async def verify_token(self, token: str) -> AccessToken | None:
+        return None
+
+
+@dataclasses.dataclass
+class Site:
+    url: str
+    requests: FakeRequests
+    vault: RecordingVault
+    limiter: RecordingLimiter
+    page: LoginPage
+
+    def browser(self) -> httpx2.Client:
+        return httpx2.Client(base_url=self.url, follow_redirects=False)
+
+
+@contextmanager
+def site(
+    fake_cms: FakeCms,
+    *,
+    vault: RecordingVault | None = None,
+    limiter: RecordingLimiter | None = None,
+    check: Any = None,
+    **request: Any,
+) -> Iterator[Site]:
+    requests_ = FakeRequests()
+    requests_.add(**request)
+    vault = vault or RecordingVault()
+    limiter = limiter or RecordingLimiter()
+    page = LoginPage(
+        requests_,
+        public_url=SETTINGS.public_url,
+        check=check or CmsCredentialCheck(transport=fake_cms),
+        vault=vault,
+        limiter=limiter,
+    )
+    server = create_hosted_server(
+        SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
+    )
+    add_login_page(server, page)
+    with serve(create_web_app(SETTINGS, server)) as url:
+        yield Site(url, requests_, vault, limiter, page)
+
+
+def open_form(browser: httpx2.Client, request_id: str = REQUEST_ID) -> str:
+    """Open the login page; returns the CSRF token from its form."""
+    response = browser.get(LOGIN_PATH, params={"request": request_id})
+    assert response.status_code == 200, response.text
+    match = re.search(r'name="csrf" value="([^"]+)"', response.text)
+    assert match
+    return match.group(1)
+
+
+def submit(
+    browser: httpx2.Client,
+    csrf: str,
+    *,
+    username: str = FAKE_USERNAME,
+    password: str = FAKE_PASSWORD,
+    action: str = "connect",
+    request_id: str = REQUEST_ID,
+) -> httpx2.Response:
+    return browser.post(
+        LOGIN_PATH,
+        data={
+            "request": request_id,
+            "csrf": csrf,
+            "username": username,
+            "password": password,
+            "action": action,
+        },
+    )
+
+
+def error_messages(html: str) -> list[str]:
+    summary = re.search(r'<div class="error-summary".*?</div>', html)
+    assert summary, html
+    return [
+        unescape(m) for m in re.findall(r'<a href="#\w+">([^<]+)</a>', summary.group(0))
+    ]
+
+
+def test_signs_in_with_one_cms_login_and_returns_to_the_ai_app(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{CALLBACK}?code=the-code&state=s"
+    assert len(fake_cms.authenticate_messages()) == 1
+    [student] = s.vault.students
+    assert student.username.get_secret_value() == FAKE_USERNAME
+    assert student.nt_hash.get_secret_value() == FAKE_NT_HASH
+    assert student.client_id == "client-1"
+    [(request_id, grant)] = s.requests.completed
+    assert request_id == REQUEST_ID
+    assert (grant.connection_id, grant.user_id) == (UUID(int=1), UUID(int=2))
+    assert len(grant.connection_key.get_secret_value()) == 32
+    assert [outcome for _, _, outcome in s.limiter.recorded] == [LoginOutcome.SUCCEEDED]
+    # The binding ends with the sign-in: the cookie is deleted.
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith("giu_login_") and "Max-Age=0" in cookie
+    assert s.page._bindings == {}
+
+
+def test_a_wrong_password_is_one_cms_login_and_is_not_retried(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf, password="Wrong-Passw0rd!")
+
+    assert response.status_code == 200
+    assert error_messages(response.text) == ["Wrong username or password."]
+    # One NTLM authentication, and nothing was sent after its 401.
+    [authenticate] = fake_cms.authenticate_messages()
+    assert fake_cms.requests[-1] is authenticate
+    assert s.vault.students == [] and s.requests.completed == []
+    assert s.limiter.recorded == [
+        (FAKE_USERNAME, "127.0.0.1", LoginOutcome.WRONG_CREDENTIALS)
+    ]
+    # The username is kept in the form; the password isn't.
+    assert f'value="{FAKE_USERNAME}"' in response.text
+    assert "Wrong-Passw0rd!" not in response.text
+
+
+def test_the_password_is_never_logged_or_stored(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    secrets_ = [FAKE_PASSWORD, "Wrong-Passw0rd!", FAKE_NT_HASH, FAKE_USERNAME]
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        wrong = submit(browser, csrf, password="Wrong-Passw0rd!")
+        right = submit(browser, csrf)
+        stored = repr(vars(s.page)) + repr(s.requests.completed)
+
+    assert right.status_code == 303
+    for record in caplog.records:
+        logged = record.getMessage() + repr(record.__dict__)
+        for secret in secrets_:
+            assert secret.lower() not in logged.lower(), record.getMessage()
+    for secret in [FAKE_PASSWORD, "Wrong-Passw0rd!", FAKE_NT_HASH]:
+        assert secret not in wrong.text + right.text
+        assert secret not in stored
+    events = [r.getMessage() for r in caplog.records if r.name == login.__name__]
+    assert events == [
+        "login_page_shown",
+        "login_wrong_credentials",
+        "login_succeeded",
+    ]
+    # The vault gets the NT hash, never the password.
+    assert {f.name for f in dataclasses.fields(SignedInStudent)} == {
+        "username",
+        "nt_hash",
+        "client_id",
+    }
+
+
+def test_another_browser_cannot_use_or_cancel_the_sign_in(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as student, s.browser() as attacker:
+        csrf = open_form(student)
+        other = attacker.get(LOGIN_PATH, params={"request": REQUEST_ID})
+        stolen = submit(attacker, csrf)
+        cancelled = submit(attacker, csrf, action="cancel")
+        wrong_csrf = submit(student, "not-the-token")
+        still_open = student.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    assert other.status_code == 403
+    assert TEXT["other_browser_title"] in other.text
+    assert stolen.status_code == cancelled.status_code == wrong_csrf.status_code == 403
+    assert still_open.status_code == 200
+    assert fake_cms.requests == []
+    assert s.requests.completed == [] and s.requests.denied == []
+
+
+def test_cancel_sends_access_denied_to_the_ai_app(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf, username="", password="", action="cancel")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{CALLBACK}?error=access_denied&state=s"
+    assert s.requests.denied == [REQUEST_ID]
+    assert fake_cms.requests == []
+
+
+@pytest.mark.parametrize("request_id", ["", "unknown", "x" * 200])
+def test_an_unknown_request_shows_the_expired_page(
+    fake_cms: FakeCms, request_id: str
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": request_id})
+
+    assert response.status_code == 400
+    assert TEXT["expired_title"] in response.text
+    assert "set-cookie" not in response.headers
+
+
+def test_a_request_that_expires_while_the_page_is_open(fake_cms: FakeCms) -> None:
+    with site(fake_cms, lifetime=1.5) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        time.sleep(1.6)
+        response = submit(browser, csrf)
+
+    assert response.status_code == 400
+    assert TEXT["expired_title"] in response.text
+    assert fake_cms.requests == []
+
+
+def test_empty_fields_are_errors_without_a_cms_request(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf, username="  ", password="")
+
+    assert response.status_code == 200
+    assert error_messages(response.text) == [
+        TEXT["enter_username"],
+        TEXT["enter_password"],
+    ]
+    page = parse(response.text)
+    assert page.inputs["username"]["aria-invalid"] == "true"
+    assert page.inputs["username"]["aria-describedby"] == "username-error"
+    assert "username-error" in page.ids and "password-error" in page.ids
+    assert fake_cms.requests == [] and s.limiter.asked == []
+
+
+def test_overlong_input_is_refused_without_a_cms_request(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf, password="x" * 257)
+
+    assert error_messages(response.text) == [TEXT["wrong_credentials"]]
+    assert fake_cms.requests == [] and s.limiter.asked == []
+
+
+def test_a_blocked_attempt_never_reaches_the_cms(fake_cms: FakeCms) -> None:
+    with site(fake_cms, limiter=RecordingLimiter(wait=90)) as s, s.browser() as b:
+        csrf = open_form(b)
+        response = submit(b, csrf, username=f" {FAKE_USERNAME} ")
+
+    assert response.status_code == 429
+    assert error_messages(response.text) == [
+        "Too many attempts. Try again in 2 minutes."
+    ]
+    [attempt] = s.limiter.asked
+    assert attempt.username.get_secret_value() == FAKE_USERNAME
+    assert attempt.client_ip == "127.0.0.1"
+    assert s.limiter.recorded == []
+    assert fake_cms.requests == []
+
+
+def test_an_unreachable_cms_says_so(fake_cms: FakeCms) -> None:
+    class Unreachable(FakeCms):
+        def send(self, *args: Any, **kwargs: Any) -> requests.Response:
+            raise requests.ConnectionError("no route")
+
+    cms = Unreachable(bytes.fromhex(FAKE_NT_HASH))
+    with site(cms) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        response = submit(browser, csrf)
+
+    assert response.status_code == 503
+    assert error_messages(response.text) == [TEXT["cms_unavailable"]]
+    assert [outcome for _, _, outcome in s.limiter.recorded] == [
+        LoginOutcome.CMS_UNAVAILABLE
+    ]
+    assert s.vault.students == []
+
+
+def test_a_second_connect_while_checking_is_refused(fake_cms: FakeCms) -> None:
+    started, release = threading.Event(), threading.Event()
+
+    class SlowCheck:
+        async def __call__(
+            self, username: Secret[str], password: Secret[str]
+        ) -> Secret[str]:
+            started.set()
+            await asyncio.to_thread(release.wait, 10)
+            return Secret(FAKE_NT_HASH)
+
+    with site(fake_cms, check=SlowCheck()) as s, s.browser() as browser:
+        csrf = open_form(browser)
+        with ThreadPoolExecutor(1) as pool:
+            first = pool.submit(submit, browser, csrf)
+            assert started.wait(10)
+            second = submit(browser, csrf)
+            release.set()
+            first_response = first.result(10)
+
+    assert second.status_code == 409
+    assert error_messages(second.text) == [TEXT["already_checking"]]
+    assert first_response.status_code == 303
+    assert len(s.vault.students) == 1
+
+
+def test_a_vault_failure_completes_nothing(fake_cms: FakeCms) -> None:
+    with site(fake_cms, vault=RecordingVault(fail=True)) as s, s.browser() as b:
+        response = submit(b, open_form(b))
+
+    assert response.status_code == 500
+    assert TEXT["failed_title"] in response.text
+    assert s.requests.completed == []
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "title"),
+    [(LookupError("gone"), 400, "expired_title"), (OSError("db"), 500, "failed_title")],
+)
+def test_a_failed_completion_discards_the_connection(
+    fake_cms: FakeCms, error: Exception, status: int, title: str
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        s.requests.fail_completion = error
+        response = submit(browser, open_form(browser))
+
+    assert response.status_code == status
+    assert TEXT[title] in response.text
+    [discarded] = s.vault.discarded
+    assert discarded.connection_id == UUID(int=1)
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("application/json", b'{"request": "req-1"}'),
+        ("application/x-www-form-urlencoded", b"request=req-1&pad=" + b"x" * 9000),
+        ("application/x-www-form-urlencoded", b"request=req-1&password=%ff"),
+        ("application/x-www-form-urlencoded", b"&".join([b"a=1"] * 11)),
+    ],
+    ids=["json", "too-big", "not-utf8", "too-many-fields"],
+)
+def test_a_malformed_post_is_refused(
+    fake_cms: FakeCms, content_type: str, body: bytes
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        open_form(browser)
+        response = browser.post(
+            LOGIN_PATH, content=body, headers={"content-type": content_type}
+        )
+
+    assert response.status_code == 400
+    assert fake_cms.requests == []
+
+
+def test_the_client_name_is_escaped_and_shortened(fake_cms: FakeCms) -> None:
+    name = "<script>alert(1)</script>" + " Evil\n  App" * 20
+    with site(fake_cms, client_name=name) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    assert "<script>alert" not in response.text
+    shown = re.search(r'<span class="client">([^<]*)</span>', response.text)
+    assert shown
+    assert shown.group(1).startswith("&lt;script&gt;alert(1)&lt;/script&gt; Evil App")
+    assert shown.group(1).endswith("…")
+
+
+def test_a_client_without_a_name_is_your_ai_app(fake_cms: FakeCms) -> None:
+    with site(fake_cms, client_name=None) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    assert "Connect your GIU CMS to" in response.text
+    assert '<span class="client">your AI app</span>' in response.text
+
+
+def test_the_page_sets_security_headers_and_a_strict_cookie(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    headers = response.headers
+    assert headers["cache-control"] == "no-store"
+    assert "frame-ancestors 'none'" in headers["content-security-policy"]
+    assert "script-src 'self'" in headers["content-security-policy"]
+    assert headers["x-frame-options"] == "DENY"
+    assert headers["referrer-policy"] == "no-referrer"
+    cookie = headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
+
+
+def test_over_https_the_cookie_is_secure_and_host_only() -> None:
+    requests_ = FakeRequests()
+    requests_.add()
+    page = LoginPage(requests_, public_url="https://mcp.example.com")
+    server = create_hosted_server(
+        SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
+    )
+    add_login_page(server, page)
+    with serve(create_web_app(SETTINGS, server)) as url:
+        response = httpx2.get(f"{url}{LOGIN_PATH}", params={"request": REQUEST_ID})
+
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith("__Host-giu_login_")
+    assert "secure" in cookie.lower()
+
+
+def test_serves_its_stylesheet_and_script(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        css = browser.get("/assets/site.css")
+        js = browser.get("/assets/login.js")
+        missing = browser.get("/assets/secrets.env")
+        traversal = browser.get("/assets/..%2Flogin.py")
+
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"]
+    assert missing.status_code == traversal.status_code == 404
+
+
+class _Structure(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.html: dict[str, str | None] = {}
+        self.metas: list[dict[str, str | None]] = []
+        self.labels: dict[str, str] = {}
+        self.inputs: dict[str, dict[str, str | None]] = {}
+        self.ids: set[str] = set()
+        self.buttons: list[dict[str, str | None]] = []
+        self.headings: list[str] = []
+        self._label_for: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if attributes.get("id"):
+            self.ids.add(str(attributes["id"]))
+        if tag == "html":
+            self.html = attributes
+        elif tag == "meta":
+            self.metas.append(attributes)
+        elif tag == "label":
+            self._label_for = attributes.get("for")
+        elif tag == "input" and attributes.get("type") != "hidden":
+            self.inputs[str(attributes["id"])] = attributes
+        elif tag == "button":
+            self.buttons.append(attributes)
+        elif tag in ("h1", "h2"):
+            self.headings.append(tag)
+
+    def handle_data(self, data: str) -> None:
+        if self._label_for is not None:
+            self.labels[self._label_for] = data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "label":
+            self._label_for = None
+
+
+def parse(html: str) -> _Structure:
+    structure = _Structure()
+    structure.feed(html)
+    return structure
+
+
+def test_the_page_is_accessible_by_construction(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    page = parse(response.text)
+    assert page.html == {"lang": "en", "dir": "ltr"}
+    assert {
+        "name": "viewport",
+        "content": "width=device-width, initial-scale=1",
+    } in page.metas
+    assert page.headings[0] == "h1"
+    # Every input has a visible label and the autocomplete password managers use.
+    assert page.labels == {"username": "GIU username", "password": "Password"}
+    assert page.inputs["username"]["autocomplete"] == "username"
+    assert page.inputs["username"]["autocapitalize"] == "none"
+    assert page.inputs["password"]["autocomplete"] == "current-password"
+    assert page.inputs["password"]["type"] == "password"
+    show = next(b for b in page.buttons if b.get("class") == "show-password")
+    assert show["aria-controls"] == "password" and show["type"] == "button"
+    assert [b["value"] for b in page.buttons if b.get("type") == "submit"] == [
+        "connect",
+        "cancel",
+    ]
+    assert escape(TEXT["disclosure"]) in response.text
+    assert 'href="/privacy"' in response.text
+    assert 'href="/disconnect"' in response.text
+
+
+def test_every_string_the_page_uses_exists() -> None:
+    source = Path(login.__file__).read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:t|self\._text)\[["\'](\w+)["\']\]', source))
+    for title, message in re.findall(r'_message\(\s*\d+, "(\w+)", "(\w+)"\)', source):
+        used |= {title, message}
+    assert used and used <= TEXT.keys()
+    assert TEXT["lang"] == "en" and TEXT["dir"] == "ltr"
+
+
+def test_the_cms_check_returns_the_nt_hash(fake_cms: FakeCms) -> None:
+    check = CmsCredentialCheck(transport=fake_cms)
+
+    nt_hash = asyncio.run(check(Secret(FAKE_USERNAME), Secret(FAKE_PASSWORD)))
+
+    assert nt_hash.get_secret_value() == FAKE_NT_HASH
+    assert len(fake_cms.authenticate_messages()) == 1
+
+
+def test_the_cms_check_raises_on_a_wrong_password(fake_cms: FakeCms) -> None:
+    check = CmsCredentialCheck(transport=fake_cms)
+
+    with pytest.raises(CmsAuthError):
+        asyncio.run(check(Secret(FAKE_USERNAME), Secret("Wrong-Passw0rd!")))
+
+    assert len(fake_cms.authenticate_messages()) == 1
+    assert fake_cms.requests[-1].ntlm_message_type == 3
+
+
+def test_the_cms_check_treats_an_error_status_as_no_answer(fake_cms: FakeCms) -> None:
+    fake_cms.pages["/apps/student/HomePageStn.aspx"] = Page(status=500, body="down")
+    check = CmsCredentialCheck(transport=fake_cms)
+
+    with pytest.raises(CmsUnavailableError):
+        asyncio.run(check(Secret(FAKE_USERNAME), Secret(FAKE_PASSWORD)))
+
+
+def test_unsaved_connections_are_new_each_time() -> None:
+    vault = UnsavedConnections()
+    student = SignedInStudent(Secret("u"), Secret(FAKE_NT_HASH), "client-1")
+    key = new_connection_key()
+
+    first = asyncio.run(vault.create_connection(student, key))
+    second = asyncio.run(vault.create_connection(student, key))
+
+    assert first.connection_key is key
+    assert first.connection_id != second.connection_id
+    assert first.user_id != second.user_id

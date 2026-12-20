@@ -322,5 +322,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
     assert response.headers["www-authenticate"].startswith("Bearer ")
     assert metadata.status_code == 200
     assert metadata.json()["token_endpoint"] == f"http://localhost:{port}/token"
-    assert login.status_code == 503
+    # The login page is served; the request ID is unknown, so it has expired.
+    assert login.status_code == 400
+    assert "expired" in login.text
     assert "hosted mode" in stderr_path.read_text("utf-8")

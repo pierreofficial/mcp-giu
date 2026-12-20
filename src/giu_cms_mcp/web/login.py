@@ -1,0 +1,710 @@
+"""The login and consent page (T053, P07, P08, D04).
+
+`/authorize` (T052) sends the browser to `LOGIN_PATH?request=<id>`. This page:
+
+1. Shows which AI app asks for access, what it can do, and what happens to the
+   password (docs/engineering/design-system.md#login-and-consent-page).
+2. Binds the sign-in request to the browser that opened it: the first visit sets a
+   random token in a cookie and puts the same token in a hidden form field; only its
+   hash is kept. A form post without both (another browser, or a form posted from
+   another site) is refused, so nobody else can complete or cancel the sign-in.
+3. On "Connect", asks the attempt limiter (`LoginLimiter`, T055), then checks the
+   username and password with one CMS login: one NTLM authentication, never retried,
+   because a retried 401 can lock the student's university account.
+4. On success, hands the NT hash to the vault (`ConnectionVault`, T054), which
+   returns the new connection, and completes the authorization: the browser goes back
+   to the AI app with the code. On "Cancel", the AI app gets `access_denied`.
+
+The password is wrapped in `Secret` as soon as it is read, turned into the NT hash
+for the CMS login, and then dropped: it is never logged, stored or sent back in the
+page. Usernames aren't logged either (docs/engineering/security.md#logging-rules).
+
+The page is server-rendered HTML with a small stylesheet and script (`assets/`),
+works without JavaScript, and takes all its text from `strings/<lang>.json` so a
+language can be added without touching the code.
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import math
+import secrets
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from html import escape
+from importlib import resources
+from typing import Protocol
+from urllib.parse import parse_qs
+from uuid import uuid4
+
+from requests.adapters import BaseAdapter
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+
+from giu_cms_mcp.auth.oauth import (
+    LOGIN_PATH,
+    ConnectionGrant,
+    PendingAuthorization,
+    new_connection_key,
+)
+from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, CmsAuthError, CmsClient
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.config import Secret
+from giu_cms_mcp.server import GiuServer
+
+logger = logging.getLogger(__name__)
+
+ASSETS_PATH = "/assets"
+PRIVACY_PATH = "/privacy"
+"""The privacy page (T070)."""
+DISCONNECT_PATH = "/disconnect"
+"""The disconnect page (T057)."""
+
+MAX_FORM_BYTES = 8 * 1024
+MAX_FIELD_LENGTH = 256
+"""Longer usernames or passwords are refused without a CMS request."""
+MAX_CLIENT_NAME_LENGTH = 80
+_MAX_REQUEST_ID_LENGTH = 128
+_FORM_FIELDS = 10
+
+# No `form-action`: browsers apply it to the redirect after the form post too, which
+# would block the redirect back to the AI app's own URL.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+    "base-uri 'none'; frame-ancestors 'none'"
+)
+_PAGE_HEADERS = {
+    "cache-control": "no-store",
+    "content-security-policy": _CONTENT_SECURITY_POLICY,
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+}
+_PACKAGE = "giu_cms_mcp.web"
+_ASSETS = {"site.css": "text/css", "login.js": "text/javascript"}
+
+
+class AuthorizationRequests(Protocol):
+    """The waiting `/authorize` requests: `GiuOAuthProvider` (T052)."""
+
+    def pending_authorization(self, request_id: str) -> PendingAuthorization | None: ...
+
+    async def complete_authorization(
+        self, request_id: str, grant: ConnectionGrant
+    ) -> str: ...
+
+    def deny_authorization(self, request_id: str) -> str: ...
+
+
+class CmsUnavailableError(Exception):
+    """The CMS login didn't give an answer about the credentials."""
+
+
+class CredentialCheck(Protocol):
+    async def __call__(
+        self, username: Secret[str], password: Secret[str]
+    ) -> Secret[str]:
+        """Log in to the CMS once and return the NT hash of the password.
+
+        Raises `CmsAuthError` when the CMS rejects the credentials (HTTP 401) and
+        `CmsUnavailableError` when it gives no answer. Never retries.
+        """
+        ...
+
+
+class CmsCredentialCheck:
+    """Checks a username and password with one CMS login (`GET /` over NTLM).
+
+    The NTLM handshake authenticates once; a 401 after it raises `CmsAuthError`
+    and nothing more is sent. The CMS session is closed afterwards.
+    """
+
+    def __init__(
+        self,
+        *,
+        transport: BaseAdapter | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> None:
+        self._transport = transport
+        self._timeout = timeout
+
+    async def __call__(
+        self, username: Secret[str], password: Secret[str]
+    ) -> Secret[str]:
+        nt_hash = nt_hash_from_password(password)
+        client = CmsClient(
+            username, nt_hash, transport=self._transport, timeout=self._timeout
+        )
+        try:
+            response = await client.aget("/")
+        except CmsAuthError:
+            raise
+        except Exception as exc:
+            # Network errors, the CMS error page, a blocked redirect: no answer.
+            raise CmsUnavailableError(type(exc).__name__) from exc
+        finally:
+            client.close()
+        status = response.status_code
+        response.close()
+        if status >= 400:
+            raise CmsUnavailableError(f"HTTP {status}")
+        return nt_hash
+
+
+@dataclass(frozen=True)
+class SignedInStudent:
+    """A student whose username and password the CMS has just accepted."""
+
+    username: Secret[str]
+    nt_hash: Secret[str]
+    client_id: str
+    """The AI app the connection is for."""
+
+
+class ConnectionVault(Protocol):
+    """Where a signed-in student's connection is created: the NT-hash vault (T054)."""
+
+    async def create_connection(
+        self, student: SignedInStudent, connection_key: Secret[bytes]
+    ) -> ConnectionGrant:
+        """Store the student's NT hash, encrypted with `connection_key`, as a new
+        connection; return it with the student's user ID and the same key.
+
+        The key is not stored: it goes into the tokens (D04).
+        """
+        ...
+
+    async def discard_connection(self, grant: ConnectionGrant) -> None:
+        """Delete a connection the authorization couldn't be completed for."""
+        ...
+
+
+class UnsavedConnections:
+    """The `ConnectionVault` until the NT-hash vault (T054): it stores nothing.
+
+    Each connection gets a new random `connection_id` and a new random `user_id`.
+    The user ID is a placeholder: T054 replaces it with the `users.id` found by
+    the keyed hash of the username (`username_key`), so all connections of a
+    student share it. It isn't derived from the username here, because an unkeyed
+    hash of a username would identify the student.
+    """
+
+    async def create_connection(
+        self, student: SignedInStudent, connection_key: Secret[bytes]
+    ) -> ConnectionGrant:
+        return ConnectionGrant(uuid4(), uuid4(), connection_key)
+
+    async def discard_connection(self, grant: ConnectionGrant) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class LoginAttempt:
+    """A login attempt, for the attempt limiter."""
+
+    username: Secret[str]
+    """As typed, without surrounding spaces. Store only a keyed hash of it."""
+    client_ip: str | None
+
+
+class LoginOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    WRONG_CREDENTIALS = "wrong_credentials"
+    CMS_UNAVAILABLE = "cms_unavailable"
+
+
+class LoginLimiter(Protocol):
+    """Limits login attempts per username and per IP (T055)."""
+
+    async def retry_after(self, attempt: LoginAttempt) -> float | None:
+        """Seconds until this attempt is allowed, or `None` to let it go ahead.
+
+        Runs before any CMS request; a blocked attempt never reaches the CMS. It
+        may wait (the escalating delay after failures) before it returns.
+        """
+        ...
+
+    async def record(self, attempt: LoginAttempt, outcome: LoginOutcome) -> None:
+        """Count an attempt that reached the CMS."""
+        ...
+
+
+class NoLoginLimiter:
+    """The `LoginLimiter` until T055: allows every attempt."""
+
+    async def retry_after(self, attempt: LoginAttempt) -> float | None:
+        return None
+
+    async def record(self, attempt: LoginAttempt, outcome: LoginOutcome) -> None:
+        return None
+
+
+def load_strings(language: str = "en") -> dict[str, str]:
+    """The page text in `language`, from `strings/<language>.json`."""
+    path = resources.files(_PACKAGE).joinpath("strings", f"{language}.json")
+    strings = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(strings, dict) or not all(
+        isinstance(v, str) for v in strings.values()
+    ):
+        raise ValueError(f"strings/{language}.json must map names to text.")
+    return strings
+
+
+def _asset(name: str) -> bytes:
+    return resources.files(_PACKAGE).joinpath("assets", name).read_bytes()
+
+
+def _token_hash(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+@dataclass
+class _Binding:
+    """The browser a sign-in request belongs to: the hash of its cookie token."""
+
+    token_hash: bytes
+    checking: bool = False
+
+
+@dataclass(frozen=True)
+class _Error:
+    message: str
+    target: str | None = None
+    """The input the error belongs to, or `None` for the whole form."""
+
+
+@dataclass
+class _FormState:
+    username: str = ""
+    errors: list[_Error] = field(default_factory=list)
+
+
+class LoginPage:
+    """The login and consent page at `LOGIN_PATH` (GET shows it, POST submits it)."""
+
+    def __init__(
+        self,
+        requests: AuthorizationRequests,
+        *,
+        public_url: str,
+        check: CredentialCheck | None = None,
+        vault: ConnectionVault | None = None,
+        limiter: LoginLimiter | None = None,
+        strings: Mapping[str, str] | None = None,
+    ) -> None:
+        self._requests = requests
+        self._secure = public_url.startswith("https://")
+        self._check: CredentialCheck = check or CmsCredentialCheck()
+        self._vault: ConnectionVault = vault or UnsavedConnections()
+        self._limiter: LoginLimiter = limiter or NoLoginLimiter()
+        self._text = dict(strings or load_strings())
+        self._bindings: dict[str, _Binding] = {}
+
+    async def __call__(self, request: Request) -> Response:
+        if request.method == "POST":
+            return await self._submit(request)
+        return self._show(request)
+
+    # GET
+
+    def _show(self, request: Request) -> Response:
+        request_id = request.query_params.get("request", "")
+        pending = self._pending(request_id)
+        if pending is None:
+            logger.info("login_request_unknown")
+            return self._message(400, "expired_title", "expired")
+        binding = self._bindings.get(request_id)
+        cookie = request.cookies.get(self._cookie_name(request_id))
+        if binding is None:
+            self._prune()
+            token = secrets.token_urlsafe(32)
+            self._bindings[request_id] = _Binding(_token_hash(token))
+            response = self._form(pending, token, _FormState())
+            self._set_cookie(response, request_id, token, pending.expires_at)
+        elif cookie is not None and hmac.compare_digest(
+            _token_hash(cookie), binding.token_hash
+        ):
+            response = self._form(pending, cookie, _FormState())
+        else:
+            logger.warning(
+                "login_other_browser", extra={"client_id": pending.client_id}
+            )
+            return self._message(403, "other_browser_title", "other_browser")
+        logger.info("login_page_shown", extra={"client_id": pending.client_id})
+        return response
+
+    # POST
+
+    async def _submit(self, request: Request) -> Response:
+        form = await _read_form(request)
+        if form is None:
+            logger.warning("login_bad_form")
+            return self._message(400, "failed_title", "failed")
+        request_id = form.get("request", "")
+        pending = self._pending(request_id)
+        if pending is None:
+            self._bindings.pop(request_id, None)
+            logger.info("login_request_unknown")
+            return self._message(400, "expired_title", "expired")
+        binding = self._bindings.get(request_id)
+        cookie = request.cookies.get(self._cookie_name(request_id), "")
+        csrf = form.get("csrf", "")
+        if (
+            binding is None
+            or not cookie
+            or not hmac.compare_digest(_token_hash(cookie), binding.token_hash)
+            or not hmac.compare_digest(csrf.encode(), cookie.encode())
+        ):
+            logger.warning("login_csrf_failed", extra={"client_id": pending.client_id})
+            return self._message(403, "other_browser_title", "other_browser")
+
+        if form.get("action") == "cancel":
+            return self._cancel(request_id, pending)
+        if binding.checking:
+            state = _FormState(form.get("username", "").strip())
+            state.errors.append(_Error(self._text["already_checking"]))
+            return self._form(pending, cookie, state, status=409)
+
+        username = form.get("username", "").strip()
+        password = Secret(form.get("password", ""))
+        state = _FormState(username)
+        if not username:
+            state.errors.append(_Error(self._text["enter_username"], "username"))
+        if not password.get_secret_value():
+            state.errors.append(_Error(self._text["enter_password"], "password"))
+        if state.errors:
+            return self._form(pending, cookie, state)
+        if (
+            len(username) > MAX_FIELD_LENGTH
+            or len(password.get_secret_value()) > MAX_FIELD_LENGTH
+        ):
+            logger.info("login_input_too_long", extra={"client_id": pending.client_id})
+            state.errors.append(_Error(self._text["wrong_credentials"]))
+            return self._form(pending, cookie, state)
+
+        attempt = LoginAttempt(
+            Secret(username), request.client.host if request.client else None
+        )
+        binding.checking = True
+        try:
+            return await self._sign_in(request_id, pending, cookie, attempt, password)
+        finally:
+            binding.checking = False
+
+    async def _sign_in(
+        self,
+        request_id: str,
+        pending: PendingAuthorization,
+        cookie: str,
+        attempt: LoginAttempt,
+        password: Secret[str],
+    ) -> Response:
+        extra = {"client_id": pending.client_id}
+        state = _FormState(attempt.username.get_secret_value())
+        wait = await self._limiter.retry_after(attempt)
+        if wait is not None:
+            minutes = max(1, math.ceil(wait / 60))
+            logger.info("login_blocked", extra=extra | {"retry_after_minutes": minutes})
+            if minutes == 1:
+                message = self._text["too_many_attempts_one"]
+            else:
+                message = self._text["too_many_attempts_other"].format(minutes=minutes)
+            state.errors.append(_Error(message))
+            return self._form(pending, cookie, state, status=429)
+        try:
+            nt_hash = await self._check(attempt.username, password)
+        except CmsAuthError:
+            await self._limiter.record(attempt, LoginOutcome.WRONG_CREDENTIALS)
+            logger.info("login_wrong_credentials", extra=extra)
+            state.errors.append(_Error(self._text["wrong_credentials"]))
+            return self._form(pending, cookie, state)
+        except Exception as exc:  # noqa: BLE001 - any failure means no answer
+            await self._limiter.record(attempt, LoginOutcome.CMS_UNAVAILABLE)
+            logger.warning(
+                "login_cms_unavailable", extra=extra | {"error": type(exc).__name__}
+            )
+            state.errors.append(_Error(self._text["cms_unavailable"]))
+            return self._form(pending, cookie, state, status=503)
+        await self._limiter.record(attempt, LoginOutcome.SUCCEEDED)
+        student = SignedInStudent(attempt.username, nt_hash, pending.client_id)
+        return await self._connect(request_id, student)
+
+    async def _connect(self, request_id: str, student: SignedInStudent) -> Response:
+        extra = {"client_id": student.client_id}
+        try:
+            grant = await self._vault.create_connection(student, new_connection_key())
+        except Exception as exc:  # noqa: BLE001 - the student sees a page, not a 500
+            logger.error(
+                "login_vault_failed", extra=extra | {"error": type(exc).__name__}
+            )
+            return self._message(500, "failed_title", "failed")
+        try:
+            url = await self._requests.complete_authorization(request_id, grant)
+        except Exception as exc:  # noqa: BLE001 - discard the connection first
+            self._bindings.pop(request_id, None)
+            await self._discard(grant, extra)
+            if isinstance(exc, LookupError):
+                logger.info("login_request_expired", extra=extra)
+                return self._message(400, "expired_title", "expired")
+            logger.error(
+                "login_completion_failed", extra=extra | {"error": type(exc).__name__}
+            )
+            return self._message(500, "failed_title", "failed")
+        logger.info("login_succeeded", extra=extra)
+        return self._redirect(url, request_id)
+
+    async def _discard(self, grant: ConnectionGrant, extra: dict[str, str]) -> None:
+        try:
+            await self._vault.discard_connection(grant)
+        except Exception as exc:  # noqa: BLE001 - logged; the page still answers
+            logger.error(
+                "login_discard_failed", extra=extra | {"error": type(exc).__name__}
+            )
+
+    def _cancel(self, request_id: str, pending: PendingAuthorization) -> Response:
+        try:
+            url = self._requests.deny_authorization(request_id)
+        except LookupError:
+            self._bindings.pop(request_id, None)
+            logger.info("login_request_unknown")
+            return self._message(400, "expired_title", "expired")
+        logger.info("login_cancelled", extra={"client_id": pending.client_id})
+        return self._redirect(url, request_id)
+
+    # Requests and bindings
+
+    def _pending(self, request_id: str) -> PendingAuthorization | None:
+        if not request_id or len(request_id) > _MAX_REQUEST_ID_LENGTH:
+            return None
+        return self._requests.pending_authorization(request_id)
+
+    def _prune(self) -> None:
+        """Forget the bindings of requests that have ended or expired."""
+        for request_id in [
+            r for r in self._bindings if self._requests.pending_authorization(r) is None
+        ]:
+            del self._bindings[request_id]
+
+    def _cookie_name(self, request_id: str) -> str:
+        # One cookie per request, so two sign-ins in one browser don't collide.
+        suffix = hashlib.sha256(request_id.encode()).hexdigest()[:16]
+        prefix = "__Host-" if self._secure else ""
+        return f"{prefix}giu_login_{suffix}"
+
+    def _set_cookie(
+        self, response: Response, request_id: str, token: str, expires_at: float
+    ) -> None:
+        response.set_cookie(
+            self._cookie_name(request_id),
+            token,
+            max_age=max(1, math.ceil(expires_at - time.time())),
+            path="/",
+            secure=self._secure,
+            httponly=True,
+            samesite="lax",
+        )
+
+    def _redirect(self, url: str, request_id: str) -> Response:
+        self._bindings.pop(request_id, None)
+        response = RedirectResponse(url, status_code=303, headers=_PAGE_HEADERS)
+        response.delete_cookie(
+            self._cookie_name(request_id),
+            path="/",
+            secure=self._secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    # Rendering
+
+    def _client_name(self, pending: PendingAuthorization) -> str:
+        name = " ".join((pending.client_name or "").split())
+        if not name:
+            return self._text["default_client"]
+        if len(name) > MAX_CLIENT_NAME_LENGTH:
+            name = name[: MAX_CLIENT_NAME_LENGTH - 1].rstrip() + "…"
+        return name
+
+    def _form(
+        self,
+        pending: PendingAuthorization,
+        token: str,
+        state: _FormState,
+        *,
+        status: int = 200,
+    ) -> Response:
+        t = self._text
+        client = self._client_name(pending)
+        title_text = t["connect_title"].format(client=client)
+        title_html = escape(t["connect_title"]).format(
+            client=f'<span class="client">{escape(client)}</span>'
+        )
+        errors = {e.target: e for e in state.errors if e.target is not None}
+        parts = [f"<h1>{title_html}</h1>"]
+        if state.errors:
+            parts.append(self._error_summary(state.errors))
+        parts.append(f"<p>{escape(t['can_do'])}</p>")
+        parts.append(
+            f'<div class="notice" role="note" aria-label="{escape(t["notice_label"])}">'
+            '<span class="notice-icon" aria-hidden="true">i</span>'
+            f"<p>{escape(t['disclosure'])} "
+            f'<a href="{PRIVACY_PATH}#password">{escape(t["how_this_works"])}</a></p>'
+            "</div>"
+        )
+        parts.append(
+            f'<form class="login" method="post" action="{LOGIN_PATH}" novalidate>'
+            f'<input type="hidden" name="request" value="{escape(pending.request_id)}">'
+            f'<input type="hidden" name="csrf" value="{escape(token)}">'
+            + _field(
+                "username",
+                t["username_label"],
+                f'<input id="username" name="username" type="text" '
+                f'value="{escape(state.username)}" autocomplete="username" '
+                f'autocapitalize="none" spellcheck="false" required'
+                f"{_invalid('username', errors)}>",
+                errors,
+            )
+            + _field(
+                "password",
+                t["password_label"],
+                '<div class="password-row">'
+                '<input id="password" name="password" type="password" '
+                f'autocomplete="current-password" required{_invalid("password", errors)}>'
+                '<button type="button" class="show-password" aria-controls="password" '
+                f'aria-pressed="false" data-show="{escape(t["show_password"])}" '
+                f'data-hide="{escape(t["hide_password"])}" hidden>'
+                f"{escape(t['show_password'])}</button>"
+                "</div>",
+                errors,
+            )
+            + '<div class="actions">'
+            '<button type="submit" name="action" value="connect" class="primary" '
+            f'data-label="{escape(t["connect"])}" '
+            f'data-checking="{escape(t["checking"])}">{escape(t["connect"])}</button>'
+            '<button type="submit" name="action" value="cancel" class="secondary" '
+            f"formnovalidate>{escape(t['cancel'])}</button>"
+            "</div>"
+            "</form>"
+        )
+        parts.append(
+            f'<p class="privacy-line">{escape(t["privacy_line"])} '
+            f'<a href="{PRIVACY_PATH}">{escape(t["privacy_link"])}</a></p>'
+        )
+        return self._page(title_text, "".join(parts), status, script=True)
+
+    def _error_summary(self, errors: list[_Error]) -> str:
+        items = "".join(
+            f'<li><a href="#{e.target or "username"}">{escape(e.message)}</a></li>'
+            for e in errors
+        )
+        return (
+            '<div class="error-summary" role="alert" tabindex="-1" '
+            'aria-labelledby="error-summary-title">'
+            f'<h2 id="error-summary-title">{escape(self._text["error_summary_title"])}</h2>'
+            f"<ul>{items}</ul></div>"
+        )
+
+    def _message(self, status: int, title: str, message: str) -> Response:
+        t = self._text
+        body = f"<h1>{escape(t[title])}</h1><p>{escape(t[message])}</p>"
+        return self._page(t[title], body, status, script=False)
+
+    def _page(self, title: str, main: str, status: int, *, script: bool) -> Response:
+        t = self._text
+        script_tag = (
+            f'<script src="{ASSETS_PATH}/login.js" defer></script>' if script else ""
+        )
+        html = (
+            "<!doctype html>"
+            f'<html lang="{escape(t["lang"])}" dir="{escape(t["dir"])}">'
+            "<head>"
+            '<meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="referrer" content="no-referrer">'
+            f"<title>{escape(title)} – {escape(t['site_name'])}</title>"
+            f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
+            f"{script_tag}"
+            "</head>"
+            f'<body><main class="page">{main}</main>'
+            f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
+            f'<li><a href="{PRIVACY_PATH}">{escape(t["privacy"])}</a></li>'
+            f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>'
+            f"<li>{escape(t['not_affiliated'])}</li>"
+            "</ul></footer></body></html>"
+        )
+        return HTMLResponse(html, status_code=status, headers=_PAGE_HEADERS)
+
+
+def _invalid(name: str, errors: Mapping[str, _Error]) -> str:
+    if name not in errors:
+        return ""
+    return f' aria-invalid="true" aria-describedby="{name}-error"'
+
+
+def _field(name: str, label: str, control: str, errors: Mapping[str, _Error]) -> str:
+    error = errors.get(name)
+    error_html = (
+        f'<p class="field-error" id="{name}-error">{escape(error.message)}</p>'
+        if error
+        else ""
+    )
+    return (
+        f'<div class="field"><label for="{name}">{escape(label)}</label>'
+        f"{control}{error_html}</div>"
+    )
+
+
+async def _read_form(request: Request) -> dict[str, str] | None:
+    """The posted form fields, or `None` if the body isn't a small urlencoded form."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip()
+    if content_type.lower() != "application/x-www-form-urlencoded":
+        return None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_FORM_BYTES:
+            return None
+    try:
+        fields = parse_qs(
+            body.decode("ascii"),
+            keep_blank_values=True,
+            encoding="utf-8",
+            errors="strict",
+            max_num_fields=_FORM_FIELDS,
+        )
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return {name: values[0] for name, values in fields.items()}
+
+
+def add_login_page(server: GiuServer, page: LoginPage) -> None:
+    """Serve `page` at `LOGIN_PATH`, and its stylesheet and script under `ASSETS_PATH`."""
+    assets = {name: (_asset(name), media) for name, media in _ASSETS.items()}
+
+    # The SDK's `custom_route` has no return annotation.
+    @server.custom_route(  # type: ignore[untyped-decorator]
+        LOGIN_PATH, methods=["GET", "POST"], include_in_schema=False
+    )
+    async def login(request: Request) -> Response:
+        return await page(request)
+
+    @server.custom_route(  # type: ignore[untyped-decorator]
+        f"{ASSETS_PATH}/{{name}}", methods=["GET"], include_in_schema=False
+    )
+    async def asset(request: Request) -> Response:
+        found = assets.get(request.path_params["name"])
+        if found is None:
+            return Response(status_code=404)
+        body, media_type = found
+        return Response(
+            body,
+            media_type=media_type,
+            headers={
+                "cache-control": "public, max-age=3600",
+                "x-content-type-options": "nosniff",
+            },
+        )
