@@ -1,24 +1,48 @@
-"""Course tools: `list_courses` (P02 R1, R2).
+"""Course tools: `list_courses` (P02 R1, R2) and `get_course` (P02 R3, R4).
 
-`season="current"` (the default) reads the home page, `"all"` or a season ID
-the all-courses page. The per-user cache comes with T041.
+`list_courses`: `season="current"` (the default) reads the home page, `"all"`
+or a season ID the all-courses page.
+
+`get_course` resolves its `course` argument (T019), then reads that course's
+page in the resolved season, current or previous, and returns its
+announcements, then its weeks and items. Videos are given as links only and
+never downloaded. The per-user cache for both comes with T041.
 """
 
+import re
 from typing import Any
 
 from mcp.server.mcpserver import Context
 
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season, parse_all_courses
+from giu_cms_mcp.parsers.announcements import announcements_markdown, link_url
+from giu_cms_mcp.parsers.course_page import (
+    PAGE,
+    ContentItem,
+    CoursePage,
+    Week,
+    course_page_path,
+    parse_course_page,
+)
 from giu_cms_mcp.parsers.course_table import Course
+from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.parsers.home import HOME_PATH, parse_current_courses
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.tools.course_arg import ALL_COURSES_NOT_FOUND, season_title
+from giu_cms_mcp.tools.course_arg import (
+    ALL_COURSES_NOT_FOUND,
+    SEE_COURSES,
+    ResolvedCourse,
+    resolve_course,
+    season_title,
+)
 from giu_cms_mcp.tools.output import (
     Markdown,
     cms_errors,
     code,
     compose,
+    escape_markdown,
     heading,
+    inline_id,
     table,
     tool_call,
     tool_error,
@@ -71,6 +95,52 @@ def register(server: GiuServer) -> None:
             "not_found",
             f"You have no courses in season {wanted}. {_SEE_SEASONS}",
         )
+
+    @server.tool()
+    async def get_course(
+        ctx: Context[ServerState, Any],
+        course: str | int,
+        season: str | int | None = None,
+    ) -> str:
+        """Open one course: its announcements, then its weeks and their items.
+
+        `course` is a course code ("CSEN 401"), part of its name
+        ("programming") or its courseId (2617). `season` is a seasonId such
+        as 70 or "current"; leave it out to use the latest season with that
+        course, including a previous one (the reply says which). If several
+        courses match, the reply lists them: ask the student which one, then
+        call again with its courseId and seasonId from that list or from
+        list_courses.
+
+        Returns the course announcements as Markdown first, then each week in
+        the CMS's order, headed by its start date, with its announcement,
+        description and items. Each item has its number, title, type, file
+        name and type, description, links and contentId, the ID that names
+        the item in later calls. A video item gives its link only; videos are
+        never downloaded or transcribed.
+        """
+        user = user_context(ctx)
+        resolved = await resolve_course(user, course, season)
+        found = resolved.course
+        with cms_errors(_course_not_found(resolved)):
+            response = await user.cms_get(
+                course_page_path(found.course_id, resolved.season.season_id)
+            )
+            response.raise_for_status()
+            page = parse_course_page(response.text)
+            if (page.course_id, page.season_id) != (
+                found.course_id,
+                resolved.season.season_id,
+            ):
+                raise LayoutChanged(PAGE)
+        return format_course(resolved, page)
+
+
+def _course_not_found(resolved: ResolvedCourse) -> str:
+    return (
+        f"The CMS page of {_course_name(resolved.course)} in "
+        f"{season_title(resolved.season)} was not found. {SEE_COURSES}"
+    )
 
 
 def _season(value: str | int) -> int | str:
@@ -145,3 +215,83 @@ def _course_table(courses: list[Course]) -> Markdown:
 
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+# get_course ------------------------------------------------------------------
+
+# Text that would start a heading, quote or list at the start of a list item's line.
+_LINE_START = re.compile(r"^(?:[#>+-]|[0-9]{1,9}(?=[.)]))")
+
+
+def format_course(resolved: ResolvedCourse, page: CoursePage) -> str:
+    """A course page as Markdown: heading, season note, announcements, then each week."""
+    weeks = [_week(week) for week in page.weeks] or ["_No weeks._"]
+    return compose(
+        heading(
+            Markdown(
+                f"{_course_name(resolved.course)} "
+                f"({inline_id('courseId', resolved.course.course_id)}) in "
+                f"{season_title(resolved.season)}"
+            )
+        ),
+        resolved.note or "",
+        heading("Announcements", level=3),
+        announcements_markdown(page.announcements_html),
+        *weeks,
+    )
+
+
+def _course_name(course: Course) -> Markdown:
+    """`CSEN 401 – Example Programming Lab`, escaped."""
+    parts = [part for part in (course.code, course.name) if part.strip()]
+    return escape_markdown(" \N{EN DASH} ".join(parts) or "Course")
+
+
+def _week(week: Week) -> str:
+    blocks: list[str] = [heading(f"Week {week.start.isoformat()}", level=3)]
+    if week.announcement.strip():
+        blocks.append(f"**Announcement:** {escape_markdown(week.announcement)}")
+    if week.description.strip():
+        blocks.append(f"**Description:** {escape_markdown(week.description)}")
+    items = [_item(item) for item in week.items]
+    blocks.append("\n".join(items) if items else "_No items._")
+    return compose(*blocks)
+
+
+def _item(item: ContentItem) -> str:
+    """One item line, then its description, video and links as nested lines."""
+    title = escape_markdown(f"{item.number}. {item.title}".strip())
+    details: list[str] = []
+    if item.type.strip():
+        details.append(escape_markdown(item.type))
+    if item.file_name is not None:
+        name = code(item.file_name)
+        details.append(
+            f"{escape_markdown(item.file_type.upper())} {name}"
+            if item.file_type
+            else name
+        )
+    shown = f" ({', '.join(details)})" if details else ""
+    lines = [
+        f"- **{title}**{shown} \N{EM DASH} {inline_id('contentId', item.content_id)}"
+    ]
+
+    if item.description.strip():
+        lines.append(f"  - {_line_start_safe(escape_markdown(item.description))}")
+    video = link_url(item.video_url) if item.video_url is not None else None
+    if video is not None:
+        lines.append(f"  - Video (link only): <{video}>")
+    links = [url for url in map(link_url, item.links) if url is not None]
+    lines.extend(f"  - Link: <{url}>" for url in links)
+    return "\n".join(lines)
+
+
+def _line_start_safe(text: Markdown) -> Markdown:
+    """`text`, escaped so its start isn't read as a heading, quote or list marker."""
+    match = _LINE_START.match(text)
+    if match is None:
+        return text
+    if match.group().isdigit():
+        end = match.end()
+        return Markdown(f"{text[:end]}\\{text[end:]}")
+    return Markdown(f"\\{text}")

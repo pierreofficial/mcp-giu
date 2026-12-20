@@ -52,11 +52,11 @@ All students. Previous-season access matters most for students revising for exam
 
 - [x] `list_courses` returns the live courses in dev mode (M1).
 - [x] `list_courses(season="all")` includes previous seasons with `seasonId` and the active flag.
-- [ ] Every current and previous-season course of the developer's account parses without errors (M2).
+- [x] Every current and previous-season course of the developer's account parses without errors (M2). Evidence: on 2026-12-20 `get_course` opened all 34 non-dropped courses in 5 seasons without error; the 3 dropped courses can't be opened on the CMS and give `not_found` ([T020](../tasks/T020-get-course-tool.md)).
 - [ ] A synthetic course page fixture with weeks, items, a ZIP, a video and an external link parses into the documented structure.
 - [ ] A course's code, a unique partial name and its course ID all resolve to the same course; an ambiguous partial name returns the candidates.
-- [ ] A missing course returns "not found".
-- [ ] A course found in several seasons resolves to the latest one, and the reply names that season.
+- [x] A missing course returns "not found". Evidence: `tests/unit/test_courses_tool.py::test_get_course_page_not_found` and `test_get_course_unresolved_course_reads_no_course_page` ([T020](../tasks/T020-get-course-tool.md)).
+- [x] A course found in several seasons resolves to the latest one, and the reply names that season. Evidence: `tests/unit/test_course_arg.py` ([T019](../tasks/T019-course-argument-resolution.md)) and `tests/unit/test_courses_tool.py::test_get_course_opens_a_previous_season_course`, where the `get_course` reply names the chosen season right after the heading ([T020](../tasks/T020-get-course-tool.md)).
 
 ## Open questions
 

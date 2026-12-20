@@ -72,6 +72,16 @@ _BLOCK_NAMES = sorted(_BLOCKS)
 _LIST_START = re.compile(r"- |\d+\. ")
 
 
+def link_url(href: str) -> str | None:
+    """A link from a course page as an absolute, percent-encoded target, or None.
+
+    Only `http`, `https`, `mailto` and `tel` are kept, and a relative link is
+    made absolute against the course page, as in the announcements block. The
+    result holds no space, `<` or `>`, so it is safe as an autolink `<…>`.
+    """
+    return _url(href, _LINK_SCHEMES)
+
+
 def announcements_markdown(html: str) -> Markdown:
     """The announcements block as Markdown, or `NO_ANNOUNCEMENTS` when it shows nothing."""
     soup = BeautifulSoup(html, "lxml")
