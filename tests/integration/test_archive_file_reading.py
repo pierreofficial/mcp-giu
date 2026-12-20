@@ -170,8 +170,7 @@ def test_a_page_of_an_archive_pdf_is_drawn_on_demand_as_a_png(
     label, image = result.content
     assert isinstance(label, TextContent) and isinstance(image, ImageContent)
     assert label.text == (
-        f"{LABEL}Spring 2025{DOT}**midterm.pdf**{DOT}page 2 "
-        f"(`archiveId: {archive_id}`)"
+        f"{LABEL}Spring 2025{DOT}**midterm.pdf**{DOT}page 2 (`archiveId: {archive_id}`)"
     )
     assert image.mime_type == "image/png"
     png = base64.b64decode(image.data)
@@ -189,7 +188,9 @@ def test_a_file_the_student_may_not_see_or_a_hidden_duplicate_is_not_found(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
     own = add_archive_file(engine, "x/csen401.pdf", ["Fake exam"])
-    nobodys = add_archive_file(engine, "x/elct999.pdf", ["Fake"], course_code="ELCT 999")
+    nobodys = add_archive_file(
+        engine, "x/elct999.pdf", ["Fake"], course_code="ELCT 999"
+    )
     duplicate = add_archive_file(engine, "x/copy.pdf", ["Fake copy"])
     with engine.begin() as connection:
         connection.execute(
