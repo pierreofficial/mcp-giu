@@ -23,8 +23,16 @@ per student, shared by all their connections. The first CMS 401 ends every
 connection of the student, and a successful sign-in on the login page resets the
 student's session, so the next tool call logs in with the new credentials.
 
+A connection ends when the AI app revokes its token at `/revoke`: its row, vault
+entry and tokens are deleted, and the student's other connections keep working.
+The page at `/disconnect` (`giu_cms_mcp.web.disconnect`, T057) checks the
+student's username and password, then ends every connection and deletes all their
+personal data. Both reset the student's CMS session
+(`giu_cms_mcp.auth.disconnect`).
+
 Login attempts are limited per username and per client IP in Postgres
-(`giu_cms_mcp.auth.login_limiter`, T055), and `/register` per client IP
+(`giu_cms_mcp.auth.login_limiter`, T055), on the login and the disconnect page, and
+`/register` per client IP
 (`giu_cms_mcp.web.rate_limit`). The client IP is the TCP peer, or, from a proxy in
 `GIU_TRUSTED_PROXIES`, the address it forwarded (`giu_cms_mcp.web.client_ip`).
 
@@ -54,6 +62,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
+from giu_cms_mcp.auth.disconnect import Disconnector
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
@@ -68,6 +77,7 @@ from giu_cms_mcp.web.client_ip import (
     Network,
     parse_trusted_proxies,
 )
+from giu_cms_mcp.web.disconnect import DisconnectPage, add_disconnect_page
 from giu_cms_mcp.web.login import LoginPage, add_login_page
 from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
 
@@ -258,30 +268,46 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     # The engine connects on first use: the first OAuth request or token check.
     engine = create_engine(config)
     vault = NtHashVault(engine, hasher)
+    # One pool for the process, so the login page and every disconnect can reset a
+    # student's session.
+    source = VaultCredentialSource(vault)
+    pool = SessionPool(source)
+    disconnector = Disconnector(
+        vault, on_disconnected=lambda user_id: pool.reset(str(user_id))
+    )
     provider = GiuOAuthProvider(
         engine,
         public_url=settings.public_url,
         resource_url=settings.resource_url,
-        on_connection_revoked=vault.revoke_connection,
+        on_connection_revoked=disconnector.connection_revoked,
     )
-    # One pool for the process, so the login page can reset a student's session.
-    source = VaultCredentialSource(vault)
-    pool = SessionPool(source)
     server = create_hosted_server(
         settings,
         auth_server_provider=provider,
         source=source,
         pool_factory=lambda _: pool,
     )
+    limiter = PostgresLoginLimiter(engine, hasher)
+    client_ip = ClientIp(settings.trusted_proxies)
     page = LoginPage(
         provider,
         public_url=settings.public_url,
         vault=vault,
-        limiter=PostgresLoginLimiter(engine, hasher),
-        client_ip=ClientIp(settings.trusted_proxies),
+        limiter=limiter,
+        client_ip=client_ip,
         on_signed_in=lambda user_id: pool.reset(str(user_id)),
     )
     add_login_page(server, page)
+    add_disconnect_page(
+        server,
+        DisconnectPage(
+            public_url=settings.public_url,
+            users=vault,
+            disconnector=disconnector,
+            limiter=limiter,
+            client_ip=client_ip,
+        ),
+    )
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "

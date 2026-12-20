@@ -65,7 +65,7 @@ One per OAuth grant (one per AI client a student connects). "One login per conne
 | `created_at`, `last_used_at` | timestamptz | `last_used_at` drives the 90-day expiry. Opening the vault entry updates it, at most once an hour |
 | `status` | text | `active`, `invalid` (password changed), `revoked` (check constraint) |
 
-A revoked or invalid connection keeps its row, without a vault entry, until its tokens have all expired or been revoked, so the token checks still find it; then it is deleted.
+A connection whose token is revoked (the AI app disconnects at `/revoke`, or reuses a spent code or refresh token) is deleted at once, with its vault entry and tokens ([T057](../tasks/T057-disconnect-and-delete.md)). An invalid connection keeps its row, without a vault entry, until its tokens have all expired or been revoked, so the token checks still find it; then it is deleted.
 
 ### `vault_entries`
 
@@ -77,7 +77,7 @@ A revoked or invalid connection keeps its row, without a vault entry, until its 
 | `version` | smallint | Crypto format version: `1` |
 | `created_at` | timestamptz | |
 
-Deleted on disconnect, logout, or 90 days unused (checked at each sign-in, `NtHashVault.delete_unused`). The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16).
+Deleted on disconnect, logout, or 90 days unused (checked at each sign-in, `NtHashVault.delete_unused`, and by the worker with `store.vault.delete_expired_connections`). The "disconnect all devices" page deletes the user with all their connections. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16): every table that refers to `users` or `connections` does so with `ON DELETE CASCADE`, and a test checks it for new tables too.
 
 ### `oauth_tokens`
 
@@ -281,7 +281,7 @@ Duplicates of CMS files are not stored as a flag: they are detected at search ti
 |---|---|
 | `users` and all per-user rows | Deleted when the user's last connection is removed |
 | `vault_entries` | Until disconnect or 90 days unused |
-| `oauth_tokens` | Until expiry. Revoked rows are kept until then so a reused code or refresh token is recognised; expired rows are deleted each time a client connects ([T052](../tasks/T052-oauth-authorization-server.md)) |
+| `oauth_tokens` | Until expiry. Revoked rows are kept until then so a reused code or refresh token is recognised; expired rows are deleted each time a client connects ([T052](../tasks/T052-oauth-authorization-server.md)). Deleted with their connection |
 | `cache_entries` | Expire by TTL; deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |

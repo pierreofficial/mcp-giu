@@ -25,7 +25,6 @@ from giu_cms_mcp.auth.oauth import (
 )
 from giu_cms_mcp.auth.vault import (
     LAST_USED_RESOLUTION,
-    UNUSED_CONNECTION_LIFETIME,
     ConnectionInvalid,
     ConnectionStatus,
     KeyedHasher,
@@ -36,7 +35,12 @@ from giu_cms_mcp.auth.vault import (
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
-from giu_cms_mcp.store.vault import connections, users, vault_entries
+from giu_cms_mcp.store.vault import (
+    UNUSED_CONNECTION_LIFETIME,
+    connections,
+    users,
+    vault_entries,
+)
 from giu_cms_mcp.web.app import WebSettings
 from giu_cms_mcp.web.login import SignedInStudent
 

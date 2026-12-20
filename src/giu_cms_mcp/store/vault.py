@@ -8,7 +8,7 @@ The retention helpers here touch rows only, never keys or plaintext, so the work
 (which must not import `giu_cms_mcp.auth`) can run them too (T058).
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import (
@@ -32,6 +32,9 @@ from sqlalchemy import (
 )
 
 from giu_cms_mcp.store.oauth import metadata, oauth_tokens
+
+UNUSED_CONNECTION_LIFETIME = timedelta(days=90)
+"""A connection not used for this long is deleted, with its entry (data-model)."""
 
 # Mirrors migration 0005; Core only, no ORM. Shares the OAuth tables' metadata so the
 # foreign keys between them resolve.
@@ -82,12 +85,26 @@ vault_entries = Table(
 )
 
 
+def delete_expired_connections(engine: Engine, now: datetime | None = None) -> int:
+    """The retention sweep for the worker (T058): `delete_unused_connections` with
+    the 90-day `UNUSED_CONNECTION_LIFETIME`, at `now` (default: the current time).
+
+    A student whose last connection expires is deleted with all their per-user rows,
+    which reference `users` with `ON DELETE CASCADE`; the shared file cache is kept
+    (P07 R16, T057). Returns how many connections were deleted.
+    """
+    return delete_unused_connections(
+        engine, now or datetime.now(UTC), UNUSED_CONNECTION_LIFETIME
+    )
+
+
 def delete_unused_connections(
     engine: Engine, now: datetime, lifetime: timedelta
 ) -> int:
     """Delete connections unused for `lifetime`, and revoked or invalid ones whose
-    tokens have all expired or been revoked; then their users if they have no
-    connection left (P07 R16). Returns how many connections were deleted.
+    tokens have all expired or been revoked; then their users, with all their
+    per-user rows, if they have no connection left (P07 R16). Returns how many
+    connections were deleted.
     """
     live_token = exists().where(
         and_(

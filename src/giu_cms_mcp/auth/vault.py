@@ -41,6 +41,7 @@ from giu_cms_mcp.auth.oauth import CONNECTION_KEY_BYTES, ConnectionGrant
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.vault import (
+    UNUSED_CONNECTION_LIFETIME,
     connections,
     delete_unused_connections,
     delete_user_if_unused,
@@ -57,8 +58,7 @@ VAULT_VERSION = 1
 """The crypto format of new entries: AES-256-GCM, 12-byte nonce, JSON plaintext."""
 NONCE_BYTES = 12
 MIN_HMAC_KEY_BYTES = 32
-UNUSED_CONNECTION_LIFETIME = timedelta(days=90)
-"""A connection not used for this long is deleted, with its entry (data-model)."""
+
 LAST_USED_RESOLUTION = timedelta(hours=1)
 """`open` updates `connections.last_used_at` at most this often per connection."""
 
@@ -195,7 +195,8 @@ class NtHashVault:
 
     The login page's `ConnectionVault` (T053). Also the API of the hosted user
     context (T056: `open`, `invalidate_user`) and of disconnect and delete (T057:
-    `revoke_connection`, `delete_connection`, `delete_user`, `user_id_for`).
+    `delete_connection`, `delete_user`, `user_id_for`, used by
+    `giu_cms_mcp.auth.disconnect`).
     """
 
     def __init__(
@@ -389,12 +390,11 @@ class NtHashVault:
     # Disconnect and delete (T057)
 
     async def revoke_connection(self, connection_id: UUID) -> None:
-        """Mark a connection `revoked` and delete its vault entry.
+        """Mark a connection `revoked` and delete its vault entry, keeping its row.
 
-        The provider's `on_connection_revoked` hook: called once its tokens are
-        revoked (`/revoke`, a reused code or refresh token, disconnect). The row is
-        kept while its revoked tokens can still be presented, then deleted with its
-        user if it was the last one.
+        The row is deleted later, with its user if it was the last one, by
+        `delete_unused`. The web process deletes revoked connections at once
+        instead (`giu_cms_mcp.auth.disconnect.Disconnector`, T057).
         """
 
         def store() -> None:
@@ -413,24 +413,24 @@ class NtHashVault:
         await asyncio.to_thread(store)
         logger.info("vault_connection_revoked")
 
-    async def delete_connection(self, connection_id: UUID) -> bool:
+    async def delete_connection(self, connection_id: UUID) -> UUID | None:
         """Delete a connection now, with its entry and tokens.
 
-        If it was the user's last connection, the user is deleted too (P07 R16).
-        Returns whether the connection existed.
+        If it was the user's last connection, the user is deleted too, with all
+        their per-user rows (P07 R16). Returns the connection's user ID, or `None`
+        if the connection didn't exist.
         """
 
-        def store() -> bool:
+        def store() -> UUID | None:
             with self._engine.begin() as connection:
-                user_id = connection.execute(
+                user_id: UUID | None = connection.execute(
                     delete(connections)
                     .where(connections.c.id == connection_id)
                     .returning(connections.c.user_id)
                 ).scalar_one_or_none()
-            if user_id is None:
-                return False
-            self._delete_user_if_unused(user_id)
-            return True
+            if user_id is not None:
+                self._delete_user_if_unused(user_id)
+            return user_id
 
         return await asyncio.to_thread(store)
 

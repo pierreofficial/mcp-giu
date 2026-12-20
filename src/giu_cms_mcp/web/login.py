@@ -82,7 +82,7 @@ _CONTENT_SECURITY_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
     "base-uri 'none'; frame-ancestors 'none'"
 )
-_PAGE_HEADERS = {
+PAGE_HEADERS = {
     "cache-control": "no-store",
     "content-security-policy": _CONTENT_SECURITY_POLICY,
     "referrer-policy": "no-referrer",
@@ -258,19 +258,160 @@ class _Binding:
 
 
 @dataclass(frozen=True)
-class _Error:
+class FormError:
     message: str
     target: str | None = None
     """The input the error belongs to, or `None` for the whole form."""
 
 
 @dataclass
-class _FormState:
+class FormState:
     username: str = ""
-    errors: list[_Error] = field(default_factory=list)
+    errors: list[FormError] = field(default_factory=list)
 
 
-class LoginPage:
+@dataclass(frozen=True)
+class Refused:
+    """A username and password check that gave no NT hash: what to tell the student."""
+
+    status: int
+    message: str
+    retry_after: int | None = None
+
+
+@dataclass(frozen=True)
+class CheckEvents:
+    """The log event names of one page's credential checks."""
+
+    limiter_failed: str
+    blocked: str
+    wrong_credentials: str
+    cms_unavailable: str
+
+
+LOGIN_EVENTS = CheckEvents(
+    limiter_failed="login_limiter_failed",
+    blocked="login_blocked",
+    wrong_credentials="login_wrong_credentials",
+    cms_unavailable="login_cms_unavailable",
+)
+
+
+class FormPage:
+    """What the pages that take a username and password share (the login page and
+    the disconnect page, T057): the layout, its messages, and the limited check.
+
+    `_checked` asks the attempt limiter, then checks the username and password with
+    one CMS login and records the outcome, so both pages count toward the same
+    limits (P07 R10, R15).
+    """
+
+    _events = LOGIN_EVENTS
+    _logger = logger
+
+    def __init__(
+        self,
+        *,
+        check: CredentialCheck | None,
+        limiter: LoginLimiter | None,
+        client_ip: Callable[[HTTPConnection], str | None] | None,
+        strings: Mapping[str, str] | None,
+    ) -> None:
+        self._check: CredentialCheck = check or CmsCredentialCheck()
+        self._limiter: LoginLimiter = limiter or NoLoginLimiter()
+        self._client_ip = client_ip or ClientIp()
+        self._text = dict(strings or load_strings())
+
+    async def _checked(
+        self, attempt: LoginAttempt, password: Secret[str], extra: dict[str, str]
+    ) -> Secret[str] | Refused:
+        """The NT hash of the password if the CMS accepts it, or why not."""
+        events = self._events
+        try:
+            wait = await self._limiter.retry_after(attempt)
+        except Exception as exc:  # noqa: BLE001 - no limiter answer, no CMS login
+            self._logger.error(
+                events.limiter_failed, extra=extra | {"error": type(exc).__name__}
+            )
+            return Refused(503, self._text["cms_unavailable"])
+        if wait is not None:
+            seconds = max(1, math.ceil(wait))
+            self._logger.info(
+                events.blocked, extra=extra | {"retry_after_seconds": seconds}
+            )
+            return Refused(429, self._too_many_attempts(seconds), seconds)
+        try:
+            nt_hash = await self._check(attempt.username, password)
+        except CmsAuthError:
+            await self._limiter.record(attempt, LoginOutcome.WRONG_CREDENTIALS)
+            self._logger.info(events.wrong_credentials, extra=extra)
+            return Refused(200, self._text["wrong_credentials"])
+        except Exception as exc:  # noqa: BLE001 - any failure means no answer
+            await self._limiter.record(attempt, LoginOutcome.CMS_UNAVAILABLE)
+            self._logger.warning(
+                events.cms_unavailable, extra=extra | {"error": type(exc).__name__}
+            )
+            return Refused(503, self._text["cms_unavailable"])
+        await self._limiter.record(attempt, LoginOutcome.SUCCEEDED)
+        return nt_hash
+
+    # Rendering
+
+    def _too_many_attempts(self, seconds: int) -> str:
+        t = self._text
+        if seconds < 60:
+            if seconds == 1:
+                return t["too_many_attempts_seconds_one"]
+            return t["too_many_attempts_seconds_other"].format(seconds=seconds)
+        minutes = math.ceil(seconds / 60)
+        if minutes == 1:
+            return t["too_many_attempts_one"]
+        return t["too_many_attempts_other"].format(minutes=minutes)
+
+    def _error_summary(self, errors: list[FormError]) -> str:
+        items = "".join(
+            f'<li><a href="#{e.target or "username"}">{escape(e.message)}</a></li>'
+            for e in errors
+        )
+        return (
+            '<div class="error-summary" role="alert" tabindex="-1" '
+            'aria-labelledby="error-summary-title">'
+            f'<h2 id="error-summary-title">{escape(self._text["error_summary_title"])}</h2>'
+            f"<ul>{items}</ul></div>"
+        )
+
+    def _message(self, status: int, title: str, message: str) -> Response:
+        t = self._text
+        body = f"<h1>{escape(t[title])}</h1><p>{escape(t[message])}</p>"
+        return self._page(t[title], body, status, script=False)
+
+    def _page(self, title: str, main: str, status: int, *, script: bool) -> Response:
+        t = self._text
+        script_tag = (
+            f'<script src="{ASSETS_PATH}/login.js" defer></script>' if script else ""
+        )
+        html = (
+            "<!doctype html>"
+            f'<html lang="{escape(t["lang"])}" dir="{escape(t["dir"])}">'
+            "<head>"
+            '<meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="referrer" content="no-referrer">'
+            f"<title>{escape(title)} – {escape(t['site_name'])}</title>"
+            f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
+            f"{script_tag}"
+            "</head>"
+            f'<body><main class="page">{main}</main>'
+            f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
+            f'<li><a href="{PRIVACY_PATH}">{escape(t["privacy"])}</a></li>'
+            f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>'
+            f"<li>{escape(t['not_affiliated'])}</li>"
+            "</ul></footer></body></html>"
+        )
+        return HTMLResponse(html, status_code=status, headers=PAGE_HEADERS)
+
+
+class LoginPage(FormPage):
     """The login and consent page at `LOGIN_PATH` (GET shows it, POST submits it).
 
     `on_signed_in(user_id)` runs after each successful sign-in; if it fails, the
@@ -289,14 +430,13 @@ class LoginPage:
         strings: Mapping[str, str] | None = None,
         on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
+        super().__init__(
+            check=check, limiter=limiter, client_ip=client_ip, strings=strings
+        )
         self._requests = requests
         self._on_signed_in = on_signed_in
         self._secure = public_url.startswith("https://")
-        self._check: CredentialCheck = check or CmsCredentialCheck()
         self._vault = vault
-        self._limiter: LoginLimiter = limiter or NoLoginLimiter()
-        self._client_ip = client_ip or ClientIp()
-        self._text = dict(strings or load_strings())
         self._bindings: dict[str, _Binding] = {}
 
     async def __call__(self, request: Request) -> Response:
@@ -318,12 +458,12 @@ class LoginPage:
             self._prune()
             token = secrets.token_urlsafe(32)
             self._bindings[request_id] = _Binding(_token_hash(token))
-            response = self._form(pending, token, _FormState())
+            response = self._form(pending, token, FormState())
             self._set_cookie(response, request_id, token, pending.expires_at)
         elif cookie is not None and hmac.compare_digest(
             _token_hash(cookie), binding.token_hash
         ):
-            response = self._form(pending, cookie, _FormState())
+            response = self._form(pending, cookie, FormState())
         else:
             logger.warning(
                 "login_other_browser", extra={"client_id": pending.client_id}
@@ -335,7 +475,7 @@ class LoginPage:
     # POST
 
     async def _submit(self, request: Request) -> Response:
-        form = await _read_form(request)
+        form = await read_form(request)
         if form is None:
             logger.warning("login_bad_form")
             return self._message(400, "failed_title", "failed")
@@ -360,17 +500,17 @@ class LoginPage:
         if form.get("action") == "cancel":
             return self._cancel(request_id, pending)
         if binding.checking:
-            state = _FormState(form.get("username", "").strip())
-            state.errors.append(_Error(self._text["already_checking"]))
+            state = FormState(form.get("username", "").strip())
+            state.errors.append(FormError(self._text["already_checking"]))
             return self._form(pending, cookie, state, status=409)
 
         username = form.get("username", "").strip()
         password = Secret(form.get("password", ""))
-        state = _FormState(username)
+        state = FormState(username)
         if not username:
-            state.errors.append(_Error(self._text["enter_username"], "username"))
+            state.errors.append(FormError(self._text["enter_username"], "username"))
         if not password.get_secret_value():
-            state.errors.append(_Error(self._text["enter_password"], "password"))
+            state.errors.append(FormError(self._text["enter_password"], "password"))
         if state.errors:
             return self._form(pending, cookie, state)
         if (
@@ -378,7 +518,7 @@ class LoginPage:
             or len(password.get_secret_value()) > MAX_FIELD_LENGTH
         ):
             logger.info("login_input_too_long", extra={"client_id": pending.client_id})
-            state.errors.append(_Error(self._text["wrong_credentials"]))
+            state.errors.append(FormError(self._text["wrong_credentials"]))
             return self._form(pending, cookie, state)
 
         attempt = LoginAttempt(Secret(username), self._client_ip(request))
@@ -397,38 +537,15 @@ class LoginPage:
         password: Secret[str],
     ) -> Response:
         extra = {"client_id": pending.client_id}
-        state = _FormState(attempt.username.get_secret_value())
-        try:
-            wait = await self._limiter.retry_after(attempt)
-        except Exception as exc:  # noqa: BLE001 - no limiter answer, no CMS login
-            logger.error(
-                "login_limiter_failed", extra=extra | {"error": type(exc).__name__}
-            )
-            state.errors.append(_Error(self._text["cms_unavailable"]))
-            return self._form(pending, cookie, state, status=503)
-        if wait is not None:
-            seconds = max(1, math.ceil(wait))
-            logger.info("login_blocked", extra=extra | {"retry_after_seconds": seconds})
-            state.errors.append(_Error(self._too_many_attempts(seconds)))
-            response = self._form(pending, cookie, state, status=429)
-            response.headers["Retry-After"] = str(seconds)
+        result = await self._checked(attempt, password, extra)
+        if isinstance(result, Refused):
+            state = FormState(attempt.username.get_secret_value())
+            state.errors.append(FormError(result.message))
+            response = self._form(pending, cookie, state, status=result.status)
+            if result.retry_after is not None:
+                response.headers["Retry-After"] = str(result.retry_after)
             return response
-        try:
-            nt_hash = await self._check(attempt.username, password)
-        except CmsAuthError:
-            await self._limiter.record(attempt, LoginOutcome.WRONG_CREDENTIALS)
-            logger.info("login_wrong_credentials", extra=extra)
-            state.errors.append(_Error(self._text["wrong_credentials"]))
-            return self._form(pending, cookie, state)
-        except Exception as exc:  # noqa: BLE001 - any failure means no answer
-            await self._limiter.record(attempt, LoginOutcome.CMS_UNAVAILABLE)
-            logger.warning(
-                "login_cms_unavailable", extra=extra | {"error": type(exc).__name__}
-            )
-            state.errors.append(_Error(self._text["cms_unavailable"]))
-            return self._form(pending, cookie, state, status=503)
-        await self._limiter.record(attempt, LoginOutcome.SUCCEEDED)
-        student = SignedInStudent(attempt.username, nt_hash, pending.client_id)
+        student = SignedInStudent(attempt.username, result, pending.client_id)
         return await self._connect(request_id, student)
 
     async def _connect(self, request_id: str, student: SignedInStudent) -> Response:
@@ -520,7 +637,7 @@ class LoginPage:
 
     def _redirect(self, url: str, request_id: str) -> Response:
         self._bindings.pop(request_id, None)
-        response = RedirectResponse(url, status_code=303, headers=_PAGE_HEADERS)
+        response = RedirectResponse(url, status_code=303, headers=PAGE_HEADERS)
         response.delete_cookie(
             self._cookie_name(request_id),
             path="/",
@@ -540,22 +657,11 @@ class LoginPage:
             name = name[: MAX_CLIENT_NAME_LENGTH - 1].rstrip() + "…"
         return name
 
-    def _too_many_attempts(self, seconds: int) -> str:
-        t = self._text
-        if seconds < 60:
-            if seconds == 1:
-                return t["too_many_attempts_seconds_one"]
-            return t["too_many_attempts_seconds_other"].format(seconds=seconds)
-        minutes = math.ceil(seconds / 60)
-        if minutes == 1:
-            return t["too_many_attempts_one"]
-        return t["too_many_attempts_other"].format(minutes=minutes)
-
     def _form(
         self,
         pending: PendingAuthorization,
         token: str,
-        state: _FormState,
+        state: FormState,
         *,
         status: int = 200,
     ) -> Response:
@@ -581,21 +687,21 @@ class LoginPage:
             f'<form class="login" method="post" action="{LOGIN_PATH}" novalidate>'
             f'<input type="hidden" name="request" value="{escape(pending.request_id)}">'
             f'<input type="hidden" name="csrf" value="{escape(token)}">'
-            + _field(
+            + form_field(
                 "username",
                 t["username_label"],
                 f'<input id="username" name="username" type="text" '
                 f'value="{escape(state.username)}" autocomplete="username" '
                 f'autocapitalize="none" spellcheck="false" required'
-                f"{_invalid('username', errors)}>",
+                f"{invalid_attributes('username', errors)}>",
                 errors,
             )
-            + _field(
+            + form_field(
                 "password",
                 t["password_label"],
                 '<div class="password-row">'
                 '<input id="password" name="password" type="password" '
-                f'autocomplete="current-password" required{_invalid("password", errors)}>'
+                f'autocomplete="current-password" required{invalid_attributes("password", errors)}>'
                 '<button type="button" class="show-password" aria-controls="password" '
                 f'aria-pressed="false" data-show="{escape(t["show_password"])}" '
                 f'data-hide="{escape(t["hide_password"])}" hidden>'
@@ -618,56 +724,16 @@ class LoginPage:
         )
         return self._page(title_text, "".join(parts), status, script=True)
 
-    def _error_summary(self, errors: list[_Error]) -> str:
-        items = "".join(
-            f'<li><a href="#{e.target or "username"}">{escape(e.message)}</a></li>'
-            for e in errors
-        )
-        return (
-            '<div class="error-summary" role="alert" tabindex="-1" '
-            'aria-labelledby="error-summary-title">'
-            f'<h2 id="error-summary-title">{escape(self._text["error_summary_title"])}</h2>'
-            f"<ul>{items}</ul></div>"
-        )
 
-    def _message(self, status: int, title: str, message: str) -> Response:
-        t = self._text
-        body = f"<h1>{escape(t[title])}</h1><p>{escape(t[message])}</p>"
-        return self._page(t[title], body, status, script=False)
-
-    def _page(self, title: str, main: str, status: int, *, script: bool) -> Response:
-        t = self._text
-        script_tag = (
-            f'<script src="{ASSETS_PATH}/login.js" defer></script>' if script else ""
-        )
-        html = (
-            "<!doctype html>"
-            f'<html lang="{escape(t["lang"])}" dir="{escape(t["dir"])}">'
-            "<head>"
-            '<meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<meta name="referrer" content="no-referrer">'
-            f"<title>{escape(title)} – {escape(t['site_name'])}</title>"
-            f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
-            f"{script_tag}"
-            "</head>"
-            f'<body><main class="page">{main}</main>'
-            f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
-            f'<li><a href="{PRIVACY_PATH}">{escape(t["privacy"])}</a></li>'
-            f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>'
-            f"<li>{escape(t['not_affiliated'])}</li>"
-            "</ul></footer></body></html>"
-        )
-        return HTMLResponse(html, status_code=status, headers=_PAGE_HEADERS)
-
-
-def _invalid(name: str, errors: Mapping[str, _Error]) -> str:
+def invalid_attributes(name: str, errors: Mapping[str, FormError]) -> str:
     if name not in errors:
         return ""
     return f' aria-invalid="true" aria-describedby="{name}-error"'
 
 
-def _field(name: str, label: str, control: str, errors: Mapping[str, _Error]) -> str:
+def form_field(
+    name: str, label: str, control: str, errors: Mapping[str, FormError]
+) -> str:
     error = errors.get(name)
     error_html = (
         f'<p class="field-error" id="{name}-error">{escape(error.message)}</p>'
@@ -680,7 +746,7 @@ def _field(name: str, label: str, control: str, errors: Mapping[str, _Error]) ->
     )
 
 
-async def _read_form(request: Request) -> dict[str, str] | None:
+async def read_form(request: Request) -> dict[str, str] | None:
     """The posted form fields, or `None` if the body isn't a small urlencoded form."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip()
     if content_type.lower() != "application/x-www-form-urlencoded":
