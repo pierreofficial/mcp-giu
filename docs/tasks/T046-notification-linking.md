@@ -1,7 +1,7 @@
 ---
 id: T046
 title: Link notifications to course items
-status: In Progress
+status: In Review
 milestone: M5
 related_prds: [P03]
 related_decisions: []
