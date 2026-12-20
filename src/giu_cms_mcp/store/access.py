@@ -160,7 +160,6 @@ class FileAccess:
         with self._engine.connect() as connection:
             found = connection.execute(
                 select(file_access.c.file_url).where(
-                    file_access.c.user_id == self.row_user(user_id),
                     file_access.c.file_url == url,
                 )
             ).first()
