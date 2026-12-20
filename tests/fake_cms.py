@@ -16,6 +16,7 @@ import io
 import os
 import struct
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -40,11 +41,15 @@ _NEGOTIATE_VERSION = 0x02000000
 
 @dataclass(frozen=True)
 class Page:
-    """A fake response: status, headers and body."""
+    """A fake response: status, headers and body.
+
+    `read_delay` makes each read of the body sleep that many seconds (a slow download).
+    """
 
     status: int = 200
-    body: str = ""
+    body: str | bytes = ""
     headers: Mapping[str, str] = field(default_factory=dict)
+    read_delay: float = 0.0
 
 
 def redirect(location: str) -> Page:
@@ -183,6 +188,15 @@ class FakeCms(BaseAdapter):
 
 
 class _Raw(io.BytesIO):
+    def __init__(self, data: bytes, read_delay: float = 0.0) -> None:
+        super().__init__(data)
+        self._read_delay = read_delay
+
+    def read(self, size: int | None = -1) -> bytes:
+        if self._read_delay:
+            time.sleep(self._read_delay)
+        return super().read(size)
+
     def release_conn(self) -> None:
         pass
 
@@ -193,7 +207,8 @@ def _response(
     response = requests.Response()
     response.status_code = page.status
     response.headers = CaseInsensitiveDict(page.headers)
-    response.raw = _Raw(page.body.encode())
+    body = page.body.encode() if isinstance(page.body, str) else page.body
+    response.raw = _Raw(body, page.read_delay)
     response.encoding = "utf-8"
     response.url = request.url or ""
     response.request = request

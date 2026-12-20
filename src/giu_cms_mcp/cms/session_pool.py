@@ -90,19 +90,27 @@ class SessionPool:
             return client
 
     async def get(
-        self, user_id: str, path: str, *, allow_redirects: bool = True
+        self,
+        user_id: str,
+        path: str,
+        *,
+        allow_redirects: bool = True,
+        stream: bool = False,
     ) -> requests.Response:
         """GET `path` on the CMS with the user's session.
 
         Raises `CmsAuthError` on a 401, and for every later call without
         sending anything. Raises `RateLimitedError` without sending anything
         when the user is over the per-user rate limit, and `NotFound` when the
-        CMS answers with its error page.
+        CMS answers with its error page. With `stream`, the caller reads the body
+        and closes the response (`CmsClient.get`).
         """
         client = await self.session(user_id)
         self._rate_limiter.acquire(user_id)
         try:
-            return await client.aget(path, allow_redirects=allow_redirects)
+            return await client.aget(
+                path, allow_redirects=allow_redirects, stream=stream
+            )
         except CmsAuthError:
             if user_id not in self._reported:
                 self._reported.add(user_id)

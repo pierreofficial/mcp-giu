@@ -9,8 +9,9 @@ import contextlib
 import os
 import re
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 DEFAULT_FILE_STORE_DIR = Path("/data/files")
 
@@ -57,19 +58,57 @@ class FileStore:
         a reader never sees a partly written file. Returns the absolute path.
         """
         target = self.path(relative)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".tmp-")
+        with self._create_in(target.parent) as pending:
+            pending.file.write(data)
+            return pending.commit(relative)
+
+    @contextlib.contextmanager
+    def create(self, folder: str) -> Iterator["PendingFile"]:
+        """A temporary file in `folder` to stream bytes into, then `commit` by name.
+
+        For data whose name isn't known until it is written (`originals/<sha256>`).
+        The file is renamed into place only by `commit`; if the block ends without
+        it, or raises, the temporary file is deleted, so nothing partial is left.
+        """
+        with self._create_in(self.path(folder)) as pending:
+            yield pending
+
+    @contextlib.contextmanager
+    def _create_in(self, directory: Path) -> Iterator["PendingFile"]:
+        directory.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=directory, prefix=".tmp-")
+        pending = PendingFile(self, os.fdopen(fd, "wb"), Path(temporary))
         try:
-            with os.fdopen(fd, "wb") as file:
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temporary, target)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(temporary)
-            raise
-        return target
+            yield pending
+        finally:
+            pending.file.close()
+            if not pending.committed:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temporary)
 
     def read(self, relative: str) -> bytes:
         return self.path(relative).read_bytes()
+
+
+class PendingFile:
+    """A temporary file being written in the store; see `FileStore.create`."""
+
+    def __init__(self, store: FileStore, file: BinaryIO, temporary: Path) -> None:
+        self.file = file
+        self.committed = False
+        self._store = store
+        self._temporary = temporary
+
+    def commit(self, relative: str) -> Path:
+        """Flush the bytes to disk and rename the file to `relative`, replacing any
+        file there. `relative` must be in the folder the file was created in.
+        Returns the absolute path."""
+        target = self._store.path(relative)
+        if target.parent != self._temporary.parent:
+            raise InvalidStorePath("File store path is outside the file's folder.")
+        self.file.flush()
+        os.fsync(self.file.fileno())
+        self.file.close()
+        os.replace(self._temporary, target)
+        self.committed = True
+        return target

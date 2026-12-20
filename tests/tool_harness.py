@@ -9,10 +9,12 @@ from mcp.client import Client
 from mcp.types import CallToolResult, TextContent
 
 from giu_cms_mcp.cms.client import CmsClient
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
-from giu_cms_mcp.config import load_settings
+from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.user_context import UserContext
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cms"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
@@ -55,6 +57,29 @@ def call(
 
 def text(result: CallToolResult) -> str:
     return "\n".join(c.text for c in result.content if isinstance(c, TextContent))
+
+
+class FakeCredentialSource:
+    """The fake student's credentials, for any user ID."""
+
+    async def credentials(self, user_id: str) -> CmsCredentials:
+        return CmsCredentials(
+            Secret(FAKE_USERNAME), nt_hash_from_password(Secret(FAKE_PASSWORD))
+        )
+
+    async def mark_invalid(self, user_id: str) -> None:
+        pass
+
+
+def fake_user(fake_cms: FakeCms, user_id: str = "user-1") -> UserContext:
+    """A student whose CMS session goes to `fake_cms`."""
+
+    def client(credentials: CmsCredentials) -> CmsClient:
+        return CmsClient(credentials.username, credentials.nt_hash, transport=fake_cms)
+
+    return UserContext(
+        user_id, SessionPool(FakeCredentialSource(), client_factory=client)
+    )
 
 
 def page_requests(fake_cms: FakeCms) -> list[str]:
