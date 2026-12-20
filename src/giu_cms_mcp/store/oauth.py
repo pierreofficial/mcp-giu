@@ -2,7 +2,8 @@
 
 `oauth_tokens` holds authorization codes, access tokens and refresh tokens by the
 SHA-256 hash of the token only. The token, and the per-connection vault key inside
-it, are never stored (docs/engineering/security.md#password-vault).
+it, are never stored (docs/engineering/security.md#password-vault). Likewise
+`oauth_clients` holds only the SHA-256 of a client secret.
 """
 
 from sqlalchemy import (
@@ -23,13 +24,20 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 metadata = MetaData()
 
-# Mirrors migrations 0004 and 0005; Core only, no ORM.
+# Mirrors migrations 0004, 0005 and 0009; Core only, no ORM.
 oauth_clients = Table(
     "oauth_clients",
     metadata,
     Column("client_id", Text, primary_key=True),
     Column("metadata", JSONB, nullable=False),
+    # SHA-256 of a confidential client's secret (auth/oauth.py hash_client_secret);
+    # null for a public client. The secret itself is never stored (migration 0009).
+    Column("client_secret_hash", LargeBinary),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "NOT (metadata ? 'client_secret')",
+        name="oauth_clients_no_plain_secret_check",
+    ),
 )
 
 oauth_tokens = Table(

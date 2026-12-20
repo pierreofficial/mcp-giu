@@ -18,7 +18,7 @@ How the server protects students' credentials, data and university accounts, and
 
 | # | Threat | Mitigation |
 |---|---|---|
-| S1 | Database or backup is stolen | Only encrypted NT hashes; keys are not on the server ([password vault](#password-vault)); tokens stored as hashes only |
+| S1 | Database or backup is stolen | Only encrypted NT hashes; keys are not on the server ([password vault](#password-vault)); tokens and OAuth client secrets stored as hashes only |
 | S2 | Server host is compromised while running | Live sessions and decrypted hashes in `web` memory are exposed. Limit: minimal host access, patched image, no plain secrets on disk, short in-memory lifetime. Accepted residual risk |
 | S3 | A student's token is stolen from their AI client | Gives access to that one connection only. The student disconnects it, uses the "disconnect all devices" page, or changes their password |
 | S4 | Password guessing against another student's username via our login page, to lock their account | [Login page protection](#login-page-protection): per-username and per-IP limits, increasing delay, at most one CMS request per attempt |
@@ -27,7 +27,7 @@ How the server protects students' credentials, data and university accounts, and
 | S7 | Student A sees student B's data | Every per-user query filters by `user_id`; shared file cache behind the access rule; isolation tests |
 | S8 | Malicious file (crafted PDF/PPTX/ZIP) exploits a parser | Parsing runs in the `worker`, which has no credentials and no CMS client ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)); OCR stops after 5 minutes per file ([T031](../tasks/T031-pdf-ocr.md)). ZIPs are never unpacked to disk: entries that could leave the archive (`..`, absolute paths, drive letters, also with `\`), symbolic links, encrypted entries, duplicate paths, ZIPs inside the ZIP and entries compressed more than 100 times are listed but not read; an archive with more than 2000 entries or more than 100 MB unpacked is refused, and no entry is read past its declared size ([T036](../tasks/T036-zip-inner-files.md)); proposed: per-job timeouts for the other extractors |
 | S9 | Secrets leak through logs, errors or tool output | [Logging rules](#logging-rules); secret types that redact themselves; tests that grep logs |
-| S10 | OAuth flaws (code interception, open redirect, client impersonation) | OAuth 2.1 via the SDK: PKCE required, exact redirect URI match, short-lived codes, single use |
+| S10 | OAuth flaws (code interception, open redirect, client impersonation) | OAuth 2.1 via the SDK: PKCE required, exact redirect URI match, short-lived codes, single use. [Client secrets](#oauth-client-secrets) stored as hashes only |
 | S11 | Phishing: a fake page imitates our login page | Own domain with HTTPS; the student guide shows the real URL; the login page is only reached through the connector |
 | S12 | Secrets or personal data committed to the repo (which will become public) | No real data in fixtures; [pre-PR security check](../../.github/skills/pre-pr-security-check/SKILL.md); secret scanning; a full history review before going public |
 | S13 | Heavy traffic gets the service blocked | Per-user and global rate limits, shared file cache, session reuse, kill switch |
@@ -49,6 +49,13 @@ How the server protects students' credentials, data and university accounts, and
 - The username is stored only as a keyed hash (HMAC-SHA256 with `GIU_HMAC_KEY`, a server secret of at least 32 characters; the web process refuses to start without it); the plain username is inside the encrypted vault entry. Changing `GIU_HMAC_KEY` makes every student a new user, so it is set once per database.
 - Only `web` decrypts. The worker never sees keys or hashes: it reads `DATABASE_URL` only, refuses to start if any `GIU_*` variable is set, and imports none of the CMS, auth or web code ([T027](../tasks/T027-job-table-and-worker.md)).
 - Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks: `giu_cms_mcp.config.Secret` ([T006](../tasks/T006-config-and-secret-types.md)).
+
+## OAuth client secrets
+
+- An AI app that registers at `/register` as a confidential client (`client_secret_post` or `client_secret_basic`, the SDK's default) gets a secret of 32 random bytes from the SDK. It is returned **once**, in the registration response, and only its SHA-256 is stored, in `oauth_clients.client_secret_hash` ([data-model](data-model.md#oauth_clients)); a check constraint keeps plain secrets out of the client metadata.
+- `/token` and `/revoke` authenticate clients with `giu_cms_mcp.auth.client_auth.HashedSecretClientAuthenticator`, which follows the SDK's `ClientAuthenticator` rules but hashes the presented secret and compares it with the stored hash in constant time (`hmac.compare_digest`). A wrong or missing secret gets HTTP 401 `invalid_client` (`unauthorized_client` at `/revoke`). The SDK has no hook for its authenticator, so `create_web_app` rebuilds the two routes, wrapped like the SDK's, and fails at start-up if either route is missing.
+- SHA-256 without a key: the secret is random and as long as a token, so its hash can't be reversed by guessing, as for tokens, and the migration that hashed the existing secrets (`0009`) runs in SQL without `GIU_HMAC_KEY`.
+- A stolen database therefore doesn't let anyone authenticate as a registered client. The client secret is never logged.
 
 ## Login page protection
 

@@ -5,7 +5,7 @@ Status: **proposed**. Tables are built milestone by milestone (M1–M6, and M9 f
 ## Principles
 
 1. **Every per-user table has a `user_id`**, and every query on it filters by the caller's `user_id`. Isolation tests check this ([testing](testing.md#security-and-isolation-tests)).
-2. **No secret in plain form.** The vault stores only ciphertext; token tables store only token hashes.
+2. **No secret in plain form.** The vault stores only ciphertext; token tables store only token hashes, and `oauth_clients` only hashes of client secrets.
 3. **Shared tables contain no personal data**: only file URLs and content derived from course files.
 4. Deleting a user cascades to all their per-user rows ([P08](../prd/P08-privacy-and-trust.md)).
 5. Timestamps are `timestamptz` in UTC.
@@ -50,8 +50,11 @@ Dynamic client registrations (`/register`, [T052](../tasks/T052-oauth-authorizat
 | Column | Type | Notes |
 |---|---|---|
 | `client_id` | text PK | |
-| `metadata` | jsonb | The SDK's client information: redirect URIs, name, grant types, scope, token endpoint auth method and, for confidential clients, the client secret (the SDK compares it in plain) |
+| `metadata` | jsonb | The SDK's client information: redirect URIs, name, grant types, scope and token endpoint auth method. Never the client secret (check `oauth_clients_no_plain_secret_check`) |
+| `client_secret_hash` | bytea null | SHA-256 of a confidential client's secret; null for a public client (`none` auth method). Added by `0009` |
 | `created_at` | timestamptz | |
+
+The secret is returned once, in the `/register` response, and never stored. `/token` and `/revoke` hash the presented secret and compare it with `client_secret_hash` in constant time (`giu_cms_mcp.auth.client_auth`). An unkeyed SHA-256 is enough because the SDK issues 32 random bytes as the secret, so it can't be guessed from its hash (the same reasoning as for `oauth_tokens`), and migration `0009` could compute it in SQL without `GIU_HMAC_KEY`. Migration `0009` hashes the secrets of clients registered before it, so they keep working; its downgrade drops the hashes, and clients with a secret must then register again.
 
 ### `connections`
 

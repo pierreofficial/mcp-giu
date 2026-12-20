@@ -5,7 +5,12 @@ and the authorization server metadata) and checks the protocol: PKCE (S256),
 exact redirect URIs, client authentication and scopes. `GiuOAuthProvider` is the
 storage and policy behind them:
 
-- Clients register dynamically; their metadata is in `oauth_clients`.
+- Clients register dynamically; their metadata is in `oauth_clients`. A
+  confidential client's secret is returned once, in the registration response,
+  and only its SHA-256 is stored (`hash_client_secret`). `get_client` returns
+  clients without a secret, so `/token` and `/revoke` authenticate clients with
+  `giu_cms_mcp.auth.client_auth`, which compares hashes, instead of the SDK's
+  `ClientAuthenticator`.
 - `/authorize` doesn't sign anyone in. It keeps the validated request in memory
   and redirects the browser to the login page (`LOGIN_PATH`, T053). Once the
   student has signed in, the login page calls `complete_authorization` with the
@@ -182,6 +187,24 @@ def _hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
+def hash_client_secret(secret: str) -> bytes:
+    """The stored form of a client secret: its SHA-256.
+
+    The SDK issues 32 random bytes as the secret, so an unkeyed hash can't be
+    reversed by guessing, as for tokens; migration 0009 computes the same hash in
+    SQL. The secret is UTF-8 encoded, like the SDK does before comparing.
+    """
+    return hashlib.sha256(secret.encode()).digest()
+
+
+@dataclass(frozen=True)
+class StoredClient:
+    """A registered client and the hash of its secret (None for a public client)."""
+
+    info: OAuthClientInformationFull
+    secret_hash: bytes | None
+
+
 def _datetime(timestamp: float) -> datetime:
     """Whole seconds, so a stored expiry is never later than the time it came from."""
     return datetime.fromtimestamp(int(timestamp), UTC)
@@ -213,24 +236,45 @@ class GiuOAuthProvider(
     # Clients
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        def query() -> Any:
+        """The registered client, without its secret (only the hash is stored)."""
+        stored = await self.load_client(client_id)
+        return None if stored is None else stored.info
+
+    async def load_client(self, client_id: str) -> StoredClient | None:
+        """The registered client and its secret hash, to authenticate it."""
+
+        def query() -> Row[Any, Any] | None:
             with self._engine.connect() as connection:
                 return connection.execute(
-                    select(oauth_clients.c.metadata).where(
-                        oauth_clients.c.client_id == client_id
-                    )
-                ).scalar_one_or_none()
+                    select(
+                        oauth_clients.c.metadata, oauth_clients.c.client_secret_hash
+                    ).where(oauth_clients.c.client_id == client_id)
+                ).one_or_none()
 
-        metadata = await asyncio.to_thread(query)
-        if metadata is None:
+        row = await asyncio.to_thread(query)
+        if row is None:
             return None
-        return OAuthClientInformationFull.model_validate(metadata)
+        return StoredClient(
+            info=OAuthClientInformationFull.model_validate(row.metadata),
+            secret_hash=row.client_secret_hash,
+        )
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        """Store the client; its secret only as a hash.
+
+        `client_info` is what the SDK returns to the client afterwards, with the
+        plain secret, so it is not changed.
+        """
         assert client_info.client_id is not None
+        secret = client_info.client_secret
         values = {
             "client_id": client_info.client_id,
-            "metadata": client_info.model_dump(mode="json", exclude_none=True),
+            "metadata": client_info.model_dump(
+                mode="json", exclude_none=True, exclude={"client_secret"}
+            ),
+            "client_secret_hash": None
+            if secret is None
+            else hash_client_secret(secret),
             "created_at": _datetime(self._clock()),
         }
 
