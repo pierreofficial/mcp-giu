@@ -184,6 +184,27 @@ M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any a
 
 When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer.
 
+### Course arguments
+
+Tools that take a `course` argument (and an optional `season`) resolve it with `resolve_course` in `src/giu_cms_mcp/tools/course_arg.py` ([T019](../tasks/T019-course-argument-resolution.md), [P02](../prd/P02-courses-and-content.md) R5, R11). It reads the all-courses page once and matches the student's courses in the given season, or in every season when none is given. The steps run in order, and the first step that matches anything decides:
+
+1. **ID.** A number, or a string of digits, matches the course with that `courseId`. If no course has that ID, the digits are matched as text below.
+2. **Exact code.** Only letters and digits count, case-insensitive: `CSEN401`, `csen 401` and `CSEN-401` all match `CSEN 401`.
+3. **Partial name.** The text must appear in "code name", case-insensitive and Unicode-normalised (NFKC), with punctuation and spacing reduced to single spaces. `programming`, `Programming Lab`, `401` and `CSEN 401 – Example Programming Lab` all match `CSEN 401` Example Programming Lab.
+
+`season` is a `seasonId` (a number, or digits as text), `"current"` (the season the CMS marks current), or left out. Rules:
+
+- **Dropped courses** (`Canceled`) are left out, since the CMS doesn't open their pages. If only dropped courses match, the result is `not_found`.
+- **Same code, several seasons.** Matches with the same code are one course taken in several seasons. It resolves to the latest season, the one with the highest `seasonId`.
+- **Several courses match.** The result is `ambiguous`, and no course is picked. This also covers one code with two `courseId`s in the same season. The error lists every match in a table with Code, Name, `courseId` and `seasonId`, newest season first, and asks the AI to call again with the chosen `courseId` and `seasonId`.
+- **No season given.** If the course is in several seasons, or isn't in the current one, the output says which season was chosen, just after the heading:
+
+  ```markdown
+  _No season given: showing Spring 2026 (`seasonId: 65`), the latest season with this course. Also in: `seasonId: 60`._
+  ```
+
+- **No match, unknown season, or invalid argument.** The result is `not_found` with a hint: ``Call `list_courses(season="all")` to see your courses in every season with their courseId and seasonId.``
+
 ### Errors
 
 Errors are short Markdown with a stable code the AI can act on, then a plain sentence for the student.
