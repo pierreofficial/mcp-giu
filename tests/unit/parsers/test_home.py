@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 
 from giu_cms_mcp.cms.error_page import NotFound
+from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.errors import LayoutChanged
-from giu_cms_mcp.parsers.home import Course, parse_current_courses
+from giu_cms_mcp.parsers.home import parse_current_courses
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "cms"
 
