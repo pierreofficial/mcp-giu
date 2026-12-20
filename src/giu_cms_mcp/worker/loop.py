@@ -28,6 +28,7 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
 from giu_cms_mcp.worker.ocr import handle_ocr
+from giu_cms_mcp.worker.render import handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
 
 Handler = Callable[[Job], None]
@@ -44,6 +45,7 @@ def job_handlers(engine: Engine, store: FileStore) -> dict[str, Handler]:
     return {
         "extract": partial(handle_extract, engine, store),
         "ocr": partial(handle_ocr, engine, store),
+        "render": partial(handle_render, engine, store),
     }
 
 

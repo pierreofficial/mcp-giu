@@ -5,7 +5,6 @@ import hashlib
 import zipfile
 from collections.abc import Iterator
 from functools import partial
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ from generated_files import (
     make_pdf,
     make_pptx,
     make_xlsx,
+    make_zip,
     plain_image,
 )
 from sqlalchemy import Engine, insert, select, text
@@ -429,16 +429,6 @@ def test_ocr_without_the_original_fails(engine: Engine, store: FileStore) -> Non
     ]
     file = file_row(engine, file_id)
     assert (file.status, file.error) == ("failed", error)
-
-
-def make_zip(
-    entries: list[tuple[str, bytes]], compression: int = zipfile.ZIP_DEFLATED
-) -> bytes:
-    buffer = BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression) as archive:
-        for name, data in entries:
-            archive.writestr(name, data)
-    return buffer.getvalue()
 
 
 def test_zip_yields_a_listing_and_each_inner_file_by_its_inner_path(
