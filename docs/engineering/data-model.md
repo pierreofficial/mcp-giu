@@ -261,7 +261,7 @@ One row per file in the owner's folder.
 | `file_id` | bigint FK → `files` (`archive_entries_file_id_fkey`) | Processed text and pages. Indexed (`archive_entries_file_id_idx`). No cascade: an archive file is removed through its entries (below) |
 | `rel_path` | text unique (`archive_entries_rel_path_key`) | Path inside the folder; not empty and not starting with `/` (check `archive_entries_rel_path_check`) |
 | `sha256` | text | Lowercase hex SHA-256 of the content, equal to the file's `files.sha256` (check `archive_entries_sha256_check`). Indexed (`archive_entries_sha256_idx`) for change and move detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md)) |
-| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`). Null exactly for `thesis` and `internship` (check `archive_entries_course_check`, [T076](../tasks/T076-archive-manifest.md)) |
+| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`; format in [operations](operations.md#the-mapping-file-archive-mapyaml)). Null exactly for `thesis` and `internship` (check `archive_entries_course_check`, [T076](../tasks/T076-archive-manifest.md)) |
 | `kind` | text | `exam`, `quiz`, `notes`, `course_material`, `thesis`, `internship` (check `archive_entries_kind_check`) |
 | `semester` | text null | From the mapping file; null is shown as "semester unknown" |
 | `imported_at`, `updated_at` | timestamptz | Default `now()`. `updated_at` changes when the mapping or path is updated |
