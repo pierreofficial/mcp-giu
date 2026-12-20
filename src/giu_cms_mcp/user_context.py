@@ -12,6 +12,9 @@ in the call and stores the fresh results.
 `record_file_access` and `can_read_file` apply the file access rule (T042, D06):
 a course page fetched with this user's session records its file links for them,
 and a shared file is only read for a user with a record of its link.
+
+`record_announcements` and `announcement_changes` keep the caller's announcement
+history (T045): versions are stored only when this user's request fetched the page.
 """
 
 import asyncio
@@ -27,6 +30,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.cms.session_pool import SessionPool
 from giu_cms_mcp.store.access import FileLink
+from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
 
 logger = logging.getLogger(__name__)
@@ -50,6 +54,19 @@ class AccessStore(Protocol):
     def has_access(self, user_id: str, url: str) -> bool: ...
 
 
+class AnnouncementHistoryStore(Protocol):
+    """Where the announcement history is kept: `store.announcements.AnnouncementHistory`
+    on Postgres, or a fake in tests. Synchronous; called in a worker thread."""
+
+    def record(
+        self, user_id: str, course_id: int, season_id: int, markdown: str
+    ) -> bool: ...
+
+    def take_changes(
+        self, user_id: str, course_id: int, season_id: int
+    ) -> SinceLastLooked | None: ...
+
+
 @dataclass(frozen=True)
 class Cached[T]:
     """A value from `UserContext.cached`."""
@@ -62,9 +79,9 @@ class Cached[T]:
 
 class UserContext:
     """The calling user, access to their CMS session, their per-user cache and
-    their file access records."""
+    their file access records and their announcement history."""
 
-    __slots__ = ("_access", "_cache", "_pool", "_refresh", "_user_id")
+    __slots__ = ("_access", "_cache", "_history", "_pool", "_refresh", "_user_id")
 
     def __init__(
         self,
@@ -73,12 +90,14 @@ class UserContext:
         *,
         cache: CacheStore | None = None,
         access: AccessStore | None = None,
+        history: AnnouncementHistoryStore | None = None,
         refresh: bool = False,
     ) -> None:
         self._user_id = user_id
         self._pool = pool
         self._cache = cache
         self._access = access
+        self._history = history
         self._refresh = refresh
 
     @property
@@ -93,6 +112,7 @@ class UserContext:
             self._pool,
             cache=self._cache,
             access=self._access,
+            history=self._history,
             refresh=True,
         )
 
@@ -167,6 +187,48 @@ class UserContext:
         if access is None:
             return False
         return await asyncio.to_thread(access.has_access, self._user_id, url)
+
+    async def record_announcements(
+        self, course_id: int, season_id: int, markdown: str
+    ) -> None:
+        """Store this user's version of a course's announcements block, just fetched
+        from the CMS, if it changed (with the diff from their previous version).
+
+        Does nothing without a history store; a database failure is logged and the
+        call goes on.
+        """
+        history = self._history
+        if history is None:
+            return
+        try:
+            await asyncio.to_thread(
+                history.record, self._user_id, course_id, season_id, markdown
+            )
+        except SQLAlchemyError as error:
+            logger.warning(
+                "announcement_history_unavailable",
+                extra={"error_type": type(error).__name__},
+            )
+
+    async def announcement_changes(
+        self, course_id: int, season_id: int
+    ) -> SinceLastLooked | None:
+        """What changed in a course's announcements since this user last saw them,
+        marking the current version as shown. `None` without a history store, when
+        nothing is stored yet, or when the database can't be reached."""
+        history = self._history
+        if history is None:
+            return None
+        try:
+            return await asyncio.to_thread(
+                history.take_changes, self._user_id, course_id, season_id
+            )
+        except SQLAlchemyError as error:
+            logger.warning(
+                "announcement_history_unavailable",
+                extra={"error_type": type(error).__name__},
+            )
+            return None
 
     async def cms_get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False

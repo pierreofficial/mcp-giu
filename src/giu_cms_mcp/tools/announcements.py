@@ -11,10 +11,16 @@ With a `course`, it resolves it like `get_course` and reads that page only.
 
 Pages come from the per-user cache like `get_course`'s (T041): a result with any
 cached page ends with the oldest cached page's age, and `refresh: true` reads
-every page again. Change tracking comes with T045.
+every page again.
+
+Change tracking (T045, D10): each course's section starts with what changed in
+its announcements since the student last looked, one dated diff per stored
+version, from the history kept when the student's own requests fetched the page.
+The first time, tracking starts now and there is nothing to compare with. Showing
+the changes marks them as seen.
 """
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Context
@@ -25,6 +31,7 @@ from giu_cms_mcp.parsers.all_courses import Season
 from giu_cms_mcp.parsers.announcements import announcements_markdown
 from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
     ResolvedCourse,
@@ -77,6 +84,11 @@ def register(server: GiuServer) -> None:
         read, its section holds the error and the other courses are still
         shown. Course pages are cached like get_course's; a cached result
         says how old it is, and refresh: true reads the CMS again.
+
+        Each section first says what changed in the announcements since the
+        student last looked (dated, one line per change, table changes per
+        row), or that nothing changed. Tracking starts the first time the
+        student reads a course, so there is nothing to compare with then.
         """
         user = user_context(ctx, refresh=refresh)
         if course is None:
@@ -94,9 +106,13 @@ def register(server: GiuServer) -> None:
         resolved = await resolve_course(user, course, season)
         with cms_errors(course_not_found(resolved.course, resolved.season)):
             page = await read_course_page(user, resolved.course, resolved.season)
+        changes = await user.announcement_changes(
+            resolved.course.course_id, resolved.season.season_id
+        )
         return format_course_announcements(
             resolved,
             announcements_markdown(page.value.announcements_html, min_level=3),
+            changes=changes,
             cached_age=page.age,
         )
 
@@ -139,7 +155,7 @@ def _pick(seasons: list[Season], wanted: int | Literal["current"]) -> Season:
 
 async def _all_announcements(user: UserContext, season: Season) -> str:
     """Each active course's section in `season`, read one course page at a time."""
-    sections: list[tuple[Course, Markdown]] = []
+    sections: list[tuple[Course, Markdown, SinceLastLooked | None]] = []
     errors: list[ToolError] = []
     ages: list[timedelta | None] = []
     for found in (c for c in season.courses if c.active):
@@ -153,10 +169,11 @@ async def _all_announcements(user: UserContext, season: Season) -> str:
                 # The password was rejected and won't be sent again: stop here.
                 raise converted from None
             errors.append(converted)
-            sections.append((found, Markdown(str(converted))))
+            sections.append((found, Markdown(str(converted)), None))
         else:
             body = announcements_markdown(page.value.announcements_html, min_level=4)
-            sections.append((found, body))
+            changes = await user.announcement_changes(found.course_id, season.season_id)
+            sections.append((found, body, changes))
             ages.append(page.age)
     if errors and len(errors) == len(sections):
         # Nothing could be read: fail the call, like a single course would.
@@ -166,31 +183,88 @@ async def _all_announcements(user: UserContext, season: Season) -> str:
 
 def format_all_announcements(
     season: Season,
-    sections: list[tuple[Course, Markdown]],
+    sections: list[tuple[Course, Markdown, SinceLastLooked | None]],
     *,
     cached_age: timedelta | None = None,
 ) -> str:
-    """A heading for the season, then each course's heading and its section."""
+    """A heading for the season and a summary of what changed since the student
+    last looked, then each course's heading, its changes and its section."""
     blocks: list[str] = [heading(Markdown(f"Announcements in {season_title(season)}"))]
     if not sections:
         blocks.append("No active courses in this season.")
-    for found, body in sections:
-        blocks += [heading(_course_heading(found), level=3), body]
+    blocks.append(_changes_summary(sections))
+    for found, body, changes in sections:
+        blocks += [heading(_course_heading(found), level=3)]
+        if changes is not None and changes.changes:
+            blocks += [changes_since_last_looked(changes), _NOW, body]
+        else:
+            blocks.append(body)
     return compose(*blocks, cached_age=cached_age)
+
+
+def _changes_summary(
+    sections: list[tuple[Course, Markdown, SinceLastLooked | None]],
+) -> Markdown:
+    """Which courses changed since the student last looked, or that none did, and
+    the courses whose tracking starts now."""
+    tracked = [(found, c) for found, _, c in sections if c is not None]
+    changed = [course_name(found) for found, c in tracked if c.changes]
+    new = sum(1 for _, c in tracked if c.first_look and not c.changes)
+    lines: list[str] = []
+    if changed:
+        lines.append(
+            f"**Changed since you last looked:** {', '.join(changed)} (see below)."
+        )
+    elif len(tracked) > new:
+        lines.append(_NO_CHANGES)
+    if new:
+        lines.append(
+            _STARTS_NOW
+            if new == len(tracked)
+            else f"_Change tracking starts now for {new} more "
+            f"{'course' if new == 1 else 'courses'}._"
+        )
+    return Markdown("\n\n".join(lines))
 
 
 def format_course_announcements(
     resolved: ResolvedCourse,
     body: Markdown,
     *,
+    changes: SinceLastLooked | None = None,
     cached_age: timedelta | None = None,
 ) -> str:
-    """One course's section: its heading with the season, the season note, then the section."""
+    """One course's section: its heading with the season, the season note, what
+    changed since the student last looked, then the section."""
     title = Markdown(
         f"Announcements: {_course_heading(resolved.course)} in "
         f"{season_title(resolved.season)}"
     )
-    return compose(heading(title), resolved.note or "", body, cached_age=cached_age)
+    blocks: list[str] = [heading(title), resolved.note or ""]
+    if changes is not None and changes.changes:
+        blocks += [changes_since_last_looked(changes), _NOW]
+    elif changes is not None:
+        blocks.append(_STARTS_NOW if changes.first_look else _NO_CHANGES)
+    return compose(*blocks, body, cached_age=cached_age)
+
+
+_NO_CHANGES = Markdown("_No changes since you last looked._")
+_STARTS_NOW = Markdown(
+    "_Change tracking starts now: later edits to these announcements will show "
+    "here as changes._"
+)
+_NOW = Markdown("**Current announcements:**")
+
+
+def changes_since_last_looked(changes: SinceLastLooked) -> Markdown:
+    """The stored changes, oldest first, each with when the student's request
+    first fetched it: `**Changed since you last looked:**`, then per version
+    `Seen YYYY-MM-DD HH:MM UTC:` and its diff list."""
+    blocks = ["**Changed since you last looked:**"]
+    for change in changes.changes:
+        seen = change.seen_at.astimezone(UTC)
+        blocks += [f"Seen {seen:%Y-%m-%d %H:%M} UTC:", change.diff]
+    return Markdown("\n\n".join(blocks))
 
 
 def _course_heading(course: Course) -> Markdown:

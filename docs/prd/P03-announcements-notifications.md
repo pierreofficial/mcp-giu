@@ -78,9 +78,9 @@ All students, every week of the semester.
 ## Acceptance criteria
 
 - [x] A synthetic announcements fixture with a TA office-hours table comes out as a Markdown table (M2). Evidence: `tests/unit/parsers/test_announcements.py` ([T018](../tasks/T018-announcements-to-markdown.md)) and, through `get_announcements`, `tests/unit/test_announcements_tool.py` ([T021](../tasks/T021-get-announcements-tool.md)).
-- [ ] An edited announcements fixture (quiz day changed from Sunday to Tuesday) produces a diff that shows the change, shown by both `get_announcements` and `overview` (M5).
-- [ ] The first fetch of a course says tracking starts now; it doesn't show a diff.
-- [ ] Two students fetching the same course have separate version histories (isolation test).
+- [ ] An edited announcements fixture (quiz day changed from Sunday to Tuesday) produces a diff that shows the change, shown by both `get_announcements` and `overview` (M5). `get_announcements` is done: `tests/unit/test_announcements_tool.py::test_an_edit_shows_as_a_dated_diff_once` ([T045](../tasks/T045-announcement-change-tracking.md)); `overview` comes with [T048](../tasks/T048-overview-tool.md).
+- [x] The first fetch of a course says tracking starts now; it doesn't show a diff. Evidence: `tests/unit/test_announcements_tool.py::test_first_look_stores_a_baseline_and_shows_no_diff` and `test_all_courses_lead_with_a_summary_of_what_changed` ([T045](../tasks/T045-announcement-change-tracking.md)).
+- [x] Two students fetching the same course have separate version histories (isolation test). Evidence: `tests/integration/test_announcement_history.py::test_users_courses_and_seasons_have_separate_histories` (Postgres) and `tests/unit/test_announcements_tool.py::test_each_student_has_their_own_history` ([T045](../tasks/T045-announcement-change-tracking.md)).
 - [ ] A synthetic notification "Lab 5 manual" for a course is linked to the matching week item and its `contentId`.
 - [x] `get_notifications(type="Announcement", since=...)` filters correctly. Evidence: `tests/unit/test_notifications_tool.py` (`test_type_filter_ignores_case_and_carries_into_the_next_call`, `test_since_keeps_rows_from_that_day_on`, `test_course_filter_resolves_the_course_and_keeps_its_rows`, which combines `course` and `since`) ([T022](../tasks/T022-notifications-feed.md)).
 
