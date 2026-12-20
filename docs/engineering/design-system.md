@@ -190,7 +190,8 @@ Tools that take a `course` argument (and an optional `season`) resolve it with `
 
 1. **ID.** A number, or a string of digits, matches the course with that `courseId`. If no course has that ID, the digits are matched as text below.
 2. **Exact code.** Only letters and digits count, case-insensitive: `CSEN401`, `csen 401` and `CSEN-401` all match `CSEN 401`.
-3. **Partial name.** The text must appear in "code name", case-insensitive and Unicode-normalised (NFKC), with punctuation and spacing reduced to single spaces. `programming`, `Programming Lab`, `401` and `CSEN 401 – Example Programming Lab` all match `CSEN 401` Example Programming Lab.
+3. **Exact name.** The whole name, normalised as in the next step, matches only that course: `Mathematics I` matches `Mathematics I` and not also `Mathematics II`.
+4. **Partial name.** The text must appear in "code name", case-insensitive and Unicode-normalised (NFKC), with punctuation and spacing reduced to single spaces. `programming`, `Programming Lab`, `401` and `CSEN 401 – Example Programming Lab` all match `CSEN 401` Example Programming Lab.
 
 `season` is a `seasonId` (a number, or digits as text), `"current"` (the season the CMS marks current), or left out. Rules:
 

@@ -120,6 +120,23 @@ def test_an_id_match_wins_over_a_name_match() -> None:
     assert ids(match_course(by_id, "2618")) == (2618, 70)
 
 
+def test_a_whole_name_wins_over_a_longer_name_that_contains_it() -> None:
+    both = [
+        season(
+            70,
+            "Winter 2026",
+            course("MATH 101", "Mathematics I", 2701, 70),
+            course("MATH 102", "Mathematics II", 2702, 70),
+            current=True,
+        )
+    ]
+
+    assert ids(match_course(both, "mathematics i")) == (2701, 70)
+    assert ids(match_course(both, "Mathematics  II")) == (2702, 70)
+    with pytest.raises(ToolError, match="`mathematics` matches 2 courses"):
+        match_course(both, "mathematics")
+
+
 def test_no_match_is_not_found_with_a_hint() -> None:
     assert error("Networks") == (
         f"**Error `not_found`:** No course matches `Networks`. {SEE_COURSES}"

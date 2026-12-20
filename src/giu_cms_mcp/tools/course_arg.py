@@ -12,7 +12,10 @@ season when none is given (docs/engineering/design-system.md#course-arguments):
    courseId. If no course has that ID, the digits are matched as text below.
 2. **Exact code.** Letters and digits only, case-insensitive: `CSEN401`,
    `csen 401` and `CSEN-401` all match `CSEN 401`.
-3. **Partial name.** Case-insensitive and Unicode-normalised (NFKC), with
+3. **Exact name.** The whole name, normalised as below: `example programming
+   lab` matches it, and `Mathematics I` matches `Mathematics I` alone rather
+   than also `Mathematics II`.
+4. **Partial name.** Case-insensitive and Unicode-normalised (NFKC), with
    punctuation and spacing reduced to single spaces, the text must appear in
    `{code} {name}`: `programming`, `Programming Lab`, `401` and
    `CSEN 401 – Example Programming Lab` all match `CSEN 401` Example
@@ -212,7 +215,7 @@ def _scope(
 
 
 def _match(course_id: int | None, query: str, entries: list[_Entry]) -> list[_Entry]:
-    """The entries the first matching step finds: ID, then exact code, then partial name."""
+    """The entries the first matching step finds: ID, exact code, exact name, then partial name."""
     if course_id is not None:
         by_id = [e for e in entries if e[1].course_id == course_id]
         if by_id:
@@ -224,6 +227,9 @@ def _match(course_id: int | None, query: str, entries: list[_Entry]) -> list[_En
     words = _words(query)
     if not words:
         return []
+    by_name = [e for e in entries if _words(e[1].name) == words]
+    if by_name:
+        return by_name
     return [e for e in entries if words in _words(f"{e[1].code} {e[1].name}")]
 
 
