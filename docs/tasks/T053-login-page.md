@@ -1,7 +1,7 @@
 ---
 id: T053
 title: Login and consent page
-status: In Review
+status: Done
 milestone: M6
 related_prds: [P07, P08]
 related_decisions: [D04]
