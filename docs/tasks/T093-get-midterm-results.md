@@ -1,12 +1,12 @@
 ---
 id: T093
 title: Grade access opt-in and get_midterm_results tool
-status: In Progress
+status: In Review
 milestone: M11
 related_prds: [P11, P08, P07]
 related_decisions: [D16]
 depends_on: [T088]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/208"
 issue: 191
 ---
 
