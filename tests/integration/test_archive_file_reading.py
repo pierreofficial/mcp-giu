@@ -207,16 +207,18 @@ def test_a_file_the_student_may_not_see_or_a_hidden_duplicate_is_not_found(
                 source="cms",
             )
         )
-    normal = server(fake_cms, engine, store)
+    # The student's own course file is readable; `server` serves the course list.
+    ok(call(server(fake_cms, engine, store), "read_file", archiveId=own))
     hidden = [
-        (normal, nobodys),
-        (normal, duplicate),
-        (normal, 9999),
+        ("normal", nobodys),
+        ("normal", duplicate),
+        ("normal", 9999),
         # CSEN 401 is not on this student's course list.
-        (server(fake_cms, engine, store, "edge"), own),
+        ("edge", own),
     ]
 
-    for tools, archive_id in hidden:
+    for courses, archive_id in hidden:
+        tools = server(fake_cms, engine, store, courses)
         for tool, arguments in [
             ("read_file", {}),
             ("view_page", {"page": 1}),
@@ -227,7 +229,6 @@ def test_a_file_the_student_may_not_see_or_a_hidden_duplicate_is_not_found(
                 "archive files and their archiveIds with `search_archive`."
             )
             assert "Fake" not in message
-    ok(call(normal, "read_file", archiveId=own))
 
 
 @pytest.mark.parametrize(
