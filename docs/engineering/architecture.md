@@ -233,7 +233,7 @@ src/giu_cms_mcp/
   kill_switch_cli.py  the operator command that flips the kill switch
   web/          app factory, routes (/mcp, OAuth, login, privacy, health at /healthz in health.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
   auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), login attempt limiter (login_limiter.py), token → UserContext
-  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers) and course_arg (resolves a tool's `course` argument)
+  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
   cms/          client, session pool, allow-list, rate limiter, kill switch, error-page detection
   parsers/      home, all_courses, course_page, notifications, notification, chat
   extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, xlsx, zip, text

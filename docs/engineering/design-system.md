@@ -165,6 +165,12 @@ Linked notification line (from `overview`):
 - 2026-12-01 · **New Lab 5 manual** → Week 2026-11-30 → `contentId: 1234`
 ```
 
+A `Week` notification links to the week only (`→ Week 2026-12-13`). A notification that matches no item, or several, is never guessed: it keeps a plain line ending with its ID instead:
+
+```markdown
+- 2026-12-01 · **New Lab 6 manual** — `notificationId: 5678`
+```
+
 ### Chunking
 
 Large results are split, with a footer telling the AI exactly how to get the rest.
