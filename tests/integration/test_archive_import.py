@@ -16,6 +16,7 @@ from giu_cms_mcp.archive.importer import (
     UNSUPPORTED_TYPE,
     ImportRefused,
     SkippedFile,
+    over_file_limit,
     run_import,
 )
 from giu_cms_mcp.store.archive import archive_entries, archive_key
@@ -227,6 +228,37 @@ def test_folder_over_the_limit_is_refused_and_nothing_is_stored(
     assert not store.root.exists()
 
 
+def test_a_file_over_the_per_file_limit_is_skipped_before_it_is_stored(
+    engine: Engine, store: FileStore, folder: Path
+) -> None:
+    # The owner's decision (2026-12-20): archive files get the 100 MB per-file
+    # limit of CMS downloads (P04 R13). A small limit stands in for it here.
+    file_limit = 1000
+    too_large = b"%PDF-1.4 synthetic scan".ljust(file_limit + 1, b"x")
+    at_limit = b"%PDF-1.4 synthetic resit".ljust(file_limit, b"y")
+    (folder / "CSEN 401 Exams/scan.pdf").write_bytes(too_large)
+    (folder / "CSEN 401 Exams/resit.pdf").write_bytes(at_limit)
+
+    report = run_import(
+        folder, engine=engine, store=store, max_bytes=LIMIT, max_file_bytes=file_limit
+    )
+
+    reason = over_file_limit("CSEN 401 Exams/scan.pdf", file_limit + 1, file_limit)
+    assert reason in report.skipped
+    assert f"  {reason.rel_path}: {reason.reason}" in report.lines()
+    assert "1001 bytes, limit 1000 bytes (MAX_DOWNLOAD_BYTES)" in reason.reason
+    imported = {item.rel_path for item in report.imported}
+    assert "CSEN 401 Exams/resit.pdf" in imported
+    assert "CSEN 401 Exams/scan.pdf" not in imported
+    entries = {str(row["rel_path"]) for row in table(engine, "archive_entries")}
+    assert entries == {*ACCEPTED, "CSEN 401 Exams/resit.pdf"}
+    shas = {row["sha256"] for row in table(engine, "files")}
+    assert sha(too_large) not in shas
+    assert sha(at_limit) in shas
+    assert not store.path(f"originals/{sha(too_large)}.pdf").exists()
+    assert len(table(engine, "jobs")) == 6
+
+
 def test_running_again_queues_nothing_and_reports_unchanged(
     engine: Engine, store: FileStore, folder: Path
 ) -> None:
@@ -264,3 +296,23 @@ def test_cli_import_makes_no_cms_request(
     assert len(table(engine, "archive_entries")) == len(ACCEPTED)
     assert len(table(engine, "jobs")) == 5
     assert no_cms == []
+
+
+def test_cli_reads_the_per_file_limit_from_max_download_bytes(
+    engine: Engine,
+    folder: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("FILE_STORE_DIR", str(tmp_path / "files"))
+    monkeypatch.setenv("MAX_DOWNLOAD_BYTES", "1000")
+    monkeypatch.delenv(MAX_SIZE_VARIABLE, raising=False)
+    (folder / "CSEN 401 Exams/scan.pdf").write_bytes(b"x" * 1001)
+
+    assert cli(["archive", "import", "--dry-run", str(folder)]) == 0
+
+    out = capsys.readouterr().out
+    reason = over_file_limit("CSEN 401 Exams/scan.pdf", 1001, 1000)
+    assert f"  {reason.rel_path}: {reason.reason}" in out.splitlines()
+    assert "Would queue for processing: 5" in out

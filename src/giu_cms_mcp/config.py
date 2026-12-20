@@ -136,14 +136,25 @@ def load_download_limits(environ: Mapping[str, str] | None = None) -> DownloadLi
     naming a variable that is not a positive number.
     """
     env = os.environ if environ is None else environ
-    max_bytes = _read_positive(env, MAX_DOWNLOAD_BYTES_VARIABLE, int)
+    max_bytes = load_max_download_bytes(env)
     timeout = _read_positive(env, DOWNLOAD_TIMEOUT_VARIABLE, float)
     return DownloadLimits(
-        max_bytes=DEFAULT_MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes,
+        max_bytes=max_bytes,
         timeout_seconds=(
             DEFAULT_DOWNLOAD_TIMEOUT_SECONDS if timeout is None else timeout
         ),
     )
+
+
+def load_max_download_bytes(environ: Mapping[str, str] | None = None) -> int:
+    """The per-file size limit from `MAX_DOWNLOAD_BYTES` (default 100 MB).
+
+    Shared by CMS downloads and the archive import (P04 R13, T077). Raises
+    `ConfigError` naming the variable if it is not a positive whole number.
+    """
+    env = os.environ if environ is None else environ
+    max_bytes = _read_positive(env, MAX_DOWNLOAD_BYTES_VARIABLE, int)
+    return DEFAULT_MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes
 
 
 def _read_positive[N: (int, float)](

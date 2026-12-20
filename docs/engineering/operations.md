@@ -193,7 +193,7 @@ Steps:
    docker compose run --rm -v "/srv/archive/2026-12:/archive:ro" app mcp-giu archive import /archive
    ```
 
-   Add `-e GIU_ARCHIVE_MAX_GB=20` to change the size limit (decimal GB, default `10`).
+   Add `-e GIU_ARCHIVE_MAX_GB=20` to change the size limit (decimal GB, default `10`). Each file also has the per-file limit of CMS downloads ([P04](../prd/P04-file-reading.md) R13, owner 2026-12-20): `MAX_DOWNLOAD_BYTES` (bytes, default `104857600`, 100 MB), read from the `app` container's environment like the web's; a larger file is skipped and listed under "Skipped" with its size.
 3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored or removed, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`), a bad deletion limit, or a re-import over the deletion limits that wasn't confirmed (see below).
 4. Fix any unmapped folders or skipped files, and run the import again. Already-imported files are reported as unchanged and not processed again.
 5. Watch disk use after each import ([monitoring](#monitoring)); the worker processes the queued `extract` jobs.
@@ -215,7 +215,7 @@ To re-import at the end of a semester ([T078](../tasks/T078-archive-incremental-
 
 A first import deletes nothing, so it never asks.
 
-What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then hashes each mapped file of an accepted type (SHA-256) and compares it with the archive entries already imported:
+What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then skips each mapped file of an accepted type that is over the per-file limit (`MAX_DOWNLOAD_BYTES`; it is not hashed, stored or queued), hashes the others (SHA-256) and compares them with the archive entries already imported:
 
 - **Unchanged** (same path, same content): nothing is stored or queued. If the map now gives its folder another course, kind or semester, the entry gets the new labels.
 - **Moved** (content already imported at a path no longer in the folder): the entry keeps its id, file and processed pages; only its path and labels change. Nothing is processed again.
@@ -223,7 +223,7 @@ What the import does, in order: it checks the map, walks the folder (links are s
 - **Changed** (same path, other content): the old version is removed (as below), then the file is imported as new.
 - **Removed** (an imported path no longer in the folder): its entry is deleted and, when no other path or CMS file has the same content, its file row, jobs, page text, page images and original ([T075](../tasks/T075-archive-storage.md) Q2).
 
-New files are imported before old versions are removed, so content that is still in the folder under another path is kept and not processed again. Entries are never removed for a file that is still in the folder but could not be read, or whose top-level folder was dropped from `archive-map.yaml`: the report lists the latter under "Kept"; delete the files from the folder to remove them. A file the store could not delete (a volume error) is listed under "Could not be deleted from the file store"; its rows are gone, so delete the listed paths from the `filestore` volume by hand.
+New files are imported before old versions are removed, so content that is still in the folder under another path is kept and not processed again. Entries are never removed for a file that is still in the folder but could not be read, was over the per-file limit, or whose top-level folder was dropped from `archive-map.yaml`: the report lists the latter under "Kept"; delete the files from the folder to remove them. A file the store could not delete (a volume error) is listed under "Could not be deleted from the file store"; its rows are gone, so delete the listed paths from the `filestore` volume by hand.
 
 Accepted types are those of CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Lecture notes and semester content that also exist on the CMS are imported too; [T080](../tasks/T080-archive-duplicate-hiding.md) hides the duplicates.
 
@@ -256,6 +256,7 @@ Could not be deleted from the file store: 1
   pages/812/3.png
 Skipped: 6
   CSEN 401 Exams/recording.mp4: unsupported file type
+  CSEN 401 Exams/scan.pdf: over the per-file limit: 150000000 bytes, limit 104857600 bytes (MAX_DOWNLOAD_BYTES)
   ...
 Unmapped files (folder not in archive-map.yaml, skipped): 7
   ...

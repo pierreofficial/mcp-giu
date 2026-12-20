@@ -12,9 +12,11 @@ from sqlalchemy import Engine, insert, select, text
 
 from giu_cms_mcp.archive import importer
 from giu_cms_mcp.archive.importer import (
+    OLD_VERSION_KEPT,
     FolderScan,
     ImportReport,
     SkippedFile,
+    over_file_limit,
     run_import,
 )
 from giu_cms_mcp.store.archive import archive_entries
@@ -371,6 +373,39 @@ def test_unchanged_files_follow_a_changed_map_without_processing(
         "  Exams/final.pdf [labels updated: exam, CSEN 401, Spring 2026]"
         in report.lines()
     )
+
+
+def test_a_reimport_skips_files_over_the_per_file_limit_and_keeps_old_versions(
+    engine: Engine, store: FileStore, folder: Path
+) -> None:
+    # The per-file limit (MAX_DOWNLOAD_BYTES, owner 2026-12-20) applies on a
+    # re-import too: nothing over it is hashed, copied or queued.
+    file_limit = 1000
+    run(folder, engine, store)
+    before = entries(engine)["Exams/final.pdf"]
+    jobs_before = queued_shas(engine)
+    write(folder, "Exams/final.pdf", OLD.ljust(file_limit + 1, b"x"))
+    write(folder, "Quizzes/scan.pdf", b"%PDF-1.4 synthetic scan".ljust(5000, b"y"))
+    write(folder, "Quizzes/quiz2.txt", ADDED.ljust(file_limit, b"z"))
+
+    report = run_import(
+        folder, engine=engine, store=store, max_bytes=LIMIT, max_file_bytes=file_limit
+    )
+
+    replaced = over_file_limit("Exams/final.pdf", file_limit + 1, file_limit)
+    assert set(report.skipped) == {
+        SkippedFile(replaced.rel_path, f"{replaced.reason}; {OLD_VERSION_KEPT}"),
+        over_file_limit("Quizzes/scan.pdf", 5000, file_limit),
+    }
+    assert [item.rel_path for item in report.new] == ["Quizzes/quiz2.txt"]
+    assert (report.changed, report.removed, report.replaced) == ((), (), ())
+    rows = entries(engine)
+    assert rows["Exams/final.pdf"] == before
+    assert "Quizzes/scan.pdf" not in rows
+    assert queued_shas(engine) == [*jobs_before, sha(ADDED.ljust(file_limit, b"z"))]
+    lines = report.lines()
+    assert "Skipped: 2" in lines
+    assert f"  Exams/final.pdf: {replaced.reason}; {OLD_VERSION_KEPT}" in lines
 
 
 def test_files_in_an_unreadable_folder_are_not_removed(
