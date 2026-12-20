@@ -65,11 +65,26 @@ Required before M6 is done, and kept forever.
 
 ## Live smoke test
 
-- Opt-in: runs only when `GIU_LIVE=1`; skipped otherwise, and never in CI.
+- Opt-in: runs only when `GIU_LIVE=1`; skipped otherwise, and never in CI (skipped whenever `CI` is set, even with `GIU_LIVE=1`).
 - Uses the developer's own account from environment variables. Never prints, logs or commits them.
 - Read-only: only allow-listed requests, few of them, with the normal rate limiter.
 - Checks structure, not content: `list_courses` returns at least one course, a course page parses, notifications parse.
 - Never stores responses to disk. Follow the [live-cms-testing skill](../../.github/skills/live-cms-testing/SKILL.md).
+- Run it with your account in the git-ignored `.env` (one CMS login per live test):
+
+  ```powershell
+  $env:GIU_LIVE = "1"; uv run --env-file .env pytest tests/live; Remove-Item env:GIU_LIVE
+  ```
+
+  In bash: `GIU_LIVE=1 uv run --env-file .env pytest tests/live`.
+
+How it works ([T013](../tasks/T013-live-smoke-test.md)):
+
+- Live tests live in `tests/live/`. Its `conftest.py` marks each one `live` (so `-m "not live"` also excludes them) and skips it unless live mode is on. A missing `GIU_USERNAME` or `GIU_PASSWORD` fails the test, naming the variable only. The `cms_account` fixture returns both as `Secret`s.
+- Nothing from a response reaches pytest's output: captured stdout, stderr and logs are dropped from live test reports, and a failure shows only its location, the exception type and the message of an `assert` or `pytest.fail`. Live tests refuse to run with `-s` or live logging.
+- Live test modules put `PYTEST_DONT_REWRITE` in their docstring, so a failed `assert` shows its hand-written message and never the values it compared. Write messages with structure and counts only ("row 3: courseId is not a number").
+- `tests/live/test_live_courses.py` calls `list_courses` through an in-process MCP client on the dev-mode server and checks the heading, the table header and each row (numeric course ID, the heading's season ID, Active `yes` or `no (status)`). Later tasks add their own live tests here.
+- `tests/unit/test_live_guard.py` checks these guards on a fake live folder.
 
 ## CI
 

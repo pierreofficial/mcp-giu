@@ -109,7 +109,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T010](T010-per-user-rate-limiter.md) | [#11](https://github.com/pierreofficial/mcp-giu/issues/11) | Per-user rate limiter toward the CMS | Done | Limit CMS requests per user so one student can't flood the CMS. |
 | [T011](T011-stdio-dev-mode.md) | [#12](https://github.com/pierreofficial/mcp-giu/issues/12) | stdio dev mode | Done | Run the MCP server over stdio with one account from env vars, for development only. |
 | [T012](T012-list-courses-current.md) | [#13](https://github.com/pierreofficial/mcp-giu/issues/13) | list_courses for the current season | Done | Course list parser and the list_courses tool for the current season. |
-| [T013](T013-live-smoke-test.md) | [#14](https://github.com/pierreofficial/mcp-giu/issues/14) | Opt-in live smoke test | Ready | Read-only smoke test against the real CMS, only when GIU_LIVE=1. |
+| [T013](T013-live-smoke-test.md) | [#14](https://github.com/pierreofficial/mcp-giu/issues/14) | Opt-in live smoke test | Done | Read-only smoke test against the real CMS, only when GIU_LIVE=1. |
 | [T014](T014-error-page-detection.md) | [#15](https://github.com/pierreofficial/mcp-giu/issues/15) | CMS error-page detection | Done | Detect the HTTP 200 'does not exist' page and report not found. |
 | [T015](T015-tool-output-helpers.md) | [#16](https://github.com/pierreofficial/mcp-giu/issues/16) | Tool output helpers | Ready | Shared helpers for Markdown output, inline IDs, error codes and chunk footers. |
 | [T016](T016-all-courses-previous-seasons.md) | [#17](https://github.com/pierreofficial/mcp-giu/issues/17) | Previous seasons in list_courses | Ready | Parse the all-courses page and support season=all or a season ID. |
