@@ -135,7 +135,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T036](T036-zip-inner-files.md) | [#37](https://github.com/pierreofficial/mcp-giu/issues/37) | ZIP listing and inner files | Done | List ZIP contents and read each inner file by its own type. |
 | [T037](T037-pdf-page-rendering.md) | [#38](https://github.com/pierreofficial/mcp-giu/issues/38) | PDF page rendering | Done | Render PDF pages to PNG with PyMuPDF for view_page. |
 | [T038](T038-pptx-slide-rendering.md) | [#39](https://github.com/pierreofficial/mcp-giu/issues/39) | PowerPoint slide rendering | Done | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
-| [T039](T039-read-file-tool.md) | [#40](https://github.com/pierreofficial/mcp-giu/issues/40) | read_file tool | Ready | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
+| [T039](T039-read-file-tool.md) | [#40](https://github.com/pierreofficial/mcp-giu/issues/40) | read_file tool | In Progress | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
 | [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | Ready | Return one PDF page or PPTX slide as an image, or a Word page's pictures as separate images. |
 | [T041](T041-per-user-cache.md) | [#42](https://github.com/pierreofficial/mcp-giu/issues/42) | Per-user cache with TTLs | Ready | Postgres cache per user with the plan's TTLs and refresh: true. |
 | [T042](T042-file-access-rule.md) | [#43](https://github.com/pierreofficial/mcp-giu/issues/43) | File access rule | Ready | file_access table; shared file content only for students whose own course page shows the link. |
