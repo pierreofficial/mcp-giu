@@ -271,9 +271,17 @@ Duplicates of CMS files are not stored as a flag: they are detected at search ti
 
 ### `settings`
 
+One row per server-wide setting ([T060](../tasks/T060-kill-switch.md)).
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | text PK | The setting's name |
+| `value` | jsonb | The setting's value |
+| `updated_at` | timestamptz | Default `now()`; set on every write |
+
 | Key | Value |
 |---|---|
-| `cms_paused` | Kill switch ([operations](operations.md#kill-switch)). Also overridable by an environment variable |
+| `cms_paused` | `true` or `false`; seeded `false` by the migration. Kill switch ([operations](operations.md#kill-switch)); a missing row counts as off. The `CMS_PAUSED` environment variable can force it on |
 
 ## Retention summary
 

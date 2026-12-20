@@ -22,6 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from giu_cms_mcp.cms.client import CmsAuthError
 from giu_cms_mcp.cms.error_page import NotFound
+from giu_cms_mcp.cms.kill_switch import CmsPausedError
 from giu_cms_mcp.cms.rate_limiter import RateLimitedError
 from giu_cms_mcp.cms.session_pool import ReconnectRequired
 from giu_cms_mcp.parsers.errors import LayoutChanged
@@ -298,6 +299,12 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
         return tool_error(
             "rate_limited",
             "Too many CMS requests in the last minute. Try again shortly.",
+        )
+    if isinstance(error, CmsPausedError):
+        return tool_error(
+            "cms_paused",
+            "The service is paused for now and isn't contacting the CMS. "
+            "Try again later.",
         )
     if isinstance(error, requests.RequestException):
         return tool_error("cms_unavailable", "The CMS didn't answer. Try again later.")

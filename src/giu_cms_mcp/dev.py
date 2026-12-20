@@ -17,6 +17,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Context
 
+from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
@@ -86,12 +87,15 @@ def create_dev_server(
 def main(environ: Mapping[str, str] | None = None) -> int:
     """`mcp-giu stdio`: serves MCP on stdin and stdout until stdin closes."""
     try:
-        server = create_dev_server(load_settings(environ))
+        settings = load_settings(environ)
+        server = create_dev_server(settings)
+        kill_switch = KillSwitch.from_settings(settings)
     except ConfigError as exc:
         print(f"mcp-giu stdio: {exc}", file=sys.stderr)
         return 1
     # Replaces the handler the SDK installs when the server is created.
     configure_logging("stdio")
+    configure_kill_switch(kill_switch)
     print(
         "mcp-giu stdio: dev mode, one account from the environment, "
         "MCP on stdin and stdout, no network port.",

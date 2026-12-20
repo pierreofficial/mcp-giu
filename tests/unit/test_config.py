@@ -63,8 +63,39 @@ def test_secrets_are_wrapped_from_the_first_read() -> None:
     assert repr(settings) == (
         "Settings(database_url=***, giu_username=***, giu_password=***, "
         "download_limits=DownloadLimits(max_bytes=104857600, timeout_seconds=120.0), "
-        "giu_hmac_key=***)"
+        "giu_hmac_key=***, cms_paused=False)"
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "paused"),
+    [
+        ("", False),
+        ("0", False),
+        ("off", False),
+        ("False", False),
+        ("1", True),
+        ("on", True),
+        (" YES ", True),
+        ("true", True),
+    ],
+)
+def test_cms_paused_reads_the_kill_switch_override(value: str, paused: bool) -> None:
+    settings = load_settings({**FULL_ENV, "CMS_PAUSED": value})
+
+    assert settings.cms_paused is paused
+
+
+def test_cms_paused_is_off_when_unset() -> None:
+    assert load_settings(FULL_ENV).cms_paused is False
+
+
+def test_invalid_cms_paused_names_it_and_prints_no_value() -> None:
+    with pytest.raises(ConfigError) as exc:
+        load_settings({**FULL_ENV, "CMS_PAUSED": "paws"})
+
+    assert "CMS_PAUSED" in str(exc.value)
+    assert "paws" not in str(exc.value)
 
 
 def test_secret_str_repr_and_format_show_stars() -> None:

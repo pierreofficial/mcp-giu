@@ -1,0 +1,127 @@
+import logging
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+
+from giu_cms_mcp import kill_switch_cli
+from giu_cms_mcp.__main__ import main
+
+ENV = {"DATABASE_URL": "postgresql://giu:fake-db-password@localhost:5432/giu"}
+CHANGED_AT = datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.paused = False
+        self.writes: list[bool] = []
+        self.error: Exception | None = None
+
+    def read(self, engine: Engine) -> bool:
+        if self.error is not None:
+            raise self.error
+        return self.paused
+
+    def write(self, engine: Engine, paused: bool) -> None:
+        if self.error is not None:
+            raise self.error
+        self.writes.append(paused)
+        self.paused = paused
+
+    def changed_at(self, engine: Engine) -> datetime:
+        return CHANGED_AT
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeStore]:
+    fake = FakeStore()
+    monkeypatch.setattr(kill_switch_cli, "read_cms_paused", fake.read)
+    monkeypatch.setattr(kill_switch_cli, "write_cms_paused", fake.write)
+    monkeypatch.setattr(kill_switch_cli, "cms_paused_changed_at", fake.changed_at)
+    # Keeps the test's log capture: the CLI would install the JSON handler.
+    monkeypatch.setattr(kill_switch_cli, "configure_logging", lambda process: None)
+    yield fake
+
+
+def test_on_writes_the_setting_and_logs_it(
+    store: FakeStore,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger=kill_switch_cli.__name__):
+        assert kill_switch_cli.main(["on"], ENV) == 0
+
+    assert store.writes == [True]
+    assert capsys.readouterr().out.startswith(
+        "Kill switch: on since 2026-12-20 09:30:00 UTC."
+    )
+    record = caplog.records[-1]
+    assert record.getMessage() == "kill_switch_set"
+    assert record.__dict__["paused"] is True
+    assert record.levelno == logging.WARNING
+
+
+def test_off_writes_the_setting(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.paused = True
+
+    assert kill_switch_cli.main(["off"], ENV) == 0
+
+    assert store.writes == [False]
+    assert capsys.readouterr().out.startswith("Kill switch: off")
+
+
+def test_status_only_reads_and_mentions_the_environment_override(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert kill_switch_cli.main(["status"], {**ENV, "CMS_PAUSED": "1"}) == 0
+
+    assert store.writes == []
+    out = capsys.readouterr().out
+    assert out.startswith("Kill switch: off")
+    assert "CMS_PAUSED is set" in out
+
+
+def test_database_error_points_to_the_environment_override(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.error = OperationalError("SELECT", {}, Exception("fake-db-password"))
+
+    assert kill_switch_cli.main(["on"], ENV) == 1
+
+    err = capsys.readouterr().err
+    assert "CMS_PAUSED=1" in err
+    assert "fake-db-password" not in err
+
+
+def test_missing_database_url_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    assert kill_switch_cli.main(["status"], {}) == 1
+    assert "DATABASE_URL" in capsys.readouterr().err
+
+
+def test_entry_point_dispatches_kill_switch(
+    store: FakeStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", ENV["DATABASE_URL"])
+    monkeypatch.delenv("CMS_PAUSED", raising=False)
+
+    assert main(["kill-switch", "on"]) == 0
+
+    assert store.writes == [True]
+    assert capsys.readouterr().out.startswith("Kill switch: on")
+
+
+@pytest.mark.parametrize("argv", [["kill-switch"], ["kill-switch", "pause"]])
+def test_entry_point_rejects_a_missing_or_unknown_action(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+
+    assert exc.value.code == 2
+    assert "mcp-giu kill-switch" in capsys.readouterr().err
