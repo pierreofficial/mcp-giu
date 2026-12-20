@@ -172,7 +172,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T073](T073-beta-launch.md) | [#74](https://github.com/pierreofficial/mcp-giu/issues/74) | Beta launch | Blocked | A small beta group uses production before the public launch. |
 | [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Done | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |
 | [T075](T075-archive-storage.md) | [#76](https://github.com/pierreofficial/mcp-giu/issues/76) | Archive storage tables | Done | Storage for archive files, their metadata and their removal. |
-| [T076](T076-archive-manifest.md) | [#77](https://github.com/pierreofficial/mcp-giu/issues/77) | Archive course mapping, kind and semester | Ready | Map archive folders to CMS courses, kinds and years or semesters. |
+| [T076](T076-archive-manifest.md) | [#77](https://github.com/pierreofficial/mcp-giu/issues/77) | Archive course mapping, kind and semester | Done | Map archive folders to CMS courses, kinds and years or semesters. |
 | [T077](T077-archive-import.md) | [#78](https://github.com/pierreofficial/mcp-giu/issues/78) | Admin archive import | Ready | Admin-only one-time import of the owner's archive folder. |
 | [T078](T078-archive-incremental-reimport.md) | [#79](https://github.com/pierreofficial/mcp-giu/issues/79) | Incremental archive re-import | Ready | Re-import each semester that processes only new or changed files. |
 | [T079](T079-archive-processing.md) | [#80](https://github.com/pierreofficial/mcp-giu/issues/80) | Archive processing through the shared pipeline | Ready | Run archive files through the shared extraction, OCR and search pipeline. |
