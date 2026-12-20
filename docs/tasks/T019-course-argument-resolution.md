@@ -1,7 +1,7 @@
 ---
 id: T019
 title: Course argument resolution
-status: In Review
+status: Done
 milestone: M2
 related_prds: [P02]
 related_decisions: []
