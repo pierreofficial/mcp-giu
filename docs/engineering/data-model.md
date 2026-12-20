@@ -272,7 +272,7 @@ A partial index on `(run_after, id)` where `status = 'queued'` serves the claim.
 
 ### `sync_state`
 
-Where a student's `sync` is ([P05](../prd/P05-search-and-sync.md) R11), created by migration `0014` ([T049](../tasks/T049-sync-tool.md)). A sync runs only inside the student's own requests: the `sync` call, then a short slice after each later successful tool call. It pauses when that time is up, when it would use the last few requests of the student's rate limit, or when the CMS session expires, the kill switch is on or the CMS doesn't answer. It then resumes on the student's next tool call. No vault key or NT hash is stored or kept for background work. Store helpers are in `giu_cms_mcp.store.sync`.
+Where a student's `sync` is ([P05](../prd/P05-search-and-sync.md) R11), created by migration `0015` ([T049](../tasks/T049-sync-tool.md)). A sync runs only inside the student's own requests: the `sync` call, then a short slice after each later successful tool call. It pauses when that time is up, when it would use the last few requests of the student's rate limit, or when the CMS session expires, the kill switch is on or the CMS doesn't answer. It then resumes on the student's next tool call. No vault key or NT hash is stored or kept for background work. Store helpers are in `giu_cms_mcp.store.sync`.
 
 | Column | Type | Notes |
 |---|---|---|

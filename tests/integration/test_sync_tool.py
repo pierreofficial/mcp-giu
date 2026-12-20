@@ -32,7 +32,7 @@ from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH, course_page_path
 from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.store.access import FileAccess, readable_by
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.search import search_query
+from giu_cms_mcp.store.search import SearchIndex, search_query
 from giu_cms_mcp.store.sync import (
     SyncCourse,
     SyncPosition,
@@ -173,6 +173,7 @@ def test_after_a_sync_with_files_a_phrase_in_a_file_is_found(
     server = dev_server(
         fake_cms,
         file_reader=reader(engine, store, FakeClock(engine, store, worker=False)),
+        search_index=SearchIndex(engine, local_user=DEV_CACHE_USER_ID),
         sync_state=SyncStateStore(engine, local_user=DEV_CACHE_USER_ID),
     )
 
@@ -187,6 +188,10 @@ def test_after_a_sync_with_files_a_phrase_in_a_file_is_found(
 
     drain_jobs(engine, store)
     assert file_hits(engine, '"shortest paths"') == [PDF_URL]
+    found = ok(call(server, "search", query='"shortest paths"'))
+    assert "the text of 1 file" in found
+    assert "`contentId: 5001`" in found
+    assert "Showing hit 1 of 1." in found
 
     again = ok(call(server, "sync", **ONE_COURSE))
     assert f"{CSEN} fetched | 3: 1 searchable, 2 not downloaded |" in again

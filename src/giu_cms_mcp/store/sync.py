@@ -48,7 +48,7 @@ PAUSE_REASONS: frozenset[str] = frozenset(
     {"time", "session", "rate_limited", "cms_paused", "cms_unavailable"}
 )
 
-# Mirrors migration 0014; Core only, no ORM.
+# Mirrors migration 0015; Core only, no ORM.
 sync_state = Table(
     "sync_state",
     metadata,
