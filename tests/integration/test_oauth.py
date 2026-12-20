@@ -7,11 +7,13 @@ goes through the SDK's endpoints over HTTP, as an MCP client would.
 import asyncio
 import base64
 import hashlib
+import json
 import logging
 import re
 import secrets
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -27,7 +29,8 @@ from mcp.server.auth.provider import AuthorizationParams, AuthorizeError, TokenE
 from mcp.server.mcpserver import Context
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
-from sqlalchemy import Engine, inspect, select, text
+from sqlalchemy import Engine, insert, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 
 from giu_cms_mcp.auth.oauth import (
     ACCESS_TOKEN_LIFETIME,
@@ -45,7 +48,7 @@ from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import ServerState
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
-from giu_cms_mcp.store.oauth import oauth_tokens
+from giu_cms_mcp.store.oauth import oauth_clients, oauth_tokens
 from giu_cms_mcp.web.app import (
     WebSettings,
     create_hosted_server,
@@ -226,6 +229,7 @@ def test_migration_creates_the_tables(engine: Engine) -> None:
     assert {c["name"] for c in schema.get_columns("oauth_clients")} == {
         "client_id",
         "metadata",
+        "client_secret_hash",
         "created_at",
     }
     assert {c["name"] for c in schema.get_columns("oauth_tokens")} == {
@@ -270,11 +274,102 @@ def test_downgrade_removes_the_tables_and_upgrade_restores_them(
     assert inspect(engine).has_table("oauth_tokens")
 
 
-def test_a_registered_client_is_found_again(provider: GiuOAuthProvider) -> None:
+def test_a_registered_client_is_found_again_without_its_secret(
+    engine: Engine, provider: GiuOAuthProvider
+) -> None:
     client = register(provider)
+    assert client.client_secret is not None
 
-    assert asyncio.run(provider.get_client(client.client_id or "")) == client
+    found = asyncio.run(provider.get_client(client.client_id or ""))
+    stored = asyncio.run(provider.load_client(client.client_id or ""))
+
+    assert found == client.model_copy(update={"client_secret": None})
+    assert stored is not None and stored.info == found
+    assert stored.secret_hash == hashlib.sha256(client.client_secret.encode()).digest()
+    with engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT row_to_json(c)::text FROM oauth_clients c")
+        )
+        assert client.client_secret not in row.scalar_one()
     assert asyncio.run(provider.get_client("unknown")) is None
+    assert asyncio.run(provider.load_client("unknown")) is None
+
+
+def test_a_public_client_has_no_secret_hash(provider: GiuOAuthProvider) -> None:
+    client = OAuthClientInformationFull(
+        client_id=secrets.token_hex(8),
+        redirect_uris=[AnyUrl(REDIRECT_URI)],
+        token_endpoint_auth_method="none",
+    )
+    asyncio.run(provider.register_client(client))
+
+    stored = asyncio.run(provider.load_client(client.client_id or ""))
+
+    assert stored is not None and stored.secret_hash is None
+    assert stored.info == client
+
+
+def test_a_plain_secret_cannot_be_stored(engine: Engine) -> None:
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(
+            insert(oauth_clients).values(
+                client_id="plain",
+                metadata={"client_secret": "s"},
+                created_at=datetime.now(UTC),
+            )
+        )
+
+
+def test_migration_0009_hashes_the_existing_secrets(engine: Engine) -> None:
+    secret = secrets.token_hex(32)
+    config = alembic_config()
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0008")
+            connection.execute(
+                text(
+                    "INSERT INTO oauth_clients (client_id, metadata) VALUES"
+                    " ('confidential', CAST(:secret_metadata AS jsonb)),"
+                    " ('public', CAST(:public_metadata AS jsonb))"
+                ),
+                {
+                    "secret_metadata": json.dumps(
+                        {"client_id": "confidential", "client_secret": secret}
+                    ),
+                    "public_metadata": json.dumps({"client_id": "public"}),
+                },
+            )
+            command.upgrade(config, "0009")
+            upgraded: dict[str, str] = dict(
+                connection.execute(
+                    text("SELECT client_id, row_to_json(c)::text FROM oauth_clients c")
+                ).all()
+            )
+            hashes: dict[str, bytes | None] = dict(
+                connection.execute(
+                    text("SELECT client_id, client_secret_hash FROM oauth_clients")
+                ).all()
+            )
+            command.downgrade(config, "0008")
+            downgraded = connection.execute(
+                text(
+                    "SELECT metadata FROM oauth_clients WHERE client_id = 'confidential'"
+                )
+            ).scalar_one()
+        assert "client_secret_hash" not in {
+            c["name"] for c in inspect(engine).get_columns("oauth_clients")
+        }
+    finally:
+        upgrade_to_head(engine)
+
+    assert hashes == {
+        "confidential": hashlib.sha256(secret.encode()).digest(),
+        "public": None,
+    }
+    assert secret not in upgraded["confidential"]
+    # The plain secret can't come back: the client must register again.
+    assert downgraded == {"client_id": "confidential"}
 
 
 def test_access_token_lasts_an_hour_and_carries_the_connection(
@@ -787,7 +882,13 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
                     f"SELECT coalesce(string_agg(row_to_json(t)::text, ''), '') FROM {table} t"
                 )
             ).scalar_one()
-            for table in ("oauth_tokens", "users", "connections", "vault_entries")
+            for table in (
+                "oauth_clients",
+                "oauth_tokens",
+                "users",
+                "connections",
+                "vault_entries",
+            )
         )
     # The vault entry holds the student's username and NT hash for this token only.
     opened = asyncio.run(vault.vault.open(grant.connection_id, grant.connection_key))
@@ -811,7 +912,85 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     } <= {record.getMessage() for record in caplog.records}
     for value in [*secret_values, credentials["client_secret"]]:
         assert value not in logged
-    for value in secret_values:
         assert value not in stored
     assert FAKE_USERNAME not in logged and FAKE_USERNAME not in stored
     assert key.hex() not in stored.replace("\\x", "")
+
+
+def test_token_and_revoke_check_the_client_secret_against_its_hash(
+    provider: GiuOAuthProvider,
+) -> None:
+    server = create_hosted_server(
+        SETTINGS, auth_server_provider=provider, source=NoCredentials()
+    )
+
+    def basic(client_id: str, secret: str) -> dict[str, str]:
+        pair = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+        return {"authorization": f"Basic {pair}"}
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+
+        def register_over_http(method: str) -> dict[str, Any]:
+            response = httpx2.post(
+                f"{url}/register",
+                json={
+                    "redirect_uris": [REDIRECT_URI],
+                    "token_endpoint_auth_method": method,
+                },
+            )
+            assert response.status_code == 201, response.text
+            client: dict[str, Any] = response.json()
+            return client
+
+        def token(
+            form: dict[str, str], headers: dict[str, str] | None = None
+        ) -> httpx2.Response:
+            # An unknown refresh token: an authenticated client gets invalid_grant.
+            return httpx2.post(
+                f"{url}/token",
+                data={"grant_type": "refresh_token", "refresh_token": "x", **form},
+                headers=headers,
+            )
+
+        post = register_over_http("client_secret_post")
+        post_id, post_secret = post["client_id"], post["client_secret"]
+        basic_client = register_over_http("client_secret_basic")
+        basic_id, basic_secret = (
+            basic_client["client_id"],
+            basic_client["client_secret"],
+        )
+        public = register_over_http("none")
+
+        right = token({"client_id": post_id, "client_secret": post_secret})
+        wrong = token({"client_id": post_id, "client_secret": post_secret[:-1] + "0"})
+        missing = token({"client_id": post_id})
+        # The stored hash itself is not a secret that works.
+        stored = asyncio.run(provider.load_client(post_id))
+        assert stored is not None and stored.secret_hash is not None
+        as_hash = token(
+            {"client_id": post_id, "client_secret": stored.secret_hash.hex()}
+        )
+        basic_right = token({}, basic(basic_id, basic_secret))
+        basic_wrong = token({}, basic(basic_id, post_secret))
+        basic_in_form = token({"client_id": basic_id, "client_secret": basic_secret})
+        public_ok = token({"client_id": public["client_id"]})
+        unknown = token({"client_id": "unknown", "client_secret": post_secret})
+        revoke_right = httpx2.post(
+            f"{url}/revoke",
+            data={"token": "x", "client_id": post_id, "client_secret": post_secret},
+        )
+        revoke_wrong = httpx2.post(
+            f"{url}/revoke",
+            data={"token": "x", "client_id": post_id, "client_secret": basic_secret},
+        )
+
+    assert "client_secret" not in public
+    for response in (right, basic_right, public_ok):
+        assert response.status_code == 400, response.text
+        assert response.json()["error"] == "invalid_grant"
+    for response in (wrong, missing, as_hash, basic_wrong, basic_in_form, unknown):
+        assert response.status_code == 401, response.text
+        assert response.json()["error"] == "invalid_client"
+    assert revoke_right.status_code == 200, revoke_right.text
+    assert revoke_wrong.status_code == 401
+    assert revoke_wrong.json()["error"] == "unauthorized_client"

@@ -10,7 +10,9 @@ points at the protected-resource metadata
 
 The tokens come from the OAuth 2.1 authorization server at `PUBLIC_URL` itself
 (`giu_cms_mcp.auth.oauth`, T052): `/register`, `/authorize`, `/token` and
-`/revoke`. `/authorize` hands the browser to the login page at `/login`
+`/revoke`. Clients' secrets are stored as hashes only, so `/token` and `/revoke`
+authenticate clients with `giu_cms_mcp.auth.client_auth` instead of the SDK's
+authenticator. `/authorize` hands the browser to the login page at `/login`
 (`giu_cms_mcp.web.login`, T053), which checks the student's username and password
 with one CMS login, stores the username and NT hash in the vault
 (`giu_cms_mcp.auth.vault`, T054), encrypted with a per-connection key that goes into
@@ -65,6 +67,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
+from giu_cms_mcp.auth.client_auth import replace_client_authenticator
 from giu_cms_mcp.auth.disconnect import Disconnector
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
@@ -249,13 +252,19 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     """The ASGI app: the MCP endpoint at `/mcp`, behind the bearer gate.
 
     Routes added with `server.custom_route` before this call are served too,
-    without authentication. `POST /register` is limited per client IP.
+    without authentication. `POST /register` is limited per client IP. With a
+    `GiuOAuthProvider`, `/token` and `/revoke` check client secrets against their
+    stored hashes (`giu_cms_mcp.auth.client_auth`).
     """
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         transport_security=transport_security(settings),
         host=settings.host,
     )
+    # The SDK keeps the provider private and builds its own authenticator from it.
+    provider = server._auth_server_provider
+    if isinstance(provider, GiuOAuthProvider):
+        replace_client_authenticator(app, provider)
     app.add_middleware(
         RegistrationRateLimit, client_ip=ClientIp(settings.trusted_proxies)
     )
