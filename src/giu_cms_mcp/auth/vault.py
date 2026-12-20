@@ -40,6 +40,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from giu_cms_mcp.auth.oauth import CONNECTION_KEY_BYTES, ConnectionGrant
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.store.grade_access import set_grade_access
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
     connections,
@@ -221,7 +222,9 @@ class NtHashVault:
         """Store the student's username and NT hash as a new connection.
 
         The user is found by the keyed hash of the username, or created. The key is
-        used to encrypt and returned in the grant; it is not stored.
+        used to encrypt and returned in the grant; it is not stored. The student's
+        grade access is set from this sign-in's box, and turning it off deletes
+        their cached grades (T093).
         """
         if len(connection_key.get_secret_value()) != CONNECTION_KEY_BYTES:
             raise ValueError(
@@ -248,6 +251,8 @@ class NtHashVault:
                     )
                     .returning(users.c.id)
                 ).scalar_one()
+                # The latest sign-in decides (T093 Q1); off clears cached grades.
+                set_grade_access(connection, user_id, on=student.grade_access, now=now)
                 nonce, ciphertext = seal(
                     credentials,
                     connection_key,

@@ -377,6 +377,17 @@ Quirks:
 - **Free cells:** an empty table plus `ContentPlaceHolder1_lblR{r}C{c}` saying "Free". Only free cells carry that label, so periods are read by their position in the row, not by label.
 - A missing table or header, no day rows, an unknown day name, a day row with the wrong number of cells or a class row of another shape is `layout_changed`.
 
+## Student portal: midterm results (`CheckGrade_m.aspx`)
+
+`GET /GIUb/EXTStudent/CheckGrade_m.aspx`, read by `get_midterm_results` ([T093](../tasks/T093-get-midterm-results.md)) and parsed by `parse_midterm_results` in [`src/giu_cms_mcp/parsers/midterm_results.py`](../../src/giu_cms_mcp/parsers/midterm_results.py). Checked live, structure only, on 2026-12-21 with the service open:
+
+- **Table `ContentPlaceHolder1_midDg`:** a header row of `td` cells (not `th`), **Course** and **Percentage**, then one row of two `td` cells per course. Columns are found by header text, not position.
+- **Course:** the portal's full course label, parts joined by ` - `. Shown as is.
+- **Percentage:** a decimal with no `%` sign (four decimals). Shown rounded to two decimals with a `%`. An empty cell means not published yet; anything else that isn't a number is `layout_changed`.
+- **Course list `ContentPlaceHolder1_smCrsLst`** (a placeholder option, then the courses) and `ContentPlaceHolder1_countLbl`: the list's postback shows one course's detailed grades (M12). It is not used here: the plain GET is enough.
+- **Empty state (not seen live):** a table with only its header row, or no table on a page whose course list has no course, means no results are published yet. No table on any other page is `layout_changed`.
+- **Closed:** the page redirects to the system message page like the other services, which is `service_closed`.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.

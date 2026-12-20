@@ -14,6 +14,7 @@ def register_tools(server: GiuServer) -> None:
         courses,
         exam_seats,
         files,
+        grades,
         notifications,
         overview,
         portal_service_status,
@@ -36,3 +37,4 @@ def register_tools(server: GiuServer) -> None:
     attendance_warnings.register(server)
     portal_service_status.register(server)
     schedule.register(server)
+    grades.register(server)

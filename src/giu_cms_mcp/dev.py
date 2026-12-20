@@ -12,6 +12,9 @@ requests for it, so dev mode makes at most one failed login attempt per run.
 The per-user cache (T041) and the announcement history (T045) work as in hosted
 mode, for the one account: their rows are stored under `DEV_CACHE_USER_ID`, and
 so are its file access records (T042) and its full-text index (T043).
+
+Grade tools (T093) need `GIU_GRADE_ACCESS=1`: dev mode has no consent page, so
+the variable is its grades box, off by default.
 """
 
 import logging
@@ -25,7 +28,13 @@ from mcp.server.mcpserver import Context
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
-from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
+from giu_cms_mcp.config import (
+    ConfigError,
+    Secret,
+    Settings,
+    load_grade_access,
+    load_settings,
+)
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.portal.kill_switch import (
     PortalKillSwitch,
@@ -37,6 +46,7 @@ from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.store.grade_access import LocalGradeAccess
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.sync import SyncStateStore, SyncStore
@@ -46,6 +56,7 @@ from giu_cms_mcp.user_context import (
     AnnouncementHistoryStore,
     ArchiveSearchStore,
     CacheStore,
+    GradeAccessStore,
     SearchStore,
 )
 
@@ -112,6 +123,7 @@ def create_dev_server(
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
     archive_search: ArchiveSearchStore | None = None,
+    grade_access: GradeAccessStore | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
@@ -119,7 +131,8 @@ def create_dev_server(
     `file_access` keeps the file access rule (T042), `history` the announcement
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
     keeps where a sync stopped (T049) and `archive_search` searches the student
-    archive (T081); `main` passes all seven on the database.
+    archive (T081); `main` passes all seven on the database, and
+    `grade_access` from `GIU_GRADE_ACCESS` (T093, off by default).
     Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
@@ -134,6 +147,7 @@ def create_dev_server(
         search_index=search_index,
         sync_state=sync_state,
         archive_search=archive_search,
+        grade_access=grade_access,
     )
 
 
@@ -160,6 +174,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             search_index=search_index,
             sync_state=sync_state,
             archive_search=ArchiveSearch(engine),
+            grade_access=LocalGradeAccess(
+                engine,
+                local_user=DEV_CACHE_USER_ID,
+                on=load_grade_access(environ),
+            ),
         )
         kill_switch = KillSwitch.from_settings(settings)
         portal_kill_switch = PortalKillSwitch.from_settings(settings)

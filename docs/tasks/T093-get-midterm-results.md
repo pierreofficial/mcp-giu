@@ -38,12 +38,12 @@ Grades are the most sensitive data the server would read. Students should choose
 
 ## Acceptance criteria
 
-- [ ] A new connection has grade access off; checking the box turns it on (test).
-- [ ] With grade access off, `get_midterm_results` sends no portal request and returns the Q3 message (test).
-- [ ] With grade access on, the fixture returns every course and percentage (test).
-- [ ] Turning grade access off deletes the cached grade pages (test).
-- [ ] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
-- [ ] The consent page shows the unchecked box, and the privacy page and P08 list the portal data and the opt-in.
+- [x] A new connection has grade access off; checking the box turns it on (`test_grade_access_is_off_unless_the_box_is_ticked`, `test_ticking_the_grades_box_turns_grade_access_on`, `test_each_sign_in_sets_grade_access_and_turning_it_off_deletes_cached_grades`). Stored as `users.grade_access_at`, migration `0016`.
+- [x] With grade access off, `get_midterm_results` sends no portal request and returns the Q3 message (`test_with_grade_access_off_nothing_is_read`, `test_a_cached_result_is_not_shown_once_access_is_off`).
+- [x] With grade access on, the fixture returns every course and percentage (`test_lists_every_course_with_its_percentage`, `test_parses_every_course_in_the_portals_order`); cached 30 minutes per user, `refresh: true` reads again (`test_results_are_cached_for_thirty_minutes_and_refresh_reads_again`).
+- [x] Turning grade access off deletes the cached grade pages (`test_each_sign_in_sets_grade_access_and_turning_it_off_deletes_cached_grades`, and in dev mode `test_dev_mode_grade_access_off_deletes_the_local_users_cached_grades`).
+- [x] A changed layout returns `layout_changed` (`test_a_changed_page_is_a_layout_change`, `test_a_changed_page_is_layout_changed_and_not_cached`); the isolation suite covers the tool (`test_midterm_results_and_grade_access_are_per_student`).
+- [x] The consent page shows the unchecked box, and the privacy page and P08 list the portal data and the opt-in ([design-system](../engineering/design-system.md#privacy-page) item 7, [P08](../prd/P08-privacy-and-trust.md) D12; the privacy page itself is built in [T070](T070-privacy-and-risk-page.md)).
 
 ## Blockers
 

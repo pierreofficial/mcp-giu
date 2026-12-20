@@ -123,6 +123,14 @@ class ArchiveSearchStore(Protocol):
     ) -> ArchiveResults: ...
 
 
+class GradeAccessStore(Protocol):
+    """Whether a student turned grade access on (T093): `store.grade_access.GradeAccess`
+    on Postgres, `LocalGradeAccess` in dev mode, or a fake in tests. Synchronous;
+    called in a worker thread. Grade tools check it before any portal request."""
+
+    def has_grade_access(self, user_id: str) -> bool: ...
+
+
 @dataclass(frozen=True)
 class Cached[T]:
     """A value from `UserContext.cached`."""
