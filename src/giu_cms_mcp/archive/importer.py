@@ -7,7 +7,7 @@ connection can't reach it (P09 R10, T077 Q1).
 
 The import reads the folder, the database and the file store only. It makes no CMS
 request and doesn't read the CMS credentials (D09): nothing here imports the CMS
-client, and the settings hold `DATABASE_URL` and the size limit only.
+client, and the settings hold `DATABASE_URL` and the size limits only.
 
 Steps, in `run_import`:
 
@@ -15,7 +15,11 @@ Steps, in `run_import`:
 2. Walk the folder (`scan_folder`). Files of types not read by P04 are skipped
    (T077 Q2), as are links and special files.
 3. Refuse the whole folder if it holds more than the limit (T077 Q3).
-4. Split the accepted files by the map; unmapped files are skipped.
+4. Split the accepted files by the map; unmapped files are skipped. A mapped file
+   over the per-file limit (`MAX_DOWNLOAD_BYTES`, 100 MB like a CMS download, P04
+   R13; owner, 2026-12-20) is skipped with the reason before it is hashed, copied
+   or queued. Its path still counts as in the folder, so on a re-import an entry
+   already at that path is kept, not removed or replaced.
 5. Hash each mapped file and compare it with the archive entries (T078 Q1,
    `plan_reimport`): unchanged, moved, changed or new; entries whose path is no
    longer in the folder are removed.
@@ -71,7 +75,14 @@ from giu_cms_mcp.archive.mapping import (
     load_archive_map,
     semester_label,
 )
-from giu_cms_mcp.config import ConfigError, Secret, Settings
+from giu_cms_mcp.config import (
+    DEFAULT_MAX_DOWNLOAD_BYTES,
+    MAX_DOWNLOAD_BYTES_VARIABLE,
+    ConfigError,
+    Secret,
+    Settings,
+    load_max_download_bytes,
+)
 from giu_cms_mcp.store.archive import (
     ArchiveEntry,
     ArchiveEntryChanged,
@@ -127,6 +138,7 @@ PATH_TAKEN = (
 )
 CHANGED_DURING_IMPORT = "the file changed while it was being imported"
 OLD_VERSION_REMOVED = "the version imported before was removed"
+OLD_VERSION_KEPT = "the version imported before is kept"
 
 _CHUNK_SIZE = 1024 * 1024
 
@@ -153,6 +165,7 @@ class ImportSettings:
 
     database_url: Secret[str]
     max_bytes: int
+    max_file_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
     deletion_limits: DeletionLimits = DeletionLimits()
 
 
@@ -507,12 +520,13 @@ def _imported_lines(
 
 
 def load_import_settings(environ: Mapping[str, str] | None = None) -> ImportSettings:
-    """`DATABASE_URL`, the size limit and the deletion limits.
+    """`DATABASE_URL`, the size limits and the deletion limits.
 
-    The size limit is `GIU_ARCHIVE_MAX_GB` (decimal GB, default 10); the deletion
-    limits are `GIU_ARCHIVE_MAX_DELETE_PERCENT` (default 20) and
-    `GIU_ARCHIVE_MAX_DELETE_FILES` (default 50). The CMS credentials are never read.
-    Raises `ConfigError` naming the variable.
+    The folder size limit is `GIU_ARCHIVE_MAX_GB` (decimal GB, default 10); the
+    per-file limit is `MAX_DOWNLOAD_BYTES`, shared with CMS downloads (default
+    100 MB); the deletion limits are `GIU_ARCHIVE_MAX_DELETE_PERCENT` (default 20)
+    and `GIU_ARCHIVE_MAX_DELETE_FILES` (default 50). The CMS credentials are never
+    read. Raises `ConfigError` naming the variable.
     """
     env = os.environ if environ is None else environ
     if not env.get("DATABASE_URL"):
@@ -534,6 +548,7 @@ def load_import_settings(environ: Mapping[str, str] | None = None) -> ImportSett
     return ImportSettings(
         database_url=Secret(env["DATABASE_URL"]),
         max_bytes=int(max_gb * GB),
+        max_file_bytes=load_max_download_bytes(env),
         deletion_limits=deletion_limits(
             env.get(MAX_DELETE_PERCENT_VARIABLE),
             env.get(MAX_DELETE_FILES_VARIABLE),
@@ -637,7 +652,12 @@ def check_size(scan: FolderScan, max_bytes: int) -> None:
 
 
 def run_import(
-    folder: Path, *, engine: Engine, store: FileStore, max_bytes: int
+    folder: Path,
+    *,
+    engine: Engine,
+    store: FileStore,
+    max_bytes: int,
+    max_file_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES,
 ) -> ImportReport:
     """Import or re-import the archive `folder` (see the module docstring).
 
@@ -645,15 +665,24 @@ def run_import(
     before anything is stored or removed. Running it again on the same folder
     changes nothing and queues nothing: every file is reported as unchanged.
     """
-    planned = prepare_import(folder, engine=engine, max_bytes=max_bytes)
+    planned = prepare_import(
+        folder, engine=engine, max_bytes=max_bytes, max_file_bytes=max_file_bytes
+    )
     return apply_import(planned, engine=engine, store=store)
 
 
-def prepare_import(folder: Path, *, engine: Engine, max_bytes: int) -> PlannedImport:
+def prepare_import(
+    folder: Path,
+    *,
+    engine: Engine,
+    max_bytes: int,
+    max_file_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES,
+) -> PlannedImport:
     """Steps 1 to 5: read the map, the folder and the archive entries, and plan.
 
     Only reads: nothing is stored, removed or queued, and the file store isn't used.
     Raises `ImportRefused` (not a folder, over the limit) or `ArchiveMapError`.
+    A mapped file over `max_file_bytes` is skipped without being hashed.
     """
     if not folder.is_dir():
         raise ImportRefused(f"{folder} is not a folder.")
@@ -664,11 +693,23 @@ def prepare_import(folder: Path, *, engine: Engine, max_bytes: int) -> PlannedIm
     mapping = archive_map.map_paths(accepted)
 
     skipped = list(scan.skipped)
+    too_large: list[SkippedFile] = []
     hashed: list[HashedFile] = []
     for mapped in mapping.mapped:
-        result = hash_file(accepted[mapped.rel_path], mapped)
+        scanned = accepted[mapped.rel_path]
+        if scanned.size_bytes > max_file_bytes:
+            too_large.append(
+                over_file_limit(scanned.rel_path, scanned.size_bytes, max_file_bytes)
+            )
+            continue
+        result = hash_file(scanned, mapped)
         if isinstance(result, SkippedFile):
             skipped.append(result)
+        elif result.size_bytes > max_file_bytes:
+            # It grew after the folder was walked.
+            too_large.append(
+                over_file_limit(result.rel_path, result.size_bytes, max_file_bytes)
+            )
         else:
             hashed.append(result)
     with engine.connect() as connection:
@@ -677,6 +718,13 @@ def prepare_import(folder: Path, *, engine: Engine, max_bytes: int) -> PlannedIm
         to_store = {item.sha256 for item in plan.new}
         to_store |= {item.sha256 for item, _ in plan.changed}
         stored = _stored_contents(connection, to_store)
+    imported = {entry.rel_path for entry in entries}
+    skipped += [
+        SkippedFile(item.rel_path, f"{item.reason}; {OLD_VERSION_KEPT}")
+        if item.rel_path in imported
+        else item
+        for item in too_large
+    ]
     return PlannedImport(
         folder=folder,
         total_bytes=scan.total_bytes,
@@ -967,6 +1015,15 @@ def unreadable(error: OSError) -> str:
     return f"can't be read ({error.strerror or type(error).__name__})"
 
 
+def over_file_limit(rel_path: str, size_bytes: int, max_file_bytes: int) -> SkippedFile:
+    """A mapped file too large to import, with its size and the limit (P04 R13)."""
+    return SkippedFile(
+        rel_path,
+        f"over the per-file limit: {size_bytes} bytes, limit {max_file_bytes} bytes "
+        f"({MAX_DOWNLOAD_BYTES_VARIABLE})",
+    )
+
+
 def main(
     folder: str,
     environ: Mapping[str, str] | None = None,
@@ -995,7 +1052,10 @@ def main(
     try:
         try:
             planned = prepare_import(
-                Path(folder), engine=engine, max_bytes=settings.max_bytes
+                Path(folder),
+                engine=engine,
+                max_bytes=settings.max_bytes,
+                max_file_bytes=settings.max_file_bytes,
             )
         except (ArchiveMapError, ImportRefused) as error:
             print(f"mcp-giu archive import: {error}", file=sys.stderr)

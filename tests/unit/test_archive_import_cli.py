@@ -162,6 +162,16 @@ def test_settings_require_the_database_url() -> None:
         load_import_settings({})
 
 
+def test_the_per_file_limit_is_max_download_bytes_like_cms_downloads() -> None:
+    # Owner decision, 2026-12-20: the same 100 MB per-file limit as P04 R13.
+    settings = load_import_settings({"DATABASE_URL": DATABASE_URL})
+    assert settings.max_file_bytes == 100 * 1024 * 1024
+    environ = {"DATABASE_URL": DATABASE_URL, "MAX_DOWNLOAD_BYTES": "5000"}
+    assert load_import_settings(environ).max_file_bytes == 5000
+    with pytest.raises(ConfigError, match="MAX_DOWNLOAD_BYTES"):
+        load_import_settings({"DATABASE_URL": DATABASE_URL, "MAX_DOWNLOAD_BYTES": "0"})
+
+
 def test_folder_over_the_limit_is_refused_before_anything_is_stored(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

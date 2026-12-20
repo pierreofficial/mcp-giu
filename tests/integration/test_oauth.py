@@ -962,7 +962,10 @@ def test_token_and_revoke_check_the_client_secret_against_its_hash(
         public = register_over_http("none")
 
         right = token({"client_id": post_id, "client_secret": post_secret})
-        wrong = token({"client_id": post_id, "client_secret": post_secret[:-1] + "0"})
+        # Same length, last character always different from the real one.
+        wrong_secret = post_secret[:-1] + ("1" if post_secret.endswith("0") else "0")
+        assert wrong_secret != post_secret
+        wrong = token({"client_id": post_id, "client_secret": wrong_secret})
         missing = token({"client_id": post_id})
         # The stored hash itself is not a secret that works.
         stored = asyncio.run(provider.load_client(post_id))
