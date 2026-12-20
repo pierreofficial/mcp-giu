@@ -527,7 +527,6 @@ def _hits_query(
         search_docs.c.key.label("sort_key"),
         _rank(search_docs.c.tsv, tsquery).label("rank"),
     ).where(
-        search_docs.c.user_id == row_user,
         search_docs.c.tsv.op("@@")(tsquery),
     )
     pages = (
