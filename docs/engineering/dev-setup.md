@@ -200,7 +200,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.
-- Server secrets for hosted mode (`GIU_HMAC_KEY`) come from the provider's secret store in staging and production.
+- Server secrets for hosted mode (`GIU_HMAC_KEY`) come from Azure Key Vault in staging and production ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)).
 
 ## Rules while developing
 

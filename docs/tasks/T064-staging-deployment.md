@@ -1,47 +1,115 @@
 ---
 id: T064
-title: Staging deployment
+title: Staging deployment on Azure Container Apps
 status: Blocked
 milestone: M7
 related_prds: [P01]
-related_decisions: [D02, D11]
+related_decisions: [D02, D11, D15]
 depends_on: [T051, T052, T053, T054, T056, T059, T060, T061, T063]
 pr: ""
 issue: 65
 ---
 
-# T064: Staging deployment
+# T064: Staging deployment on Azure Container Apps
 
-**Related:** [P01](../prd/P01-product-overview.md), [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md)  
+**Related:** [P01](../prd/P01-product-overview.md), [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md)  
 **Engineering:** [operations: deployment](../engineering/operations.md#deployment), [operations: environments](../engineering/operations.md#environments)  
 **Depends on:** [T051](T051-streamable-http-server.md), [T052](T052-oauth-authorization-server.md), [T053](T053-login-page.md), [T054](T054-nt-hash-vault.md), [T056](T056-hosted-user-context.md), [T059](T059-global-cms-cap.md), [T060](T060-kill-switch.md), [T061](T061-structured-logging.md), [T063](T063-health-endpoint.md)
 
 ## What
 
-Deploy staging (same image, test accounts) in Europe; GitHub Actions deploys it on each merge to `main`.
+Deploy staging on Azure as designed in [D15](../tdr/D15-azure-container-apps-hosting.md), in Germany West Central:
+
+- the `web` and `worker` container apps;
+- the `migrate` job;
+- Postgres Flexible Server (PostgreSQL 18);
+- the Azure Files share at `/data/files`;
+- Key Vault and Log Analytics.
+
+The infrastructure is written in Bicep under `infra/`. GitHub Actions deploys each merge to `main` through OIDC. Staging uses the free `*.azurecontainerapps.io` HTTPS address.
 
 ## Why
 
-M7 is done when staging runs the full flow from Claude web.
+M7 is done when staging runs the full flow from Claude web. Staging also checks the D15 assumptions before production:
+
+- latency to the CMS;
+- file share behaviour and speed;
+- worker memory;
+- image size;
+- cost.
 
 ## How
 
-1. Provision `web`, `worker`, Postgres and the volume at the chosen provider.
-2. Add the deploy step to CI on merge.
-3. Manage secrets with the provider's secret store, never in the repo.
-4. Run the full flow from Claude web with the test accounts decided in Q1.
+**Owner steps (only the owner can do these; an agent must not):**
+
+1. Use the owner's pay-as-you-go subscription. Register the resource providers if needed (`Microsoft.App`, `Microsoft.DBforPostgreSQL`, `Microsoft.Storage`, `Microsoft.KeyVault`, `Microsoft.OperationalInsights`). Create the resource group `rg-mcp-giu-staging` in Germany West Central.
+2. Create the subscription budget ([D15: budget alert](../tdr/D15-azure-container-apps-hosting.md#budget-alert)) with the amount from Q2 and the owner's email.
+3. Run the one-time bootstrap prepared by the agent (step 7) with Owner rights. It creates:
+   - the deploy identity (a user-assigned managed identity), its federated credential for `repo:pierreofficial/mcp-giu:environment:staging`, and *Contributor* on the resource group;
+   - the first full Bicep deployment, including the role assignments that Contributor can't make (Key Vault Secrets User for the apps' identity).
+4. Put the secrets in Key Vault from their own machine, never in the repository or the workflow:
+   - `database-url`, with `?sslmode=require`;
+   - `giu-hmac-key`, generated as in [dev-setup](../engineering/dev-setup.md#environment-variables);
+   - `postgres-admin-password`.
+5. In GitHub, create the `staging` environment and set its variables (these are IDs, not secrets): `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Make the GHCR package `ghcr.io/pierreofficial/mcp-giu` public after the first push.
+6. Pay the monthly bill. Provide the test accounts (Q1) for the end-to-end check.
+
+**Agent steps:**
+
+7. Write `infra/main.bicep` and `infra/staging.bicepparam` for everything in [D15: component mapping](../tdr/D15-azure-container-apps-hosting.md#component-mapping):
+   - the VNet with the ACA /27 subnet, the Postgres delegated subnet and the Storage service endpoint;
+   - the workload-profiles ACA environment (Consumption only) linked to Log Analytics, with a 0.15 GB daily cap;
+   - Postgres B1ms, version 18, 32 GiB, private access with its private DNS zone, 7-day backups;
+   - the storage account and SMB share, with the firewall limited to the ACA subnet;
+   - the environment storage definition with `mountOptions` `uid=10001,gid=10001,dir_mode=0750,file_mode=0640`;
+   - Key Vault with purge protection, and the apps' user-assigned identity;
+   - the `web` app: min/max 1, external ingress on 8000, probes per [operations](../engineering/operations.md#health-endpoint);
+   - the `worker` app: min/max 1, no ingress, secret reference `database-url` only, no `GIU_*`;
+   - the `migrate` job;
+   - the alert rule and action group from [operations: wiring the channels](../engineering/operations.md#wiring-the-channels-at-deploy-time).
+   Add a `scripts/azure-bootstrap.sh` (or documented `az` commands) for step 3.
+8. Add a publish step: on each push to `main` after CI passes, push the image to `ghcr.io/pierreofficial/mcp-giu:<sha>` with `GITHUB_TOKEN` (`packages: write`).
+9. Add `.github/workflows/deploy-staging.yml` (environment `staging`, `id-token: write`, `azure/login` with OIDC). It:
+   1. starts the `migrate` job with the new tag and waits for success;
+   2. updates `web` and `worker` to the tag;
+   3. waits for `https://<staging-url>/healthz` to return 200;
+   4. on failure, leaves the previous revision serving and fails the run.
+   Infra changes (Bicep) run as a separate manual workflow with a `what-if` step, or by the owner.
+10. Set the plain variables:
+    - `PUBLIC_URL` is the app's `azurecontainerapps.io` URL;
+    - `GIU_TRUSTED_PROXIES` is the infrastructure subnet's range;
+    - `GIU_CMS_GLOBAL_RPS=5`.
+11. Check on staging and write the results into [D15](../tdr/D15-azure-container-apps-hosting.md) or [operations](../engineering/operations.md):
+    - the server's version is PostgreSQL 18, and `alembic current` is at head;
+    - both apps can write to `/data/files`, and files have uid 10001;
+    - replacing a page image while it is being read works (SMB sharing caveat);
+    - the time to extract and render a large PDF and a PPTX, compared with local;
+    - the worker's peak memory during OCR and a LibreOffice conversion (resize if it is near 2 GiB);
+    - the image size and the replica start time;
+    - the latency to the CMS and the time of a fresh NTLM login from the environment (D11 measured about 300 ms and 2.3 s);
+    - the outbound IP, noted once to see later whether it changes;
+    - a test alert reaches the action group;
+    - the first week's actual cost against the estimate.
+12. Run the full flow from Claude web with the test accounts: add the connector, log in, call each tool, read a file, view a page.
+13. Update [operations](../engineering/operations.md) with the real names, commands (deploy, rollback to the previous revision, kill switch through `az containerapp exec`) and results.
 
 ## Acceptance criteria
 
-- [ ] A merge to `main` deploys to staging.
+- [ ] `infra/` deploys the whole staging stack from an empty resource group with no manual steps other than the owner steps above.
+- [ ] A merge to `main` publishes the image, runs migrations and deploys staging through OIDC, with no Azure secret stored in GitHub.
+- [ ] The `worker` app has no `GIU_*` variable and no access to the `giu-hmac-key` secret; Postgres has no public endpoint.
+- [ ] Both apps share `/data/files` on Azure Files; files written by the worker are readable by `web`.
 - [ ] Claude web adds the connector, logs in and calls tools on staging (M7 milestone check).
+- [ ] The measurements in step 11 are recorded, and the subscription budget alert exists.
 
 ## Blockers
 
-- The hosting provider is not chosen ([D11](../tdr/D11-hosting-region-and-provider.md)).
+None. The provider is decided ([D15](../tdr/D15-azure-container-apps-hosting.md)).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which CMS accounts are the staging "test accounts"? The plan names test accounts but not whose. | Open | |
+| Q1 | Which CMS accounts are the staging "test accounts"? The plan names test accounts but not whose. Suggested: the owner's own account, plus one or two volunteers who agree in writing. | Open | |
+| Q2 | Is about 55–80 USD a month for staging acceptable ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), and what is the budget amount? Suggested: accept it with a budget of 80 USD, keep the worker at min 1 replica, and stop the staging Postgres server and scale the apps to zero when staging isn't in use. The alternative is a worker that scales to zero (saves about 20 USD, adds a cold start to the first file read). | Open | |
+| Q3 | Which provider hosts staging? | Answered | Azure Container Apps plus Postgres Flexible Server in the owner's own pay-as-you-go subscription, Germany West Central, on the free `azurecontainerapps.io` domain ([D15](../tdr/D15-azure-container-apps-hosting.md)). (owner, 2026-12-20) |

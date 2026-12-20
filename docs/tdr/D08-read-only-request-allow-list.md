@@ -74,7 +74,10 @@ Other rules in the same layer:
 
 ## Open points
 
-- Global rate limit (M1, tuned in M7).
+None.
+
+Resolved (2026-12-20, [T059](../tasks/T059-global-cms-cap.md)):
+- Global limit: at most **5 CMS requests per second for the whole server**, across all users, on top of the per-user limit. It is a setting so it can be tuned after the beta.
 
 Resolved (2026-12-19):
 - Per-user limit: 30 CMS requests per minute, burst of 10 ([T010](../tasks/T010-per-user-rate-limiter.md)).

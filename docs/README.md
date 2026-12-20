@@ -39,9 +39,10 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D08](tdr/D08-read-only-request-allow-list.md) | Read-only request allow-list | Accepted |
 | [D09](tdr/D09-web-owns-cms-worker-has-no-credentials.md) | Web owns the CMS, worker has no credentials | Accepted |
 | [D10](tdr/D10-on-demand-announcement-tracking.md) | On-demand announcement tracking | Accepted |
-| [D11](tdr/D11-hosting-region-and-provider.md) | Hosting region and provider | Accepted (region) / Open (provider) |
+| [D11](tdr/D11-hosting-region-and-provider.md) | Hosting region and provider | Accepted (region) / Superseded by D15 (provider) |
 | [D12](tdr/D12-keep-originals-render-on-demand.md) | Keep original downloads and render pages on demand | Accepted |
 | [D13](tdr/D13-student-archive-import.md) | Student archive imported once into the shared pipeline | Accepted |
+| [D15](tdr/D15-azure-container-apps-hosting.md) | Azure Container Apps and Postgres Flexible Server hosting | Accepted |
 
 ## Engineering docs
 

@@ -8,7 +8,7 @@ Status: **planned** (no code yet). This describes the target system agreed in th
 - **Postgres** holds users, the encrypted vault, OAuth records, per-user caches, the shared file cache, search indexes, announcement history and the job table ([D05](../tdr/D05-postgres-storage-and-search.md)).
 - A **disk volume** holds rendered page and slide images (and downloaded bytes until the worker has processed them).
 - Only `web` talks to `cms.giu-uni.de`, through one CMS client with the allow-list, rate limits and no-retry-on-401 ([D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
-- Hosted in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)). Dev mode runs the same code over stdio with one account from environment variables ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)).
+- Hosted in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)) on Azure Container Apps with Postgres Flexible Server and an Azure Files share for the file store ([D15](../tdr/D15-azure-container-apps-hosting.md)). Dev mode runs the same code over stdio with one account from environment variables ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)).
 
 ## Component overview
 
