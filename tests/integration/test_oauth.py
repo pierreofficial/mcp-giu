@@ -8,6 +8,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -18,6 +19,7 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 from alembic import command
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
 from hosted_app import serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
@@ -38,6 +40,7 @@ from giu_cms_mcp.auth.oauth import (
     GiuOAuthProvider,
     new_connection_key,
 )
+from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import ServerState
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
@@ -45,10 +48,15 @@ from giu_cms_mcp.store.oauth import oauth_tokens
 from giu_cms_mcp.web.app import (
     NoCredentialVault,
     WebSettings,
-    add_login_placeholder,
     create_hosted_server,
     create_web_app,
     token_user_id,
+)
+from giu_cms_mcp.web.login import (
+    CmsCredentialCheck,
+    LoginPage,
+    SignedInStudent,
+    add_login_page,
 )
 
 SETTINGS = WebSettings()
@@ -541,9 +549,32 @@ def pkce() -> tuple[str, str]:
     return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
+class KnownConnections:
+    """A vault that records the connections the login page creates."""
+
+    def __init__(self) -> None:
+        self.students: list[SignedInStudent] = []
+        self.grants: list[ConnectionGrant] = []
+
+    async def create_connection(
+        self, student: SignedInStudent, connection_key: Secret[bytes]
+    ) -> ConnectionGrant:
+        self.students.append(student)
+        self.grants.append(ConnectionGrant(uuid4(), uuid4(), connection_key))
+        return self.grants[-1]
+
+    async def discard_connection(self, grant: ConnectionGrant) -> None:
+        raise AssertionError("nothing to discard")
+
+
+# The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
+@pytest.mark.filterwarnings(
+    "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
+)
 def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     engine: Engine,
     revoked: RevokedConnections,
+    fake_cms: FakeCms,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
@@ -561,8 +592,16 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     async def whoami(ctx: Context[ServerState, Any]) -> str:
         return token_user_id(ctx)
 
-    add_login_placeholder(server)
-    grant = new_grant()
+    vault = KnownConnections()
+    add_login_page(
+        server,
+        LoginPage(
+            provider,
+            public_url=SETTINGS.public_url,
+            check=CmsCredentialCheck(transport=fake_cms),
+            vault=vault,
+        ),
+    )
     verifier, challenge = pkce()
 
     async def call_whoami(url: str, token: str) -> str:
@@ -612,11 +651,24 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
         assert f"{login.scheme}://{login.netloc}{login.path}" == (
             f"{SETTINGS.public_url}/login"
         )
-        login_page = httpx2.get(f"{url}/login?{login.query}")
-
-        request_id = parse_qs(login.query)["request"][0]
-        back = asyncio.run(provider.complete_authorization(request_id, grant))
-        code = redirect_query(back)["code"]
+        # The student signs in through the login page, in one browser.
+        with httpx2.Client(base_url=url, follow_redirects=False) as browser:
+            login_page = browser.get(f"/login?{login.query}")
+            csrf = re.search(r'name="csrf" value="([^"]+)"', login_page.text)
+            assert csrf, login_page.text
+            signed_in = browser.post(
+                "/login",
+                data={
+                    "request": parse_qs(login.query)["request"][0],
+                    "csrf": csrf.group(1),
+                    "username": FAKE_USERNAME,
+                    "password": FAKE_PASSWORD,
+                    "action": "connect",
+                },
+            )
+        assert signed_in.status_code == 303, signed_in.text
+        [grant] = vault.grants
+        code = redirect_query(signed_in.headers["location"])["code"]
 
         token_response = httpx2.post(
             f"{url}/token",
@@ -667,7 +719,11 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     assert metadata["registration_endpoint"] == f"{SETTINGS.public_url}/register"
     assert metadata["revocation_endpoint"] == f"{SETTINGS.public_url}/revoke"
     assert metadata["code_challenge_methods_supported"] == ["S256"]
-    assert login_page.status_code == 503
+    assert login_page.status_code == 200
+    assert "Test client" in login_page.text
+    assert len(fake_cms.authenticate_messages()) == 1
+    [student] = vault.students
+    assert student.username.get_secret_value() == FAKE_USERNAME
     assert str(grant.user_id) in user
     assert old_access_status == 401
     assert refreshed_user == user
@@ -677,8 +733,10 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     assert refresh_after_revoke.json()["error"] == "invalid_grant"
     assert revoked.ids == [grant.connection_id]
 
-    # Neither the database nor the logs hold a code, token or connection key.
+    # Neither the database nor the logs hold a code, token, connection key, password
+    # or NT hash.
     key = grant.connection_key.get_secret_value()
+    nt_hash = nt_hash_from_password(Secret(FAKE_PASSWORD)).get_secret_value()
     secret_values = [
         code,
         tokens["access_token"],
@@ -687,13 +745,19 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
         refreshed["refresh_token"],
         key.hex(),
         base64.urlsafe_b64encode(key).rstrip(b"=").decode(),
+        FAKE_PASSWORD,
+        nt_hash.upper(),
+        nt_hash.lower(),
     ]
     with engine.connect() as connection:
         stored = connection.execute(
             text("SELECT string_agg(row_to_json(t)::text, '') FROM oauth_tokens t")
         ).scalar_one()
+    # The test's own HTTP client logs the redirect to the AI app, with its code.
     logged = "\n".join(
-        f"{record.getMessage()} {record.__dict__}" for record in caplog.records
+        f"{record.getMessage()} {record.__dict__}"
+        for record in caplog.records
+        if not record.name.startswith(("httpx2", "httpcore2"))
     )
     assert {
         "oauth_client_registered",
@@ -702,9 +766,12 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
         "oauth_tokens_issued",
         "oauth_tokens_refreshed",
         "oauth_connection_revoked",
+        "login_page_shown",
+        "login_succeeded",
     } <= {record.getMessage() for record in caplog.records}
     for value in [*secret_values, credentials["client_secret"]]:
         assert value not in logged
     for value in secret_values:
         assert value not in stored
+    assert FAKE_USERNAME not in logged and FAKE_USERNAME not in stored
     assert key.hex() not in stored.replace("\\x", "")
