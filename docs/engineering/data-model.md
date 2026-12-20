@@ -276,7 +276,7 @@ Duplicates of CMS files are not stored as a flag: they are detected at search ti
 
 ### `settings`
 
-One row per server-wide setting ([T060](../tasks/T060-kill-switch.md)).
+One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T060-kill-switch.md)).
 
 | Column | Type | Notes |
 |---|---|---|
