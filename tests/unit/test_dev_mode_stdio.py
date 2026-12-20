@@ -90,6 +90,7 @@ def test_stdio_handshake_lists_tools_and_opens_no_network_socket(
         "get_announcements",
         "get_notifications",
         "get_notification",
+        "get_group_chat",
         "read_file",
         "view_page",
     ]

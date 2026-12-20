@@ -17,7 +17,7 @@ import os
 import struct
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 import requests
@@ -81,6 +81,9 @@ class FakeCms(BaseAdapter):
             "/": redirect(HOME_PATH),
             HOME_PATH: Page(body=HOME_HTML),
         }
+        # A handler answers by path from the request itself (a POST's body),
+        # before `pages`.
+        self.handlers: dict[str, Callable[[requests.PreparedRequest], Page]] = {}
 
     def authenticate_messages(self) -> list[RecordedRequest]:
         """The recorded NTLM type-3 messages: one per login attempt."""
@@ -130,9 +133,11 @@ class FakeCms(BaseAdapter):
         # A page served at its full path and query wins, so tests can serve one
         # course page per courseId; else any query gets the page at the path.
         full = request.path_url or "/"
+        path = full.split("?", 1)[0]
+        if path in self.handlers:
+            return self.handlers[path](request)
         if full in self.pages:
             return self.pages[full]
-        path = full.split("?", 1)[0]
         return self.pages.get(path, Page(status=404, body="Not found"))
 
     def _challenge_page(self, negotiate: bytes) -> Page:

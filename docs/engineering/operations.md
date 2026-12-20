@@ -126,6 +126,7 @@ The CMS can change its HTML without notice.
 - Each parser checks that the elements it expects exist ([cms-reference](cms-reference.md)). If not, it raises `LayoutChanged`.
 - The tool returns the `layout_changed` error ([design-system](design-system.md#errors)) instead of empty results, and a `cms_layout_changed` [alert](#alerts) fires with the page type (not the HTML, not the user).
 - Fix: describe the change, write a new synthetic fixture, update the parser ([add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md)), ship through a PR.
+- `page: group_chat` may come from the first chat with posts rather than a change: the post markup was never seen live and is assumed ([cms-reference](cms-reference.md#group-chat-chatstngroupchataspx)). An empty chat still reads as empty.
 - Cached good data for other pages keeps working.
 
 ## Rate limits

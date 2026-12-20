@@ -245,6 +245,14 @@ Synthetic fixtures in `tests/fixtures/cms/chat/`:
 - `page.html`: the chat page with its hidden inputs.
 - `get_all_posts_empty.json` and `get_older_posts_end.json`: byte-for-byte the live shapes.
 - `get_all_posts_normal.json`, `get_older_posts_normal.json` (IDs below the normal ones) and `get_all_posts_edge.json` (Arabic, long multi-line, escaped HTML, a link): these follow the script's contract above. The sender (`small.opacity-6` before `div.chat-box#C{id}`) and time (`small.opacity-6` after it, `M/D/YYYY h:mm:ss AM`) are **assumptions** borrowed from the page's theme and the notification feed. Check them live before relying on them ([T026](../tasks/T026-get-group-chat-tool.md)).
+- `page_layout_changed.html` (the page without the group and user tokens) and `get_all_posts_layout_changed.json` (posts in another markup, no `.maincardchat`): what a changed layout looks like.
+
+**Parser** (`parsers/chat.py`, [T026](../tasks/T026-get-group-chat-tool.md)). It is built on the assumed post markup, so it is strict: a changed layout raises `LayoutChanged` (page type `group_chat`), which alerts ([operations](operations.md#alerts)), instead of showing an empty or partial chat.
+
+- The page: the five hidden inputs above, found by plain `id`. A missing or empty one is `layout_changed`; the error page is `not_found`. The tool also checks that the page's course and season IDs are the ones asked for.
+- A PageMethod answer: `d` is `End` (no older posts) or HTML. Each `.maincardchat[data-id]` is a post: the text is `#C{postId}`, the sender the `small` just before it, the time the `small` just after it (`%m/%d/%Y %I:%M:%S %p`, time zone unknown). `<br>` is a line break and spaces collapse. A text of exactly `This message has been deleted` is a deleted post.
+- HTML with no `.maincardchat` is an empty chat only if it is nothing or empty `div.chat-box-wrapper` elements. **Any other content (text or other elements) is `layout_changed`**, so a markup change can't pass as an empty chat. So is a post without its text, a sender or a time in the expected format, a body that isn't `{"d": <string>}`, and an "older" post whose ID is not below the one asked for.
+- Replies are shown like any post: where a reply's parent is shown is not known.
 
 ### Files (`/Uploads/...`)
 
@@ -303,6 +311,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 
 | Item | Milestone |
 |---|---|
-| Markup of a group chat **post** (sender, time, text, replies, deleted posts): every chat seen live was empty ([T024](../tasks/T024-chat-protocol-discovery.md)). Check on a chat with posts before or during [T026](../tasks/T026-get-group-chat-tool.md) and update the fixtures | M3 |
+| Markup of a group chat **post** (sender, time, text, replies, deleted posts): every chat seen live was empty ([T024](../tasks/T024-chat-protocol-discovery.md)). [T026](../tasks/T026-get-group-chat-tool.md) parses the assumed markup and reports any other markup as `layout_changed` (alerted). Check on a chat with posts and update the fixtures and parser if it differs | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |

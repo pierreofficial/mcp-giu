@@ -7,9 +7,10 @@ def register_tools(server: GiuServer) -> None:
     """Add every tool to `server`."""
     # Imported here, not at the top: parsers import `tools.output`, which loads
     # this package first, and the tool modules import those parsers.
-    from giu_cms_mcp.tools import announcements, courses, files, notifications
+    from giu_cms_mcp.tools import announcements, chat, courses, files, notifications
 
     courses.register(server)
     announcements.register(server)
     notifications.register(server)
+    chat.register(server)
     files.register(server)

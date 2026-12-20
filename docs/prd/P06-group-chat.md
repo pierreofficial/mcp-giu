@@ -26,10 +26,10 @@ All students in a course.
 
 | # | Requirement |
 |---|---|
-| R1 | `get_group_chat(course, season?, limit?)` returns recent messages: sender, time and text. The default `limit` is 50 messages. Sender names are shown as they appear in the CMS |
+| R1 | `get_group_chat(course, season?, limit?, before?)` returns recent messages, newest first: sender, time, `postId` and text. The default `limit` is 50 messages, at most 200. Sender names are shown as they appear in the CMS |
 | R2 | Messages are read only through the chat page's own read-only PageMethods, `GetallPosts` and `getolderposts` (POST). These are the **only** POST requests the server may send to the CMS ([D08](../tdr/D08-read-only-request-allow-list.md)) |
 | R3 | The server never posts, edits, deletes (`DeleteaPost`) or connects to the chat's SignalR hub |
-| R4 | Older messages are reached with a "next" pointer, following the chunking convention ([design-system](../engineering/design-system.md#chunking)) |
+| R4 | Older messages are reached with a "next" pointer, following the chunking convention ([design-system](../engineering/design-system.md#chunking)): `before`, the smallest `postId` shown |
 | R5 | The chat is cached per user for 5 minutes |
 | R6 | Chat message contents are never written to logs ([security](../engineering/security.md#logging-rules)) |
 | R7 | The privacy page tells students that chat messages, including other students' names, are sent to their own AI provider when they ask about the chat ([P08](P08-privacy-and-trust.md)) |
@@ -45,13 +45,13 @@ All students in a course.
 - [ ] The `GetallPosts` response is inspected and documented in [cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx) with a synthetic fixture (M3).
 - [ ] `get_group_chat` returns recent messages from the developer's own course in dev mode (M3).
 - [ ] An allow-list test proves that `DeleteaPost`, the SignalR hub, and any other chat POST are blocked before leaving the process (M3).
-- [ ] Older messages load through `getolderposts`.
+- [x] Older messages load through `getolderposts`. Evidence: `tests/unit/test_group_chat_tool.py` (`test_the_next_call_reads_older_messages_to_the_end`, `test_newest_50_messages_by_default_newest_first`) ([T026](../tasks/T026-get-group-chat-tool.md)).
 
 ## Open questions
 
 | Question | Owner / when to decide |
 |---|---|
-| The markup of a chat post (sender, time, replies, deleted posts) has not been seen: every chat checked in [T024](../tasks/T024-chat-protocol-discovery.md) was empty. The synthetic fixtures assume it ([cms-reference](../engineering/cms-reference.md#open-items)) | M3, before or during [T026](../tasks/T026-get-group-chat-tool.md) |
+| The markup of a chat post (sender, time, replies, deleted posts) has not been seen: every chat checked in [T024](../tasks/T024-chat-protocol-discovery.md) was empty. The synthetic fixtures and [T026](../tasks/T026-get-group-chat-tool.md)'s parser assume it; any other markup is reported as `layout_changed` and alerts rather than read as an empty chat ([cms-reference](../engineering/cms-reference.md#open-items)) | M3: check on a chat with posts |
 
 ### Answered by T024 (2026-12-20)
 

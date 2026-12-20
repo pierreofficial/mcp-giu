@@ -9,6 +9,7 @@ returned.
 """
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 CMS_BASE_URL = f"https://{CMS_HOST}"
 NTLM_DOMAIN = "GIUAS"
 DEFAULT_TIMEOUT_SECONDS = 30.0
+JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 
 # pyspnego reads a password of the form `<LM hash>:<NT hash>` as hashes. The LM
 # hash is unused by NTLMv2, so it is zeros.
@@ -228,13 +230,44 @@ class CmsClient:
         With `stream`, the body is not read yet (file downloads): the caller reads
         it with `iter_content` and must close the response.
         """
+        return self._send("GET", path, allow_redirects=allow_redirects, stream=stream)
+
+    def post(self, path: str, json_body: Mapping[str, object]) -> requests.Response:
+        """POST `json_body` as JSON to `path` on the CMS (a page's PageMethod).
+
+        Only the group chat's two read PageMethods pass the allow-list (D08); any
+        other POST raises `BlockedRequestError` before it leaves the process.
+        Redirects are not followed. Raises like `get`.
+        """
+        body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        return self._send(
+            "POST",
+            path,
+            allow_redirects=False,
+            data=body,
+            headers={"Content-Type": JSON_CONTENT_TYPE},
+        )
+
+    def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        allow_redirects: bool,
+        stream: bool = False,
+        data: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> requests.Response:
         if not path.startswith("/"):
             raise ValueError("path must start with '/'")
         with self._lock:
             if self._invalid:
                 raise CmsAuthError()
-            response = self._session.get(
+            response = self._session.request(
+                method,
                 CMS_BASE_URL + path,
+                data=data,
+                headers=headers,
                 allow_redirects=allow_redirects,
                 timeout=self._timeout,
                 stream=stream,
@@ -264,6 +297,12 @@ class CmsClient:
         return await asyncio.to_thread(
             self.get, path, allow_redirects=allow_redirects, stream=stream
         )
+
+    async def apost(
+        self, path: str, json_body: Mapping[str, object]
+    ) -> requests.Response:
+        """`post` in a worker thread."""
+        return await asyncio.to_thread(self.post, path, json_body)
 
     async def alogin(self) -> None:
         """`login` in a worker thread."""

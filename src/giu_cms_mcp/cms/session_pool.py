@@ -24,7 +24,7 @@ Every request first passes the per-user rate limiter (`rate_limiter.py`).
 import asyncio
 import hmac
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -169,6 +169,22 @@ class SessionPool:
             return await client.aget(
                 path, allow_redirects=allow_redirects, stream=stream
             )
+        except CmsAuthError:
+            await self._refuse(user_id, client)
+            raise
+
+    async def post(
+        self, user_id: str, path: str, json_body: Mapping[str, object]
+    ) -> requests.Response:
+        """POST `json_body` as JSON to `path` with the user's session.
+
+        Only the group chat's read PageMethods pass the allow-list (D08). The
+        rate limit, 401 handling and errors are those of `get`.
+        """
+        client = await self.session(user_id)
+        self._rate_limiter.acquire(user_id)
+        try:
+            return await client.apost(path, json_body)
         except CmsAuthError:
             await self._refuse(user_id, client)
             raise

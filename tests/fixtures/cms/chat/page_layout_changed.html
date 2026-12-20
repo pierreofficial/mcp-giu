@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: a group chat page whose group and user-token hidden inputs are gone (layout changed) (Chat/StnGroupChat.aspx?id=2617&sid=70), trimmed to what a client reads.
+     Written by hand from docs/engineering/cms-reference.md#group-chat-chatstngroupchataspx; fake data.
+     The page's scripts (SignalR hub, PageMethod calls) are left out: a client never runs them. -->
+<html>
+<head><title>Group Chat</title></head>
+<body>
+  <form method="post" action="./StnGroupChat.aspx?id=2617&amp;sid=70" id="form1">
+    <div class="app-sidebar">
+      <ul class="vertical-nav-menu">
+        <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+        <li>
+          <a href="#"><i class="metismenu-icon"></i>Courses</a>
+          <ul>
+            <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i class="metismenu-icon"></i>(|CSEN 000|) Example Course</a></li>
+          </ul>
+        </li>
+        <li>
+          <a href="#" id="ContentPlaceHoldermenuleft_StudentGroupChat"><i class="metismenu-icon pe-7s-chat"></i>Chat</a>
+          <ul>
+            <li><a href="/apps/student/Chat/StnGroupChatlist.aspx"><i class="metismenu-icon"></i>All chats</a></li>
+            <li><a href="/apps/student/Chat/StnGroupChat.aspx?id=2617&amp;sid=70"><i class="metismenu-icon"></i>(|CSEN 000|) Example Course</a></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+    <div class="app-main">
+      <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_LabelCourseName">(|CSEN 000|) Example Course (2617)</span>
+      <div class="app-inner-layout__wrapper">
+        <div class="app-inner-layout__content card p-4">
+          <div class="table-responsive">
+            <div class="chat-wrapper" id="chatbody">
+              <div class="container"><div class="row">
+                <div class="col-lg-5 col-md-4 col-sm-3 text-center"></div>
+                <div class="col-lg-7 col-md-8 col-sm-9 text-center">
+                  <div><div class="loader-wrapper d-flex justify-content-center align-items-center">
+                    <div class="loader"><div class="line-scale"></div></div>
+                  </div></div>
+                </div>
+              </div></div>
+            </div>
+            <br />
+            <div class="chat-box-wrapper">
+              <div class="container-fluid">
+                <hr />
+                <div class="row">
+                  <div class="offset-lg-3 offset-md-1 col-lg-6 col-ms-10 col-sm-12">
+                    <div class="avatar-icon-wrapper">
+                      <div id="messagestatus" class="badge badge-success badge-dot badge-dot-lg"></div>
+                      <b class="p-3">Write message</b>
+                    </div>
+                    <br /><br />
+                    <textarea placeholder="Write here............." type="text" class="form-control" id="postingtext" style="resize: none;"></textarea>
+                    <br />
+                    <div class="text-right">
+                      <a class="btn btn-primary" id="Buttonaddpost" style="color: white;">Send message</a>
+                    </div>
+                    <div id="messageid"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldcourseid" id="HiddenFieldcourseid" value="2617" />
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldstaffid" id="HiddenFieldstaffid" value="1234" />
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldseasonid" id="HiddenFieldseasonid" value="70" />
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldparentID" id="HiddenFieldparentID" />
+    </div>
+  </form>
+</body>
+</html>

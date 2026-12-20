@@ -149,6 +149,7 @@ Every item the AI might ask about next carries its ID inline, in a consistent fo
 | Course | `courseId: 2617` with `seasonId: 70` | `get_course`, `get_group_chat`, `sync` |
 | Content item | `contentId: 1234` | `read_file`, `view_page` |
 | Notification | `notificationId: 5678` | `get_notification` |
+| Chat message | `postId: 90105` | `get_group_chat` (`before`) |
 | File in a ZIP | `inner_path: "lab5/solution.py"` | `read_file`, `view_page` |
 | Archive file (M9) | `archiveId: 42` | `read_file`, `view_page` ([T082](../tasks/T082-archive-file-reading.md)) |
 
@@ -173,7 +174,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 | `read_file` | About 20 pages or slides |
 | `get_notifications` | `limit` rows (default 20), from `offset` (default 0) |
 | `search` | 10 hits per page |
-| `get_group_chat` | `limit` messages (default 50) |
+| `get_group_chat` | `limit` messages (default 50, at most 200), newest first, older than `before` (a `postId`) |
 | `search_archive` (M9) | 10 hits per page |
 
 Footer form:
@@ -193,6 +194,7 @@ Details:
 - The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`).
 - Arguments in a "Next" call (and any other copy-ready call, such as `view_page(course=2617, season=70, contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
 - A row-list tool such as `get_notifications` takes an `offset` (rows to skip) for its next chunk. Its "Next" call repeats the filters (a `course` as its resolved `courseId`), leaves out arguments at their defaults, and sets `offset`, for example ``Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)` ``.
+- `get_group_chat` pages by message ID instead, because new messages would shift an offset: its "Next" call sets `before` to the smallest `postId` shown, with the resolved `courseId` and `seasonId`, for example ``Showing messages 1–50. Next: `get_group_chat(course=2617, season=70, before=90003)` ``. The total is not known, so it is left out. The last chunk ends `End of chat.`
 
 ### Pages and slides
 
