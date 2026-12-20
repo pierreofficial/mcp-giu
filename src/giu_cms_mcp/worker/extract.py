@@ -19,7 +19,7 @@ from sqlalchemy import Engine, delete, func, insert, update
 
 from giu_cms_mcp.extract import ExtractError, Page, extract_file, is_image
 from giu_cms_mcp.extract.zip import extension, is_zip, read_zip
-from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
 from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError, safe_error
@@ -30,7 +30,7 @@ def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
         file = connection.execute(
             update(files)
             .where(files.c.id == job.file_id)
-            .values(status="processing", error=None)
+            .values(status="processing", error=None, text_sha256=None)
             .returning(files.c.ext, files.c.original_path)
         ).one()
     try:
@@ -134,6 +134,8 @@ def save_pages(
             .where(files.c.id == file_id)
             .values(
                 status="processing" if payload else "ready",
+                # The duplicate check (T080) uses the text of `ready` files only.
+                text_sha256=None if payload else page_text_sha256(file_id),
                 page_count=page_count(pages),
                 error=None,
                 extracted_at=func.now(),

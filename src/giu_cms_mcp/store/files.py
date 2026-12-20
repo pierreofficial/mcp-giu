@@ -7,26 +7,33 @@ volume paths. Who may read a file is decided by `file_access` (T042).
 
 `files.source` is `cms` (the default) or `archive` (student archive, D13). An archive
 file's `url` is the key `archive:<sha256>`; its metadata is in `store.archive`.
+`files.text_sha256` fingerprints a `ready` file's normalised text, so an archive copy
+of a CMS file is found even when its bytes differ (T080).
 """
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    ColumnElement,
     Computed,
     DateTime,
     ForeignKey,
     Integer,
     MetaData,
+    ScalarSelect,
     Table,
     Text,
+    func,
+    literal_column,
+    select,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import TSVECTOR, aggregate_order_by
 
 metadata = MetaData()
 
-# Mirrors migrations 0003, 0008 and 0013; Core only, no ORM. `source` has only a server
-# default, so inserts that leave it out get `cms`.
+# Mirrors migrations 0003, 0008, 0013 and 0014; Core only, no ORM. `source` has only a
+# server default, so inserts that leave it out get `cms`.
 files = Table(
     "files",
     metadata,
@@ -44,6 +51,8 @@ files = Table(
     Column("original_path", Text, nullable=False),
     Column("extracted_at", DateTime(timezone=True)),
     Column("source", Text, nullable=False),
+    # Set with `page_text_sha256` when the file becomes `ready` (T080); else null.
+    Column("text_sha256", Text),
 )
 
 file_pages = Table(
@@ -71,3 +80,28 @@ file_pages = Table(
         nullable=False,
     ),
 )
+
+
+def page_text_sha256(file_id: int | ColumnElement[int]) -> ScalarSelect[str | None]:
+    """The SHA-256 (hex) of the file's text after normalising whitespace and case, as a
+    scalar subquery for `files.text_sha256`; null when the text is empty (T080).
+
+    The pages are joined with a space in `(inner_path, page_no)` order, every run of
+    whitespace becomes one space and the text is lowercased, so page breaks, spacing
+    and case don't matter. Computed by Postgres, the same way for CMS and archive
+    files (and in migration 0014).
+    """
+    joined = func.string_agg(
+        file_pages.c.text,
+        aggregate_order_by(
+            literal_column("' '"), file_pages.c.inner_path, file_pages.c.page_no
+        ),
+    )
+    normalised = func.nullif(
+        func.btrim(func.lower(func.regexp_replace(joined, r"\s+", " ", "g"))), ""
+    )
+    return (
+        select(func.encode(func.sha256(func.convert_to(normalised, "UTF8")), "hex"))
+        .where(file_pages.c.file_id == file_id)
+        .scalar_subquery()
+    )
