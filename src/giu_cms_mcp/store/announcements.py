@@ -214,7 +214,6 @@ def _course(
     user_id: UUID, course_id: int, season_id: int
 ) -> tuple[ColumnElement[bool], ...]:
     return (
-        announcement_versions.c.user_id == user_id,
         announcement_versions.c.course_id == course_id,
         announcement_versions.c.season_id == season_id,
     )
