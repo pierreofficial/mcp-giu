@@ -36,5 +36,15 @@
   "other_browser_title": "This sign-in was started in another browser",
   "other_browser": "Go back to your AI app and connect again, in the browser you want to use.",
   "failed_title": "Something went wrong",
-  "failed": "Nothing was saved. Go back to your AI app and connect again."
+  "failed": "Nothing was saved. Go back to your AI app and connect again.",
+  "disconnect_title": "Disconnect all devices",
+  "disconnect_one": "To disconnect one AI app, remove this connector or log out in that app. Its connection and its encrypted password form are deleted at once.",
+  "disconnect_intro": "Lost your phone or can't open your AI app? Enter your GIU username and password to disconnect every device and delete your stored data.",
+  "disconnect_all": "Disconnect all devices",
+  "disconnect_kept": "Lecture files in the shared cache are kept; they hold nothing about you.",
+  "disconnect_form_expired": "This form has expired. Enter your username and password again.",
+  "disconnected_all_title": "All devices disconnected",
+  "disconnected_all": "All devices disconnected. Your stored data is deleted.",
+  "disconnect_failed_title": "Something went wrong",
+  "disconnect_failed": "Nothing was disconnected. Reload this page and try again."
 }

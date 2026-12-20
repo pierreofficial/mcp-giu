@@ -20,7 +20,8 @@ storage and policy behind them:
   can't decrypt the vault. An access token returns the key as
   `GiuAccessToken.connection_key` (for T056).
 - Reusing a code or a rotated refresh token, or revoking any token, revokes every
-  token of the connection; `on_connection_revoked` is then called (for T057).
+  token of the connection; `on_connection_revoked` is then called, which deletes
+  the connection in the web process (`giu_cms_mcp.auth.disconnect`, T057).
 """
 
 import asyncio
