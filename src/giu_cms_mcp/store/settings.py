@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB, insert
 
 metadata = MetaData()
 
-# Mirrors migration 0004; Core only, no ORM.
+# Mirrors migration 0007; Core only, no ORM.
 settings = Table(
     "settings",
     metadata,
