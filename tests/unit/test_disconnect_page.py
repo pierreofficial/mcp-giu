@@ -330,6 +330,42 @@ def test_every_string_the_page_uses_exists() -> None:
     assert len(used) > 10 and used <= TEXT.keys()
 
 
+AR = load_strings("ar")
+
+
+def test_the_page_and_its_messages_are_in_arabic(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        browser.headers["accept-language"] = "ar"
+        page = browser.get(DISCONNECT_PATH)
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)
+        assert csrf
+        wrong = submit(browser, csrf.group(1), password="Wrong-Passw0rd!")
+        done = submit(browser, csrf.group(1))
+
+    assert '<html lang="ar" dir="rtl">' in page.text
+    assert page.headers["content-language"] == "ar"
+    assert f'<label for="username">{AR["username_label"]}</label>' in page.text
+    assert escape(AR["disconnect_intro"]) in page.text
+    assert 'href="/disconnect?lang=en" hreflang="en" lang="en">EN</a>' in page.text
+    assert error_messages(wrong.text) == [AR["wrong_credentials"]]
+    assert '<html lang="ar" dir="rtl">' in done.text
+    assert escape(AR["disconnected_all"]) in done.text
+    assert s.disconnector.disconnected == [USER_ID]
+
+
+def test_the_language_switch_is_saved_for_the_disconnect_page(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        chosen = browser.get(DISCONNECT_PATH, params={"lang": "ar"})
+        again = browser.get(DISCONNECT_PATH)
+
+    cookies = chosen.headers.get_list("set-cookie")
+    assert any(c.startswith("giu_lang=ar;") for c in cookies)
+    assert any(c.startswith("giu_disconnect=") for c in cookies)
+    assert '<html lang="ar" dir="rtl">' in again.text
+
+
 class FakeVault:
     def __init__(self) -> None:
         self.users: dict[UUID, set[UUID]] = {USER_ID: {UUID(int=1), UUID(int=2)}}

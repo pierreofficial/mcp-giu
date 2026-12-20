@@ -47,14 +47,56 @@ body {
 }
 
 .page,
+.top,
 .footer {
   max-inline-size: var(--max-width);
   margin-inline: auto;
   padding-inline: var(--space-3);
 }
 
+.language ul {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.language li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--tap);
+  min-inline-size: var(--tap);
+}
+
+.language a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--tap);
+  min-inline-size: var(--tap);
+  padding-inline: var(--space-2);
+}
+
+.language [aria-current="true"] {
+  font-weight: 700;
+  padding-inline: var(--space-2);
+}
+
+/* Usernames and passwords are Latin even on Arabic pages; keep them aligned with
+   the label above them. */
+[dir="rtl"] input[dir="ltr"] {
+  text-align: right;
+}
+
+html:lang(ar) {
+  line-height: 1.7;
+}
+
 .page {
-  padding-block: var(--space-4) var(--space-3);
+  padding-block: var(--space-2) var(--space-3);
 }
 
 h1 {

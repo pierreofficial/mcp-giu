@@ -778,6 +778,151 @@ def test_every_string_the_page_uses_exists() -> None:
     assert TEXT["lang"] == "en" and TEXT["dir"] == "ltr"
 
 
+AR = load_strings("ar")
+
+
+def language_links(html: str) -> dict[str, str]:
+    """The language switch's links, by language: `{hreflang: href}`."""
+    nav = re.search(r'<nav class="language".*?</nav>', html)
+    assert nav, html
+    return {
+        lang: unescape(href)
+        for href, lang in re.findall(
+            r'<a href="([^"]+)" hreflang="(\w+)"', nav.group(0)
+        )
+    }
+
+
+def test_an_arabic_browser_gets_the_arabic_page_right_to_left(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms, client_name="Claude") as s, s.browser() as browser:
+        response = browser.get(
+            LOGIN_PATH,
+            params={"request": REQUEST_ID},
+            headers={"accept-language": "ar-EG,ar;q=0.9,en;q=0.8"},
+        )
+
+    assert response.status_code == 200
+    page = parse(response.text)
+    assert page.html == {"lang": "ar", "dir": "rtl"}
+    assert response.headers["content-language"] == "ar"
+    assert page.labels == {
+        "username": AR["username_label"],
+        "password": AR["password_label"],
+    }
+    # Usernames and passwords are Latin: they stay left to right.
+    assert page.inputs["username"]["dir"] == page.inputs["password"]["dir"] == "ltr"
+    assert escape(AR["disclosure"]) in response.text
+    assert '<bdi class="client-host" dir="ltr">client.example</bdi>' in response.text
+    # Only an explicit choice is saved.
+    assert "giu_lang" not in response.headers.get("set-cookie", "")
+
+
+def test_the_language_switch_keeps_the_sign_in_and_persists(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        english = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+        switch = language_links(english.text)
+        arabic = browser.get(switch["ar"])
+        csrf = re.search(r'name="csrf" value="([^"]+)"', arabic.text)
+        assert csrf
+        error = submit(browser, csrf.group(1), password="")
+        back = browser.get(language_links(error.text)["en"])
+
+    assert switch == {"ar": f"{LOGIN_PATH}?request={REQUEST_ID}&lang=ar"}
+    assert '<span aria-current="true">EN</span>' in english.text
+    assert 'hreflang="ar" lang="ar">عربي</a>' in english.text
+    assert parse(arabic.text).html == {"lang": "ar", "dir": "rtl"}
+    cookie = next(
+        c for c in arabic.headers.get_list("set-cookie") if c.startswith("giu_lang=")
+    ).lower()
+    assert cookie.startswith("giu_lang=ar;")
+    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
+    assert "max-age=31536000" in cookie
+    # The POST carries no `lang`: the cookie keeps the page in Arabic.
+    assert parse(error.text).html == {"lang": "ar", "dir": "rtl"}
+    assert error_messages(error.text) == [AR["enter_password"]]
+    assert parse(back.text).html == {"lang": "en", "dir": "ltr"}
+
+
+def test_an_unknown_language_is_ignored(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        browser.cookies.set("giu_lang", "xx")
+        response = browser.get(
+            LOGIN_PATH,
+            params={"request": REQUEST_ID, "lang": "fr"},
+            headers={"accept-language": "ar"},
+        )
+
+    assert parse(response.text).html == {"lang": "ar", "dir": "rtl"}
+    assert all(
+        not c.startswith("giu_lang=") for c in response.headers.get_list("set-cookie")
+    )
+
+
+def test_the_error_pages_are_translated(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": "unknown", "lang": "ar"})
+
+    assert response.status_code == 400
+    assert parse(response.text).html == {"lang": "ar", "dir": "rtl"}
+    assert escape(AR["expired_title"]) in response.text
+    assert escape(AR["expired"]) in response.text
+    # No sign-in to keep: the switch only changes the language.
+    assert language_links(response.text) == {"en": f"{LOGIN_PATH}?lang=en"}
+
+
+@pytest.mark.parametrize(
+    ("wait", "message"),
+    [
+        (1, AR["too_many_attempts_seconds_one"]),
+        (2, AR["too_many_attempts_seconds_two"]),
+        (5, AR["too_many_attempts_seconds_few"].format(seconds=5)),
+        (45, AR["too_many_attempts_seconds_many"].format(seconds=45)),
+        (60, AR["too_many_attempts_one"]),
+        (90, AR["too_many_attempts_two"]),
+        (600, AR["too_many_attempts_few"].format(minutes=10)),
+        (900, AR["too_many_attempts_many"].format(minutes=15)),
+        (6000, AR["too_many_attempts_other"].format(minutes=100)),
+    ],
+)
+def test_arabic_waits_use_arabic_plurals(
+    fake_cms: FakeCms, wait: float, message: str
+) -> None:
+    with site(fake_cms, limiter=RecordingLimiter(wait=wait)) as s, s.browser() as b:
+        b.cookies.set("giu_lang", "ar")
+        response = submit(b, open_form(b))
+
+    assert response.status_code == 429
+    assert error_messages(response.text) == [message]
+
+
+def test_over_https_the_language_cookie_is_secure_and_host_only() -> None:
+    requests_ = FakeRequests()
+    requests_.add()
+    page = LoginPage(
+        requests_, public_url="https://mcp.example.com", vault=RecordingVault()
+    )
+    server = create_hosted_server(
+        SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
+    )
+    add_login_page(server, page)
+    with serve(create_web_app(SETTINGS, server)) as url:
+        response = httpx2.get(
+            f"{url}{LOGIN_PATH}", params={"request": REQUEST_ID, "lang": "ar"}
+        )
+
+    cookie = next(
+        c
+        for c in response.headers.get_list("set-cookie")
+        if c.startswith("__Host-giu_lang=")
+    )
+    assert "secure" in cookie.lower() and "path=/" in cookie.lower()
+    assert "domain" not in cookie.lower()
+
+
 def test_the_cms_check_returns_the_nt_hash(fake_cms: FakeCms) -> None:
     check = CmsCredentialCheck(transport=fake_cms)
 

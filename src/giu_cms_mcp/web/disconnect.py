@@ -84,6 +84,7 @@ class DisconnectPage(FormPage):
 
     _events = _EVENTS
     _logger = logger
+    _path = DISCONNECT_PATH
 
     def __init__(
         self,
@@ -94,18 +95,21 @@ class DisconnectPage(FormPage):
         check: CredentialCheck | None = None,
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
-        strings: Mapping[str, str] | None = None,
+        strings: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         super().__init__(
-            check=check, limiter=limiter, client_ip=client_ip, strings=strings
+            public_url=public_url,
+            check=check,
+            limiter=limiter,
+            client_ip=client_ip,
+            strings=strings,
         )
-        self._secure = public_url.startswith("https://")
         self._users = users
         self._disconnector = disconnector
         self._checking: set[bytes] = set()
         """The token hashes of the forms whose check is running."""
 
-    async def __call__(self, request: Request) -> Response:
+    async def _respond(self, request: Request) -> Response:
         if request.method == "POST":
             return await self._submit(request)
         logger.info("disconnect_page_shown")
@@ -218,7 +222,7 @@ class DisconnectPage(FormPage):
             + form_field(
                 "username",
                 t["username_label"],
-                f'<input id="username" name="username" type="text" '
+                f'<input id="username" name="username" type="text" dir="ltr" '
                 f'value="{escape(state.username)}" autocomplete="username" '
                 f'autocapitalize="none" spellcheck="false" required'
                 f"{invalid_attributes('username', errors)}>",
@@ -228,7 +232,7 @@ class DisconnectPage(FormPage):
                 "password",
                 t["password_label"],
                 '<div class="password-row">'
-                '<input id="password" name="password" type="password" '
+                '<input id="password" name="password" type="password" dir="ltr" '
                 'autocomplete="current-password" required'
                 f"{invalid_attributes('password', errors)}>"
                 '<button type="button" class="show-password" aria-controls="password" '
