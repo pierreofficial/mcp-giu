@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: a student with current courses who has opened every content item. ASP.NET leaves an empty GridView out, so both tabs are there with no table in them. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <div class="app-sidebar">
+    <ul class="vertical-nav-menu">
+      <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+      <li>
+        <a href="#"><i class="metismenu-icon"></i>Courses</a>
+        <ul>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i class="metismenu-icon"></i>(|CSEN 401|) Example Programming Lab</a></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+  <div class="app-main">
+    <h3>Welcome, Student One</h3>
+    <div class="card-hover-shadow profile-responsive card-border mb-3 card">
+      <div class="card-header">Unviewed Course Content:</div>
+      <div class="row body card-body">
+        <div class="tab-content">
+          <div class="tab-pane show active" id="tab-animated-0" role="tabpanel">
+            <div></div>
+          </div>
+          <div class="tab-pane show course-text" id="tab-animated-1" role="tabpanel">
+            <div></div>
+            <p>The Last 15 Unviewed Course Materials.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the unseen-content table lost its Content_Title column. The parser must raise LayoutChanged, not return items without titles. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <ul class="vertical-nav-menu">
+    <li><ul>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i></i>(|CSEN 401|) Example Programming Lab</a></li>
+    </ul></li>
+  </ul>
+  <div class="tab-content">
+    <div class="tab-pane show active" id="tab-animated-0" role="tabpanel">
+      <table class="table" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseen">
+        <tr><th>CourseName</th><th>UnSeen_Content</th></tr>
+        <tr><td>(|CSEN 401|) Example Programming Lab (2617)</td><td>1 / 31</td></tr>
+      </table>
+    </div>
+    <div class="tab-pane show course-text" id="tab-animated-1" role="tabpanel">
+      <table class="table" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseencontent">
+        <tr><th>Course</th><th>Type</th><th>Date</th><th>Teacher</th></tr>
+        <tr><td>(|CSEN 401|) Example Programming Lab (2617)</td><td>Lab manual</td><td>12/14/2026 10:05:12 AM</td><td>dr.example</td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

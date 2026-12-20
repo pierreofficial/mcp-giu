@@ -88,6 +88,9 @@ EXPLICITLY_BLOCKED = [
     # senddata1 marks content seen.
     ("POST", f"{CMS}/apps/student/CourseViewStn.aspx/senddata1", {"body": '{"x":1}'}),
     ("GET", f"{CMS}/apps/student/CourseViewStn.aspx?op=senddata1", {}),
+    # Reading the unseen content on the home page must never mark it seen.
+    ("POST", f"{CMS}/apps/student/HomePageStn.aspx/senddata1", {"body": '{"x":1}'}),
+    ("GET", f"{CMS}/apps/student/HomePageStn.aspx?op=senddata1", {}),
     # DeleteaPost deletes a chat post.
     ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/DeleteaPost", {"body": "{}"}),
     ("POST", f"{CMS}/apps/student/StnGroupChat.aspx/deleteapost", {}),

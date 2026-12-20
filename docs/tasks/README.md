@@ -143,7 +143,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T044](T044-search-tool.md) | [#45](https://github.com/pierreofficial/mcp-giu/issues/45) | search tool | Ready | Ranked search across the student's announcements, items, notifications and visible files. |
 | [T045](T045-announcement-change-tracking.md) | [#46](https://github.com/pierreofficial/mcp-giu/issues/46) | Announcement change tracking | Ready | Store each announcements version seen per user and show dated diffs. |
 | [T046](T046-notification-linking.md) | [#47](https://github.com/pierreofficial/mcp-giu/issues/47) | Link notifications to course items | Ready | Match each notification to its course week/item/contentId. |
-| [T047](T047-unseen-content-parser.md) | [#48](https://github.com/pierreofficial/mcp-giu/issues/48) | Home page unseen-content parser | Ready | Discover and parse the home page's unseen content list, read-only. |
+| [T047](T047-unseen-content-parser.md) | [#48](https://github.com/pierreofficial/mcp-giu/issues/48) | Home page unseen-content parser | In Review | Discover and parse the home page's unseen content list, read-only. |
 | [T048](T048-overview-tool.md) | [#49](https://github.com/pierreofficial/mcp-giu/issues/49) | overview tool | Ready | What's new across all courses: linked notifications, unseen content, announcement changes, deadlines. |
 | [T049](T049-sync-tool.md) | [#50](https://github.com/pierreofficial/mcp-giu/issues/50) | sync tool | Ready | Pre-fetch courses and optionally file text so search covers everything; returns progress. |
 | [T050](T050-isolation-test-suite.md) | [#51](https://github.com/pierreofficial/mcp-giu/issues/51) | Isolation test suite | Ready | Two fake users; prove no tool returns the other user's data. |
