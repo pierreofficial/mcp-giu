@@ -1,7 +1,7 @@
 ---
 id: T093
 title: Grade access opt-in and get_midterm_results tool
-status: Blocked
+status: In Progress
 milestone: M11
 related_prds: [P11, P08, P07]
 related_decisions: [D16]
@@ -47,14 +47,14 @@ Grades are the most sensitive data the server would read. Students should choose
 
 ## Blockers
 
-[T088](T088-portal-client.md), and the open questions below.
+None.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Is grade access per student or per connection? Suggested: per student (a timestamp on the user, set from the latest login), so every AI client of that student behaves the same. | Open | |
-| Q2 | How does a student turn grade access off later? Suggested: reconnect with the box unchecked; disconnecting the last connection deletes all personal data anyway ([P07](../prd/P07-student-login-and-onboarding.md) R16). No MCP tool may change it, so the assistant can't turn it on by itself. | Open | |
-| Q3 | What does a grade tool return with grade access off? Suggested: a normal message, not an error: "Grade access is off. To let your assistant read your grades, reconnect the connector and tick the grades box." | Open | |
-| Q4 | Cache TTL for grades? Suggested: 30 minutes, per user only, never shared. | Open | |
-| Q5 | Does P08 treat grades as a separate category on the privacy page ([P11](../prd/P11-student-portal.md) Q2)? Suggested: yes, listed on their own line with the opt-in; the owner confirms the wording. | Open | |
+| Q1 | Is grade access per student or per connection? Suggested: per student (a timestamp on the user, set from the latest login), so every AI client of that student behaves the same. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Per student: a timestamp on the user, set or cleared by the latest login, so every AI client of that student behaves the same. |
+| Q2 | How does a student turn grade access off later? Suggested: reconnect with the box unchecked; disconnecting the last connection deletes all personal data anyway ([P07](../prd/P07-student-login-and-onboarding.md) R16). No MCP tool may change it, so the assistant can't turn it on by itself. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Reconnect with the box unchecked; disconnecting the last connection deletes all personal data anyway. No MCP tool can change it. |
+| Q3 | What does a grade tool return with grade access off? Suggested: a normal message, not an error: "Grade access is off. To let your assistant read your grades, reconnect the connector and tick the grades box." | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. A normal message, not an error: "Grade access is off. To let your assistant read your grades, reconnect the connector and tick the grades box." |
+| Q4 | Cache TTL for grades? Suggested: 30 minutes, per user only, never shared. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. 30 minutes, per user only, never shared. |
+| Q5 | Does P08 treat grades as a separate category on the privacy page ([P11](../prd/P11-student-portal.md) Q2)? Suggested: yes, listed on their own line with the opt-in; the owner confirms the wording. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Yes: grades have their own line on the privacy page and in P08, with the opt-in. |
