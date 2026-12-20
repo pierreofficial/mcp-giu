@@ -13,12 +13,15 @@ and `view_page`.
 
 Embedded pictures (in paragraphs and table cells) set `has_images` on their page.
 They are not copied out at extraction time: like page images (D12), they are read on
-demand from the kept original with `docx_page_images`, for `view_page`.
+demand from the kept original with `docx_page_images`, for `view_page`. Large pictures
+are counted for the `ocr` job, which places their text after the paragraph or table
+holding them (T074).
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from zipfile import BadZipFile
 
@@ -32,6 +35,12 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError, Page, clean_text
+from giu_cms_mcp.extract.embedded import (
+    EmbeddedPicture,
+    inline_image_text,
+    is_large,
+    picture_pixels,
+)
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
 
 UNREADABLE = "The file is not a readable Word file."
@@ -59,10 +68,48 @@ def extract_docx(data: bytes) -> list[Page]:
     return [
         Page(
             page_no=number,
-            text=clean_text("\n\n".join(block.text for block in page if block.text)),
+            text=page_text(page),
             has_images=any(block.images for block in page),
+            large_images=sum(len(large_images(block)) for block in page),
         )
         for number, page in enumerate(read_pages(data), start=1)
+    ]
+
+
+def page_text(page: list[Block], image_texts: Sequence[str | None] = ()) -> str:
+    """The page's text; with `image_texts`, the text of each of its large images (in
+    `large_images` order, `None` when not read) after the block holding it."""
+    texts = iter(image_texts)
+    parts = []
+    for block in page:
+        parts.append(block.text)
+        if image_texts:
+            parts += [inline_image_text(next(texts, "")) for _ in large_images(block)]
+    return clean_text("\n\n".join(part for part in parts if part))
+
+
+def large_images(block: Block) -> list[ImagePart]:
+    """The block's large pictures in order, each once. Word files have no fixed
+    pages, so only the pixel size counts."""
+    images = []
+    for part in dict.fromkeys(block.images):
+        try:
+            image = part.image
+        # The file's image parts are untrusted; an unknown format is not read.
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if is_large(image.px_width, image.px_height):
+            images.append(part)
+    return images
+
+
+def docx_page_pictures(pages: list[list[Block]], page_no: int) -> list[EmbeddedPicture]:
+    """The large pictures of page `page_no` of `read_pages`, as `page_text` places
+    them."""
+    return [
+        EmbeddedPicture(part.partname, partial(picture_pixels, part.blob))
+        for block in pages[page_no - 1]
+        for part in large_images(block)
     ]
 
 

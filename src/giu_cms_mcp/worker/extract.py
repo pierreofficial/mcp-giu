@@ -4,13 +4,15 @@ The original stays on the volume afterwards (D12). A PNG or JPG file is its own 
 image, so its page's `image_path` is the original's path (T035). A ZIP's own pages hold
 its listing, and each inner file's pages are stored under its `inner_path`; an inner PNG
 or JPG is written to the volume once (`inner/<sha256>.<ext>`) as its page image (T036).
-Pages with no text layer are queued in one `ocr` job for the file (T031), and the file
-stays `processing` until OCR is done; otherwise it becomes `ready`. Any failure marks
-the file `failed` with a message that is safe to store.
+Pages with no text layer (T031) and pages with large embedded images (T074) are queued
+in one `ocr` job for the file, and the file stays `processing` until OCR is done;
+otherwise it becomes `ready`. Any failure marks the file `failed` with a message that
+is safe to store.
 """
 
 import hashlib
 from collections.abc import Mapping
+from typing import Any
 
 from sqlalchemy import Engine, delete, func, insert, update
 
@@ -88,6 +90,20 @@ def save_pages(
         for page in pages
         if page.needs_ocr
     ]
+    ocr_images = [
+        {
+            "inner_path": page.inner_path,
+            "page_no": page.page_no,
+            "count": page.large_images,
+        }
+        for page in pages
+        if page.large_images
+    ]
+    payload: dict[str, list[dict[str, Any]]] = {}
+    if ocr_pages:
+        payload["pages"] = ocr_pages
+    if ocr_images:
+        payload["images"] = ocr_images
     with engine.begin() as connection:
         connection.execute(delete(file_pages).where(file_pages.c.file_id == file_id))
         if pages:
@@ -106,18 +122,17 @@ def save_pages(
                     for page in pages
                 ],
             )
-        if ocr_pages:
-            # One job per file, so the per-file OCR time budget covers all its pages.
+        if payload:
+            # One job per file, so the per-file OCR time budget covers all its pages
+            # and images.
             connection.execute(
-                insert(jobs).values(
-                    kind="ocr", file_id=file_id, payload={"pages": ocr_pages}
-                )
+                insert(jobs).values(kind="ocr", file_id=file_id, payload=payload)
             )
         connection.execute(
             update(files)
             .where(files.c.id == file_id)
             .values(
-                status="processing" if ocr_pages else "ready",
+                status="processing" if payload else "ready",
                 page_count=page_count(pages),
                 error=None,
                 extracted_at=func.now(),

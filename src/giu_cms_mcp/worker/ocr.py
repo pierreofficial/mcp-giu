@@ -1,22 +1,37 @@
-"""The `ocr` job: text for the pages of a file that have no text layer (D07).
+"""The `ocr` job: text for the pages of a file that have no text layer (D07, T031) and
+for the large images embedded in its pages, slides and Word text (T074).
 
-Queued once per file by the `extract` job with the pages to read. OCR runs in a child
-process so that it can be stopped when it takes longer than the 5-minute limit for one
-file (P04 R13); the limit covers all its pages, including those of PDFs inside a ZIP,
-which are read from the kept ZIP by their `inner_path` (T036). The OCR'd text replaces
-the page's empty text with `ocr = true`, and the file becomes `ready`. Any failure
-marks the file `failed` with a message that is safe to store. The original stays on
-the volume (D12).
+Queued once per file by the `extract` job with the pages and images to read. OCR runs
+in a child process so that it can be stopped when it takes longer than the 5-minute
+limit for one file (P04 R13). The limit covers all its pages and images, including
+those of files inside a ZIP, which are read from the kept ZIP by their `inner_path`
+(T036). Pages with no text layer are read first; a page not read within the limit
+fails the file. Images are read next, in page order; images not reached within the
+limit are skipped and the page's text says so, and the file still becomes `ready`.
+
+The OCR'd text of a page replaces its empty text with `ocr = true`. An image's text is
+added to its page's text (`extract.embedded`) and `ocr` stays false. Any failure marks
+the file `failed` with a message that is safe to store. The original stays on the
+volume (D12).
 """
 
 import multiprocessing
-from collections.abc import Callable
-from typing import Any
+import time
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import cache, partial
+from types import TracebackType
+from typing import Any, Self
 
-from sqlalchemy import Engine, update
+import pymupdf
+from sqlalchemy import Connection, Engine, select, update
 
 from giu_cms_mcp.extract import ExtractError
-from giu_cms_mcp.extract.ocr import ocr_pdf_pages
+from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
+from giu_cms_mcp.extract.embedded import EmbeddedPicture, image_section, with_section
+from giu_cms_mcp.extract.ocr import ocr_image, ocr_pdf_pages
+from giu_cms_mcp.extract.pdf import pdf_page_pictures
+from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
 from giu_cms_mcp.extract.zip import extension, is_zip, read_member
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job
@@ -26,13 +41,21 @@ from giu_cms_mcp.worker.errors import JobError, safe_error
 OCR_TIMEOUT_SECONDS = 5 * 60
 TIMEOUT_ERROR = "OCR took longer than the 5-minute limit for one file and was stopped."
 NOT_PDF = "OCR is only supported for PDF files."
-
-# The pages to OCR of one PDF: its `inner_path`, its bytes and its page numbers.
-Document = tuple[str, bytes, list[int]]
+NO_IMAGE_OCR = "Image OCR is only supported for PDF, PowerPoint and Word files."
+IMAGE_KINDS = {"pdf", "pptx", "docx"}
 
 
 class OcrTimeout(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class ImageRequest:
+    """`count` large images to read on page `page_no` of the file at `inner_path`."""
+
+    inner_path: str
+    page_no: int
+    count: int
 
 
 def handle_ocr(
@@ -49,29 +72,43 @@ def handle_ocr(
             .returning(files.c.ext, files.c.original_path)
         ).one()
     try:
-        requests = pages_to_read(job.payload)
-        for inner_path in requests:
-            if inner_path:
-                is_pdf = is_zip(file.ext) and extension(inner_path) == "pdf"
-            else:
-                is_pdf = file.ext.lower().lstrip(".") == "pdf"
-            if not is_pdf:
-                raise JobError(NOT_PDF)
+        pages = pages_to_read(job.payload)
+        images = images_to_read(job.payload)
+        kinds = {
+            inner_path: document_kind(file.ext, inner_path)
+            for inner_path in [*pages, *(request.inner_path for request in images)]
+        }
+        if any(kinds[inner_path] != "pdf" for inner_path in pages):
+            raise JobError(NOT_PDF)
+        if any(kinds[request.inner_path] not in IMAGE_KINDS for request in images):
+            raise JobError(NO_IMAGE_OCR)
         try:
             data = store.read(file.original_path)
         except (FileNotFoundError, InvalidStorePath):
             raise JobError(
                 "The original file is missing from the file store."
             ) from None
-        documents = [
-            (inner_path, inner_file(data, inner_path), page_nos)
-            for inner_path, page_nos in requests.items()
-        ]
-        try:
-            texts = run_with_timeout(ocr_documents, (documents,), timeout)
-        except OcrTimeout:
-            raise JobError(TIMEOUT_ERROR) from None
-        save_ocr_text(engine, job.file_id, texts)
+        documents = {
+            inner_path: (kind, inner_file(data, inner_path))
+            for inner_path, kind in kinds.items()
+        }
+        with OcrChild(documents, timeout) as child:
+            page_texts: dict[tuple[str, int], str] = {}
+            try:
+                for inner_path, page_nos in pages.items():
+                    texts = child.call(ocr_document_pages, inner_path, page_nos)
+                    for page_no, text in texts.items():
+                        page_texts[(inner_path, page_no)] = text
+            except OcrTimeout:
+                raise JobError(TIMEOUT_ERROR) from None
+            image_texts = read_images(child, images)
+        save_ocr_text(
+            engine,
+            job.file_id,
+            page_texts,
+            image_texts,
+            partial(text_with_images, documents),
+        )
     # The file must not stay `processing` whatever went wrong; the job loop records
     # the job's own failure.
     except Exception as exc:
@@ -94,6 +131,25 @@ def pages_to_read(payload: dict[str, Any]) -> dict[str, list[int]]:
     return requests
 
 
+def images_to_read(payload: dict[str, Any]) -> list[ImageRequest]:
+    """The large images in an `ocr` job's payload (`{"images": [{"inner_path": "",
+    "page_no": 2, "count": 1}, ...]}`), in payload order, which is page order."""
+    return [
+        ImageRequest(
+            str(image.get("inner_path", "")), int(image["page_no"]), int(image["count"])
+        )
+        for image in payload.get("images", [])
+    ]
+
+
+def document_kind(ext: str, inner_path: str) -> str:
+    """The extension of the file itself (`""`) or of the file at `inner_path` in a ZIP;
+    `""` for a non-ZIP file asked for an inner file."""
+    if not inner_path:
+        return ext.lower().lstrip(".")
+    return extension(inner_path) if is_zip(ext) else ""
+
+
 def inner_file(data: bytes, inner_path: str) -> bytes:
     """The file itself for `""`, otherwise the file at `inner_path` in the ZIP `data`."""
     if not inner_path:
@@ -104,14 +160,143 @@ def inner_file(data: bytes, inner_path: str) -> bytes:
         raise JobError(str(exc)) from None
 
 
-def ocr_documents(documents: list[Document]) -> dict[tuple[str, int], str]:
-    """The OCR'd text of each requested page, by `(inner_path, page_no)`. Runs in the
-    child process."""
-    return {
-        (inner_path, page_no): text
-        for inner_path, data, page_nos in documents
-        for page_no, text in ocr_pdf_pages(data, page_nos).items()
-    }
+def read_images(
+    child: "OcrChild", requests: Sequence[ImageRequest]
+) -> dict[tuple[str, int], list[str | None]]:
+    """The text of each requested image by `(inner_path, page_no)`, in order; `None`
+    for the images not reached within the time limit."""
+    texts: dict[tuple[str, int], list[str | None]] = {}
+    timed_out = False
+    for request in requests:
+        page = texts.setdefault((request.inner_path, request.page_no), [])
+        for index in range(request.count):
+            text = None
+            if not timed_out:
+                try:
+                    text = child.call(
+                        ocr_embedded_picture, request.inner_path, request.page_no, index
+                    )
+                except OcrTimeout:
+                    timed_out = True
+            page.append(text)
+    return texts
+
+
+def text_with_images(
+    documents: Mapping[str, tuple[str, bytes]],
+    inner_path: str,
+    page_no: int,
+    text: str,
+    image_texts: Sequence[str | None],
+) -> str:
+    """The page's `text` with its images' text: at the end of a PDF page or a slide,
+    and after the paragraph or table holding each image in a Word file."""
+    kind, data = documents[inner_path]
+    if kind == "docx":
+        try:
+            pages = read_pages(data)
+        except ExtractError as exc:
+            raise JobError(str(exc)) from None
+        if not 1 <= page_no <= len(pages):
+            return text
+        return page_text(pages[page_no - 1], image_texts)
+    label = f"slide {page_no}" if kind == "pptx" else f"page {page_no}"
+    return with_section(text, image_section(label, image_texts))
+
+
+class OcrChild:
+    """A child process that holds one file's documents (`{inner_path: (kind, bytes)}`)
+    and runs OCR calls for them, all within `timeout` seconds from its start. A call
+    past the limit raises `OcrTimeout`; leaving the `with` block kills the child,
+    finished or not."""
+
+    def __init__(
+        self, documents: Mapping[str, tuple[str, bytes]], timeout: float
+    ) -> None:
+        self.documents = dict(documents)
+        self.timeout = timeout
+
+    def __enter__(self) -> Self:
+        self.deadline = time.monotonic() + self.timeout
+        # `spawn`, not `fork`: the child must not inherit the database connections.
+        self.pool = multiprocessing.get_context("spawn").Pool(
+            1, initializer=open_documents, initargs=(self.documents,)
+        )
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.pool.terminate()
+        self.pool.join()
+
+    def call[T](self, function: Callable[..., T], *args: Any) -> T:
+        """`function(*args)` in the child. Exceptions in the child are raised here."""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise OcrTimeout
+        result = self.pool.apply_async(function, args)
+        try:
+            value: T = result.get(remaining)
+        except multiprocessing.TimeoutError:
+            raise OcrTimeout from None
+        return value
+
+
+# The child's state: the file's documents, and the text of the images read so far by
+# `(inner_path, EmbeddedPicture.key)`.
+child_documents: dict[str, tuple[str, bytes]] = {}
+read_pictures: dict[tuple[str, Hashable], str] = {}
+
+
+def open_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
+    child_documents.clear()
+    child_documents.update(documents)
+    read_pictures.clear()
+    document_pictures.cache_clear()
+    page_pictures.cache_clear()
+
+
+def ocr_document_pages(inner_path: str, page_nos: list[int]) -> dict[int, str]:
+    """The OCR'd text of the PDF's pages `page_nos`. Runs in the child process."""
+    return ocr_pdf_pages(child_documents[inner_path][1], page_nos)
+
+
+def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
+    """The OCR'd text of the `index`-th large image of the page; `""` when it can't be
+    read, so that one bad image doesn't fail the file. Runs in the child process."""
+    try:
+        picture = page_pictures(inner_path, page_no)[index]
+        key = (inner_path, picture.key)
+        if picture.key is not None and key in read_pictures:
+            return read_pictures[key]
+        pixels = picture.load()
+        text = ocr_image(pixels) if pixels is not None else ""
+    # The file is untrusted, and its images are decoded by several libraries.
+    except Exception:  # noqa: BLE001
+        return ""
+    if picture.key is not None:
+        read_pictures[key] = text
+    return text
+
+
+@cache
+def document_pictures(inner_path: str) -> Callable[[int], list[EmbeddedPicture]]:
+    """The large pictures of a page by its number, with the document opened once."""
+    kind, data = child_documents[inner_path]
+    if kind == "pdf":
+        return partial(pdf_page_pictures, pymupdf.open(stream=data, filetype="pdf"))
+    if kind == "pptx":
+        return partial(slide_pictures, open_presentation(data))
+    return partial(docx_page_pictures, read_pages(data))
+
+
+@cache
+def page_pictures(inner_path: str, page_no: int) -> list[EmbeddedPicture]:
+    return document_pictures(inner_path)(page_no)
 
 
 def run_with_timeout[T](
@@ -130,11 +315,20 @@ def run_with_timeout[T](
     return value
 
 
+# Builds a page's new text from `(inner_path, page_no, stored text, image texts)`.
+ImageTextComposer = Callable[[str, int, str, Sequence[str | None]], str]
+
+
 def save_ocr_text(
-    engine: Engine, file_id: int, texts: dict[tuple[str, int], str]
+    engine: Engine,
+    file_id: int,
+    texts: dict[tuple[str, int], str],
+    image_texts: Mapping[tuple[str, int], Sequence[str | None]] | None = None,
+    compose: ImageTextComposer | None = None,
 ) -> None:
-    """Store each OCR'd page, keyed by `(inner_path, page_no)`, and mark the file
-    `ready`, in one transaction."""
+    """Store each OCR'd page, keyed by `(inner_path, page_no)`, add the text of the
+    pages' large images with `compose`, and mark the file `ready`, in one
+    transaction."""
     with engine.begin() as connection:
         for (inner_path, page_no), text in texts.items():
             connection.execute(
@@ -146,8 +340,32 @@ def save_ocr_text(
                 )
                 .values(text=text, ocr=True)
             )
+        if image_texts and compose is not None:
+            save_image_text(connection, file_id, image_texts, compose)
         connection.execute(
             update(files)
             .where(files.c.id == file_id)
             .values(status="ready", error=None)
+        )
+
+
+def save_image_text(
+    connection: Connection,
+    file_id: int,
+    image_texts: Mapping[tuple[str, int], Sequence[str | None]],
+    compose: ImageTextComposer,
+) -> None:
+    for (inner_path, page_no), texts in image_texts.items():
+        page = (
+            file_pages.c.file_id == file_id,
+            file_pages.c.inner_path == inner_path,
+            file_pages.c.page_no == page_no,
+        )
+        stored = connection.execute(select(file_pages.c.text).where(*page)).scalar()
+        if stored is None:
+            continue
+        connection.execute(
+            update(file_pages)
+            .where(*page)
+            .values(text=compose(inner_path, page_no, stored, texts))
         )
