@@ -136,7 +136,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T037](T037-pdf-page-rendering.md) | [#38](https://github.com/pierreofficial/mcp-giu/issues/38) | PDF page rendering | Done | Render PDF pages to PNG with PyMuPDF for view_page. |
 | [T038](T038-pptx-slide-rendering.md) | [#39](https://github.com/pierreofficial/mcp-giu/issues/39) | PowerPoint slide rendering | Done | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
 | [T039](T039-read-file-tool.md) | [#40](https://github.com/pierreofficial/mcp-giu/issues/40) | read_file tool | Ready | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
-| [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | Ready | Return one PDF page or PPTX slide as an image. |
+| [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | Ready | Return one PDF page or PPTX slide as an image, or a Word page's pictures as separate images. |
 | [T041](T041-per-user-cache.md) | [#42](https://github.com/pierreofficial/mcp-giu/issues/42) | Per-user cache with TTLs | Ready | Postgres cache per user with the plan's TTLs and refresh: true. |
 | [T042](T042-file-access-rule.md) | [#43](https://github.com/pierreofficial/mcp-giu/issues/43) | File access rule | Ready | file_access table; shared file content only for students whose own course page shows the link. |
 | [T043](T043-full-text-index.md) | [#44](https://github.com/pierreofficial/mcp-giu/issues/44) | Full-text index | Ready | search_docs table and tsvector indexes for announcements, items, notifications and file text. |
@@ -158,7 +158,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T059](T059-global-cms-cap.md) | [#60](https://github.com/pierreofficial/mcp-giu/issues/60) | Global CMS request cap | Blocked | Cap total requests per second toward the CMS across all users. |
 | [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Done | One setting pauses all CMS traffic. |
 | [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Done | Structured logs that never contain secrets, with a scrub test. |
-| [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes, parser breakage and blocked requests. |
+| [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Ready | Request metrics, error tracking, and alerts on CMS error/401 spikes, parser breakage and blocked requests. |
 | [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Done | Health check endpoint for web, covering the database. |
 | [T064](T064-staging-deployment.md) | [#65](https://github.com/pierreofficial/mcp-giu/issues/65) | Staging deployment | Blocked | Deploy the image to staging in Europe on each merge; full flow from Claude web. |
 | [T065](T065-daily-backups.md) | [#66](https://github.com/pierreofficial/mcp-giu/issues/66) | Daily Postgres backups | Blocked | Daily Postgres backup with a tested restore. |

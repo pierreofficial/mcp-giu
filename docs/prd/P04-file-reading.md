@@ -25,7 +25,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 5. As a student, I ask "What's in the Lab 5 starter ZIP?" and get the file listing, then "Show me `Main.java`" and get that file's text.
 6. As a student, I ask about a 200-page reference PDF and the assistant reads the first part, then asks for the next pages only if it needs them.
 7. As a student, I ask "When is my evaluation slot?" and the Excel sheet comes through as a Markdown table.
-8. As a student, I ask about a recorded lecture and get its Dacast link (no transcript).
+8. As a student, I ask about a recorded lecture and get the link to its video file on the CMS (no transcript).
 
 ## Requirements
 
@@ -33,9 +33,9 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 |---|---|
 | R1 | `read_file(contentId \| url, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
 | R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
-| R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. Word files return their embedded images. Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
+| R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
-| R5 | Videos return their Dacast links only |
+| R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
 | R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
 | R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
 | R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
@@ -46,6 +46,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
 | R14 | OCR reads English text only for now |
 | R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). "Large" means covering at least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word files). The text is added at the end of its page or slide under `[Image text, page n]` / `[Image text, slide n]`, or where the image appears in a Word file under `[Image text]`. When the budget runs out, pages with no text layer are OCR'd first, then images in page order; images not reached are skipped and `read_file` says so ([T074](../tasks/T074-embedded-image-ocr.md)) |
+| R16 | Standalone PNG and JPG files (also inside a ZIP) are OCR'd too, so their text appears in `read_file` output under `[Image text]` and is searchable. The same limits as R15 apply: an image over 50 megapixels is not read (no text, no note), and the 5-minute OCR budget per file and English-only OCR apply; if the budget runs out first, the page says the image was not read ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 
 ## Non-goals
 
@@ -59,6 +60,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 - [ ] PDF, scanned PDF, PPTX, DOCX, XLSX and ZIP fixtures return text inside the Docker image (M4).
 - [ ] A PDF page and a PPTX slide return images inside the Docker image (M4).
 - [ ] A large image of text inside a PDF page that has a text layer, a PPTX slide and a DOCX file returns its text (M4, R15).
+- [ ] A standalone PNG or JPG of text returns its text (M4, R16).
 - [ ] A 200-page generated PDF returns about 20 pages and a "next" pointer.
 - [ ] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing.
 - [ ] Student B can't read a file that only appeared in student A's course page (isolation test, M5).
@@ -80,6 +82,14 @@ None.
 | Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
 | OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
 | LibreOffice conversion timeout | 2 minutes per file (R13) |
+
+### Decided (2026-12-20)
+
+| Question | Decision |
+|---|---|
+| Are videos Dacast links? | No. CMS videos are MP4, MKV or WMV files under `/Uploads/`; they are returned as links only and never downloaded (R5) |
+| What does `view_page` return for a Word page? | Every picture on the page as a separate image; EMF and WMF pictures are left out with a note saying so (R3, [T040](../tasks/T040-view-page-tool.md)) |
+| Are standalone PNG and JPG files OCR'd? | Yes, with the same limits as embedded images: not read over 50 megapixels, 5-minute budget per file, English only (R16) |
 
 ## Related
 

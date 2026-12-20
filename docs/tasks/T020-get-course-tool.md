@@ -42,5 +42,5 @@ None.
 
 ## Open questions
 
-- Videos: the PRDs, D07 and design-system still say Dacast. Should video items stay link-only, or should `read_file` download `/Uploads/` videos? This tool returns links only until that is decided.
+- Videos (answered by the owner, 2026-12-20): video items stay link-only and are never downloaded; the PRDs, D07 and design-system now say so ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)).
 - Chunking (P02 R10): design-system sets no chunk size for `get_course`. The largest live reply was about 24k characters, so the tool returns the whole course for now.

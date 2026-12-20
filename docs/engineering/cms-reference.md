@@ -234,7 +234,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Item | Milestone |
 |---|---|
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
-| Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system and T039 still say Dacast (T020 returns video links only) | M2 / M4 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |

@@ -18,7 +18,7 @@ issue: 40
 
 ## What
 
-Add `read_file(contentId or file URL, pages?/slides?, inner_path?)`: text with `Page n`/`Slide n` markers and a note on pages with images, chunked at about 20 pages with a next pointer; ZIP listing or inner file; videos as Dacast links only.
+Add `read_file(contentId or file URL, pages?/slides?, inner_path?)`: text with `Page n`/`Slide n` markers and a note on pages with images, chunked at about 20 pages with a next pointer; ZIP listing or inner file; videos as links only (MP4, MKV or WMV files under `/Uploads/`, never downloaded).
 
 ## Why
 
@@ -28,7 +28,7 @@ Reading course files is the core study use case ([P04](../prd/P04-file-reading.m
 
 1. Resolve `contentId` from the student's own course page, then download if needed ([T029](T029-file-download-in-web.md)).
 2. If extraction isn't finished, wait up to 20 seconds (Q1), then return `still_processing`.
-3. Format with the output helpers; videos return their Dacast links.
+3. Format with the output helpers; a video item returns its link (the item's `/Uploads/` video file URL, made absolute) and is never downloaded.
 4. Use the add-mcp-tool skill.
 
 ## Acceptance criteria
@@ -36,7 +36,7 @@ Reading course files is the core study use case ([P04](../prd/P04-file-reading.m
 - [ ] A PDF, a scanned PDF, a PPTX, a DOCX, an XLSX and a ZIP all return text (M4 milestone check).
 - [ ] A 200-page PDF returns about 20 pages and a correct next pointer.
 - [ ] A file not extracted within 20 seconds returns `still_processing` (fake clock test).
-- [ ] A video item returns only its Dacast link.
+- [ ] A video item returns only its link and is not downloaded (test).
 
 ## Blockers
 
