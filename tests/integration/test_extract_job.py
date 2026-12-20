@@ -3,10 +3,11 @@ by DATABASE_URL."""
 
 import hashlib
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 
 import pytest
 from generated_files import (
@@ -25,12 +26,19 @@ from generated_files import (
 )
 from sqlalchemy import Engine, insert, select, text
 
+from giu_cms_mcp.extract.embedded import LIMIT_REACHED
+from giu_cms_mcp.extract.pptx import extract_pptx
 from giu_cms_mcp.extract.zip import format_size, read_member
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
-from giu_cms_mcp.worker.ocr import TIMEOUT_ERROR, handle_ocr
+from giu_cms_mcp.worker.ocr import (
+    TIMEOUT_ERROR,
+    OcrTimeout,
+    handle_ocr,
+    open_documents,
+)
 
 ORIGINAL = "originals/fake-lecture.pdf"
 
@@ -529,3 +537,314 @@ def test_ocr_of_a_missing_inner_file_fails(engine: Engine, store: FileStore) -> 
         ("ocr", "failed", error),
     ]
     assert file_row(engine, file_id).error == error
+
+
+# Text drawn inside large pictures (T074).
+PICTURE_TEXT = "Quarterly lab marks"
+OTHER_PICTURE_TEXT = "Midterm grade table"
+
+
+def test_large_pdf_image_text_is_added_at_the_end_of_its_page(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pdf(
+        [
+            FakePage("Fake lecture one", picture=PICTURE_TEXT),
+            FakePage("Fake lecture two", image=True),
+        ]
+    )
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+    assert job_rows(engine)[1][:3] == (
+        "ocr",
+        "queued",
+        {"images": [{"inner_path": "", "page_no": 1, "count": 1}]},
+    )
+    assert file_row(engine, file_id).status == "processing"
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        (
+            "",
+            1,
+            f"Fake lecture one\n\n[Image text, page 1]\n{PICTURE_TEXT}",
+            False,
+            True,
+            None,
+        ),
+        ("", 2, "Fake lecture two", False, True, None),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 2, None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+
+
+def test_large_slide_picture_text_is_added_at_the_end_of_its_slide(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pptx(
+        [
+            FakeSlide("Fake lab", picture=PICTURE_TEXT),
+            FakeSlide("Small picture", image=True),
+            # The same picture again: read once, shown on both slides.
+            FakeSlide("Fake lab again", picture=PICTURE_TEXT),
+        ]
+    )
+    slide_texts = [page.text for page in extract_pptx(data)]
+    file_id = queue_extract(engine, store, data, ext="pptx")
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    assert [row[1:4] for row in page_rows(engine, file_id)] == [
+        (1, f"{slide_texts[0]}\n\n[Image text, slide 1]\n{PICTURE_TEXT}", False),
+        (2, slide_texts[1], False),
+        (3, f"{slide_texts[2]}\n\n[Image text, slide 3]\n{PICTURE_TEXT}", False),
+    ]
+    assert file_row(engine, file_id).status == "ready"
+
+
+def test_large_word_picture_text_is_placed_where_the_picture_is(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_docx(
+        [
+            FakeHeading("Fake lab"),
+            "Before the picture",
+            FakeImage(PICTURE_TEXT),
+            "After the picture",
+            FakeImage(),
+        ]
+    )
+    file_id = queue_extract(engine, store, data, ext="docx")
+    run_next_job(engine, store)
+    assert page_rows(engine, file_id)[0][2] == (
+        "# Fake lab\n\nBefore the picture\n\nAfter the picture"
+    )
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        (
+            "",
+            1,
+            (
+                "# Fake lab\n\nBefore the picture\n\n"
+                f"[Image text]\n{PICTURE_TEXT}\n\nAfter the picture"
+            ),
+            False,
+            True,
+            None,
+        )
+    ]
+    assert file_row(engine, file_id).status == "ready"
+
+
+@pytest.mark.parametrize(
+    ("data", "ext"),
+    [
+        (make_pdf([FakePage("Fake lecture", image=True)]), "pdf"),
+        (
+            make_pdf(
+                [FakePage("Fake lecture", picture=PICTURE_TEXT, picture_px=(240, 160))]
+            ),
+            "pdf",
+        ),
+        (make_pptx([FakeSlide("Fake lab", image=True)]), "pptx"),
+        (
+            make_pptx(
+                [FakeSlide("Fake lab", picture=PICTURE_TEXT, picture_px=(240, 160))]
+            ),
+            "pptx",
+        ),
+        (make_docx(["Fake lab", FakeImage()]), "docx"),
+        (make_docx(["Fake lab", FakeImage(PICTURE_TEXT, px=(240, 160))]), "docx"),
+    ],
+)
+def test_images_below_both_thresholds_are_not_ocrd(
+    engine: Engine, store: FileStore, data: bytes, ext: str
+) -> None:
+    file_id = queue_extract(engine, store, data, ext=ext)
+
+    run_next_job(engine, store)
+
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+    assert file_row(engine, file_id).status == "ready"
+    assert "[Image text" not in page_rows(engine, file_id)[0][2]
+
+
+def test_image_text_is_found_by_full_text_search(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pdf(
+        [
+            FakePage("Fake lecture one"),
+            FakePage("Fake lecture two", picture=PICTURE_TEXT),
+        ]
+    )
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+    run_next_job(engine, store)
+
+    with engine.connect() as connection:
+        found = connection.execute(
+            text(
+                "SELECT page_no FROM file_pages WHERE file_id = :file_id"
+                " AND to_tsvector('simple', text) @@ plainto_tsquery('simple', :query)"
+            ),
+            {"file_id": file_id, "query": "quarterly marks"},
+        ).scalars()
+        assert list(found) == [2]
+
+
+def in_process_child(
+    calls_allowed: int, calls: list[tuple[str, tuple[Any, ...]]]
+) -> type:
+    """An `OcrChild` that runs in the test process and reaches the time limit after
+    `calls_allowed` calls, which it records in `calls`."""
+
+    class InProcessChild:
+        def __init__(
+            self, documents: Mapping[str, tuple[str, bytes]], timeout: float
+        ) -> None:
+            self.documents = documents
+
+        def __enter__(self) -> Self:
+            open_documents(self.documents)
+            return self
+
+        def __exit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            traceback: TracebackType | None,
+        ) -> None:
+            pass
+
+        def call(self, function: Callable[..., Any], *args: Any) -> Any:
+            if len(calls) == calls_allowed:
+                raise OcrTimeout
+            calls.append((function.__name__, args))
+            return function(*args)
+
+    return InProcessChild
+
+
+def test_ocr_limit_reads_scanned_pages_first_then_images_in_page_order(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = make_pdf(
+        [
+            FakePage("Typed page one", picture=PICTURE_TEXT),
+            FakePage("Fake scanned exam question one", scanned=True),
+            FakePage("Typed page three", picture=OTHER_PICTURE_TEXT),
+            FakePage(
+                "Typed page four", picture=OTHER_PICTURE_TEXT, picture_px=(700, 400)
+            ),
+        ]
+    )
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+    assert job_rows(engine)[1][2] == {
+        "pages": [{"inner_path": "", "page_no": 2}],
+        "images": [
+            {"inner_path": "", "page_no": 1, "count": 1},
+            {"inner_path": "", "page_no": 3, "count": 1},
+            {"inner_path": "", "page_no": 4, "count": 1},
+        ],
+    }
+    calls: list[tuple[str, tuple[Any, ...]]] = []
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", in_process_child(2, calls))
+
+    run_next_job(engine, store)
+
+    assert calls == [
+        ("ocr_document_pages", ("", [2])),
+        ("ocr_embedded_picture", ("", 1, 0)),
+    ]
+    skipped = f"[Image text, page {{}}: 1 image not read, {LIMIT_REACHED}]"
+    assert [row[1:4] for row in page_rows(engine, file_id)] == [
+        (1, f"Typed page one\n\n[Image text, page 1]\n{PICTURE_TEXT}", False),
+        (2, "Fake scanned exam question one", True),
+        (3, f"Typed page three\n\n{skipped.format(3)}", False),
+        (4, f"Typed page four\n\n{skipped.format(4)}", False),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+
+
+def test_images_past_the_time_limit_are_skipped_and_the_file_is_ready(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pdf([FakePage("Fake lecture one", picture=PICTURE_TEXT)])
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+    # Far less than the time needed to start the child process and load the models.
+    handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
+
+    assert run_one(engine, "worker-a", handlers)
+
+    assert [row[2:4] for row in page_rows(engine, file_id)] == [
+        (
+            (
+                "Fake lecture one\n\n"
+                f"[Image text, page 1: 1 image not read, {LIMIT_REACHED}]"
+            ),
+            False,
+        )
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+
+
+def test_large_images_of_files_inside_a_zip_are_read(
+    engine: Engine, store: FileStore
+) -> None:
+    pptx_data = make_pptx([FakeSlide("Fake lab", picture=PICTURE_TEXT)])
+    (slide,) = extract_pptx(pptx_data)
+    # Stored: the generated pictures compress too well to be read.
+    data = make_zip(
+        [
+            ("lab5/slides.pptx", pptx_data),
+            ("lab5/spec.docx", make_docx(["Do this.", FakeImage(OTHER_PICTURE_TEXT)])),
+        ],
+        zipfile.ZIP_STORED,
+    )
+    file_id = queue_extract(engine, store, data, ext="zip")
+    run_next_job(engine, store)
+    assert job_rows(engine)[1][2] == {
+        "images": [
+            {"inner_path": "lab5/slides.pptx", "page_no": 1, "count": 1},
+            {"inner_path": "lab5/spec.docx", "page_no": 1, "count": 1},
+        ]
+    }
+
+    run_next_job(engine, store)
+
+    assert [row[:4] for row in page_rows(engine, file_id)[1:]] == [
+        (
+            "lab5/slides.pptx",
+            1,
+            f"{slide.text}\n\n[Image text, slide 1]\n{PICTURE_TEXT}",
+            False,
+        ),
+        (
+            "lab5/spec.docx",
+            1,
+            f"Do this.\n\n[Image text]\n{OTHER_PICTURE_TEXT}",
+            False,
+        ),
+    ]
+    assert file_row(engine, file_id).status == "ready"

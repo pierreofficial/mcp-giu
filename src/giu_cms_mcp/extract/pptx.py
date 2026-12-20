@@ -4,15 +4,18 @@ Each slide becomes one page (`Slide n` in `read_file`): its title, then the text
 its other shapes in the slide's shape order (groups included), tables as Markdown
 tables, and the speaker notes last under `[Speaker notes]`. Slide text never needs
 OCR or LibreOffice; slide images are rendered on demand from the kept original (D12).
+Large pictures on a slide are counted for the `ocr` job, which adds their text (T074).
 """
 
 from collections.abc import Iterator
+from functools import partial
 from io import BytesIO
 from zipfile import BadZipFile
 
 import pptx
 from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.exc import PackageNotFoundError
+from pptx.presentation import Presentation
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
 from pptx.shapes.graphfrm import GraphicFrame
@@ -22,6 +25,7 @@ from pptx.slide import Slide
 from pptx.table import Table
 
 from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
+from giu_cms_mcp.extract.embedded import EmbeddedPicture, is_large, picture_pixels
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
 
 NOTES_HEADING = "[Speaker notes]"
@@ -35,22 +39,63 @@ SKIPPED_PLACEHOLDERS = {
 
 
 def extract_pptx(data: bytes) -> list[Page]:
-    try:
-        presentation = pptx.Presentation(BytesIO(data))
-        slides = list(presentation.slides)
-    except (BadZipFile, PackageNotFoundError, KeyError, ValueError, SyntaxError):
-        # Not a ZIP, a ZIP without a presentation, or damaged parts (lxml's XML errors
-        # are SyntaxErrors). Password-protected decks are not ZIPs either.
-        raise ExtractError("The file is not a readable PowerPoint file.") from None
+    presentation = open_presentation(data)
+    slides = list(presentation.slides)
     if not slides:
         raise ExtractError("The PowerPoint file has no slides.")
+    area = slide_area(presentation)
     return [
         Page(
             page_no=number,
             text=slide_text(slide),
             has_images=any(isinstance(shape, Picture) for shape in walk(slide)),
+            large_images=len(large_pictures(slide, area)),
         )
         for number, slide in enumerate(slides, start=1)
+    ]
+
+
+def open_presentation(data: bytes) -> Presentation:
+    try:
+        presentation = pptx.Presentation(BytesIO(data))
+        # Reads every slide part, so damaged slides fail here.
+        list(presentation.slides)
+    except (BadZipFile, PackageNotFoundError, KeyError, ValueError, SyntaxError):
+        # Not a ZIP, a ZIP without a presentation, or damaged parts (lxml's XML errors
+        # are SyntaxErrors). Password-protected decks are not ZIPs either.
+        raise ExtractError("The file is not a readable PowerPoint file.") from None
+    return presentation
+
+
+def slide_area(presentation: Presentation) -> int | None:
+    width, height = presentation.slide_width, presentation.slide_height
+    return width * height if width and height else None
+
+
+def large_pictures(slide: Slide, area: int | None) -> list[Picture]:
+    """The slide's large pictures in shape order (groups included)."""
+    pictures = []
+    for shape in walk(slide):
+        if not isinstance(shape, Picture):
+            continue
+        try:
+            width, height = shape.image.size
+        # Linked pictures have no image, and the file's own image parts are untrusted.
+        except Exception:  # noqa: BLE001, S112
+            continue
+        share = (shape.width or 0) * (shape.height or 0) / area if area else None
+        if is_large(width, height, share):
+            pictures.append(shape)
+    return pictures
+
+
+def slide_pictures(presentation: Presentation, slide_no: int) -> list[EmbeddedPicture]:
+    """The large pictures of slide `slide_no` (1-based), as `large_pictures` lists
+    them."""
+    slide = presentation.slides[slide_no - 1]
+    return [
+        EmbeddedPicture(picture.image.sha1, partial(picture_pixels, picture.image.blob))
+        for picture in large_pictures(slide, slide_area(presentation))
     ]
 
 

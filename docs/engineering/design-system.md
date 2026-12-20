@@ -181,7 +181,7 @@ Details:
 - A PNG or JPG file is one page with images and no text; `view_page` returns the file itself ([T035](../tasks/T035-plain-text-and-image-files.md)).
 - A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
 - OCR'd pages get `_(text from OCR)_`.
-- Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). If the OCR time limit ran out before some images were reached, `read_file` says so.
+- Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). An image is large when it covers at least 25% of its page or slide, or is at least 300×300 px (pixel size only in Word files). If the OCR time limit ran out before some images were reached, the page says so in their place, for example `[Image text, page 3: 2 images not read, OCR reached the 5-minute limit for this file]` or, in a Word file, `[Image text: not read, OCR reached the 5-minute limit for this file]`.
 - Videos return their Dacast link only.
 - `still_processing`: `read_file` waits up to 20 seconds; if extraction still isn't finished, it says so with a short retry hint rather than blocking longer.
 

@@ -14,6 +14,8 @@ class Page:
 
     `needs_ocr` marks a page with no text layer: the worker queues it for OCR (T031).
     `inner_path` is `""` for the file itself and the path inside a ZIP otherwise (T036).
+    `large_images` counts the embedded images whose text the worker reads by OCR and
+    adds to the page (T074).
     """
 
     page_no: int
@@ -21,6 +23,7 @@ class Page:
     has_images: bool = False
     needs_ocr: bool = False
     inner_path: str = ""
+    large_images: int = 0
 
 
 # Takes the file's bytes and returns its pages in order. Runs in the worker only and
