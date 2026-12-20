@@ -17,8 +17,8 @@ Two requests for the same new URL download it once: requests in this process wai
 a per-URL lock, and processes on a Postgres advisory lock held in the transaction that
 inserts the row (`files.url` is unique as well).
 
-Videos (`/Uploads/` MP4, MKV, WMV...) are refused as unsupported for now: whether to
-download them is an open question for the user.
+Videos (`/Uploads/` MP4, MKV, WMV...) are never downloaded: `read_file` returns their
+link only (T039, user decision). Asked for one, the downloader raises `UnsupportedFile`.
 """
 
 import asyncio
@@ -73,7 +73,7 @@ class FileNotFound(FileDownloadError):
 
 
 class UnsupportedFile(FileDownloadError):
-    """A file the server doesn't download (videos, for now)."""
+    """A file the server doesn't download: a video."""
 
     code = "unsupported"
 
@@ -147,8 +147,7 @@ def upload_ids(url: str) -> tuple[int | None, int | None, int | None]:
 
 
 _VIDEO_MESSAGE = (
-    "Videos can't be read yet; open the video in the CMS instead. "
-    "(Downloading videos is waiting on a decision.)"
+    "Videos aren't downloaded or read; open the video's link in the CMS instead."
 )
 
 

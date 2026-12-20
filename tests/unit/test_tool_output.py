@@ -322,6 +322,8 @@ def test_error_codes_are_the_design_system_codes() -> None:
         "cms_paused",
         "layout_changed",
         "still_processing",
+        "unsupported",
+        "too_large",
     }
 
 

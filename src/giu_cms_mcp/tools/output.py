@@ -223,6 +223,8 @@ type ErrorCode = Literal[
     "cms_paused",
     "layout_changed",
     "still_processing",
+    "unsupported",
+    "too_large",
 ]
 ERROR_CODES: frozenset[str] = frozenset(get_args(ErrorCode.__value__))
 
