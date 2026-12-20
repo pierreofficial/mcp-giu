@@ -18,7 +18,7 @@ flowchart LR
     subgraph app["giu-cms-mcp (Docker, Europe)"]
         mcp["MCP endpoint /mcp<br/>Streamable HTTP"]
         oauth["OAuth server + login page<br/>/authorize /token /register"]
-        tools["tools/<br/>12 MCP tools"]
+        tools["tools/<br/>14 MCP tools"]
         cms["cms/ client<br/>sessions, allow-list,<br/>rate limits"]
         parsers["parsers/"]
         worker["worker process<br/>extract, OCR, render"]
@@ -46,7 +46,7 @@ flowchart LR
 |---|---|
 | `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
 | `auth/` | The OAuth authorization server: clients, codes and tokens, which carry the per-connection vault key. Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
-| `tools/` | The 12 MCP tools (`search_archive` from M9). Each call receives a `UserContext` (user, connection, CMS session handle) and nothing else |
+| `tools/` | The 14 MCP tools (`search_archive` from M9, `get_exam_seats` and `get_my_schedule` from M11). Each call receives a `UserContext` (user, connection, CMS session handle) and nothing else |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
 | `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) and of PNG and JPG files, with the same limits |

@@ -31,6 +31,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_exam_seats` | The student's exam hall and seat for each published exam, from the student portal |
 | `get_attendance_warnings` | Courses with an attendance warning from the student portal, with each level's meaning (3 = dropped from the course) |
 | `get_portal_service_status` | Whether each seasonal student-portal service (change group, summer registration, electives, exam excuse, remarking, ...) is open, with the portal's reason when closed |
+| `get_my_schedule` | The student's weekly timetable from the student portal, or one day of it (`today`, `tomorrow` or a weekday in English or Arabic, in Cairo time) |
 
 Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
 
