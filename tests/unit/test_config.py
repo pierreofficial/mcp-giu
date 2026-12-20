@@ -14,12 +14,20 @@ from giu_cms_mcp.config import (
 FAKE_USERNAME = "fake.student"
 FAKE_PASSWORD = "fake-password"
 FAKE_DATABASE_URL = "postgresql://fake-user:fake-db-password@localhost:5432/giu"
-FAKE_VALUES = (FAKE_USERNAME, FAKE_PASSWORD, FAKE_DATABASE_URL, "fake-db-password")
+FAKE_HMAC_KEY = "fake-hmac-key-" * 3
+FAKE_VALUES = (
+    FAKE_USERNAME,
+    FAKE_PASSWORD,
+    FAKE_DATABASE_URL,
+    "fake-db-password",
+    FAKE_HMAC_KEY,
+)
 
 FULL_ENV = {
     "GIU_USERNAME": FAKE_USERNAME,
     "GIU_PASSWORD": FAKE_PASSWORD,
     "DATABASE_URL": FAKE_DATABASE_URL,
+    "GIU_HMAC_KEY": FAKE_HMAC_KEY,
 }
 
 
@@ -51,9 +59,11 @@ def test_secrets_are_wrapped_from_the_first_read() -> None:
     assert isinstance(settings.database_url, Secret)
     assert isinstance(settings.giu_username, Secret)
     assert isinstance(settings.giu_password, Secret)
+    assert isinstance(settings.giu_hmac_key, Secret)
     assert repr(settings) == (
         "Settings(database_url=***, giu_username=***, giu_password=***, "
-        "download_limits=DownloadLimits(max_bytes=104857600, timeout_seconds=120.0))"
+        "download_limits=DownloadLimits(max_bytes=104857600, timeout_seconds=120.0), "
+        "giu_hmac_key=***)"
     )
 
 
@@ -191,3 +201,27 @@ def test_download_limits_come_from_the_environment() -> None:
 def test_an_invalid_download_limit_names_its_variable(name: str, value: str) -> None:
     with pytest.raises(ConfigError, match=f"^{name} must be a positive number.$"):
         load_download_limits({name: value})
+
+
+def test_the_hmac_key_is_required_only_when_used() -> None:
+    settings = load_settings({"DATABASE_URL": FAKE_DATABASE_URL})
+
+    with pytest.raises(ConfigError, match="GIU_HMAC_KEY"):
+        settings.hmac_key()
+
+
+def test_a_short_hmac_key_is_refused_without_printing_it() -> None:
+    settings = load_settings(
+        {"DATABASE_URL": FAKE_DATABASE_URL, "GIU_HMAC_KEY": "short-fake-key"}
+    )
+
+    with pytest.raises(ConfigError, match="at least 32 characters") as exc:
+        settings.hmac_key()
+    assert "short-fake-key" not in str(exc.value)
+    assert "short-fake-key" not in repr(settings)
+
+
+def test_the_hmac_key_is_read_as_bytes() -> None:
+    settings = load_settings(FULL_ENV)
+
+    assert settings.hmac_key().get_secret_value() == FAKE_HMAC_KEY.encode()

@@ -11,6 +11,9 @@ REDACTED = "***"
 
 REQUIRED_VARIABLES = ("DATABASE_URL",)
 DEV_CREDENTIAL_VARIABLES = ("GIU_USERNAME", "GIU_PASSWORD")
+HMAC_KEY_VARIABLE = "GIU_HMAC_KEY"
+# `secrets.token_urlsafe(32)` gives 43 characters, 256 bits.
+MIN_HMAC_KEY_LENGTH = 32
 
 # File downloads (T029). Not `GIU_*`: the worker refuses to start with any `GIU_*`
 # variable set (D09), and these are not credentials.
@@ -64,6 +67,24 @@ class Settings:
     giu_username: Secret[str] | None = None
     giu_password: Secret[str] | None = None
     download_limits: DownloadLimits = DownloadLimits()
+    giu_hmac_key: Secret[str] | None = None
+
+    def hmac_key(self) -> Secret[bytes]:
+        """The server's key for keyed hashes of usernames, required in hosted mode.
+
+        `users` stores HMAC-SHA256(key, username), never the username, so the key
+        must stay the same for the life of the database: changing it makes every
+        student a new user.
+        """
+        if self.giu_hmac_key is None:
+            raise ConfigError(_missing_message([HMAC_KEY_VARIABLE]))
+        if len(self.giu_hmac_key.get_secret_value()) < MIN_HMAC_KEY_LENGTH:
+            raise ConfigError(
+                f"{HMAC_KEY_VARIABLE} must be at least {MIN_HMAC_KEY_LENGTH} "
+                "characters; generate one with "
+                '`python -c "import secrets; print(secrets.token_urlsafe(32))"`.'
+            )
+        return Secret(self.giu_hmac_key.get_secret_value().encode())
 
     def dev_credentials(self) -> tuple[Secret[str], Secret[str]]:
         """The developer's CMS username and password, required in dev mode only."""
@@ -96,6 +117,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         giu_username=_read_secret(env, "GIU_USERNAME"),
         giu_password=_read_secret(env, "GIU_PASSWORD"),
         download_limits=load_download_limits(env),
+        giu_hmac_key=_read_secret(env, HMAC_KEY_VARIABLE),
     )
 
 

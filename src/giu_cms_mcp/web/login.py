@@ -11,9 +11,11 @@
 3. On "Connect", asks the attempt limiter (`LoginLimiter`, T055), then checks the
    username and password with one CMS login: one NTLM authentication, never retried,
    because a retried 401 can lock the student's university account.
-4. On success, hands the NT hash to the vault (`ConnectionVault`, T054), which
-   returns the new connection, and completes the authorization: the browser goes back
-   to the AI app with the code. On "Cancel", the AI app gets `access_denied`.
+4. On success, hands the username and NT hash to the vault (`ConnectionVault`,
+   `giu_cms_mcp.auth.vault.NtHashVault`, T054), which stores them encrypted with a
+   new connection key and returns the connection, and completes the authorization:
+   the browser goes back to the AI app with the code. On "Cancel", the AI app gets
+   `access_denied`.
 
 The password is wrapped in `Secret` as soon as it is read, turned into the NT hash
 for the CMS login, and then dropped: it is never logged, stored or sent back in the
@@ -38,7 +40,6 @@ from html import escape
 from importlib import resources
 from typing import Protocol
 from urllib.parse import parse_qs
-from uuid import uuid4
 
 from requests.adapters import BaseAdapter
 from starlette.requests import Request
@@ -182,25 +183,6 @@ class ConnectionVault(Protocol):
         ...
 
 
-class UnsavedConnections:
-    """The `ConnectionVault` until the NT-hash vault (T054): it stores nothing.
-
-    Each connection gets a new random `connection_id` and a new random `user_id`.
-    The user ID is a placeholder: T054 replaces it with the `users.id` found by
-    the keyed hash of the username (`username_key`), so all connections of a
-    student share it. It isn't derived from the username here, because an unkeyed
-    hash of a username would identify the student.
-    """
-
-    async def create_connection(
-        self, student: SignedInStudent, connection_key: Secret[bytes]
-    ) -> ConnectionGrant:
-        return ConnectionGrant(uuid4(), uuid4(), connection_key)
-
-    async def discard_connection(self, grant: ConnectionGrant) -> None:
-        return None
-
-
 @dataclass(frozen=True)
 class LoginAttempt:
     """A login attempt, for the attempt limiter."""
@@ -290,15 +272,15 @@ class LoginPage:
         requests: AuthorizationRequests,
         *,
         public_url: str,
+        vault: ConnectionVault,
         check: CredentialCheck | None = None,
-        vault: ConnectionVault | None = None,
         limiter: LoginLimiter | None = None,
         strings: Mapping[str, str] | None = None,
     ) -> None:
         self._requests = requests
         self._secure = public_url.startswith("https://")
         self._check: CredentialCheck = check or CmsCredentialCheck()
-        self._vault: ConnectionVault = vault or UnsavedConnections()
+        self._vault = vault
         self._limiter: LoginLimiter = limiter or NoLoginLimiter()
         self._text = dict(strings or load_strings())
         self._bindings: dict[str, _Binding] = {}

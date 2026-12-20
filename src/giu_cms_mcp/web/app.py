@@ -12,12 +12,14 @@ The tokens come from the OAuth 2.1 authorization server at `PUBLIC_URL` itself
 (`giu_cms_mcp.auth.oauth`, T052): `/register`, `/authorize`, `/token` and
 `/revoke`. `/authorize` hands the browser to the login page at `/login`
 (`giu_cms_mcp.web.login`, T053), which checks the student's username and password
-with one CMS login and then completes the authorization. Until the vault (T054,
-T056) nothing from the login is stored: the CMS credentials come from
-`NoCredentialVault`, which has none, so tool calls fail.
+with one CMS login, stores the username and NT hash in the vault
+(`giu_cms_mcp.auth.vault`, T054), encrypted with a per-connection key that goes into
+the tokens, and then completes the authorization. Tool calls don't read the vault
+yet (T056): the CMS credentials come from `NoCredentialVault`, which has none, so
+tool calls fail.
 
-The server's settings come from `WEB_HOST`, `WEB_PORT` and `PUBLIC_URL`
-(docs/engineering/dev-setup.md#environment-variables).
+The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL` and
+`GIU_HMAC_KEY` (docs/engineering/dev-setup.md#environment-variables).
 """
 
 import logging
@@ -42,6 +44,7 @@ from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
+from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
@@ -125,10 +128,10 @@ def _parse_public_url(value: str | None) -> str:
 
 
 class NoCredentialVault:
-    """The hosted credential source until the NT-hash vault (T054, T056).
+    """The hosted credential source until the hosted user context (T056).
 
-    It holds no credentials: the login page (T053) checks the student's password
-    with the CMS but stores nothing until T054, so a tool call fails.
+    It holds no credentials: the login page stores the student's NT hash in the
+    vault (T054), but tool calls don't read it until T056, so a tool call fails.
     """
 
     async def credentials(self, user_id: str) -> CmsCredentials:
@@ -231,26 +234,32 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     try:
         config = load_settings(environ)
         settings = load_web_settings(environ)
+        hasher = KeyedHasher(config.hmac_key())
     except ConfigError as exc:
         print(f"mcp-giu web: {exc}", file=sys.stderr)
         return 1
     # The engine connects on first use: the first OAuth request or token check.
+    engine = create_engine(config)
+    vault = NtHashVault(engine, hasher)
     provider = GiuOAuthProvider(
-        create_engine(config),
+        engine,
         public_url=settings.public_url,
         resource_url=settings.resource_url,
+        on_connection_revoked=vault.revoke_connection,
     )
     server = create_hosted_server(
         settings, auth_server_provider=provider, source=NoCredentialVault()
     )
-    add_login_page(server, LoginPage(provider, public_url=settings.public_url))
+    add_login_page(
+        server, LoginPage(provider, public_url=settings.public_url, vault=vault)
+    )
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
         f"Every request needs a bearer token from the OAuth server at "
         f"{settings.public_url}; students sign in at {settings.public_url}/login. "
-        f"Nothing is stored at sign-in until the vault (T054), so tool calls fail.",
+        f"Tool calls don't read the vault yet (T056), so they fail.",
         file=sys.stderr,
     )
     logger.info(

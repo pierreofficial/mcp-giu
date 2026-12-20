@@ -39,13 +39,13 @@ How the server protects students' credentials, data and university accounts, and
 ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md))
 
 - At login, the plain password is used once: compute the NT hash, make **one** NTLM check, then drop the password. It is never stored, logged or passed to another function that could log it.
-- The NT hash is encrypted with a **random per-connection key** (proposed: AES-256-GCM, connection ID as associated data). The key is placed inside the connection's access and refresh tokens and **not stored**.
+- The NT hash is encrypted, with the username, under a **random 32-byte per-connection key**: AES-256-GCM, a random 12-byte nonce, and the connection and user IDs as associated data, so an entry moved to another row doesn't decrypt ([T054](../tasks/T054-nt-hash-vault.md), `giu_cms_mcp.auth.vault`). The key is placed inside the connection's access and refresh tokens and **not stored**. A token decrypts its own connection's entry and no other.
 - Tokens are stored as hashes only.
 - On each request: token → token record → connection → vault entry → decrypt with the key from the token → hash in memory.
 - Access tokens last 1 hour and are renewed with the refresh token (90 days).
 - Disconnect or logout deletes the entry and revokes tokens. Entries unused for 90 days are deleted.
 - The "disconnect all devices" page takes the username and password, goes through the [login limiter](#login-page-protection), and revokes all of the student's connections. When the last connection is removed, all the student's personal data is deleted; the shared file cache is kept.
-- The username is stored only as a keyed hash; the plain username is inside the encrypted vault entry.
+- The username is stored only as a keyed hash (HMAC-SHA256 with `GIU_HMAC_KEY`, a server secret of at least 32 characters; the web process refuses to start without it); the plain username is inside the encrypted vault entry. Changing `GIU_HMAC_KEY` makes every student a new user, so it is set once per database.
 - Only `web` decrypts. The worker never sees keys or hashes: it reads `DATABASE_URL` only, refuses to start if any `GIU_*` variable is set, and imports none of the CMS, auth or web code ([T027](../tasks/T027-job-table-and-worker.md)).
 - Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks: `giu_cms_mcp.config.Secret` ([T006](../tasks/T006-config-and-secret-types.md)).
 

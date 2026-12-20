@@ -38,10 +38,10 @@ One row per CMS account.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | Internal ID |
-| `username_key` | bytea unique | Keyed hash (HMAC with a server secret) of the normalised CMS username. Used for lookups and login-attempt limits |
+| `username_key` | bytea unique | Keyed hash, HMAC-SHA256 with the server's `GIU_HMAC_KEY`, of the normalised CMS username (NFKC, trimmed, case-folded, since Active Directory usernames are case-insensitive). Used for lookups and login-attempt limits ([T054](../tasks/T054-nt-hash-vault.md)) |
 | `created_at`, `last_seen_at` | timestamptz | |
 
-The plain username is **not** stored here. It is needed for NTLM, so it lives only inside the encrypted vault entry, and the database alone doesn't list who uses the service (decided 2026-12-19, [P08](../prd/P08-privacy-and-trust.md) D1).
+The plain username is **not** stored here. It is needed for NTLM, so it lives only inside the encrypted vault entry, and the database alone doesn't list who uses the service (decided 2026-12-19, [P08](../prd/P08-privacy-and-trust.md) D1). `users`, `connections` and `vault_entries` are created by migration `0005` ([T054](../tasks/T054-nt-hash-vault.md)); per-user tables of later tasks reference `users` with `ON DELETE CASCADE`.
 
 ### `oauth_clients`
 
@@ -60,22 +60,24 @@ One per OAuth grant (one per AI client a student connects). "One login per conne
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
-| `user_id` | uuid FK → users | |
-| `client_id` | text FK → oauth_clients | |
-| `created_at`, `last_used_at` | timestamptz | `last_used_at` drives the 90-day expiry |
-| `status` | text | `active`, `invalid` (password changed), `revoked` |
+| `user_id` | uuid FK → users | `ON DELETE CASCADE`. Indexed. `(id, user_id)` is unique, for the `oauth_tokens` FK |
+| `client_id` | text FK → oauth_clients | `ON DELETE CASCADE` |
+| `created_at`, `last_used_at` | timestamptz | `last_used_at` drives the 90-day expiry. Opening the vault entry updates it, at most once an hour |
+| `status` | text | `active`, `invalid` (password changed), `revoked` (check constraint) |
+
+A revoked or invalid connection keeps its row, without a vault entry, until its tokens have all expired or been revoked, so the token checks still find it; then it is deleted.
 
 ### `vault_entries`
 
 | Column | Type | Notes |
 |---|---|---|
-| `connection_id` | uuid PK FK → connections | One entry per connection |
-| `ciphertext` | bytea | NT hash and username, encrypted with the per-connection key. The key is **not** stored |
-| `nonce` | bytea | |
-| `version` | smallint | Crypto format version |
+| `connection_id` | uuid PK FK → connections | One entry per connection. `ON DELETE CASCADE` |
+| `ciphertext` | bytea | NT hash and username, encrypted with AES-256-GCM under the per-connection key, with the connection and user IDs as associated data. The key is **not** stored |
+| `nonce` | bytea | 12 random bytes |
+| `version` | smallint | Crypto format version: `1` |
 | `created_at` | timestamptz | |
 
-Deleted on disconnect, logout, or 90 days unused. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16).
+Deleted on disconnect, logout, or 90 days unused (checked at each sign-in, `NtHashVault.delete_unused`). The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16).
 
 ### `oauth_tokens`
 
@@ -86,8 +88,8 @@ Authorization codes, access tokens and refresh tokens ([T052](../tasks/T052-oaut
 | `token_hash` | bytea PK | SHA-256 of the token. The token (and the key inside it) is never stored |
 | `kind` | text | `auth_code`, `access`, `refresh` (check constraint) |
 | `client_id` | text FK → oauth_clients | `ON DELETE CASCADE` |
-| `connection_id` | uuid | Indexed. The FK → connections comes with the `connections` table ([T054](../tasks/T054-nt-hash-vault.md)) |
-| `user_id` | uuid | The token's subject. Until [T054](../tasks/T054-nt-hash-vault.md) adds `users` and `connections` there is no FK; T054 may derive it from the connection instead |
+| `connection_id` | uuid | Indexed. With `user_id`, FK → connections `(id, user_id)`, `ON DELETE CASCADE` ([T054](../tasks/T054-nt-hash-vault.md)): a token belongs to a connection of its subject |
+| `user_id` | uuid | The token's subject: the connection's user |
 | `scopes` | text[] | `cms:read` |
 | `resource` | text | `PUBLIC_URL/mcp` (RFC 8707) |
 | `code_challenge`, `redirect_uri`, `redirect_uri_provided_explicitly` | text, text, boolean | Authorization codes only (PKCE, redirect URI check) |
