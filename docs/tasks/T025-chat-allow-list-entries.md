@@ -1,7 +1,7 @@
 ---
 id: T025
 title: Chat entries in the allow-list
-status: Ready
+status: In Review
 milestone: M3
 related_prds: [P06, P08]
 related_decisions: [D08]
