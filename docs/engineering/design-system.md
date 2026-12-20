@@ -16,7 +16,7 @@ Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](.
 | Simple | One task per page, one main button. No navigation menus, no marketing |
 | Accessible | Target WCAG 2.2 AA: labelled inputs, visible focus, contrast ≥ 4.5:1, works by keyboard and screen reader, errors announced (`aria-live`) and linked to fields |
 | Mobile-first | Most students will connect from the Claude mobile app or a phone browser. Single column, min 16 px text (no iOS zoom), tap targets ≥ 44 px |
-| Bilingual-ready | English at launch. Strings live in one file per language so Arabic can be added. Layout uses `dir` and CSS logical properties (`margin-inline-start`, `padding-inline`) so RTL works without a second stylesheet |
+| Bilingual | English and Arabic. Strings live in one file per language. Layout uses `dir` and CSS logical properties (`margin-inline-start`, `padding-inline`) so RTL works without a second stylesheet |
 | Trustworthy | Plain language about what happens to the password. Our own domain visible. No third-party trackers, fonts, analytics or CDNs; all assets self-hosted |
 | Light | Server-rendered HTML with a small CSS file; no JavaScript framework. Pages work with JavaScript disabled |
 
@@ -41,7 +41,29 @@ The values in `src/giu_cms_mcp/web/assets/site.css`, the one stylesheet of all p
 
 Dark mode via `prefers-color-scheme` is optional; the pages are light only for now.
 
-Page text lives in `src/giu_cms_mcp/web/strings/<lang>.json` (`en.json` at launch). Each file also sets the page's `lang` and `dir`, so adding `ar.json` with `"dir": "rtl"` is the whole Arabic change apart from choosing the language.
+### Languages
+
+The pages are in English and Arabic. Page text lives in `src/giu_cms_mcp/web/strings/<lang>.json` (`en.json`, `ar.json`); `ar.json` has every key of `en.json`. Each file also sets the page's `lang` and `dir` (`ar`, `rtl`), its name in the language switch (`EN`, `عربي`) and the switch's label. `tests/unit/test_language.py` checks that every English string has an Arabic one with the same placeholders.
+
+A page is shown in the first language that applies (`giu_cms_mcp.web.language`):
+
+1. `?lang=en` or `?lang=ar` in the URL, which is where the language switch links.
+2. The `giu_lang` cookie, set when the URL chose the language, so the choice persists for a year. It holds only `en` or `ar`, and is `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` with the `__Host-` prefix over HTTPS. It is only set by the switch, never from the browser's preference.
+3. The browser's `Accept-Language` (`ar-EG` counts as Arabic; quality values are honoured).
+4. English.
+
+Unknown values are ignored. Every response says its language in `Content-Language`.
+
+The language switch sits at the top of every page, before the main content: a `<nav>` labelled "Language" with the current language marked `aria-current` and a link to the other one (`hreflang` and `lang` set). It is a plain link, so it works without JavaScript. On the login page the link keeps the sign-in request (`?request=<id>&lang=ar`), so switching never loses the sign-in; text typed into the form is not kept.
+
+Right to left:
+
+- Arabic pages render with `<html lang="ar" dir="rtl">`; the layout mirrors through logical properties.
+- The username and password inputs are `dir="ltr"` (GIU usernames and passwords are Latin) but aligned to the right on Arabic pages, under their label.
+- The redirect host in the consent title is an isolated `<bdi dir="ltr">`, so it reads correctly inside Arabic text.
+- Arabic text gets a taller line height (1.7).
+- Numbers use Western digits (as GIU and the CMS do).
+- Waits use the language's plural forms (CLDR): Arabic has separate strings for 1, 2, 3–10 and 11–99 (`_one`, `_two`, `_few`, `_many`), and `_other` for the rest; English has `_one` and `_other`.
 
 ### Components
 

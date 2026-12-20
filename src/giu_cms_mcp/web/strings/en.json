@@ -1,6 +1,8 @@
 {
   "lang": "en",
   "dir": "ltr",
+  "language_name": "EN",
+  "language_label": "Language",
   "site_name": "GIU CMS connector",
   "connect_title": "Connect your GIU CMS to {client}",
   "client_with_host": "{client} ({host})",

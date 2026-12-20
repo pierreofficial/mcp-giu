@@ -27,8 +27,8 @@ for the CMS login, and then dropped: it is never logged, stored or sent back in 
 page. Usernames aren't logged either (docs/engineering/security.md#logging-rules).
 
 The page is server-rendered HTML with a small stylesheet and script (`assets/`),
-works without JavaScript, and takes all its text from `strings/<lang>.json` so a
-language can be added without touching the code.
+works without JavaScript, and takes all its text from `strings/<lang>.json`, in
+English or Arabic (`giu_cms_mcp.web.language`; Arabic pages are right to left).
 """
 
 import hashlib
@@ -39,12 +39,13 @@ import math
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
 from html import escape
 from importlib import resources
 from typing import Protocol
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
 
 from requests.adapters import BaseAdapter
@@ -61,6 +62,7 @@ from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, CmsAuthError, CmsCli
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
 
 logger = logging.getLogger(__name__)
@@ -234,14 +236,14 @@ class NoLoginLimiter:
         return None
 
 
-def load_strings(language: str = "en") -> dict[str, str]:
-    """The page text in `language`, from `strings/<language>.json`."""
-    path = resources.files(_PACKAGE).joinpath("strings", f"{language}.json")
+def load_strings(code: str = language.DEFAULT_LANGUAGE) -> dict[str, str]:
+    """The page text in the language `code`, from `strings/<code>.json`."""
+    path = resources.files(_PACKAGE).joinpath("strings", f"{code}.json")
     strings = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(strings, dict) or not all(
         isinstance(v, str) for v in strings.values()
     ):
-        raise ValueError(f"strings/{language}.json must map names to text.")
+        raise ValueError(f"strings/{code}.json must map names to text.")
     return strings
 
 
@@ -301,30 +303,98 @@ LOGIN_EVENTS = CheckEvents(
 )
 
 
+@dataclass
+class _PageLanguage:
+    """The language of the page being rendered for the current request."""
+
+    code: str
+    text: Mapping[str, str]
+    link_query: dict[str, str] = field(default_factory=dict)
+    """Query parameters the language switch keeps, like the sign-in request ID."""
+
+
+_page_language: ContextVar[_PageLanguage | None] = ContextVar(
+    "giu_page_language", default=None
+)
+
+
 class FormPage:
     """What the pages that take a username and password share (the login page and
-    the disconnect page, T057): the layout, its messages, and the limited check.
+    the disconnect page, T057): the layout, its messages, the language, and the
+    limited check.
 
     `_checked` asks the attempt limiter, then checks the username and password with
     one CMS login and records the outcome, so both pages count toward the same
     limits (P07 R10, R15).
+
+    Each request is answered in the language `giu_cms_mcp.web.language.choose`
+    picks; `_text` is that language's strings while the request runs.
     """
 
     _events = LOGIN_EVENTS
     _logger = logger
+    _path = LOGIN_PATH
+    """Where the page is served; the language switch links back to it."""
 
     def __init__(
         self,
         *,
+        public_url: str,
         check: CredentialCheck | None,
         limiter: LoginLimiter | None,
         client_ip: Callable[[HTTPConnection], str | None] | None,
-        strings: Mapping[str, str] | None,
+        strings: Mapping[str, Mapping[str, str]] | None,
     ) -> None:
         self._check: CredentialCheck = check or CmsCredentialCheck()
         self._limiter: LoginLimiter = limiter or NoLoginLimiter()
         self._client_ip = client_ip or ClientIp()
-        self._text = dict(strings or load_strings())
+        self._secure = public_url.startswith("https://")
+        texts = strings or {code: load_strings(code) for code in language.LANGUAGES}
+        self._texts = {code: dict(texts[code]) for code in language.LANGUAGES}
+
+    async def __call__(self, request: Request) -> Response:
+        code, chosen = language.choose(
+            request.query_params,
+            request.cookies,
+            self._language_cookie_name(),
+            request.headers.get("accept-language"),
+        )
+        reset = _page_language.set(_PageLanguage(code, self._texts[code]))
+        try:
+            response = await self._respond(request)
+        finally:
+            _page_language.reset(reset)
+        response.headers["content-language"] = code
+        if chosen:
+            response.set_cookie(
+                self._language_cookie_name(),
+                code,
+                max_age=language.LANGUAGE_COOKIE_MAX_AGE,
+                path="/",
+                secure=self._secure,
+                httponly=True,
+                samesite="lax",
+            )
+        return response
+
+    async def _respond(self, request: Request) -> Response:
+        raise NotImplementedError
+
+    @property
+    def _text(self) -> Mapping[str, str]:
+        """The strings of the current request's language (English outside one)."""
+        page = _page_language.get()
+        return page.text if page is not None else self._texts[language.DEFAULT_LANGUAGE]
+
+    def _keep_in_language_links(self, name: str, value: str) -> None:
+        """Keep `name=value` in the language switch's links of this response."""
+        page = _page_language.get()
+        if page is not None:
+            page.link_query[name] = value
+
+    def _language_cookie_name(self) -> str:
+        prefix = "__Host-" if self._secure else ""
+        return f"{prefix}{language.LANGUAGE_COOKIE}"
 
     async def _checked(
         self, attempt: LoginAttempt, password: Secret[str], extra: dict[str, str]
@@ -362,15 +432,43 @@ class FormPage:
     # Rendering
 
     def _too_many_attempts(self, seconds: int) -> str:
-        t = self._text
         if seconds < 60:
-            if seconds == 1:
-                return t["too_many_attempts_seconds_one"]
-            return t["too_many_attempts_seconds_other"].format(seconds=seconds)
+            return self._plural("too_many_attempts_seconds", seconds, "seconds")
         minutes = math.ceil(seconds / 60)
-        if minutes == 1:
-            return t["too_many_attempts_one"]
-        return t["too_many_attempts_other"].format(minutes=minutes)
+        return self._plural("too_many_attempts", minutes, "minutes")
+
+    def _plural(self, key: str, n: int, name: str) -> str:
+        """The `key_<category>` string for `n` in the page's language, else
+        `key_other`."""
+        t = self._text
+        category = language.plural_category(self._language, n)
+        text = t.get(f"{key}_{category}", t[f"{key}_other"])
+        return text.format(**{name: n})
+
+    @property
+    def _language(self) -> str:
+        page = _page_language.get()
+        return page.code if page is not None else language.DEFAULT_LANGUAGE
+
+    def _language_switch(self) -> str:
+        """Links to this page in the other languages (EN / عربي)."""
+        page = _page_language.get()
+        kept = page.link_query if page is not None else {}
+        items = []
+        for code in language.LANGUAGES:
+            name = escape(self._texts[code]["language_name"])
+            if code == self._language:
+                items.append(f'<li><span aria-current="true">{name}</span></li>')
+                continue
+            query = urlencode({**kept, language.LANGUAGE_PARAMETER: code})
+            href = escape(f"{self._path}?{query}")
+            items.append(
+                f'<li><a href="{href}" hreflang="{code}" lang="{code}">{name}</a></li>'
+            )
+        return (
+            f'<nav class="language" aria-label="{escape(self._text["language_label"])}">'
+            f"<ul>{''.join(items)}</ul></nav>"
+        )
 
     def _error_summary(self, errors: list[FormError]) -> str:
         items = "".join(
@@ -405,7 +503,8 @@ class FormPage:
             f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
             f"{script_tag}"
             "</head>"
-            f'<body><main class="page">{main}</main>'
+            f'<body><header class="top">{self._language_switch()}</header>'
+            f'<main class="page">{main}</main>'
             f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
             f'<li><a href="{PRIVACY_PATH}">{escape(t["privacy"])}</a></li>'
             f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>'
@@ -431,19 +530,22 @@ class LoginPage(FormPage):
         check: CredentialCheck | None = None,
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
-        strings: Mapping[str, str] | None = None,
+        strings: Mapping[str, Mapping[str, str]] | None = None,
         on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__(
-            check=check, limiter=limiter, client_ip=client_ip, strings=strings
+            public_url=public_url,
+            check=check,
+            limiter=limiter,
+            client_ip=client_ip,
+            strings=strings,
         )
         self._requests = requests
         self._on_signed_in = on_signed_in
-        self._secure = public_url.startswith("https://")
         self._vault = vault
         self._bindings: dict[str, _Binding] = {}
 
-    async def __call__(self, request: Request) -> Response:
+    async def _respond(self, request: Request) -> Response:
         if request.method == "POST":
             return await self._submit(request)
         return self._show(request)
@@ -456,6 +558,7 @@ class LoginPage(FormPage):
         if pending is None:
             logger.info("login_request_unknown")
             return self._message(400, "expired_title", "expired")
+        self._keep_in_language_links("request", request_id)
         binding = self._bindings.get(request_id)
         cookie = request.cookies.get(self._cookie_name(request_id))
         if binding is None:
@@ -489,6 +592,7 @@ class LoginPage(FormPage):
             self._bindings.pop(request_id, None)
             logger.info("login_request_unknown")
             return self._message(400, "expired_title", "expired")
+        self._keep_in_language_links("request", request_id)
         binding = self._bindings.get(request_id)
         cookie = request.cookies.get(self._cookie_name(request_id), "")
         csrf = form.get("csrf", "")
@@ -699,7 +803,7 @@ class LoginPage(FormPage):
             + form_field(
                 "username",
                 t["username_label"],
-                f'<input id="username" name="username" type="text" '
+                f'<input id="username" name="username" type="text" dir="ltr" '
                 f'value="{escape(state.username)}" autocomplete="username" '
                 f'autocapitalize="none" spellcheck="false" required'
                 f"{invalid_attributes('username', errors)}>",
@@ -709,7 +813,7 @@ class LoginPage(FormPage):
                 "password",
                 t["password_label"],
                 '<div class="password-row">'
-                '<input id="password" name="password" type="password" '
+                '<input id="password" name="password" type="password" dir="ltr" '
                 f'autocomplete="current-password" required{invalid_attributes("password", errors)}>'
                 '<button type="button" class="show-password" aria-controls="password" '
                 f'aria-pressed="false" data-show="{escape(t["show_password"])}" '
