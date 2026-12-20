@@ -15,9 +15,9 @@ from sqlalchemy import Engine, func, insert, select
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 
-# File types whose pages the `render` job can draw. PNG and JPG pages already have
-# their image from extraction (T035, T036).
-RENDERABLE = frozenset({"pdf"})
+# File types whose pages the `render` job can draw: PDF pages (T037) and PPTX slides
+# (T038). PNG and JPG pages already have their image from extraction (T035, T036).
+RENDERABLE = frozenset({"pdf", "pptx"})
 
 RenderStatus = Literal["ready", "queued", "failed", "not_found", "unsupported"]
 

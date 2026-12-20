@@ -78,4 +78,4 @@ jobs:
       - run: docker build -t mcp-giu:ci .
       - run: docker run --rm mcp-giu:ci soffice --headless --version
       # Tests that need LibreOffice run here: no network, as the image's non-root user.
-      - run: docker run --rm --network none mcp-giu:ci uv run pytest -ra
+      - run: docker run --rm --network none -e REQUIRE_LIBREOFFICE=1 mcp-giu:ci uv run pytest -ra

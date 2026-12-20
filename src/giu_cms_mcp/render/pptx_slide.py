@@ -1,0 +1,252 @@
+"""PowerPoint slides to PNG: LibreOffice converts the deck to PDF, PyMuPDF draws the
+slide (D07). PowerPoint itself is never used.
+
+`convert_pptx_to_pdf` runs headless LibreOffice (`soffice --convert-to pdf`) in a fresh
+temporary folder with its own LibreOffice profile, so conversions running at the same
+time don't share state. Hidden slides are exported too, so PDF page n is slide n as
+numbered by extraction (T032). The conversion is stopped after 2 minutes per file (T038
+Q1): the whole process tree is killed and `ConversionTimeout` is raised.
+
+`render_slide` draws one page of the converted PDF scaled so its long side is about
+1600 px, the same as PDF pages (T037 Q2). Slides are scaled up as well as down, so a
+4:3 deck is as wide as a 16:9 one.
+
+If the conversion fails, `render_slide_images` draws the slide's embedded pictures where
+they sit on a blank slide instead (the D07 fallback).
+"""
+
+import contextlib
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from zipfile import BadZipFile
+
+import pptx
+import pymupdf
+from pptx.exc import PackageNotFoundError
+from pptx.shapes.base import BaseShape
+from pptx.shapes.group import GroupShape
+from pptx.shapes.picture import Picture
+from pptx.util import Emu
+
+from giu_cms_mcp.render.pdf_page import MAX_LONG_SIDE, RenderError, render_pdf_page
+
+CONVERT_TIMEOUT_SECONDS = 2 * 60
+SOFFICE: tuple[str, ...] = ("soffice",)
+# Impress' PDF export with hidden slides included; JSON filter options need
+# LibreOffice 7.4 or later.
+PDF_FILTER = (
+    'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
+)
+# A slide's long side is at least 1 inch, so at this DPI the long side, not the DPI,
+# always sets the scale: every slide is drawn with a long side of `MAX_LONG_SIDE`.
+SLIDE_DPI = MAX_LONG_SIDE
+EMU_PER_POINT = 12700
+# python-pptx's default (4:3) when a deck doesn't give its slide size.
+DEFAULT_SLIDE_SIZE = (Emu(9144000), Emu(6858000))
+
+CONVERSION_FAILED = "LibreOffice could not convert the slides to PDF."
+CONVERSION_TIMEOUT = (
+    "Converting the slides with LibreOffice took longer than the 2-minute limit "
+    "and was stopped."
+)
+PAGE_COUNT_MISMATCH = "The slides converted to PDF don't match the deck's slides."
+UNREADABLE = "The file is not a readable PowerPoint file."
+NO_SUCH_SLIDE = "The deck has no such slide."
+NO_IMAGES = "The slide has no embedded images to show."
+
+
+class ConversionError(RenderError):
+    """LibreOffice could not convert the deck. The message is safe to store."""
+
+
+class ConversionTimeout(ConversionError):
+    pass
+
+
+def convert_pptx_to_pdf(
+    data: bytes,
+    timeout: float = CONVERT_TIMEOUT_SECONDS,
+    soffice: Sequence[str] = SOFFICE,
+) -> bytes:
+    """The PDF of the PPTX `data`, one page per slide (hidden slides included)."""
+    slides = slide_count(data)
+    with tempfile.TemporaryDirectory(prefix="giu-pptx-") as folder:
+        work = Path(folder)
+        source = work / "slides.pptx"
+        source.write_bytes(data)
+        output = work / "out"
+        command = [
+            *soffice,
+            # A profile of its own: LibreOffice refuses to share one between runs.
+            f"-env:UserInstallation={(work / 'profile').as_uri()}",
+            "--headless",
+            "--norestore",
+            "--nologo",
+            "--convert-to",
+            PDF_FILTER,
+            "--outdir",
+            str(output),
+            str(source),
+        ]
+        run_killing_tree(command, work, timeout)
+        try:
+            pdf = (output / "slides.pdf").read_bytes()
+        except FileNotFoundError:
+            # LibreOffice exits with 0 even when it could not convert the file.
+            raise ConversionError(CONVERSION_FAILED) from None
+    try:
+        with pymupdf.open(stream=pdf, filetype="pdf") as document:
+            pages = document.page_count
+    except RuntimeError:
+        raise ConversionError(CONVERSION_FAILED) from None
+    if pages != slides:
+        raise ConversionError(PAGE_COUNT_MISMATCH)
+    return pdf
+
+
+def run_killing_tree(command: list[str], cwd: Path, timeout: float) -> None:
+    """Run `command`; after `timeout` seconds kill it and every process it started
+    (`ConversionTimeout`). Nothing it starts is left running either way."""
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            # Its own process group, so the whole tree can be killed at once.
+            start_new_session=sys.platform != "win32",
+        )
+    except OSError:
+        raise ConversionError(CONVERSION_FAILED) from None
+    try:
+        process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        raise ConversionTimeout(CONVERSION_TIMEOUT) from None
+    finally:
+        kill_tree(process)
+
+
+def kill_tree(process: subprocess.Popen[bytes]) -> None:
+    if sys.platform != "win32":
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+    elif process.poll() is None:
+        # Development on Windows only; the image runs Linux.
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    process.kill()
+    process.wait()
+
+
+def render_slide(pdf: bytes, slide_no: int) -> bytes:
+    """The PNG of slide `slide_no` (1-based) of a deck converted to `pdf`."""
+    return render_pdf_page(pdf, slide_no, dpi=SLIDE_DPI)
+
+
+def render_slide_images(data: bytes, slide_no: int) -> bytes:
+    """The PNG of slide `slide_no` of the PPTX `data` showing only its embedded
+    pictures, each where it sits on the slide, on a blank slide of the deck's size.
+    Pictures PyMuPDF can't read (EMF, WMF, linked files) are left out."""
+    presentation = open_deck(data)
+    slides = presentation.slides
+    if not 1 <= slide_no <= len(slides):
+        raise RenderError(NO_SUCH_SLIDE)
+    width = presentation.slide_width or DEFAULT_SLIDE_SIZE[0]
+    height = presentation.slide_height or DEFAULT_SLIDE_SIZE[1]
+    with pymupdf.open() as document:
+        page = document.new_page(
+            width=width / EMU_PER_POINT, height=height / EMU_PER_POINT
+        )
+        placed = 0
+        for picture, rect in pictures(slides[slide_no - 1].shapes, TOP_LEVEL):
+            try:
+                blob = picture.image.blob
+                page.insert_image(rect, stream=blob, keep_proportion=False)
+            except (ValueError, KeyError, RuntimeError):
+                continue
+            placed += 1
+        if not placed:
+            raise RenderError(NO_IMAGES)
+        pdf = document.tobytes()
+    return render_slide(pdf, 1)
+
+
+@dataclass(frozen=True)
+class Transform:
+    """Maps a shape's EMU position in its group (or on the slide) to slide points:
+    `x' = x * scale_x + offset_x`."""
+
+    scale_x: float
+    scale_y: float
+    offset_x: float
+    offset_y: float
+
+    def rect(self, left: int, top: int, width: int, height: int) -> pymupdf.Rect:
+        x0 = left * self.scale_x + self.offset_x
+        y0 = top * self.scale_y + self.offset_y
+        return pymupdf.Rect(
+            x0, y0, x0 + width * self.scale_x, y0 + height * self.scale_y
+        )
+
+    def inside(self, group: GroupShape) -> "Transform":
+        """The transform for the shapes of `group`, whose children are placed in
+        their own coordinates (`chOff`, `chExt`) stretched onto the group's box."""
+        xfrm = group._element.grpSpPr.xfrm
+        child_offset = None if xfrm is None else xfrm.find(qn_a("chOff"))
+        child_extent = None if xfrm is None else xfrm.find(qn_a("chExt"))
+        if child_offset is None or child_extent is None:
+            return self
+        cx, cy = int(child_extent.get("cx", 0)), int(child_extent.get("cy", 0))
+        sx = group.width / cx if cx else 1.0
+        sy = group.height / cy if cy else 1.0
+        x = group.left - int(child_offset.get("x", 0)) * sx
+        y = group.top - int(child_offset.get("y", 0)) * sy
+        return Transform(
+            self.scale_x * sx,
+            self.scale_y * sy,
+            self.offset_x + x * self.scale_x,
+            self.offset_y + y * self.scale_y,
+        )
+
+
+TOP_LEVEL = Transform(1 / EMU_PER_POINT, 1 / EMU_PER_POINT, 0.0, 0.0)
+
+
+def qn_a(tag: str) -> str:
+    return f"{{http://schemas.openxmlformats.org/drawingml/2006/main}}{tag}"
+
+
+def pictures(
+    shapes: Iterable[BaseShape], transform: Transform
+) -> Iterator[tuple[Picture, pymupdf.Rect]]:
+    """Each picture with its box in slide points, in slide order, groups included."""
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from pictures(shape.shapes, transform.inside(shape))
+        elif isinstance(shape, Picture):
+            box = (shape.left, shape.top, shape.width, shape.height)
+            if None not in box and shape.width and shape.height:
+                yield shape, transform.rect(*box)
+
+
+def slide_count(data: bytes) -> int:
+    return len(open_deck(data).slides)
+
+
+def open_deck(data: bytes) -> pptx.presentation.Presentation:
+    try:
+        return pptx.Presentation(BytesIO(data))
+    except (BadZipFile, PackageNotFoundError, KeyError, ValueError, SyntaxError):
+        raise RenderError(UNREADABLE) from None

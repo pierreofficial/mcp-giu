@@ -2,6 +2,7 @@
 Postgres named by DATABASE_URL."""
 
 import hashlib
+import logging
 import socket
 import threading
 import time
@@ -13,20 +14,44 @@ from typing import Any
 
 import pymupdf
 import pytest
-from generated_files import FakePage, make_docx, make_pdf, make_zip, plain_image
+from generated_files import (
+    FakePage,
+    FakeSlide,
+    make_docx,
+    make_pdf,
+    make_pptx,
+    make_zip,
+    plain_image,
+)
 from sqlalchemy import Engine, event, insert, select, text, update
 
 from giu_cms_mcp.render.pdf_page import MAX_LONG_SIDE, render_pdf_page
+from giu_cms_mcp.render.pptx_slide import (
+    CONVERSION_FAILED,
+    CONVERSION_TIMEOUT,
+    CONVERT_TIMEOUT_SECONDS,
+    NO_IMAGES,
+    ConversionError,
+    ConversionTimeout,
+    render_slide,
+    render_slide_images,
+)
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker import render
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.render import TIMEOUT_ERROR, handle_render
 
 ORIGINAL = "originals/fake-lecture.pdf"
 LECTURE = [FakePage("Fake page one"), FakePage("Fake page two", image=True)]
 INNER_PDF = "Lab 5/fake manual (v2).pdf"
+DECK = [
+    FakeSlide(title="Fake slide one", image=True),
+    FakeSlide(title="Fake slide two"),
+    FakeSlide(title="Fake slide three"),
+]
 
 
 @pytest.fixture
@@ -277,3 +302,161 @@ def test_render_without_the_original_fails(engine: Engine, store: FileStore) -> 
         ("failed", "The original file is missing from the file store.")
     ]
     assert image_paths(engine, file_id)[("", 1)] is None
+
+
+class FakeConverter:
+    """Stands in for LibreOffice, which only the Docker image has (the real conversion
+    is tested in tests/unit/test_render_pptx_slide.py). Returns one 4:3 page per
+    slide, or raises `error`."""
+
+    def __init__(self, error: ConversionError | None = None, delay: float = 0) -> None:
+        self.error = error
+        self.delay = delay
+        self.calls: list[float] = []
+        # Built once: each PDF MuPDF writes gets a new random document ID.
+        self.pdf = make_pdf(
+            [FakePage(f"Fake slide {n}", size=(720, 540)) for n in range(len(DECK))]
+        )
+
+    def __call__(self, deck: bytes, timeout: float) -> bytes:
+        self.calls.append(timeout)
+        time.sleep(self.delay)
+        if self.error is not None:
+            raise self.error
+        return self.pdf
+
+
+def use_converter(monkeypatch: pytest.MonkeyPatch, converter: FakeConverter) -> None:
+    monkeypatch.setattr(render, "convert_pptx_to_pdf", converter)
+
+
+def converted(deck: bytes, suffix: str) -> str:
+    return f"converted/{hashlib.sha256(deck).hexdigest()}.{suffix}"
+
+
+def test_pptx_slides_are_rendered_from_the_deck_converted_once(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    converter = FakeConverter()
+    use_converter(monkeypatch, converter)
+    deck = make_pptx(DECK)
+    file_id = extracted_file(engine, store, deck, ext="pptx")
+
+    assert request_render(engine, file_id, "", 2) == RenderRequest("queued")
+    run_next_job(engine, store)
+    request_render(engine, file_id, "", 3)
+    run_next_job(engine, store)
+
+    first, second = f"pages/{file_id}/2.png", f"pages/{file_id}/3.png"
+    assert image_paths(engine, file_id) == {
+        ("", 1): None,
+        ("", 2): first,
+        ("", 3): second,
+    }
+    pdf = converter.pdf
+    assert store.read(first) == render_slide(pdf, 2)
+    assert pymupdf.Pixmap(store.read(first)).width == MAX_LONG_SIDE
+    # Converted once, within the 2-minute limit per file; the PDF is kept.
+    assert converter.calls == [CONVERT_TIMEOUT_SECONDS]
+    assert store.read(converted(deck, "pdf")) == pdf
+    assert [row[:2] for row in job_rows(engine)] == [("render", "done")] * 2
+    assert request_render(engine, file_id, "", 2) == RenderRequest("ready", first)
+
+
+def test_concurrent_slides_of_a_deck_convert_it_once(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    converter = FakeConverter(delay=0.5)
+    use_converter(monkeypatch, converter)
+    file_id = extracted_file(engine, store, make_pptx(DECK), ext="pptx")
+    for slide_no in (1, 2, 3):
+        request_render(engine, file_id, "", slide_no)
+
+    def work(worker: str) -> None:
+        assert run_one(engine, worker, job_handlers(engine, store))
+
+    threads = [threading.Thread(target=work, args=(f"worker-{n}",)) for n in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(converter.calls) == 1
+    assert all(image_paths(engine, file_id).values())
+    assert [row[:2] for row in job_rows(engine)] == [("render", "done")] * 3
+
+
+def test_pptx_slide_inside_a_zip_is_rendered(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    converter = FakeConverter()
+    use_converter(monkeypatch, converter)
+    inner_deck = "Week 3/fake slides.pptx"
+    file_id = extracted_file(
+        engine, store, make_zip([(inner_deck, make_pptx(DECK))]), ext="zip"
+    )
+
+    assert request_render(engine, file_id, inner_deck, 1) == RenderRequest("queued")
+    run_next_job(engine, store)
+
+    digest = hashlib.sha256(inner_deck.encode()).hexdigest()[:16]
+    path = f"pages/{file_id}/{digest}-1.png"
+    assert image_paths(engine, file_id)[(inner_deck, 1)] == path
+    assert store.read(path) == render_slide(converter.pdf, 1)
+
+
+def test_conversion_failure_falls_back_to_embedded_images(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    converter = FakeConverter(ConversionError(CONVERSION_FAILED))
+    use_converter(monkeypatch, converter)
+    deck = make_pptx(DECK)
+    file_id = extracted_file(engine, store, deck, ext="pptx")
+
+    request_render(engine, file_id, "", 1)
+    run_next_job(engine, store)
+    request_render(engine, file_id, "", 2)
+    run_next_job(engine, store)
+
+    # Slide 1 has a picture: it is drawn instead.
+    path = f"pages/{file_id}/1.png"
+    assert image_paths(engine, file_id)[("", 1)] == path
+    assert store.read(path) == render_slide_images(deck, 1)
+    # Slide 2 has none: the job fails with both reasons.
+    assert image_paths(engine, file_id)[("", 2)] is None
+    assert [(row[1], row[3]) for row in job_rows(engine)] == [
+        ("done", None),
+        ("failed", f"{CONVERSION_FAILED} {NO_IMAGES}"),
+    ]
+    # The failure is kept, so the second slide did not convert again.
+    assert len(converter.calls) == 1
+    assert store.read(converted(deck, "error")).decode() == CONVERSION_FAILED
+    assert request_render(engine, file_id, "", 2) == RenderRequest(
+        "failed", error=f"{CONVERSION_FAILED} {NO_IMAGES}"
+    )
+
+
+def test_conversion_past_the_time_limit_is_reported(
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    use_converter(monkeypatch, FakeConverter(ConversionTimeout(CONVERSION_TIMEOUT)))
+    file_id = extracted_file(engine, store, make_pptx(DECK), ext="pptx")
+    request_render(engine, file_id, "", 3)
+
+    with caplog.at_level(logging.WARNING, logger=render.__name__):
+        run_next_job(engine, store)
+
+    assert CONVERSION_TIMEOUT in caplog.text
+    error = f"{CONVERSION_TIMEOUT} {NO_IMAGES}"
+    assert [(row[1], row[3]) for row in job_rows(engine)] == [("failed", error)]
+    assert request_render(engine, file_id, "", 3) == RenderRequest(
+        "failed", error=error
+    )
+    with engine.connect() as connection:
+        status = connection.execute(
+            select(files.c.status).where(files.c.id == file_id)
+        ).scalar_one()
+    assert status == "ready"

@@ -1,0 +1,229 @@
+"""PowerPoint slides to PNG on generated decks.
+
+Tests marked with the `libreoffice` fixture run the real `soffice`: inside the Docker
+image (`REQUIRE_LIBREOFFICE=1` in CI makes them fail rather than skip there). The
+others run anywhere.
+"""
+
+import os
+import shutil
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
+
+import pptx
+import pymupdf
+import pytest
+from generated_files import FakePage, FakeSlide, make_pdf, make_pptx
+from pptx.util import Emu, Inches
+
+from giu_cms_mcp.render.pdf_page import RenderError, render_pdf_page
+from giu_cms_mcp.render.pptx_slide import (
+    CONVERSION_FAILED,
+    CONVERSION_TIMEOUT,
+    CONVERT_TIMEOUT_SECONDS,
+    NO_IMAGES,
+    ConversionError,
+    ConversionTimeout,
+    convert_pptx_to_pdf,
+    render_slide,
+    render_slide_images,
+)
+
+GRAY = (200, 200, 200)
+WHITE = (255, 255, 255)
+# 16:9 (13.333 x 7.5 inches), PowerPoint's default today; python-pptx's is 4:3.
+WIDESCREEN = (Emu(12192000), Emu(6858000))
+
+FAKE_SOFFICE = """
+import pathlib, subprocess, sys, time
+folder = pathlib.Path(sys.argv[1])
+(folder / "args.txt").write_text("\\n".join(sys.argv[2:]))
+if folder.joinpath("exit-now").exists():
+    sys.exit(0)
+child = (
+    "import pathlib, sys, time; folder = pathlib.Path(sys.argv[1]); "
+    "(folder / 'child-started').touch(); time.sleep(4); "
+    "(folder / 'child-survived').touch()"
+)
+subprocess.Popen([sys.executable, "-c", child, str(folder)])
+time.sleep(60)
+"""
+
+
+@pytest.fixture
+def libreoffice() -> None:
+    if shutil.which("soffice") is None:
+        if os.environ.get("REQUIRE_LIBREOFFICE"):
+            pytest.fail("LibreOffice (soffice) is required here but is not installed")
+        pytest.skip("LibreOffice (soffice) is not installed; runs in the Docker image")
+
+
+def png_size(png: bytes) -> tuple[int, int]:
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    pixmap = pymupdf.Pixmap(png)
+    return pixmap.width, pixmap.height
+
+
+def edited(deck: bytes, size: tuple[Emu, Emu] | None = None, hidden: int = 0) -> bytes:
+    """`deck` with its slide size changed and slide `hidden` (1-based) hidden."""
+    presentation = pptx.Presentation(BytesIO(deck))
+    if size is not None:
+        presentation.slide_width, presentation.slide_height = size
+    if hidden:
+        presentation.slides[hidden - 1]._element.set("show", "0")
+    output = BytesIO()
+    presentation.save(output)
+    return output.getvalue()
+
+
+@pytest.mark.usefixtures("libreoffice")
+@pytest.mark.parametrize(
+    ("size", "expected"), [(None, (1600, 1200)), (WIDESCREEN, (1600, 900))]
+)
+def test_generated_slide_renders_to_a_png_with_libreoffice(
+    size: tuple[Emu, Emu] | None, expected: tuple[int, int]
+) -> None:
+    deck = make_pptx(
+        [
+            FakeSlide(title="Fake first slide"),
+            FakeSlide(title="Fake hidden slide", texts=["Fake body"], image=True),
+            FakeSlide(title="Fake last slide"),
+        ]
+    )
+    deck = edited(deck, size=size, hidden=2)
+
+    pdf = convert_pptx_to_pdf(deck)
+
+    # Hidden slides are exported, so page n is slide n as numbered by extraction.
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        texts = [page.get_text() for page in document]
+    assert len(texts) == 3
+    assert "Fake hidden slide" in texts[1] and "Fake body" in texts[1]
+    assert "Fake last slide" in texts[2]
+    png = render_slide(pdf, 2)
+    assert png_size(png) == expected
+    # The picture is drawn: its gray is somewhere on the slide.
+    pixmap = pymupdf.Pixmap(png)
+    assert any(
+        pixmap.pixel(x, y) == GRAY
+        for x in range(0, pixmap.width, 8)
+        for y in range(0, pixmap.height, 8)
+    )
+
+
+@pytest.mark.usefixtures("libreoffice")
+def test_concurrent_conversions_use_separate_profiles() -> None:
+    decks = [make_pptx([FakeSlide(title=f"Fake deck {n}")] * n) for n in (1, 2, 3)]
+
+    with ThreadPoolExecutor(3) as pool:
+        pdfs = list(pool.map(convert_pptx_to_pdf, decks))
+
+    for n, pdf in enumerate(pdfs, start=1):
+        with pymupdf.open(stream=pdf, filetype="pdf") as document:
+            assert document.page_count == n
+            assert f"Fake deck {n}" in document[0].get_text()
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [((720, 540), (1600, 1200)), ((960, 540), (1600, 900)), ((540, 720), (1200, 1600))],
+)
+def test_slide_long_side_is_about_1600_px(
+    size: tuple[float, float], expected: tuple[int, int]
+) -> None:
+    pdf = make_pdf([FakePage("Fake slide", size=size)])
+
+    assert png_size(render_slide(pdf, 1)) == expected
+
+
+def test_4_by_3_slide_is_enlarged_where_a_pdf_page_is_not() -> None:
+    pdf = make_pdf([FakePage("Fake slide", size=(720, 540))])
+
+    assert png_size(render_pdf_page(pdf, 1)) == (1500, 1125)
+    assert png_size(render_slide(pdf, 1)) == (1600, 1200)
+
+
+def test_fallback_draws_the_slide_pictures_where_they_sit() -> None:
+    deck = make_pptx(
+        [FakeSlide(title="Fake text only"), FakeSlide(texts=["Fake"], image=True)]
+    )
+
+    png = render_slide_images(deck, 2)
+
+    # The picture is 2 x 2 inches at (7, 2) on a 10 x 7.5 inch slide: 160 px an inch.
+    pixmap = pymupdf.Pixmap(png)
+    assert (pixmap.width, pixmap.height) == (1600, 1200)
+    assert pixmap.pixel(8 * 160, 3 * 160) == GRAY
+    assert pixmap.pixel(4 * 160, 3 * 160) == WHITE
+    with pytest.raises(RenderError, match=NO_IMAGES):
+        render_slide_images(deck, 1)
+
+
+def test_fallback_places_pictures_inside_scaled_groups() -> None:
+    presentation = pptx.Presentation(
+        BytesIO(make_pptx([FakeSlide(image=True, grouped=True)]))
+    )
+    (group,) = presentation.slides[0].shapes
+    # The group holds only the 2 x 2 inch picture at (7, 2). Its children keep their
+    # own coordinates, so moving and stretching the group's box moves the picture to
+    # (1, 1) and doubles its size.
+    group.left, group.top = Inches(1), Inches(1)
+    group.width, group.height = Inches(4), Inches(4)
+    output = BytesIO()
+    presentation.save(output)
+
+    pixmap = pymupdf.Pixmap(render_slide_images(output.getvalue(), 1))
+
+    assert pixmap.pixel(int(1.1 * 160), int(1.1 * 160)) == GRAY
+    assert pixmap.pixel(int(4.9 * 160), int(4.9 * 160)) == GRAY
+    assert pixmap.pixel(int(5.2 * 160), int(5.2 * 160)) == WHITE
+
+
+def test_fallback_refuses_missing_slides_and_damaged_files() -> None:
+    deck = make_pptx([FakeSlide(image=True)])
+
+    with pytest.raises(RenderError, match="no such slide"):
+        render_slide_images(deck, 2)
+    with pytest.raises(RenderError, match="not a readable PowerPoint"):
+        render_slide_images(b"not a deck", 1)
+
+
+def fake_soffice(folder: Path) -> tuple[str, ...]:
+    script = folder / "fake_soffice.py"
+    script.write_text(FAKE_SOFFICE)
+    return (sys.executable, str(script), str(folder))
+
+
+def test_conversion_past_the_time_limit_is_killed_with_its_children(
+    tmp_path: Path,
+) -> None:
+    deck = make_pptx([FakeSlide(title="Fake")])
+    started = time.monotonic()
+
+    with pytest.raises(ConversionTimeout) as raised:
+        convert_pptx_to_pdf(deck, timeout=3, soffice=fake_soffice(tmp_path))
+
+    assert time.monotonic() - started < 15
+    assert str(raised.value) == CONVERSION_TIMEOUT
+    assert "2-minute" in CONVERSION_TIMEOUT and CONVERT_TIMEOUT_SECONDS == 120
+    # The process LibreOffice started was killed too: it never got to finish.
+    assert (tmp_path / "child-started").exists()
+    time.sleep(5)
+    assert not (tmp_path / "child-survived").exists()
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[0].startswith("-env:UserInstallation=file:")
+    assert "--headless" in args
+    assert any('"ExportHiddenSlides"' in arg for arg in args)
+
+
+def test_conversion_without_a_pdf_fails(tmp_path: Path) -> None:
+    (tmp_path / "exit-now").touch()
+    deck = make_pptx([FakeSlide(title="Fake")])
+
+    with pytest.raises(ConversionError, match=CONVERSION_FAILED):
+        convert_pptx_to_pdf(deck, soffice=fake_soffice(tmp_path))
+    with pytest.raises(ConversionError, match=CONVERSION_FAILED):
+        convert_pptx_to_pdf(deck, soffice=(str(tmp_path / "no-such-soffice"),))
