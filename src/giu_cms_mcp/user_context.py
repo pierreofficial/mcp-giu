@@ -17,8 +17,8 @@ and a shared file is only read for a user with a record of its link.
 history (T045): versions are stored only when this user's request fetched the page.
 
 `index_course_page`, `index_notifications` and `index_notification` add what the
-user just read from the CMS to their own full-text index (T043). Group chat is
-never indexed.
+user just read from the CMS to their own full-text index (T043), and `search`
+queries it (T044). Group chat is never indexed.
 """
 
 import asyncio
@@ -40,7 +40,9 @@ from giu_cms_mcp.store.access import FileLink
 from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
 from giu_cms_mcp.store.search import (
+    HITS_PER_PAGE,
     SearchDoc,
+    SearchResults,
     course_page_docs,
     course_scope,
     notification_detail_doc,
@@ -90,6 +92,16 @@ class SearchStore(Protocol):
     def add(
         self, user_id: str, docs: Sequence[SearchDoc], *, overwrite: bool = True
     ) -> None: ...
+
+    def search(
+        self,
+        user_id: str,
+        query: str,
+        *,
+        course_id: int | None = None,
+        offset: int = 0,
+        limit: int = HITS_PER_PAGE,
+    ) -> SearchResults: ...
 
 
 @dataclass(frozen=True)
@@ -299,6 +311,24 @@ class UserContext:
             logger.warning(
                 "search_index_unavailable", extra={"error_type": type(error).__name__}
             )
+
+    async def search(
+        self, query: str, *, course_id: int | None = None, offset: int = 0
+    ) -> SearchResults | None:
+        """This user's search hits for `query` (`store.search.SearchIndex.search`):
+        `HITS_PER_PAGE` of them from `offset`, only from their own documents and the
+        files they may read. None without a search index."""
+        search = self._search
+        if search is None:
+            return None
+        return await asyncio.to_thread(
+            search.search,
+            self._user_id,
+            query,
+            course_id=course_id,
+            offset=offset,
+            limit=HITS_PER_PAGE,
+        )
 
     async def cms_get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False

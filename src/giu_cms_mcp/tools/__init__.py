@@ -14,6 +14,7 @@ def register_tools(server: GiuServer) -> None:
         files,
         notifications,
         overview,
+        search,
     )
 
     courses.register(server)
@@ -22,3 +23,4 @@ def register_tools(server: GiuServer) -> None:
     overview.register(server)
     chat.register(server)
     files.register(server)
+    search.register(server)
