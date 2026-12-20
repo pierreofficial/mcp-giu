@@ -16,17 +16,27 @@ Steps, in `run_import`:
    (T077 Q2), as are links and special files.
 3. Refuse the whole folder if it holds more than the limit (T077 Q3).
 4. Split the accepted files by the map; unmapped files are skipped.
-5. Import each mapped file (`import_file`): store its bytes once by content, record
-   its entry and queue one `extract` job per new content (T075 Q1). Lecture notes and
-   course material are imported like any other kind (T077 Q4).
+5. Hash each mapped file and compare it with the archive entries (T078 Q1,
+   `plan_reimport`): unchanged, moved, changed or new; entries whose path is no
+   longer in the folder are removed.
+6. Apply the plan, in this order so that content still in the folder is never
+   deleted and processed again:
+   - moved: the entry gets its new path and mapping; nothing is processed;
+   - unchanged: nothing is processed; the entry's labels follow the map;
+   - new: `import_file` stores the bytes once by content, records the entry and
+     queues one `extract` job per new content (T075 Q1). Lecture notes and course
+     material are imported like any other kind (T077 Q4);
+   - changed: the old version is removed (`remove_archive_entry`, T075 Q2), then the
+     file is imported as new;
+   - removed: `remove_archive_entry` deletes the entry, and its page text, page
+     images and original unless another entry still has the same content.
 
 File contents are not scanned for personal data; the owner removes it before the
 import (T077 Q5, P08).
 
-Re-import (T078) plugs in between steps 4 and 5: classify each mapped file against
-`list_archive_entries` (unchanged, moved, changed, new) and the entries whose path is
-no longer in the folder (removed), then call `import_file` for new and changed files
-only. For now a path already imported with other content is skipped and reported.
+Only a path that is gone from the folder is removed. An imported file whose folder is
+no longer in the map, or that can't be read, keeps its entry and is reported, so a
+mistake in the map or a read error never deletes content.
 """
 
 import contextlib
@@ -39,22 +49,28 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Connection, Engine, select
 
 from giu_cms_mcp.archive.mapping import (
     ARCHIVE_MAP_FILENAME,
     ArchiveMapError,
     FolderMapping,
+    MappedFile,
     MappingResult,
     load_archive_map,
     semester_label,
 )
 from giu_cms_mcp.config import ConfigError, Secret, Settings
 from giu_cms_mcp.store.archive import (
+    ArchiveEntry,
     ArchiveEntryChanged,
+    ArchiveRemoval,
     archive_key,
     find_archive_entry_by_path,
     get_or_create_archive_file,
+    list_archive_entries,
+    remove_archive_entry,
+    update_archive_entry,
     upsert_archive_entry,
 )
 from giu_cms_mcp.store.db import create_engine
@@ -88,11 +104,11 @@ UNSUPPORTED_TYPE = "unsupported file type"
 SYMLINK = "symbolic link, not followed"
 NOT_A_FILE = "not a regular file"
 BAD_NAME = "file name is not valid UTF-8"
-CONTENT_CHANGED = (
-    "already imported at this path with other content; not replaced "
-    "(re-importing changed files is not supported yet)"
+PATH_TAKEN = (
+    "another version was recorded at this path during the import; run the import again"
 )
 CHANGED_DURING_IMPORT = "the file changed while it was being imported"
+OLD_VERSION_REMOVED = "the version imported before was removed"
 
 _CHUNK_SIZE = 1024 * 1024
 
@@ -157,19 +173,126 @@ type FileResult = ImportedFile | SkippedFile
 
 
 @dataclass(frozen=True)
+class UnchangedFile:
+    """A path already imported with this content: nothing is processed.
+
+    `labels_updated` is true when the map gave its folder another course, kind or
+    semester, which the entry now has.
+    """
+
+    rel_path: str
+    mapping: FolderMapping
+    entry_id: int
+    labels_updated: bool
+
+
+@dataclass(frozen=True)
+class MovedFile:
+    """Content already imported at `old_path`, now at `rel_path` (T078 Q1).
+
+    The entry keeps its `id`, file and processed pages; only its path and mapping
+    changed, and nothing is processed again.
+    """
+
+    rel_path: str
+    old_path: str
+    mapping: FolderMapping
+    entry_id: int
+
+
+@dataclass(frozen=True)
+class RemovedFile:
+    """An entry removed by the import (T075 Q2).
+
+    `file_deleted` is false when another entry still has the same content, which
+    then keeps its text, images and original. `failed_paths` are volume files that
+    could not be deleted (orphaned bytes; the rows are gone).
+    """
+
+    rel_path: str
+    entry_id: int
+    file_deleted: bool
+    failed_paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class HashedFile:
+    """A mapped file and the SHA-256 and size of its content."""
+
+    scanned: ScannedFile
+    mapping: FolderMapping
+    sha256: str
+    size_bytes: int
+
+    @property
+    def rel_path(self) -> str:
+        return self.scanned.rel_path
+
+
+@dataclass(frozen=True)
+class ReimportPlan:
+    """How each mapped file and each existing entry is handled (T078 Q1, T075 Q2).
+
+    - `unchanged`: the path has an entry with this content;
+    - `moved`: the path has no entry, and an entry with this content lost its path;
+      the oldest such entry is moved here;
+    - `new`: the path has no entry and no gone entry has this content;
+    - `changed`: the path has an entry with other content, which is removed;
+    - `removed`: entries whose path is gone from the folder and weren't moved;
+    - `kept_unmapped`: entries whose path is still in the folder, but in a folder the
+      map no longer has. They are kept as they are and listed in the report.
+    """
+
+    unchanged: tuple[tuple[HashedFile, ArchiveEntry], ...]
+    moved: tuple[tuple[HashedFile, ArchiveEntry], ...]
+    new: tuple[HashedFile, ...]
+    changed: tuple[tuple[HashedFile, ArchiveEntry], ...]
+    removed: tuple[ArchiveEntry, ...]
+    kept_unmapped: tuple[ArchiveEntry, ...]
+
+
+@dataclass(frozen=True)
 class ImportReport:
+    """What an import or re-import did, by path.
+
+    `new` and `changed` were imported (`changed` after removing the old version,
+    listed in `replaced`); `moved` and `unchanged` were not processed again;
+    `removed` left the folder. `kept_unmapped` are imported paths still in the
+    folder whose folder is no longer in the map: they keep their entry.
+    """
+
     folder: Path
     total_bytes: int
     file_count: int
     max_bytes: int
-    imported: tuple[ImportedFile, ...]
-    unchanged: tuple[ImportedFile, ...]
+    new: tuple[ImportedFile, ...]
+    changed: tuple[ImportedFile, ...]
+    moved: tuple[MovedFile, ...]
+    unchanged: tuple[UnchangedFile, ...]
+    removed: tuple[RemovedFile, ...]
+    replaced: tuple[RemovedFile, ...]
+    kept_unmapped: tuple[str, ...]
     skipped: tuple[SkippedFile, ...]
     mapping: MappingResult
 
     @property
+    def imported(self) -> tuple[ImportedFile, ...]:
+        """The files stored by this run: new and changed."""
+        return self.new + self.changed
+
+    @property
     def queued(self) -> int:
+        """How many `extract` jobs this run queued."""
         return sum(1 for item in self.imported if item.queued)
+
+    @property
+    def failed_paths(self) -> tuple[str, ...]:
+        """Volume files of removed entries that could not be deleted."""
+        return tuple(
+            path
+            for removal in self.removed + self.replaced
+            for path in removal.failed_paths
+        )
 
     def lines(self) -> list[str]:
         """The report printed by the CLI: counts, then one line per path."""
@@ -179,20 +302,57 @@ class ImportReport:
                 f"Folder size: {format_size(self.total_bytes)} in "
                 f"{self.file_count} files (limit {format_size(self.max_bytes)})"
             ),
-            (
-                f"Imported: {len(self.imported)} "
-                f"({self.queued} queued for processing, "
-                f"{len(self.imported) - self.queued} with content already stored)"
-            ),
+            f"Queued for processing: {self.queued}",
         ]
-        for item in self.imported:
-            note = "" if item.queued else " [content already stored]"
-            lines.append(f"  {item.rel_path} ({describe(item.mapping)}){note}")
-        lines.append(f"Already imported, unchanged: {len(self.unchanged)}")
-        lines += [f"  {item.rel_path}" for item in self.unchanged]
+        lines += _imported_lines("New", self.new)
+        lines += _imported_lines("Changed, old version removed", self.changed)
+        lines.append(f"Moved, not processed again: {len(self.moved)}")
+        lines += [
+            f"  {item.old_path} -> {item.rel_path} ({describe(item.mapping)})"
+            for item in self.moved
+        ]
+        lines.append(f"Unchanged, not processed again: {len(self.unchanged)}")
+        for unchanged in self.unchanged:
+            note = (
+                f" [labels updated: {describe(unchanged.mapping)}]"
+                if unchanged.labels_updated
+                else ""
+            )
+            lines.append(f"  {unchanged.rel_path}{note}")
+        lines.append(f"Removed, no longer in the folder: {len(self.removed)}")
+        for removed in self.removed:
+            note = (
+                "" if removed.file_deleted else " [content kept: another path has it]"
+            )
+            lines.append(f"  {removed.rel_path}{note}")
+        if self.kept_unmapped:
+            lines.append(
+                f"Kept, folder no longer in {ARCHIVE_MAP_FILENAME}: "
+                f"{len(self.kept_unmapped)}"
+            )
+            lines += [f"  {path}" for path in self.kept_unmapped]
+        if self.failed_paths:
+            lines.append(
+                f"Could not be deleted from the file store: {len(self.failed_paths)}"
+            )
+            lines += [f"  {path}" for path in self.failed_paths]
         lines.append(f"Skipped: {len(self.skipped)}")
         lines += [f"  {item.rel_path}: {item.reason}" for item in self.skipped]
         return lines + self.mapping.report_lines()
+
+
+def _imported_lines(title: str, items: tuple[ImportedFile, ...]) -> list[str]:
+    queued = sum(1 for item in items if item.queued)
+    lines = [
+        (
+            f"{title}: {len(items)} ({queued} queued for processing, "
+            f"{len(items) - queued} with content already stored)"
+        )
+    ]
+    for item in items:
+        note = "" if item.queued else " [content already stored]"
+        lines.append(f"  {item.rel_path} ({describe(item.mapping)}){note}")
+    return lines
 
 
 def load_import_settings(environ: Mapping[str, str] | None = None) -> ImportSettings:
@@ -285,11 +445,11 @@ def check_size(scan: FolderScan, max_bytes: int) -> None:
 def run_import(
     folder: Path, *, engine: Engine, store: FileStore, max_bytes: int
 ) -> ImportReport:
-    """Import the archive `folder` (see the module docstring for the steps).
+    """Import or re-import the archive `folder` (see the module docstring).
 
     Raises `ImportRefused` (not a folder, over the limit) or `ArchiveMapError`
-    before anything is stored. Running it again is safe: files already imported
-    with the same content are reported as unchanged and queue nothing.
+    before anything is stored or removed. Running it again on the same folder
+    changes nothing and queues nothing: every file is reported as unchanged.
     """
     if not folder.is_dir():
         raise ImportRefused(f"{folder} is not a folder.")
@@ -299,43 +459,185 @@ def run_import(
     accepted = {item.rel_path: item for item in scan.accepted}
     mapping = archive_map.map_paths(accepted)
 
-    imported: list[ImportedFile] = []
-    unchanged: list[ImportedFile] = []
     skipped = list(scan.skipped)
+    hashed: list[HashedFile] = []
     for mapped in mapping.mapped:
-        result = import_file(engine, store, accepted[mapped.rel_path], mapped.mapping)
+        result = hash_file(accepted[mapped.rel_path], mapped)
         if isinstance(result, SkippedFile):
             skipped.append(result)
-        elif result.unchanged:
-            unchanged.append(result)
         else:
-            imported.append(result)
+            hashed.append(result)
+    with engine.connect() as connection:
+        entries = list_archive_entries(connection)
+    plan = plan_reimport(hashed, entries, scan=scan, mapping=mapping)
+
+    moved: list[MovedFile] = []
+    new: list[ImportedFile] = []
+    for item, entry in plan.moved:
+        with engine.begin() as connection:
+            updated = _relabel(connection, entry, item.rel_path, item.mapping)
+        if updated is None:
+            # Removed since the plan was made: import the file as new instead.
+            new_result = import_file(
+                engine, store, item.scanned, item.mapping, hashed=_hash_of(item)
+            )
+            _collect(new_result, new, skipped)
+        else:
+            moved.append(
+                MovedFile(item.rel_path, entry.rel_path, item.mapping, entry.id)
+            )
+
+    unchanged: list[UnchangedFile] = []
+    for item, entry in plan.unchanged:
+        relabel = _labels(entry) != _labels_of(item.mapping)
+        if relabel:
+            with engine.begin() as connection:
+                _relabel(connection, entry, item.rel_path, item.mapping)
+        unchanged.append(UnchangedFile(item.rel_path, item.mapping, entry.id, relabel))
+
+    for item in plan.new:
+        new_result = import_file(
+            engine, store, item.scanned, item.mapping, hashed=_hash_of(item)
+        )
+        _collect(new_result, new, skipped)
+
+    changed: list[ImportedFile] = []
+    replaced: list[RemovedFile] = []
+    for item, entry in plan.changed:
+        removal = remove_archive_entry(engine, store, entry.id)
+        replaced.append(_removed(entry, removal))
+        changed_result = import_file(
+            engine, store, item.scanned, item.mapping, hashed=_hash_of(item)
+        )
+        if isinstance(changed_result, SkippedFile):
+            skipped.append(
+                SkippedFile(
+                    changed_result.rel_path,
+                    f"{changed_result.reason}; {OLD_VERSION_REMOVED}",
+                )
+            )
+        else:
+            changed.append(changed_result)
+
+    removed = [
+        _removed(entry, remove_archive_entry(engine, store, entry.id))
+        for entry in plan.removed
+    ]
     return ImportReport(
         folder=folder,
         total_bytes=scan.total_bytes,
         file_count=scan.file_count,
         max_bytes=max_bytes,
-        imported=tuple(imported),
+        new=tuple(new),
+        changed=tuple(changed),
+        moved=tuple(moved),
         unchanged=tuple(unchanged),
+        removed=tuple(removed),
+        replaced=tuple(replaced),
+        kept_unmapped=tuple(entry.rel_path for entry in plan.kept_unmapped),
         skipped=tuple(skipped),
         mapping=mapping,
     )
 
 
+def hash_file(scanned: ScannedFile, mapped: MappedFile) -> HashedFile | SkippedFile:
+    """The SHA-256 of a mapped file, or why it can't be read."""
+    try:
+        digest, size_bytes = sha256_of(scanned.path)
+    except OSError as error:
+        return SkippedFile(scanned.rel_path, unreadable(error))
+    return HashedFile(scanned, mapped.mapping, digest, size_bytes)
+
+
+def plan_reimport(
+    hashed: list[HashedFile],
+    entries: list[ArchiveEntry],
+    *,
+    scan: FolderScan,
+    mapping: MappingResult,
+) -> ReimportPlan:
+    """Compare the folder's mapped files with the existing entries (T078 Q1).
+
+    An entry counts as gone from the folder only if its path appears nowhere in
+    `scan`: not accepted, not skipped, and not inside a folder that couldn't be
+    read. Gone entries are moved to new paths with the same content (oldest entry
+    first, paths in order); the rest are removed.
+    """
+    by_path = {entry.rel_path: entry for entry in entries}
+    unchanged: list[tuple[HashedFile, ArchiveEntry]] = []
+    changed: list[tuple[HashedFile, ArchiveEntry]] = []
+    fresh: list[HashedFile] = []
+    for item in sorted(hashed, key=lambda item: item.rel_path):
+        entry = by_path.get(item.rel_path)
+        if entry is None:
+            fresh.append(item)
+        elif entry.sha256 == item.sha256:
+            unchanged.append((item, entry))
+        else:
+            changed.append((item, entry))
+
+    present = {item.rel_path for item in scan.accepted}
+    present |= {item.rel_path for item in scan.skipped}
+    unreadable_folders = tuple(
+        item.rel_path for item in scan.skipped if item.rel_path.endswith("/")
+    )
+    gone: dict[str, list[ArchiveEntry]] = {}
+    for entry in sorted(entries, key=lambda entry: entry.id):
+        if entry.rel_path not in present and not entry.rel_path.startswith(
+            unreadable_folders
+        ):
+            gone.setdefault(entry.sha256, []).append(entry)
+
+    moved: list[tuple[HashedFile, ArchiveEntry]] = []
+    new: list[HashedFile] = []
+    for item in fresh:
+        candidates = gone.get(item.sha256)
+        if candidates:
+            moved.append((item, candidates.pop(0)))
+        else:
+            new.append(item)
+    removed = sorted(
+        (entry for left in gone.values() for entry in left),
+        key=lambda entry: entry.rel_path,
+    )
+    unmapped = set(mapping.unmapped)
+    kept_unmapped = tuple(by_path[path] for path in sorted(unmapped) if path in by_path)
+    return ReimportPlan(
+        unchanged=tuple(unchanged),
+        moved=tuple(moved),
+        new=tuple(new),
+        changed=tuple(changed),
+        removed=tuple(removed),
+        kept_unmapped=kept_unmapped,
+    )
+
+
 def import_file(
-    engine: Engine, store: FileStore, scanned: ScannedFile, mapping: FolderMapping
+    engine: Engine,
+    store: FileStore,
+    scanned: ScannedFile,
+    mapping: FolderMapping,
+    *,
+    hashed: tuple[str, int] | None = None,
 ) -> FileResult:
     """Store one file and record its archive entry.
 
     The bytes go to `originals/<sha256>.<ext>` unless that content is already
     stored. The `files` row, the entry and the `extract` job (only for new content)
     are written in one transaction. If it fails, bytes written here are removed.
+    `hashed` is the file's `(sha256, size)` when the caller already read it.
+
+    A path that has an entry with other content is not replaced here: the caller
+    removes the old version first (`run_import`). If one appears anyway, the file is
+    skipped with `PATH_TAKEN`.
     """
     rel_path = scanned.rel_path
-    try:
-        digest, size_bytes = sha256_of(scanned.path)
-    except OSError as error:
-        return SkippedFile(rel_path, unreadable(error))
+    if hashed is None:
+        try:
+            hashed = sha256_of(scanned.path)
+        except OSError as error:
+            return SkippedFile(rel_path, unreadable(error))
+    digest, size_bytes = hashed
 
     with engine.connect() as connection:
         existing = find_archive_entry_by_path(connection, rel_path)
@@ -343,7 +645,7 @@ def import_file(
             select(files.c.id).where(files.c.url == archive_key(digest))
         ).scalar_one_or_none()
     if existing is not None and existing.sha256 != digest:
-        return SkippedFile(rel_path, CONTENT_CHANGED)
+        return SkippedFile(rel_path, PATH_TAKEN)
 
     original = f"{ORIGINALS_FOLDER}/{digest}.{scanned.ext}"
     wrote = False
@@ -384,7 +686,7 @@ def import_file(
     except ArchiveEntryChanged:
         if wrote:
             _discard_unused(engine, store, original)
-        return SkippedFile(rel_path, CONTENT_CHANGED)
+        return SkippedFile(rel_path, PATH_TAKEN)
     except BaseException:
         if wrote:
             _discard_unused(engine, store, original)
@@ -482,6 +784,49 @@ class _HashingReader:
 
     def hexdigest(self) -> str:
         return self._hash.hexdigest()
+
+
+def _hash_of(item: HashedFile) -> tuple[str, int]:
+    return item.sha256, item.size_bytes
+
+
+def _labels(entry: ArchiveEntry) -> tuple[str, str | None, str | None]:
+    return entry.kind, entry.course_code, entry.semester
+
+
+def _labels_of(mapping: FolderMapping) -> tuple[str, str | None, str | None]:
+    return mapping.kind, mapping.course_code, mapping.semester
+
+
+def _relabel(
+    connection: Connection, entry: ArchiveEntry, rel_path: str, mapping: FolderMapping
+) -> ArchiveEntry | None:
+    return update_archive_entry(
+        connection,
+        entry.id,
+        rel_path=rel_path,
+        kind=mapping.kind,
+        course_code=mapping.course_code,
+        semester=mapping.semester,
+    )
+
+
+def _collect(
+    result: FileResult, imported: list[ImportedFile], skipped: list[SkippedFile]
+) -> None:
+    if isinstance(result, SkippedFile):
+        skipped.append(result)
+    else:
+        imported.append(result)
+
+
+def _removed(entry: ArchiveEntry, removal: ArchiveRemoval | None) -> RemovedFile:
+    # `None`: the entry was already gone, so nothing of it is left to delete here.
+    if removal is None:
+        return RemovedFile(entry.rel_path, entry.id, False, ())
+    return RemovedFile(
+        entry.rel_path, entry.id, removal.file_deleted, removal.failed_paths
+    )
 
 
 def _discard_unused(engine: Engine, store: FileStore, original: str) -> None:

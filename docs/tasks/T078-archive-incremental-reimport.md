@@ -1,7 +1,7 @@
 ---
 id: T078
 title: Incremental archive re-import
-status: Ready
+status: Done
 milestone: M9
 related_prds: [P09]
 related_decisions: [D13]
@@ -36,10 +36,10 @@ The owner re-imports the folder at the end of each semester, and only new or cha
 
 ## Acceptance criteria
 
-- [ ] A re-import of a synthetic folder with one unchanged, one changed, one new and one removed file queues jobs only for the changed and new files (test).
-- [ ] The removed file is handled as decided in [T075](T075-archive-storage.md) Q2 (test).
-- [ ] A moved file with unchanged content is handled as decided in Q1 (test).
-- [ ] The import report shows the new, changed, unchanged and removed counts.
+- [x] A re-import of a synthetic folder with one unchanged, one changed, one new and one removed file queues jobs only for the changed and new files (test): `tests/integration/test_archive_reimport.py::test_reimport_queues_jobs_only_for_changed_and_new_files`; running again with nothing changed queues nothing: `tests/integration/test_archive_import.py::test_running_again_queues_nothing_and_reports_unchanged`. New files are imported before old versions are removed, so content still in the folder at another path is not processed again: `test_old_version_kept_at_a_new_path_is_not_processed_again`.
+- [x] The removed file is handled as decided in [T075](T075-archive-storage.md) Q2 (test). Its entry, file row, jobs, page text, page images and original are deleted, and so is the old version of a changed file (Q1): `tests/integration/test_archive_reimport.py::test_removed_and_replaced_files_lose_entry_text_images_and_original`. Content another path still has is kept: `test_copies_move_one_by_one_and_keep_shared_content`. A volume file that can't be deleted is listed in the report: `test_a_failed_volume_deletion_is_shown_in_the_report`. Files that are still in the folder are never removed: `test_files_of_a_folder_dropped_from_the_map_are_kept_and_reported`, `test_files_in_an_unreadable_folder_are_not_removed`.
+- [x] A moved file with unchanged content is handled as decided in Q1 (test). It keeps its entry id, file and pages, gets the new path and mapping, and queues no job: `tests/integration/test_archive_reimport.py::test_a_moved_file_keeps_its_entry_and_is_not_processed_again`, `test_a_move_and_a_removal_together`, `test_copies_move_one_by_one_and_keep_shared_content`. Unchanged files follow a changed map without processing: `test_unchanged_files_follow_a_changed_map_without_processing`.
+- [x] The import report shows the new, changed, unchanged and removed counts, and the moved ones: `tests/integration/test_archive_reimport.py::test_report_shows_new_changed_unchanged_and_removed_counts`, `test_a_moved_file_keeps_its_entry_and_is_not_processed_again`; the report is in [operations: student archive import](../engineering/operations.md#student-archive-import).
 
 ## Blockers
 
