@@ -1,7 +1,7 @@
 ---
 id: T047
 title: Home page unseen-content parser
-status: In Review
+status: Done
 milestone: M5
 related_prds: [P03]
 related_decisions: [D01]

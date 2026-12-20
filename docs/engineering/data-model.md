@@ -192,21 +192,26 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 
 ### `file_access`
 
-The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
+The access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Added by migration `0011` ([T042](../tasks/T042-file-access-rule.md)); code in `store/access.py`. Every column is `NOT NULL`.
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | uuid FK | |
-| `file_url` | text | Seen in a course page fetched with this user's session |
+| `user_id` | uuid FK | `users.id`, `ON DELETE CASCADE` |
+| `file_url` | text | `/Uploads/...` file link seen in a course page fetched with this user's session (video links are not recorded) |
 | `content_id` | int | For `contentId` lookups |
-| `course_id`, `season_id`, `week_label` | | For linking and search hits |
+| `course_id`, `season_id` | int | The course page that showed the link |
+| `week_label` | text | The week's start date (ISO, for example `2026-11-30`) |
 | `first_seen_at` | timestamptz | |
-| `last_seen_at` | timestamptz | Refreshed each time a course page fetch shows the link again |
+| `last_seen_at` | timestamptz | Refreshed each time a course page fetch shows the link again; the other columns are updated to the latest page |
 | PK | (`user_id`, `file_url`) | |
 
 Rows don't expire. They are deleted only with the user's data.
 
-`read_file`, `view_page` and file search hits join through this table. No row → "not found".
+Rules:
+
+- A row is written for every file link each time a course page is read from the CMS for the user (`get_course`, or `read_file` / `view_page` reading the page). A course page answered from the [per-user cache](#per-user-cache) writes nothing. If the row can't be written, the tool still answers and the failure is logged.
+- `read_file`, `view_page` and file search hits join through this table. No row → "not found", before anything is downloaded. If the course page came from the cache and has no row for the file (for example a page cached before this table existed), the page is read again from the CMS once.
+- In dev mode, every row belongs to the same fixed `users` row as the cache.
 
 ## Search
 

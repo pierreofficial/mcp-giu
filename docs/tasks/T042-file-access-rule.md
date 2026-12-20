@@ -1,7 +1,7 @@
 ---
 id: T042
 title: File access rule
-status: Ready
+status: In Review
 milestone: M5
 related_prds: [P04, P08]
 related_decisions: [D06]
@@ -33,9 +33,9 @@ Shared files are downloaded once, but must not leak to students who can't see th
 
 ## Acceptance criteria
 
-- [ ] A student without an access row gets `not_found` for a cached file (test).
-- [ ] Fetching the course page grants access (test).
-- [ ] Fetching it again refreshes `last_seen_at`; no record is removed by age (test).
+- [x] A student without an access row gets `not_found` for a cached file (test: `test_a_stored_file_is_not_found_for_a_student_without_a_record`, `test_a_recorded_link_is_readable_by_that_student_only`).
+- [x] Fetching the course page grants access (test: `test_get_course_records_every_file_link_on_the_page`, `test_a_course_page_grants_each_file_link_once_and_no_video`).
+- [x] Fetching it again refreshes `last_seen_at`; no record is removed by age (test: `test_seeing_a_link_again_keeps_first_seen_and_updates_the_rest`, `test_records_never_expire_and_go_with_the_student`).
 
 ## Blockers
 
