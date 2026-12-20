@@ -1,5 +1,6 @@
 """The `ocr` job: text for the pages of a file that have no text layer (D07, T031) and
-for the large images embedded in its pages, slides and Word text (T074).
+for the large images embedded in its pages, slides and Word text (T074), and for PNG
+and JPG files, read as one large image each.
 
 Queued once per file by the `extract` job with the pages and images to read. OCR runs
 in a child process so that it can be stopped when it takes longer than the 5-minute
@@ -29,6 +30,11 @@ from sqlalchemy import Connection, Engine, select, update
 from giu_cms_mcp.extract import ExtractError
 from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
 from giu_cms_mcp.extract.embedded import EmbeddedPicture, image_section, with_section
+from giu_cms_mcp.extract.image import (
+    IMAGE_EXTENSIONS,
+    image_file_pictures,
+    image_file_text,
+)
 from giu_cms_mcp.extract.ocr import ocr_image, ocr_pdf_pages
 from giu_cms_mcp.extract.pdf import pdf_page_pictures
 from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
@@ -41,8 +47,10 @@ from giu_cms_mcp.worker.errors import JobError, safe_error
 OCR_TIMEOUT_SECONDS = 5 * 60
 TIMEOUT_ERROR = "OCR took longer than the 5-minute limit for one file and was stopped."
 NOT_PDF = "OCR is only supported for PDF files."
-NO_IMAGE_OCR = "Image OCR is only supported for PDF, PowerPoint and Word files."
-IMAGE_KINDS = {"pdf", "pptx", "docx"}
+NO_IMAGE_OCR = (
+    "Image OCR is only supported for PDF, PowerPoint, Word, PNG and JPG files."
+)
+IMAGE_KINDS = {"pdf", "pptx", "docx", *IMAGE_EXTENSIONS}
 
 
 class OcrTimeout(Exception):
@@ -190,8 +198,11 @@ def text_with_images(
     image_texts: Sequence[str | None],
 ) -> str:
     """The page's `text` with its images' text: at the end of a PDF page or a slide,
-    and after the paragraph or table holding each image in a Word file."""
+    after the paragraph or table holding each image in a Word file, and as the whole
+    text of a PNG or JPG file."""
     kind, data = documents[inner_path]
+    if kind in IMAGE_EXTENSIONS:
+        return image_file_text(image_texts)
     if kind == "docx":
         try:
             pages = read_pages(data)
@@ -291,6 +302,8 @@ def document_pictures(inner_path: str) -> Callable[[int], list[EmbeddedPicture]]
         return partial(pdf_page_pictures, pymupdf.open(stream=data, filetype="pdf"))
     if kind == "pptx":
         return partial(slide_pictures, open_presentation(data))
+    if kind in IMAGE_EXTENSIONS:
+        return partial(image_file_pictures, data)
     return partial(docx_page_pictures, read_pages(data))
 
 

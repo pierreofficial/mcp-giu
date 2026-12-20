@@ -4,8 +4,9 @@ The original stays on the volume afterwards (D12). A PNG or JPG file is its own 
 image, so its page's `image_path` is the original's path (T035). A ZIP's own pages hold
 its listing, and each inner file's pages are stored under its `inner_path`; an inner PNG
 or JPG is written to the volume once (`inner/<sha256>.<ext>`) as its page image (T036).
-Pages with no text layer (T031) and pages with large embedded images (T074) are queued
-in one `ocr` job for the file, and the file stays `processing` until OCR is done;
+Pages with no text layer (T031) and pages with large embedded images (T074), including
+the page of a PNG or JPG file, which is one large image, are queued in one `ocr` job for
+the file, and the file stays `processing` until OCR is done;
 otherwise it becomes `ready`. Any failure marks the file `failed` with a message that
 is safe to store.
 """

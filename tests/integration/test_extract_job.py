@@ -23,6 +23,8 @@ from generated_files import (
     make_xlsx,
     make_zip,
     plain_image,
+    text_image_file,
+    text_picture,
 )
 from sqlalchemy import Engine, insert, select, text
 
@@ -336,9 +338,13 @@ def test_image_file_page_points_at_the_kept_original(
     assert page_rows(engine, file_id) == [("", 1, "", False, True, ORIGINAL)]
     assert store.read(ORIGINAL) == data
     file = file_row(engine, file_id)
-    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
-    # Images have no text and are not OCR'd (D07).
-    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+    assert (file.status, file.page_count, file.error) == ("processing", 1, None)
+    # The whole image is read by OCR like a large embedded image (T074).
+    assert job_rows(engine)[1][:3] == (
+        "ocr",
+        "queued",
+        {"images": [{"inner_path": "", "page_no": 1, "count": 1}]},
+    )
 
 
 @pytest.mark.parametrize(
@@ -480,8 +486,17 @@ def test_zip_yields_a_listing_and_each_inner_file_by_its_inner_path(
     ]
     assert store.read(image_path) == png
     file = file_row(engine, file_id)
-    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
-    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+    assert (file.status, file.page_count, file.error) == ("processing", 1, None)
+    # The inner image is OCR'd like an image file.
+    assert job_rows(engine) == [
+        ("extract", "done", {"path": ORIGINAL}, None),
+        (
+            "ocr",
+            "queued",
+            {"images": [{"inner_path": "lab5/plot.png", "page_no": 1, "count": 1}]},
+            None,
+        ),
+    ]
     # Nothing is unpacked next to the original; inner files are read from it.
     assert store.read(ORIGINAL) == data
     assert read_member(store.read(ORIGINAL), "lab5/spec.docx") == docx
@@ -850,3 +865,86 @@ def test_large_images_of_files_inside_a_zip_are_read(
         ),
     ]
     assert file_row(engine, file_id).status == "ready"
+
+
+# PNG and JPG files are OCR'd as one large image, with the limits of T074.
+@pytest.mark.parametrize("ext", ["png", "jpg"])
+def test_image_file_text_is_read_by_ocr(
+    engine: Engine, store: FileStore, ext: str
+) -> None:
+    file_id = queue_extract(engine, store, text_image_file(PICTURE_TEXT, ext), ext=ext)
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, f"[Image text]\n{PICTURE_TEXT}", False, True, ORIGINAL)
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    with engine.connect() as connection:
+        found = connection.execute(
+            text(
+                "SELECT page_no FROM file_pages WHERE file_id = :file_id"
+                " AND to_tsvector('simple', text) @@ plainto_tsquery('simple', :query)"
+            ),
+            {"file_id": file_id, "query": "quarterly marks"},
+        ).scalars()
+        assert list(found) == [1]
+
+
+def test_image_inside_a_zip_is_read_by_ocr(engine: Engine, store: FileStore) -> None:
+    png = text_picture(PICTURE_TEXT).tobytes("png")
+    data = make_zip([("lab5/marks.png", png)], zipfile.ZIP_STORED)
+    file_id = queue_extract(engine, store, data, ext="zip")
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    image_path = f"inner/{hashlib.sha256(png).hexdigest()}.png"
+    assert page_rows(engine, file_id)[1:] == [
+        ("lab5/marks.png", 1, f"[Image text]\n{PICTURE_TEXT}", False, True, image_path)
+    ]
+    assert file_row(engine, file_id).status == "ready"
+
+
+def test_image_file_over_the_size_cap_is_skipped(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A cap below the picture's 600 x 400 pixels stands in for the 50-megapixel one.
+    monkeypatch.setattr("giu_cms_mcp.extract.image.MAX_IMAGE_PIXELS", 1000)
+    calls: list[tuple[str, tuple[Any, ...]]] = []
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", in_process_child(9, calls))
+    file_id = queue_extract(
+        engine, store, text_picture(PICTURE_TEXT).tobytes("png"), ext="png"
+    )
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    assert calls == [("ocr_embedded_picture", ("", 1, 0))]
+    assert page_rows(engine, file_id) == [("", 1, "", False, True, ORIGINAL)]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+
+
+def test_image_file_past_the_time_limit_is_noted_and_the_file_is_ready(
+    engine: Engine, store: FileStore
+) -> None:
+    file_id = queue_extract(
+        engine, store, text_picture(PICTURE_TEXT).tobytes("png"), ext="png"
+    )
+    run_next_job(engine, store)
+    handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
+
+    assert run_one(engine, "worker-a", handlers)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, f"[Image text: not read, {LIMIT_REACHED}]", False, True, ORIGINAL)
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
