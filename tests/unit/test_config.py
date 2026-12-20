@@ -3,7 +3,13 @@ import traceback
 
 import pytest
 
-from giu_cms_mcp.config import ConfigError, Secret, load_settings
+from giu_cms_mcp.config import (
+    ConfigError,
+    DownloadLimits,
+    Secret,
+    load_download_limits,
+    load_settings,
+)
 
 FAKE_USERNAME = "fake.student"
 FAKE_PASSWORD = "fake-password"
@@ -45,9 +51,9 @@ def test_secrets_are_wrapped_from_the_first_read() -> None:
     assert isinstance(settings.database_url, Secret)
     assert isinstance(settings.giu_username, Secret)
     assert isinstance(settings.giu_password, Secret)
-    assert (
-        repr(settings)
-        == "Settings(database_url=***, giu_username=***, giu_password=***)"
+    assert repr(settings) == (
+        "Settings(database_url=***, giu_username=***, giu_password=***, "
+        "download_limits=DownloadLimits(max_bytes=104857600, timeout_seconds=120.0))"
     )
 
 
@@ -157,3 +163,31 @@ def test_missing_dev_password_names_only_it_and_prints_no_value() -> None:
     assert "GIU_PASSWORD" in message
     assert "GIU_USERNAME" not in message
     assert_no_fake_value(message)
+
+
+def test_download_limits_default_to_100_mb_and_2_minutes() -> None:
+    limits = load_settings(FULL_ENV).download_limits
+
+    assert limits == DownloadLimits(max_bytes=104_857_600, timeout_seconds=120.0)
+
+
+def test_download_limits_come_from_the_environment() -> None:
+    env = {**FULL_ENV, "MAX_DOWNLOAD_BYTES": "1000", "DOWNLOAD_TIMEOUT_SECONDS": "2.5"}
+
+    assert load_settings(env).download_limits == DownloadLimits(1000, 2.5)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("MAX_DOWNLOAD_BYTES", "0"),
+        ("MAX_DOWNLOAD_BYTES", "1.5"),
+        ("MAX_DOWNLOAD_BYTES", "lots"),
+        ("DOWNLOAD_TIMEOUT_SECONDS", "-1"),
+        ("DOWNLOAD_TIMEOUT_SECONDS", "inf"),
+        ("DOWNLOAD_TIMEOUT_SECONDS", "nan"),
+    ],
+)
+def test_an_invalid_download_limit_names_its_variable(name: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=f"^{name} must be a positive number.$"):
+        load_download_limits({name: value})

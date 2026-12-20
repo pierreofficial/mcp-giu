@@ -162,6 +162,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_LIVE` | Tests | `1` enables the opt-in live smoke test ([testing](testing.md#live-smoke-test)). Set it for one command only, not in `.env` |
 | `DATABASE_URL` | All | Points at the compose Postgres in dev; docker compose sets it for the app from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Commands run on the host ([stdio dev mode](#stdio-dev-mode), `alembic`) read it from your shell or `.env`. Dev mode requires it but does not connect to the database yet |
 | `FILE_STORE_DIR` | Web, worker | Root of the shared file store, read by `giu_cms_mcp.store.volume.FileStore.from_environ()`. Default `/data/files`, where docker compose mounts the `filestore` volume. Not a secret |
+| `MAX_DOWNLOAD_BYTES`, `DOWNLOAD_TIMEOUT_SECONDS` | Web | Limits for downloading one CMS file ([T029](../tasks/T029-file-download-in-web.md)): size in bytes (default `104857600`, 100 MB) and time in seconds (default `120`). A value that isn't a positive number raises `ConfigError`. Not secrets |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.

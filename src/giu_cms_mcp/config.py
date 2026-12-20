@@ -12,6 +12,13 @@ REDACTED = "***"
 REQUIRED_VARIABLES = ("DATABASE_URL",)
 DEV_CREDENTIAL_VARIABLES = ("GIU_USERNAME", "GIU_PASSWORD")
 
+# File downloads (T029). Not `GIU_*`: the worker refuses to start with any `GIU_*`
+# variable set (D09), and these are not credentials.
+MAX_DOWNLOAD_BYTES_VARIABLE = "MAX_DOWNLOAD_BYTES"
+DOWNLOAD_TIMEOUT_VARIABLE = "DOWNLOAD_TIMEOUT_SECONDS"
+DEFAULT_MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 120.0
+
 
 class Secret[T]:
     """A secret value (password, NT hash, key, token) that prints as `***`.
@@ -40,7 +47,15 @@ class Secret[T]:
 
 
 class ConfigError(Exception):
-    """A required setting is missing. The message names the variables, not values."""
+    """A setting is missing or invalid. The message names the variables, not values."""
+
+
+@dataclass(frozen=True)
+class DownloadLimits:
+    """Limits for one CMS file download (T029, Q1): size and total time."""
+
+    max_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
+    timeout_seconds: float = DEFAULT_DOWNLOAD_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)
@@ -48,6 +63,7 @@ class Settings:
     database_url: Secret[str]
     giu_username: Secret[str] | None = None
     giu_password: Secret[str] | None = None
+    download_limits: DownloadLimits = DownloadLimits()
 
     def dev_credentials(self) -> tuple[Secret[str], Secret[str]]:
         """The developer's CMS username and password, required in dev mode only."""
@@ -69,7 +85,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     """Read the settings from `environ` (default: the process environment).
 
     An empty variable counts as unset. Raises `ConfigError` naming every missing
-    required variable.
+    required variable, or the variable with an invalid value.
     """
     env = os.environ if environ is None else environ
     missing = [name for name in REQUIRED_VARIABLES if not env.get(name)]
@@ -79,7 +95,40 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         database_url=Secret(env["DATABASE_URL"]),
         giu_username=_read_secret(env, "GIU_USERNAME"),
         giu_password=_read_secret(env, "GIU_PASSWORD"),
+        download_limits=load_download_limits(env),
     )
+
+
+def load_download_limits(environ: Mapping[str, str] | None = None) -> DownloadLimits:
+    """The download limits from `MAX_DOWNLOAD_BYTES` and `DOWNLOAD_TIMEOUT_SECONDS`.
+
+    Unset or empty variables keep the defaults (100 MB, 120 s). Raises `ConfigError`
+    naming a variable that is not a positive number.
+    """
+    env = os.environ if environ is None else environ
+    max_bytes = _read_positive(env, MAX_DOWNLOAD_BYTES_VARIABLE, int)
+    timeout = _read_positive(env, DOWNLOAD_TIMEOUT_VARIABLE, float)
+    return DownloadLimits(
+        max_bytes=DEFAULT_MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes,
+        timeout_seconds=(
+            DEFAULT_DOWNLOAD_TIMEOUT_SECONDS if timeout is None else timeout
+        ),
+    )
+
+
+def _read_positive[N: (int, float)](
+    env: Mapping[str, str], name: str, kind: type[N]
+) -> N | None:
+    raw = env.get(name)
+    if not raw:
+        return None
+    try:
+        value = kind(raw.strip())
+    except ValueError:
+        raise ConfigError(f"{name} must be a positive number.") from None
+    if not value > 0 or value == float("inf"):
+        raise ConfigError(f"{name} must be a positive number.")
+    return value
 
 
 def _read_secret(env: Mapping[str, str], name: str) -> Secret[str] | None:

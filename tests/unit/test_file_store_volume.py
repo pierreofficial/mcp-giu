@@ -48,6 +48,43 @@ def test_failed_write_keeps_the_old_file_and_removes_the_temporary_one(
     assert os.listdir(store.path("originals")) == ["a.pdf"]
 
 
+def test_create_streams_to_a_temporary_file_renamed_on_commit(
+    store: FileStore,
+) -> None:
+    with store.create("originals") as pending:
+        pending.file.write(b"part 1, ")
+        pending.file.write(b"part 2")
+        (temporary,) = os.listdir(store.path("originals"))
+        assert temporary.startswith(".tmp-")
+        pending.commit("originals/a.pdf")
+
+    assert pending.committed
+    assert store.read("originals/a.pdf") == b"part 1, part 2"
+    assert os.listdir(store.path("originals")) == ["a.pdf"]
+
+
+@pytest.mark.parametrize("raising", [False, True])
+def test_create_leaves_nothing_on_error_or_without_commit(
+    store: FileStore, raising: bool
+) -> None:
+    if raising:
+        with pytest.raises(RuntimeError), store.create("originals") as pending:
+            pending.file.write(b"partial")
+            raise RuntimeError("download stopped")
+    else:
+        with store.create("originals") as pending:
+            pending.file.write(b"partial")
+
+    assert os.listdir(store.path("originals")) == []
+
+
+def test_create_commits_only_into_its_own_folder(store: FileStore) -> None:
+    with pytest.raises(InvalidStorePath), store.create("originals") as pending:
+        pending.commit("pages/1/page-1.png")
+
+    assert os.listdir(store.path("originals")) == []
+
+
 def test_reading_a_missing_file_fails(store: FileStore) -> None:
     with pytest.raises(FileNotFoundError):
         store.read("originals/missing.pdf")

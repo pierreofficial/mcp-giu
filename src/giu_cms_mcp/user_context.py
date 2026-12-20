@@ -25,16 +25,17 @@ class UserContext:
         return self._user_id
 
     async def cms_get(
-        self, path: str, *, allow_redirects: bool = True
+        self, path: str, *, allow_redirects: bool = True, stream: bool = False
     ) -> requests.Response:
         """GET `path` on the CMS with this user's session.
 
         Raises `CmsAuthError` when the CMS rejects the user's credentials,
         `RateLimitedError` when the user is over the per-user rate limit, and
-        `NotFound` when the page doesn't exist (the CMS's error page).
+        `NotFound` when the page doesn't exist (the CMS's error page). With
+        `stream` (file downloads), the caller reads the body and closes the response.
         """
         return await self._pool.get(
-            self._user_id, path, allow_redirects=allow_redirects
+            self._user_id, path, allow_redirects=allow_redirects, stream=stream
         )
 
     def __repr__(self) -> str:

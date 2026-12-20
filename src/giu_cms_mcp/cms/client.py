@@ -157,12 +157,17 @@ class CmsClient:
         """True after a 401: the client sends nothing more."""
         return self._invalid
 
-    def get(self, path: str, *, allow_redirects: bool = True) -> requests.Response:
+    def get(
+        self, path: str, *, allow_redirects: bool = True, stream: bool = False
+    ) -> requests.Response:
         """GET `path` (with its query string) on the CMS.
 
         Raises `CmsAuthError` on a 401, `BlockedRequestError` for a request
         that is not on the allow-list, and `NotFound` when the CMS answers
         with its error page (HTTP 200), so no parser ever sees that page.
+
+        With `stream`, the body is not read yet (file downloads): the caller reads
+        it with `iter_content` and must close the response.
         """
         if not path.startswith("/"):
             raise ValueError("path must start with '/'")
@@ -173,6 +178,7 @@ class CmsClient:
                 CMS_BASE_URL + path,
                 allow_redirects=allow_redirects,
                 timeout=self._timeout,
+                stream=stream,
             )
             if response.status_code == 401:
                 self._invalid = True
@@ -190,10 +196,12 @@ class CmsClient:
         self.get("/").close()
 
     async def aget(
-        self, path: str, *, allow_redirects: bool = True
+        self, path: str, *, allow_redirects: bool = True, stream: bool = False
     ) -> requests.Response:
         """`get` in a worker thread, so the event loop isn't blocked."""
-        return await asyncio.to_thread(self.get, path, allow_redirects=allow_redirects)
+        return await asyncio.to_thread(
+            self.get, path, allow_redirects=allow_redirects, stream=stream
+        )
 
     async def alogin(self) -> None:
         """`login` in a worker thread."""
