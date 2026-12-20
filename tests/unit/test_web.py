@@ -302,9 +302,11 @@ def free_port() -> int:
 
 def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> None:
     port = free_port()
+    # Nothing listens there: the database is down.
+    database_port = free_port()
     env = {
         **os.environ,
-        "DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu",
+        "DATABASE_URL": f"postgresql+psycopg://giu:giu@127.0.0.1:{database_port}/giu",
         "WEB_HOST": "127.0.0.1",
         "WEB_PORT": str(port),
         "PUBLIC_URL": f"http://localhost:{port}",
@@ -337,6 +339,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
                 f"http://127.0.0.1:{port}/.well-known/oauth-authorization-server"
             )
             login = httpx2.get(f"http://127.0.0.1:{port}/login?request=x")
+            health = httpx2.get(f"http://127.0.0.1:{port}/healthz", timeout=10)
         finally:
             process.terminate()
             process.wait(timeout=30)
@@ -348,4 +351,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
     # The login page is served; the request ID is unknown, so it has expired.
     assert login.status_code == 400
     assert "expired" in login.text
+    # The health check is wired in, and reports the database down.
+    assert health.status_code == 503
+    assert health.json() == {"status": "unavailable"}
     assert "hosted mode" in stderr_path.read_text("utf-8")

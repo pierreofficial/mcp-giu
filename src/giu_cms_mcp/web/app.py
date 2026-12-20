@@ -36,6 +36,9 @@ Login attempts are limited per username and per client IP in Postgres
 (`giu_cms_mcp.web.rate_limit`). The client IP is the TCP peer, or, from a proxy in
 `GIU_TRUSTED_PROXIES`, the address it forwarded (`giu_cms_mcp.web.client_ip`).
 
+`GET /healthz` (`giu_cms_mcp.web.health`, T063) needs no token: it answers 200 when
+Postgres answers `SELECT 1` in time and 503 otherwise, without any CMS request.
+
 The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`,
 `GIU_TRUSTED_PROXIES` and `GIU_HMAC_KEY`
 (docs/engineering/dev-setup.md#environment-variables).
@@ -78,6 +81,7 @@ from giu_cms_mcp.web.client_ip import (
     parse_trusted_proxies,
 )
 from giu_cms_mcp.web.disconnect import DisconnectPage, add_disconnect_page
+from giu_cms_mcp.web.health import DatabaseCheck, add_health_check
 from giu_cms_mcp.web.login import LoginPage, add_login_page
 from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
 
@@ -308,6 +312,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             client_ip=client_ip,
         ),
     )
+    add_health_check(server, DatabaseCheck(engine))
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
