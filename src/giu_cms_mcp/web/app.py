@@ -10,10 +10,11 @@ points at the protected-resource metadata
 
 The tokens come from the OAuth 2.1 authorization server at `PUBLIC_URL` itself
 (`giu_cms_mcp.auth.oauth`, T052): `/register`, `/authorize`, `/token` and
-`/revoke`. `/authorize` hands the browser to the login page at `/login`, which
-arrives with T053; until then `/login` answers 503, so no token is issued. The
-CMS credentials come from `NoCredentialVault`, which has none, until the vault
-(T054, T056).
+`/revoke`. `/authorize` hands the browser to the login page at `/login`
+(`giu_cms_mcp.web.login`, T053), which checks the student's username and password
+with one CMS login and then completes the authorization. Until the vault (T054,
+T056) nothing from the login is stored: the CMS credentials come from
+`NoCredentialVault`, which has none, so tool calls fail.
 
 The server's settings come from `WEB_HOST`, `WEB_PORT` and `PUBLIC_URL`
 (docs/engineering/dev-setup.md#environment-variables).
@@ -39,14 +40,13 @@ from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
 
-from giu_cms_mcp.auth.oauth import LOGIN_PATH, SCOPE, GiuOAuthProvider
+from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.web.login import LoginPage, add_login_page
 
 logger = logging.getLogger(__name__)
 
@@ -127,8 +127,8 @@ def _parse_public_url(value: str | None) -> str:
 class NoCredentialVault:
     """The hosted credential source until the NT-hash vault (T054, T056).
 
-    It holds no credentials. No caller can reach it yet: tokens are issued only
-    after the login page (T053) has signed a student in.
+    It holds no credentials: the login page (T053) checks the student's password
+    with the CMS but stores nothing until T054, so a tool call fails.
     """
 
     async def credentials(self, user_id: str) -> CmsCredentials:
@@ -213,25 +213,6 @@ def create_hosted_server(
     )
 
 
-def add_login_placeholder(server: GiuServer) -> None:
-    """Serve `LOGIN_PATH` with HTTP 503 until the login page (T053) replaces it.
-
-    `/authorize` redirects the browser there, so no sign-in completes and no
-    token is issued yet.
-    """
-
-    # The SDK's `custom_route` has no return annotation.
-    @server.custom_route(  # type: ignore[untyped-decorator]
-        LOGIN_PATH, methods=["GET", "POST"], include_in_schema=False
-    )
-    async def login(_: Request) -> Response:
-        return PlainTextResponse(
-            "Signing in is not available yet.",
-            status_code=503,
-            headers={"cache-control": "no-store"},
-        )
-
-
 def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     """The ASGI app: the MCP endpoint at `/mcp`, behind the bearer gate.
 
@@ -262,13 +243,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     server = create_hosted_server(
         settings, auth_server_provider=provider, source=NoCredentialVault()
     )
-    add_login_placeholder(server)
+    add_login_page(server, LoginPage(provider, public_url=settings.public_url))
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
         f"Every request needs a bearer token from the OAuth server at "
-        f"{settings.public_url}; none is issued until the login page (T053).",
+        f"{settings.public_url}; students sign in at {settings.public_url}/login. "
+        f"Nothing is stored at sign-in until the vault (T054), so tool calls fail.",
         file=sys.stderr,
     )
     logger.info(
