@@ -1,6 +1,7 @@
 """The `settings` table: one row per server-wide setting (data-model.md#settings).
 
-The only setting is `cms_paused`, the kill switch (docs/engineering/operations.md#kill-switch).
+The settings are `cms_paused`, the kill switch, and `portal_paused`, the portal's
+own switch (docs/engineering/operations.md#kill-switch).
 """
 
 from datetime import datetime
@@ -20,33 +21,52 @@ settings = Table(
 )
 
 CMS_PAUSED = "cms_paused"
+PORTAL_PAUSED = "portal_paused"
 
 
-def read_cms_paused(engine: Engine) -> bool:
-    """True if the kill switch is on in the database. A missing row counts as off."""
+def read_flag(engine: Engine, key: str) -> bool:
+    """True if the setting `key` is `true`. A missing row counts as off."""
     with engine.connect() as connection:
         value = connection.execute(
-            select(settings.c.value).where(settings.c.key == CMS_PAUSED)
+            select(settings.c.value).where(settings.c.key == key)
         ).scalar_one_or_none()
     return value is True
 
 
-def cms_paused_changed_at(engine: Engine) -> datetime | None:
-    """When the kill switch was last written, or `None` if it never was."""
+def flag_changed_at(engine: Engine, key: str) -> datetime | None:
+    """When the setting `key` was last written, or `None` if it never was."""
     with engine.connect() as connection:
         return connection.execute(
-            select(settings.c.updated_at).where(settings.c.key == CMS_PAUSED)
+            select(settings.c.updated_at).where(settings.c.key == key)
         ).scalar_one_or_none()
 
 
-def write_cms_paused(engine: Engine, paused: bool) -> None:
-    """Turn the kill switch on or off in the database."""
-    statement = insert(settings).values(
-        key=CMS_PAUSED, value=paused, updated_at=func.now()
-    )
+def write_flag(engine: Engine, key: str, value: bool) -> None:
+    """Set the setting `key` to `value`."""
+    statement = insert(settings).values(key=key, value=value, updated_at=func.now())
     statement = statement.on_conflict_do_update(
         index_elements=[settings.c.key],
         set_={"value": statement.excluded.value, "updated_at": func.now()},
     )
     with engine.begin() as connection:
         connection.execute(statement)
+
+
+def read_cms_paused(engine: Engine) -> bool:
+    """True if the kill switch is on in the database. A missing row counts as off."""
+    return read_flag(engine, CMS_PAUSED)
+
+
+def cms_paused_changed_at(engine: Engine) -> datetime | None:
+    """When the kill switch was last written, or `None` if it never was."""
+    return flag_changed_at(engine, CMS_PAUSED)
+
+
+def write_cms_paused(engine: Engine, paused: bool) -> None:
+    """Turn the kill switch on or off in the database."""
+    write_flag(engine, CMS_PAUSED, paused)
+
+
+def read_portal_paused(engine: Engine) -> bool:
+    """True if the portal's own switch is on in the database (T088 Q3)."""
+    return read_flag(engine, PORTAL_PAUSED)

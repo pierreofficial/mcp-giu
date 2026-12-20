@@ -154,7 +154,7 @@ Tasks [T088](../tasks/T088-portal-client.md) to [T095](../tasks/T095-get-portal-
 - The live smoke test reads the M11 pages with the owner's account (NT-hash login included) and stores nothing.
 - The privacy page lists the portal data and the grade opt-in.
 
-Can start any time after M6 (vault and consent page); the tools also work in dev mode. Needs [D16](../tdr/D16-portal-access.md) accepted, and the NT-hash login on the portal confirmed first ([T088](../tasks/T088-portal-client.md)). Email is out of scope ([P11](../prd/P11-student-portal.md#non-goals)). PRD: [P11](../prd/P11-student-portal.md). Decision: [D16](../tdr/D16-portal-access.md).
+Can start any time after M6 (vault and consent page); the tools also work in dev mode. Needs [D16](../tdr/D16-portal-access.md) accepted, and the NT-hash login on the portal confirmed first (confirmed on 2026-12-20, [T088](../tasks/T088-portal-client.md) Q5). Email is out of scope ([P11](../prd/P11-student-portal.md#non-goals)). PRD: [P11](../prd/P11-student-portal.md). Decision: [D16](../tdr/D16-portal-access.md).
 
 ## M12: Student portal details
 

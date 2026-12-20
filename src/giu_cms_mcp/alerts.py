@@ -22,6 +22,7 @@ Rules (`rule`, and the fields it adds besides `count`):
 - `cms_layout_changed`: a parser didn't find the elements it expects. `page`, one
   alert key per page type.
 - `kill_switch_on`: the process saw the kill switch turn on. `source`.
+- `portal_switch_on`: the same for the portal's own switch (T088). `source`.
 - `cms_auth_rejected_spike`: `AUTH_REJECTED_SPIKE.threshold` or more CMS 401s
   (`cms_auth_rejected`) within its window. `threshold`, `window_seconds`.
 - `cms_errors_spike`: as many CMS server errors (`cms_request` with a status of 500
@@ -68,6 +69,7 @@ _IMMEDIATE: dict[str, tuple[str, ...]] = {
     "portal_request_blocked": ("method", "path", "blocked_total"),
     "cms_layout_changed": ("page",),
     "kill_switch_on": ("source",),
+    "portal_switch_on": ("source",),
 }
 # The field whose value gets its own cooldown, so each broken page type alerts.
 _KEY_FIELDS: dict[str, str] = {"cms_layout_changed": "page"}

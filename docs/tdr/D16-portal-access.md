@@ -15,7 +15,7 @@ superseded_by: null
 
 [P11](../prd/P11-student-portal.md) adds the student portal (`portal.giu-uni.de`) to the server. A read-only survey on 2026-12-20 (about 40 GET requests with the owner's account, no personal data kept) found:
 
-- **Platform and login.** IIS 10 and ASP.NET 4.x WebForms behind NTLM/Negotiate, the same login as the CMS. `requests` with `HttpNtlmAuth` and the plain username works, as on the CMS ([D01](D01-http-scraping-with-ntlm.md)). Student pages are under `/GIUb/EXTStudent/`. Logging in with the **NT hash** instead of the password was not tested on the portal.
+- **Platform and login.** IIS 10 and ASP.NET 4.x WebForms behind NTLM/Negotiate, the same login as the CMS. `requests` with `HttpNtlmAuth` and the plain username works, as on the CMS ([D01](D01-http-scraping-with-ntlm.md)). Student pages are under `/GIUb/EXTStudent/`. Logging in with the **NT hash** instead of the password was not tested on the portal during the survey (it works: checked on 2026-12-20, open point 2).
 - **Client quirks:**
   - The first request of a new ASP.NET session always redirects (`/GIUb/Default.aspx` to `/GIUb/EXTStudent/Home.aspx`), whatever page was asked for. A client must `GET /` once per session before reading a page.
   - Without a browser `User-Agent`, ASP.NET serves "downlevel" markup: no AutoPostBack and no `__EVENTTARGET`. The parsers are written against browser markup.
@@ -104,7 +104,7 @@ Portal survey of 2026-12-20, read-only, about 40 GETs with the owner's account, 
 ## Open points
 
 1. **Read-only postbacks** (options above, recommended C). Needed before M12; blocks [T096](../tasks/T096-portal-postback-rule.md).
-2. **NT-hash login on the portal** is untested. [T088](../tasks/T088-portal-client.md) checks it with the owner's account before any tool is built. If it fails, this decision must be revisited, because the vault holds only the hash.
+2. **NT-hash login on the portal**: resolved on 2026-12-20. It works: [T088](../tasks/T088-portal-client.md) logged in with the owner's NT hash (`GET /` `302`, `Default.aspx` `302`, `Home.aspx` `200`) before any tool was built (T088 Q5).
 3. **Acceptable use.** Does GIU's acceptable-use policy cover the portal the way the server reads the CMS ([P11](../prd/P11-student-portal.md) Q1)?
 4. **Reporting the plain-text credentials** on the reservation pages to GIU IT ([P11](../prd/P11-student-portal.md) Q3). The deny list applies either way.
 5. **Detail page layouts.** The pages returned by the postbacks were not checked. One supervised check with the owner's account is needed before M12 ([T096](../tasks/T096-portal-postback-rule.md)).

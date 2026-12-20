@@ -11,7 +11,10 @@ together:
 
 A request over the limit is not sent: `acquire` raises `RateLimitedError` and
 uses up nothing. One `SessionPool.get` counts as one request, including the
-NTLM handshake legs and redirect hops it needs.
+NTLM handshake legs and redirect hops it needs. Student portal requests
+(`SessionPool.portal_get`, T088) share the same allowance but count one
+request per hop, the session bootstrap included, because the portal redirects
+through several pages; NTLM handshake legs still don't count.
 """
 
 import threading

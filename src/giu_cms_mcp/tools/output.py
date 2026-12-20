@@ -26,6 +26,11 @@ from giu_cms_mcp.cms.kill_switch import CmsPausedError
 from giu_cms_mcp.cms.rate_limiter import RateLimitedError
 from giu_cms_mcp.cms.session_pool import ReconnectRequired
 from giu_cms_mcp.parsers.errors import LayoutChanged
+from giu_cms_mcp.portal.client import (
+    PortalAuthError,
+    PortalServiceClosed,
+    PortalUnavailableError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +232,8 @@ type ErrorCode = Literal[
     "too_many_attempts",
     "rate_limited",
     "cms_unavailable",
+    "portal_unavailable",
+    "service_closed",
     "cms_paused",
     "layout_changed",
     "still_processing",
@@ -317,4 +324,66 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
         )
     if isinstance(error, requests.RequestException):
         return tool_error("cms_unavailable", "The CMS didn't answer. Try again later.")
+    return None
+
+
+@contextmanager
+def portal_errors() -> Iterator[None]:
+    """Turn student-portal failures inside the block into tool errors (T088 Q4).
+
+    Like `cms_errors`, the original exception is dropped. A tool that reports a
+    closed service as a result rather than an error (T095) catches
+    `PortalServiceClosed` itself, inside this block.
+    """
+    try:
+        yield
+    except Exception as error:
+        converted = portal_tool_error(error)
+        if converted is None:
+            raise
+        raise converted from None
+
+
+def portal_tool_error(error: Exception) -> ToolError | None:
+    """The tool error `portal_errors` raises for `error`, or None if it maps nothing."""
+    if isinstance(error, PortalServiceClosed):
+        reason = escape_markdown(error.reason) if error.reason else ""
+        said = f" The portal says: {reason}" if reason else ""
+        return tool_error(
+            "service_closed", f"This portal service is closed right now.{said}"
+        )
+    if isinstance(error, PortalAuthError):
+        return tool_error(
+            "auth_invalid",
+            "The student portal refused your login, so the server won't try it "
+            "again for an hour. Your CMS connection is not affected.",
+        )
+    if isinstance(error, PortalUnavailableError):
+        return tool_error(
+            "portal_unavailable", "The student portal didn't answer. Try again later."
+        )
+    if isinstance(error, LayoutChanged):
+        logger.error("cms_layout_changed", extra={"page": error.page})
+        return tool_error(
+            "layout_changed",
+            "The portal page changed and can't be read for now. The team has been "
+            "alerted.",
+        )
+    if isinstance(error, RateLimitedError):
+        return tool_error(
+            "rate_limited",
+            "Too many CMS and portal requests in the last minute. Try again shortly.",
+        )
+    if isinstance(error, CmsPausedError):
+        return tool_error(
+            "cms_paused",
+            "The service is paused for now and isn't contacting the student portal. "
+            "Try again later.",
+        )
+    if isinstance(error, (CmsAuthError, ReconnectRequired)):
+        return cms_tool_error(error, "")
+    if isinstance(error, requests.RequestException):
+        return tool_error(
+            "portal_unavailable", "The student portal didn't answer. Try again later."
+        )
     return None

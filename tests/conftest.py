@@ -2,9 +2,11 @@ from collections.abc import Iterator
 
 import pytest
 from fake_cms import FAKE_PASSWORD, FakeCms
+from fake_portal import FakePortal
 
 from giu_cms_mcp.cms.allow_list import check_request
 from giu_cms_mcp.cms.nt_hash import md4
+from giu_cms_mcp.portal import allow_list as portal_allow_list
 
 # `pytester` runs pytest on generated test folders (tests/unit/test_live_guard.py).
 pytest_plugins = ["pytester"]
@@ -24,5 +26,19 @@ def fake_cms() -> Iterator[FakeCms]:
     yield cms
     for recorded in cms.requests:
         check_request(
+            recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
+        )
+
+
+@pytest.fixture
+def fake_portal() -> Iterator[FakePortal]:
+    """The fake student portal, expecting `FAKE_USERNAME` and `FAKE_PASSWORD`.
+
+    At teardown, every request it received must pass the portal allow-list.
+    """
+    portal = FakePortal(fake_nt_hash(FAKE_PASSWORD))
+    yield portal
+    for recorded in portal.requests:
+        portal_allow_list.check_request(
             recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
         )

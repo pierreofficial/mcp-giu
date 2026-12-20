@@ -1,6 +1,7 @@
 """Entry point: `mcp-giu web | worker | stdio` selects the process to run.
 
-`mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic.
+`mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic;
+with `--portal` it flips the student portal's own switch (T088).
 
 `mcp-giu archive import [--dry-run] [--yes] <folder>` is the admin's student archive
 import (T077). It is run by the operator inside the server container; no tool or page

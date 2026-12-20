@@ -311,6 +311,17 @@ def test_each_page_alerts_at_most_once_per_cooldown(
     ]
 
 
+def test_the_portal_switch_alerts_like_the_kill_switch(
+    log_stream: io.StringIO,
+) -> None:
+    logger.warning("portal_switch_on", extra={"source": "database"})
+    logger.info("portal_switch_off", extra={"source": "database"})
+
+    [alert] = alerts(log_stream)
+    assert alert["rule"] == "portal_switch_on"
+    assert alert["source"] == "database"
+
+
 def test_an_alert_copies_only_its_own_fields(log_stream: io.StringIO) -> None:
     password = Secret(FAKE_PASSWORD)
     logger.error(

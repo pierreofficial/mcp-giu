@@ -15,31 +15,41 @@ CHANGED_AT = datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
 
 class FakeStore:
     def __init__(self) -> None:
-        self.paused = False
+        self.flags: dict[str, bool] = {}
         self.writes: list[bool] = []
+        self.keys: list[str] = []
         self.error: Exception | None = None
 
-    def read(self, engine: Engine) -> bool:
+    @property
+    def paused(self) -> bool:
+        return self.flags.get("cms_paused", False)
+
+    @paused.setter
+    def paused(self, value: bool) -> None:
+        self.flags["cms_paused"] = value
+
+    def read(self, engine: Engine, key: str) -> bool:
         if self.error is not None:
             raise self.error
-        return self.paused
+        return self.flags.get(key, False)
 
-    def write(self, engine: Engine, paused: bool) -> None:
+    def write(self, engine: Engine, key: str, paused: bool) -> None:
         if self.error is not None:
             raise self.error
         self.writes.append(paused)
-        self.paused = paused
+        self.keys.append(key)
+        self.flags[key] = paused
 
-    def changed_at(self, engine: Engine) -> datetime:
+    def changed_at(self, engine: Engine, key: str) -> datetime:
         return CHANGED_AT
 
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeStore]:
     fake = FakeStore()
-    monkeypatch.setattr(kill_switch_cli, "read_cms_paused", fake.read)
-    monkeypatch.setattr(kill_switch_cli, "write_cms_paused", fake.write)
-    monkeypatch.setattr(kill_switch_cli, "cms_paused_changed_at", fake.changed_at)
+    monkeypatch.setattr(kill_switch_cli, "read_flag", fake.read)
+    monkeypatch.setattr(kill_switch_cli, "write_flag", fake.write)
+    monkeypatch.setattr(kill_switch_cli, "flag_changed_at", fake.changed_at)
     # Keeps the test's log capture: the CLI would install the JSON handler.
     monkeypatch.setattr(kill_switch_cli, "configure_logging", lambda process: None)
     yield fake
@@ -95,6 +105,34 @@ def test_database_error_points_to_the_environment_override(
     err = capsys.readouterr().err
     assert "CMS_PAUSED=1" in err
     assert "fake-db-password" not in err
+
+
+def test_portal_switch_writes_its_own_setting(
+    store: FakeStore,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger=kill_switch_cli.__name__):
+        assert kill_switch_cli.main(["--portal", "on"], ENV) == 0
+
+    assert store.keys == ["portal_paused"]
+    assert store.flags == {"portal_paused": True}
+    assert capsys.readouterr().out.startswith(
+        "Portal switch: on since 2026-12-20 09:30:00 UTC."
+    )
+    assert caplog.records[-1].getMessage() == "portal_switch_set"
+
+
+def test_portal_status_mentions_its_environment_override(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        kill_switch_cli.main(["--portal", "status"], {**ENV, "PORTAL_PAUSED": "1"}) == 0
+    )
+
+    out = capsys.readouterr().out
+    assert out.startswith("Portal switch: off")
+    assert "PORTAL_PAUSED is set" in out
 
 
 def test_missing_database_url_is_reported(capsys: pytest.CaptureFixture[str]) -> None:

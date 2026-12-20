@@ -47,7 +47,7 @@ flowchart LR
 | Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
 | Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
 | Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
-| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `portal_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `cms_request_failed`, `job_failed`, `kill_switch_on` |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `portal_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `portal_auth_rejected`, `cms_request_failed`, `portal_request_failed`, `job_failed`, `kill_switch_on`, `portal_switch_on` |
 
 ### Metrics from logs
 
@@ -61,6 +61,9 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | CMS 401s (credentials rejected) | `cms_auth_rejected` (warning) | `path`. The final 401 of a request, once per session: the client never retries it |
 | Blocked requests | `cms_request_blocked` (error) | `method`, `path`, `blocked_total` (blocked in this process since it started) |
 | Blocked portal requests | `portal_request_blocked` (error) | `method`, `path`, `blocked_total` (portal requests blocked in this process since it started) |
+| Student portal requests: count, status and latency | `portal_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`, as for the CMS ([T088](../tasks/T088-portal-client.md)) |
+| Student portal requests that got no answer | `portal_request_failed` (warning) | `method`, `path`, `error_type`, `duration_ms` |
+| Student portal 401s and closed services | `portal_auth_rejected` (warning), `portal_user_paused` (warning, field `seconds`), `portal_service_closed` (info) | `path` only: never the closed reason or a query string |
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
 | Failed jobs | `job_failed` (worker) | `job_id`, `kind`, `error` (the job's own message, or only the exception type) |
@@ -79,6 +82,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 | `portal_request_blocked` | A student portal request was blocked by the portal allow-list or deny list ([T089](../tasks/T089-portal-allow-list.md)). Always a bug ([security](security.md#request-allow-list)) | `method`, `path`, `blocked_total` | Find the code that built the request from the `portal_request_blocked` lines; fix it |
 | `cms_layout_changed` | A parser didn't find the elements it expects. One alert per page type | `page` | [Parser breakage](#parser-breakage) |
 | `kill_switch_on` | The process saw the [kill switch](#kill-switch) turn on (it reads the setting when a CMS request is about to leave), or started with `CMS_PAUSED` set | `source` (`database` or `environment`) | Confirm it was intended |
+| `portal_switch_on` | The process saw the [portal kill switch](#portal-kill-switch) turn on, or started with `PORTAL_PAUSED` set | `source` (`database` or `environment`) | Confirm it was intended |
 | `cms_auth_rejected_spike` | 10 or more CMS 401s (`cms_auth_rejected`) within 5 minutes | `threshold`, `window_seconds` | [Incident basics](#incident-basics): 401 spike |
 | `cms_errors_spike` | 10 or more CMS server errors (status 500 or more) or failed requests (`cms_request_failed`) within 5 minutes | `threshold`, `window_seconds` | Check whether the CMS is down; consider the kill switch if it is struggling |
 
@@ -140,6 +144,7 @@ The CMS can change its HTML without notice.
 ## Rate limits
 
 - **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20, [T059](../tasks/T059-global-cms-cap.md)).
+- **Student portal:** portal requests share each student's CMS allowance, one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)). The global cap isn't built yet; when [T059](../tasks/T059-global-cms-cap.md) lands it must count portal requests too.
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 
@@ -175,6 +180,22 @@ docker compose run --rm app mcp-giu kill-switch off     # resume
 | `kill_switch_off` | A process saw the switch turn off (info) |
 | `cms_request_paused` | A CMS request was refused while the switch was on (info). Fields `method` and `path`, no query string |
 | `kill_switch_read_failed`, `kill_switch_read_recovered` | A process couldn't read the setting (warning, once until it recovers), then could again (info) |
+
+## Portal kill switch
+
+The student portal (M11) has its own switch, decided in [T088](../tasks/T088-portal-client.md) Q3. It pauses **portal** traffic only, for example if the university asks about the portal but not the CMS. The [kill switch](#kill-switch) above keeps stopping both: the portal client checks both switches before every request, redirect hop and NTLM leg.
+
+- Stored as the `portal_paused` row of the `settings` table ([data-model](data-model.md#settings)); a missing row counts as off. Override: `PORTAL_PAUSED=1`, which works like `CMS_PAUSED` (forces it on for the process's lifetime).
+- While on: no portal request leaves the server. Portal tools return `cms_paused` ("The service is paused for now and isn't contacting the student portal. Try again later."); CMS tools keep working.
+- Flip it with the same command and `--portal`: `mcp-giu kill-switch --portal on | off | status`, or in SQL: `INSERT INTO settings (key, value) VALUES ('portal_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`.
+- Read like the CMS switch: at most once a second, keeping the last value if the database can't be read.
+
+| Event | When |
+|---|---|
+| `portal_switch_set` | The command turned the portal switch on (warning) or off (info). Field `paused` |
+| `portal_switch_on` | A process saw the portal switch turn on, or started with `PORTAL_PAUSED` set (warning, and an [alert](#alerts)). Field `source` |
+| `portal_switch_off` | A process saw the portal switch turn off (info) |
+| `portal_request_paused` | A portal request was refused while the portal switch was on (info). Fields `method` and `path`, no query string |
 
 ## Backups
 

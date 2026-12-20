@@ -327,6 +327,7 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | Key | Value |
 |---|---|
 | `cms_paused` | `true` or `false`; seeded `false` by the migration. Kill switch ([operations](operations.md#kill-switch)); a missing row counts as off. The `CMS_PAUSED` environment variable can force it on |
+| `portal_paused` | `true` or `false`. The student portal's own kill switch ([operations](operations.md#portal-kill-switch), [T088](../tasks/T088-portal-client.md)); not seeded: a missing row counts as off, and `mcp-giu kill-switch --portal` creates it. The `PORTAL_PAUSED` environment variable can force it on |
 
 ## Retention summary
 
