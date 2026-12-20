@@ -146,7 +146,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T047](T047-unseen-content-parser.md) | [#48](https://github.com/pierreofficial/mcp-giu/issues/48) | Home page unseen-content parser | Done | Discover and parse the home page's unseen content list, read-only. |
 | [T048](T048-overview-tool.md) | [#49](https://github.com/pierreofficial/mcp-giu/issues/49) | overview tool | In Review | What's new across all courses: linked notifications, unseen content, announcement changes, deadlines. |
 | [T049](T049-sync-tool.md) | [#50](https://github.com/pierreofficial/mcp-giu/issues/50) | sync tool | In Review | Pre-fetch courses and optionally file text so search covers everything; returns progress. |
-| [T050](T050-isolation-test-suite.md) | [#51](https://github.com/pierreofficial/mcp-giu/issues/51) | Isolation test suite | Ready | Two fake users; prove no tool returns the other user's data. |
+| [T050](T050-isolation-test-suite.md) | [#51](https://github.com/pierreofficial/mcp-giu/issues/51) | Isolation test suite | In Review | Two fake users; prove no tool returns the other user's data. |
 | [T051](T051-streamable-http-server.md) | [#52](https://github.com/pierreofficial/mcp-giu/issues/52) | Streamable HTTP transport | Done | Serve the same MCP tools over Streamable HTTP at /mcp. |
 | [T052](T052-oauth-authorization-server.md) | [#53](https://github.com/pierreofficial/mcp-giu/issues/53) | OAuth 2.1 authorization server | Done | Authorization code with PKCE, dynamic client registration, access and refresh tokens. |
 | [T053](T053-login-page.md) | [#54](https://github.com/pierreofficial/mcp-giu/issues/54) | Login and consent page | Done | Login page that checks credentials with one NTLM request and explains the stored-hash risk. |
