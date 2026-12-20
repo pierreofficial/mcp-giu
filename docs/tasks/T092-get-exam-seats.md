@@ -1,7 +1,7 @@
 ---
 id: T092
 title: get_exam_seats tool
-status: In Progress
+status: In Review
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]
