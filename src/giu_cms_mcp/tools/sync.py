@@ -14,7 +14,7 @@ tool call of the student continues a paused sync for up to `RESUME_SECONDS`
 request ends, and no credential, vault key or NT hash is held for the sync.
 Where it stopped is kept in `sync_state` (`store.sync`). A sync also pauses,
 keeping its position, when the CMS session ends, the CMS doesn't answer, the
-kill switch is on, or fewer than `RESERVED_REQUESTS` requests are left under the
+kill switch is on, or only `RESERVED_REQUESTS` or fewer requests are left under the
 student's rate limit (so their own calls keep working). It is never sent past
 the limit.
 

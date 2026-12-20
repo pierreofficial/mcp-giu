@@ -33,7 +33,7 @@ All students. Mostly during revision and when looking for a half-remembered deta
 | R4 | File text hits come from the shared file cache, but only for files the student has access to by the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). A student never gets a hit from another student's per-user data |
 | R5 | `search` only covers what has been fetched or synced. Its response says how much is covered (for example which courses have been synced, and whether files were included) |
 | R6 | `sync(course?, season?, include_files?)` pre-fetches course pages, and optionally file text, so `search` covers everything. By default it syncs all current courses without files |
-| R7 | `sync` runs as background jobs and returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work |
+| R7 | `sync` returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work. Page fetches and downloads run in short slices inside the student's own requests (the `sync` call and their later tool calls), pausing between them; text extraction runs as worker jobs ([T049](../tasks/T049-sync-tool.md)) |
 | R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
 | R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)). `search` returns 10 hits per page |
 | R10 | `sync` is never triggered automatically in the background. It runs only when the student's assistant calls it |
