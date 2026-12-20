@@ -5,7 +5,8 @@ D03). For as long as it runs it keeps one `SessionPool`. Each tool call gets its
 own `UserContext` from `user_context(ctx)`: the caller's user ID comes from the
 mode's resolver (one fixed account in dev mode, the bearer token in hosted mode,
 T056), and the CMS session from the pool. Tools take nothing else
-(docs/engineering/security.md#isolation).
+(docs/engineering/security.md#isolation). `read_file` also uses the server's
+`FileReader` (T039): the shared file cache, which holds no personal data.
 """
 
 from collections.abc import AsyncIterator, Callable
@@ -18,6 +19,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
+from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.user_context import UserContext
 
 SERVER_NAME = "giu-cms"
@@ -32,10 +34,12 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 
 @dataclass(frozen=True)
 class ServerState:
-    """What the server keeps while it runs: the session pool and the user resolver."""
+    """What the server keeps while it runs: the session pool, the user resolver
+    and, when file reading is set up, the file reader."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
+    file_reader: FileReader | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -49,6 +53,7 @@ def create_server(
     auth: AuthSettings | None = None,
     token_verifier: TokenVerifier | None = None,
     auth_server_provider: OAuthAuthorizationServerProvider[Any, Any, Any] | None = None,
+    file_reader: FileReader | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -60,6 +65,9 @@ def create_server(
     that the verifier accepts. `auth_server_provider` (T052) also serves the
     OAuth endpoints and verifies the tokens it issued. Over stdio there is no
     HTTP layer and they are not used.
+
+    `file_reader` serves `read_file`; without one, `read_file` answers that
+    file reading isn't set up on this server.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -68,7 +76,9 @@ def create_server(
     async def lifespan(_: GiuServer) -> AsyncIterator[ServerState]:
         pool = pool_factory(source)
         try:
-            yield ServerState(pool=pool, resolve_user_id=resolve_user_id)
+            yield ServerState(
+                pool=pool, resolve_user_id=resolve_user_id, file_reader=file_reader
+            )
         finally:
             pool.close()
 

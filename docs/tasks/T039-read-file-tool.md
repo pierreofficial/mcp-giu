@@ -33,10 +33,18 @@ Reading course files is the core study use case ([P04](../prd/P04-file-reading.m
 
 ## Acceptance criteria
 
-- [ ] A PDF, a scanned PDF, a PPTX, a DOCX, an XLSX and a ZIP all return text (M4 milestone check).
-- [ ] A 200-page PDF returns about 20 pages and a correct next pointer.
-- [ ] A file not extracted within 20 seconds returns `still_processing` (fake clock test).
-- [ ] A video item returns only its link and is not downloaded (test).
+- [x] A PDF, a scanned PDF, a PPTX, a DOCX, an XLSX and a ZIP all return text (M4 milestone check). `tests/integration/test_read_file_tool.py`: `test_a_pdf_returns_its_pages_with_markers_and_notes`, `test_a_scanned_pdf_returns_its_ocr_text`, `test_a_pptx_returns_slides`, `test_a_docx_and_an_xlsx_return_text`, `test_a_zip_returns_its_listing_then_an_inner_file`.
+- [x] A 200-page PDF returns about 20 pages and a correct next pointer. `test_a_200_page_pdf_returns_20_pages_and_the_next_call`.
+- [x] A file not extracted within 20 seconds returns `still_processing` (fake clock test). `test_a_file_not_extracted_in_20_seconds_is_still_processing`.
+- [x] A video item returns only its link and is not downloaded (test). `test_a_video_returns_its_link_only_and_is_not_downloaded`.
+
+## Decisions
+
+- `contentId` needs its `course` (and optionally `season`): a contentId is only known on its course page, and there is no per-user content cache yet ([T041](T041-per-user-cache.md)). A file link infers both from `/Uploads/{seasonId}/{courseId}/`. Every copy-ready call (next chunk, retry, `view_page`) repeats `course`, `season` and `contentId`, so [T040](T040-view-page-tool.md) `view_page` takes the same arguments.
+- Each call re-reads the student's own course page and only reads a file listed there, so the shared file store never serves a file the student can't see ([D06](../tdr/D06-shared-file-cache-access-rule.md)).
+- A file whose extraction failed returns `unsupported` with the worker's safe message; a server without a file store returns `unsupported` too. A download over the size limit returns `too_large`.
+- A video item ignores `pages`, `slides` and `inner_path`.
+- A requested range is capped at 20 pages; the next pointer continues from the last page returned.
 
 ## Blockers
 

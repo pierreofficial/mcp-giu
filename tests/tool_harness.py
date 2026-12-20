@@ -14,6 +14,7 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, Sessi
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.user_context import UserContext
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cms"
@@ -25,7 +26,11 @@ def fixture(name: str, page: str = "home") -> str:
     return (FIXTURES / page / f"{name}.html").read_text(encoding="utf-8")
 
 
-def dev_server(fake_cms: FakeCms, password: str = FAKE_PASSWORD) -> GiuServer:
+def dev_server(
+    fake_cms: FakeCms,
+    password: str = FAKE_PASSWORD,
+    file_reader: FileReader | None = None,
+) -> GiuServer:
     settings = load_settings(
         {
             "DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu",
@@ -42,7 +47,9 @@ def dev_server(fake_cms: FakeCms, password: str = FAKE_PASSWORD) -> GiuServer:
 
         return SessionPool(source, client_factory=client)
 
-    return create_dev_server(settings, pool_factory=pool_factory)
+    return create_dev_server(
+        settings, pool_factory=pool_factory, file_reader=file_reader
+    )
 
 
 def call(

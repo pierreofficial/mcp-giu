@@ -79,6 +79,8 @@ from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.web.client_ip import (
     TRUSTED_PROXIES_VARIABLE,
     ClientIp,
@@ -230,11 +232,13 @@ def create_hosted_server(
     auth_server_provider: OAuthAuthorizationServerProvider[Any, Any, Any] | None = None,
     token_verifier: TokenVerifier | None = None,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
+    file_reader: FileReader | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
     Pass exactly one of `auth_server_provider` (production: this server issues
     the tokens and serves the OAuth endpoints) or `token_verifier` (tests).
+    `file_reader` serves `read_file` (T039).
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -245,6 +249,7 @@ def create_hosted_server(
         auth=auth_settings(settings),
         token_verifier=token_verifier,
         auth_server_provider=auth_server_provider,
+        file_reader=file_reader,
     )
 
 
@@ -302,6 +307,9 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         auth_server_provider=provider,
         source=source,
         pool_factory=lambda _: pool,
+        file_reader=FileReader.create(
+            engine, FileStore.from_environ(environ), config.download_limits
+        ),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)
