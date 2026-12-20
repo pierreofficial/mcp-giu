@@ -96,7 +96,7 @@ def test_inner_images_are_returned_with_their_bytes() -> None:
     contents = read_zip(make_zip([("figures/plot.png", png)]))
 
     assert contents.pages[1:] == [
-        Page(1, "", has_images=True, inner_path="figures/plot.png")
+        Page(1, "", has_images=True, inner_path="figures/plot.png", large_images=1)
     ]
     assert contents.images == {"figures/plot.png": png}
 

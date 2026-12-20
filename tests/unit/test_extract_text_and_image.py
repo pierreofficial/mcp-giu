@@ -3,11 +3,19 @@
 import codecs
 
 import pytest
-from generated_files import plain_image
+from generated_files import plain_image, text_image_file, text_picture
 
 from giu_cms_mcp.extract import Page, extract_file, extractor_for
 from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError
-from giu_cms_mcp.extract.image import extract_image
+from giu_cms_mcp.extract.embedded import LIMIT_REACHED
+from giu_cms_mcp.extract.image import (
+    PNG_SIGNATURE,
+    extract_image,
+    image_file_pixels,
+    image_file_text,
+    image_size,
+)
+from giu_cms_mcp.extract.ocr import ocr_image
 from giu_cms_mcp.extract.text import extract_text
 
 CODE = (
@@ -109,10 +117,11 @@ def test_blank_lines_around_a_page_are_dropped() -> None:
         (plain_image().tobytes("jpg"), b"\xff\xd8\xff"),
     ],
 )
-def test_images_are_one_page_with_images_and_no_text(data: bytes, mark: bytes) -> None:
+def test_images_are_one_page_with_one_large_image(data: bytes, mark: bytes) -> None:
     assert data.startswith(mark)
+    # Its text comes from the `ocr` job, like a large embedded image (T074).
     assert extract_image(data) == [
-        Page(page_no=1, text="", has_images=True, needs_ocr=False)
+        Page(page_no=1, text="", has_images=True, needs_ocr=False, large_images=1)
     ]
 
 
@@ -142,4 +151,46 @@ def test_dispatch_by_extension(ext: str, extractor: object) -> None:
 def test_extract_file_reads_text_and_images() -> None:
     assert extract_file("txt", b"Fake notes") == [Page(1, "Fake notes")]
     png = plain_image().tobytes("png")
-    assert extract_file("png", png) == [Page(1, "", has_images=True)]
+    assert extract_file("png", png) == [Page(1, "", has_images=True, large_images=1)]
+
+
+@pytest.mark.parametrize("ext", ["png", "jpg"])
+def test_image_file_text_is_read_by_ocr(ext: str) -> None:
+    pixels = image_file_pixels(text_image_file("Quarterly lab marks", ext))
+    assert pixels is not None
+    assert ocr_image(pixels) == "Quarterly lab marks"
+
+
+@pytest.mark.parametrize("ext", ["png", "jpg"])
+def test_image_size_is_read_from_the_header(ext: str) -> None:
+    assert image_size(text_picture("Fake", (600, 400)).tobytes(ext)) == (600, 400)
+
+
+def png_header(width: int, height: int) -> bytes:
+    return (
+        PNG_SIGNATURE
+        + (13).to_bytes(4)
+        + b"IHDR"
+        + width.to_bytes(4)
+        + height.to_bytes(4)
+        + bytes([8, 2, 0, 0, 0])
+    )
+
+
+def test_image_over_the_size_cap_is_not_decoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def decode(data: bytes) -> None:
+        raise AssertionError("decoded")
+
+    monkeypatch.setattr("giu_cms_mcp.extract.image.picture_pixels", decode)
+    # 50,000,001 pixels, one over the cap shared with embedded images (T074).
+    assert image_file_pixels(png_header(50_000_001, 1)) is None
+    with pytest.raises(AssertionError):
+        image_file_pixels(png_header(10_000, 5_000))
+
+
+def test_image_file_text_marks_the_ocr_text_and_notes_a_skipped_image() -> None:
+    assert image_file_text(["Fake marks"]) == "[Image text]\nFake marks"
+    assert image_file_text([""]) == ""
+    assert image_file_text([None]) == f"[Image text: not read, {LIMIT_REACHED}]"

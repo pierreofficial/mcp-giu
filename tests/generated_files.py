@@ -105,6 +105,16 @@ def text_png(text: str, size: tuple[int, int] = LARGE_PICTURE_PX) -> BytesIO:
     return BytesIO(text_picture(text, size).tobytes("png"))
 
 
+def text_image_file(text: str, ext: str) -> bytes:
+    """A PNG or JPG file of `text_picture`; JPG at full quality so OCR keeps spaces."""
+    picture = text_picture(text)
+    return (
+        picture.tobytes("jpg", jpg_quality=100)
+        if ext == "jpg"
+        else picture.tobytes(ext)
+    )
+
+
 @dataclass(frozen=True)
 class FakeSlide:
     """`title` goes in the title placeholder (no placeholder if empty), each of `texts`
