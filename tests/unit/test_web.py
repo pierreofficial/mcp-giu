@@ -112,6 +112,7 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "get_announcements",
         "get_notifications",
         "get_notification",
+        "read_file",
     ]
     assert fake_cms.requests == []
 

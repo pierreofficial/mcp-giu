@@ -31,7 +31,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 | # | Requirement |
 |---|---|
-| R1 | `read_file(contentId \| url, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
+| R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
 | R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
 | R3 | `view_page(contentId, page, inner_path?)` returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
@@ -61,8 +61,8 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 - [ ] A PDF page and a PPTX slide return images inside the Docker image (M4).
 - [ ] A large image of text inside a PDF page that has a text layer, a PPTX slide and a DOCX file returns its text (M4, R15).
 - [ ] A standalone PNG or JPG of text returns its text (M4, R16).
-- [ ] A 200-page generated PDF returns about 20 pages and a "next" pointer.
-- [ ] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing.
+- [x] A 200-page generated PDF returns about 20 pages and a "next" pointer ([T039](../tasks/T039-read-file-tool.md)).
+- [x] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing ([T039](../tasks/T039-read-file-tool.md)).
 - [ ] Student B can't read a file that only appeared in student A's course page (isolation test, M5).
 - [ ] A phrase inside a lecture PDF is found by `search` after reading or `sync` (M5, see [P05](P05-search-and-sync.md)).
 

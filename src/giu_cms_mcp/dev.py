@@ -23,6 +23,9 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, Sessi
 from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
+from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.volume import FileStore
 
 logger = logging.getLogger(__name__)
 
@@ -75,20 +78,30 @@ def create_dev_server(
     settings: Settings,
     *,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
+    file_reader: FileReader | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
-    Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
+    `file_reader` serves `read_file` (T039); `main` passes one on the shared file
+    store. Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
-    return create_server(source, _dev_user_id, pool_factory=pool_factory)
+    return create_server(
+        source, _dev_user_id, pool_factory=pool_factory, file_reader=file_reader
+    )
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
     """`mcp-giu stdio`: serves MCP on stdin and stdout until stdin closes."""
     try:
         settings = load_settings(environ)
-        server = create_dev_server(settings)
+        # The engine connects on first use; the store is touched by `read_file` only.
+        file_reader = FileReader.create(
+            create_engine(settings),
+            FileStore.from_environ(environ),
+            settings.download_limits,
+        )
+        server = create_dev_server(settings, file_reader=file_reader)
         kill_switch = KillSwitch.from_settings(settings)
     except ConfigError as exc:
         print(f"mcp-giu stdio: {exc}", file=sys.stderr)

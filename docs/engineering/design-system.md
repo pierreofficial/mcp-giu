@@ -180,7 +180,7 @@ Footer form:
 
 ```markdown
 ---
-Showing pages 1–20 of 200. Next: `read_file(contentId=1234, pages="21-40")`
+Showing pages 1–20 of 200. Next: `read_file(course=2617, season=70, contentId=1234, pages="21-40")`
 ```
 
 Rules: the footer is always the last thing in the output; it shows the total when known; the "Next" call is copy-ready; the last chunk says `End of file.` instead.
@@ -191,7 +191,7 @@ Details:
 - The range uses an en dash: `pages 1–20`. A one-item chunk names the item: `page 7`.
 - When the total is unknown, the footer leaves out "of N": `Showing messages 1–50. Next: …`.
 - The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`).
-- Arguments in a "Next" call (and any other copy-ready call, such as `view_page(contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
+- Arguments in a "Next" call (and any other copy-ready call, such as `view_page(course=2617, season=70, contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
 - A row-list tool such as `get_notifications` takes an `offset` (rows to skip) for its next chunk. Its "Next" call repeats the filters (a `course` as its resolved `courseId`), leaves out arguments at their defaults, and sets `offset`, for example ``Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)` ``.
 
 ### Pages and slides
@@ -202,7 +202,7 @@ Details:
 - An Excel file has one Markdown table per worksheet, in workbook order, under `# Sheet: <name>` (`(hidden)` added for a hidden sheet; `_(empty sheet)_` when it has no values). The table's header is the sheet's first non-empty row; empty rows and columns are dropped and a merged cell's value is repeated in each cell it covers. Values are those Excel saved with the file (formula results), dates as `YYYY-MM-DD` (plus `HH:MM` when there is a time), numbers with up to 15 significant digits, percentage-formatted cells with `%`. Each sheet starts a new page; a sheet longer than about 3,000 characters is split between rows, each following page repeating the header row under `# Sheet: <name> (continued)` ([T034](../tasks/T034-xlsx-extraction.md)).
 - Code, `.txt` and `.csv` files are returned as written (CSV is not turned into a table; indentation is kept), split between lines into pages of about 3,000 characters. Any encoding is read (UTF-8, UTF-16 or UTF-32 with or without a byte-order mark, otherwise Windows-1252); a file that looks like binary data gives a clear error ([T035](../tasks/T035-plain-text-and-image-files.md)).
 - A PNG or JPG file is one page with images; `view_page` returns the file itself ([T035](../tasks/T035-plain-text-and-image-files.md)). Its text is read by OCR as one large image, with the engine and limits of embedded images (English only; [T074](../tasks/T074-embedded-image-ocr.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), amended 2026-12-20), and is the page's text under `[Image text]`. `ocr` stays false, so the page gets no `_(text from OCR)_` note. An image over 50 megapixels is not decoded and has no text, with no note, as for embedded images; if the 5-minute OCR limit ran out first, the page's text is `[Image text: not read, OCR reached the 5-minute limit for this file]`. The same applies to a PNG or JPG inside a ZIP.
-- A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
+- A page with images gets a note: ``_(this page has images: use `view_page(course=2617, season=70, contentId=1234, page=7)` to see them)_`` ("slide" for a PowerPoint file; a file inside a ZIP adds its `inner_path`).
 - OCR'd pages get `_(text from OCR)_`.
 - Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). An image is large when it covers at least 25% of its page or slide, or is at least 300×300 px (pixel size only in Word files). If the OCR time limit ran out before some images were reached, the page says so in their place, for example `[Image text, page 3: 2 images not read, OCR reached the 5-minute limit for this file]` or, in a Word file, `[Image text: not read, OCR reached the 5-minute limit for this file]`.
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
@@ -262,6 +262,8 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 | `cms_paused` | Kill switch on | Service paused |
 | `layout_changed` | A parser's structure check failed | The CMS page changed; the team has been alerted |
 | `still_processing` | File extraction or rendering not finished | Try again in a moment, or use `sync` progress |
+| `unsupported` | A file the server can't read: extraction failed (damaged, password-protected or unknown type), or file reading isn't set up on this server | Say why in a plain sentence; suggest opening the file in the CMS |
+| `too_large` | A file over the download size limit | Give the limit; suggest opening the file in the CMS |
 
 Never include stack traces, URLs with session data, usernames or secrets in errors.
 
