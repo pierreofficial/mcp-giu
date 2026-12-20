@@ -127,6 +127,16 @@ class ArchiveScope:
             course_code_key(c) for c in self.course_codes
         )
 
+    def allows(self, kind: ArchiveKind, course_code: str | None) -> bool:
+        """Whether an entry of this `kind` and mapped `course_code` is in the scope:
+        the rule `ArchiveSearch` applies, for reading one entry (T082)."""
+        if kind in COURSELESS_KINDS:
+            return self.courseless
+        if course_code is None:
+            return False
+        wanted = {course_code_key(c) for c in self.course_codes} - {""}
+        return course_code_key(course_code) in wanted
+
 
 @dataclass(frozen=True)
 class ArchiveHit:

@@ -21,6 +21,15 @@ a page not drawn yet queues a `render` job for that page only and waits up to 20
 seconds for it, like extraction, before answering `still_processing`), a PNG or JPG
 file as it is, and every picture on a Word page
 in document order (T033), leaving out EMF and WMF pictures with a note.
+
+Both tools also read student archive files (T082 Q1): an `archiveId` from a
+`search_archive` hit names the file instead of `contentId` or `url`, with the same
+chunking, page markers and on-demand rendering. Archive files are already stored, so
+nothing is downloaded. A student may only read the archive files `search_archive`
+would show them (T081 Q1, `visible_archive_scope`); any other `archiveId`, and an
+archive file hidden as a duplicate of a CMS file (T080), answers `not_found`. Archive
+output starts with the label "student archive, may be outdated" and the year or
+semester (P09 R7).
 """
 
 import base64
@@ -32,6 +41,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent
 
+from giu_cms_mcp.archive.mapping import SEMESTER_UNKNOWN
 from giu_cms_mcp.cms.client import CMS_BASE_URL
 from giu_cms_mcp.extract.base import ExtractError
 from giu_cms_mcp.extract.docx import EmbeddedImage
@@ -40,6 +50,7 @@ from giu_cms_mcp.extract.zip import is_zip
 from giu_cms_mcp.parsers.announcements import link_url
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.archive import ArchiveEntry
 from giu_cms_mcp.store.download import (
     UPLOADS_PREFIX,
     VIDEO_EXTENSIONS,
@@ -69,6 +80,7 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
+from giu_cms_mcp.tools.search_archive import ARCHIVE_LABEL, visible_archive_scope
 from giu_cms_mcp.user_context import UserContext
 
 CHUNK_PAGES = 20
@@ -77,6 +89,12 @@ SLIDE_EXTENSIONS = frozenset({"pptx"})
 WORD_EXTENSIONS = frozenset({"docx"})
 METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
 """Word picture types an AI can't be shown as an image (T040 Q1)."""
+NAME_ONE_FILE = (
+    "Name the file by exactly one of: contentId (with its course), its CMS file "
+    "link url, or archiveId (from search_archive)."
+)
+_DOT = " \N{MIDDLE DOT} "
+_DASH = " \N{EM DASH} "
 
 
 def register(server: GiuServer) -> None:
@@ -87,6 +105,7 @@ def register(server: GiuServer) -> None:
         ctx: Context[ServerState, Any],
         contentId: int | None = None,
         url: str | None = None,
+        archiveId: int | None = None,
         course: str | int | None = None,
         season: str | int | None = None,
         pages: str | int | None = None,
@@ -99,7 +118,12 @@ def register(server: GiuServer) -> None:
 
         Name the file by `contentId` (from get_course) together with its
         `course` (courseId, code or name, as in get_course) and, if needed,
-        `season`; or by its CMS file link `url` (`/Uploads/...`).
+        `season`; or by its CMS file link `url` (`/Uploads/...`); or, for a
+        student archive file, by the `archiveId` of a search_archive hit alone
+        (exactly one of contentId, url and archiveId). Archive output starts
+        with the label "student archive, may be outdated" and its year or
+        semester: tell the student, and prefer the CMS when it has the same
+        material.
         Returns Markdown with `### Page n` (or `### Slide n` for PowerPoint)
         before each page, about 20 pages per call, and a footer with the exact
         call for the next pages. `pages` (or `slides`) picks a range such as
@@ -118,8 +142,10 @@ def register(server: GiuServer) -> None:
             )
         wanted = _page_range(pages, slides)
         user = user_context(ctx, refresh=refresh)
-        target = await _find_target(user, contentId, url, course, season)
-        if _is_video(target.item):
+        target = await _find_any_target(
+            reader, user, contentId, url, archiveId, course, season
+        )
+        if isinstance(target, Target) and _is_video(target.item):
             return format_video(target)
         return await _read(reader, user, target, wanted, inner_path)
 
@@ -129,6 +155,7 @@ def register(server: GiuServer) -> None:
         page: int,
         contentId: int | None = None,
         url: str | None = None,
+        archiveId: int | None = None,
         course: str | int | None = None,
         season: str | int | None = None,
         inner_path: str | None = None,
@@ -139,12 +166,14 @@ def register(server: GiuServer) -> None:
         For a Word file, returns every picture on that page as a separate image.
 
         Name the file as in read_file: by `contentId` with its `course` (and,
-        if needed, `season`), or by its CMS file link `url`; add `inner_path` for
-        a file inside a ZIP. Use it for the pages read_file marks as having
-        images, when a diagram, chart or picture matters. A page that takes
-        more than about 20 seconds to draw returns still_processing: call again
-        a few seconds later. refresh: true reads the course page again instead
-        of its cached copy.
+        if needed, `season`), by its CMS file link `url`, or by the `archiveId`
+        of a search_archive hit alone; add `inner_path` for a file inside a ZIP.
+        An archive page comes after the label "student archive, may be
+        outdated" and its year or semester. Use it for the pages read_file
+        marks as having images, when a diagram, chart or picture matters. A page
+        that takes more than about 20 seconds to draw returns still_processing:
+        call again a few seconds later. refresh: true reads the course page
+        again instead of its cached copy.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -154,8 +183,10 @@ def register(server: GiuServer) -> None:
         if isinstance(page, bool) or page < 1:
             raise tool_error("not_found", "page must be a page number such as 7.")
         user = user_context(ctx, refresh=refresh)
-        target = await _find_target(user, contentId, url, course, season)
-        if _is_video(target.item):
+        target = await _find_any_target(
+            reader, user, contentId, url, archiveId, course, season
+        )
+        if isinstance(target, Target) and _is_video(target.item):
             return [TextContent(type="text", text=format_video(target))]
         return await _view(reader, user, target, page, inner_path)
 
@@ -179,6 +210,65 @@ class Target:
         )
 
 
+@dataclass(frozen=True)
+class ArchiveTarget:
+    """The student archive file a call names by its `archiveId` (T082)."""
+
+    entry: ArchiveEntry
+    stored: StoredFile
+
+    def call(self, name: str, /, **arguments: Argument) -> str:
+        """A copy-ready call naming this archive file, then `arguments`."""
+        return tool_call(name, archiveId=self.entry.id, **arguments)
+
+
+type AnyTarget = Target | ArchiveTarget
+
+
+async def _find_any_target(
+    reader: FileReader,
+    user: UserContext,
+    content_id: int | None,
+    url: str | None,
+    archive_id: int | None,
+    course: str | int | None,
+    season: str | int | None,
+) -> AnyTarget:
+    if archive_id is None:
+        return await _find_target(user, content_id, url, course, season)
+    if content_id is not None or url is not None:
+        raise tool_error("not_found", NAME_ONE_FILE)
+    if course is not None or season is not None:
+        raise tool_error(
+            "not_found",
+            "An archiveId names a student archive file by itself: call again "
+            "without course and season.",
+        )
+    return await _find_archive_target(reader, user, archive_id)
+
+
+async def _find_archive_target(
+    reader: FileReader, user: UserContext, archive_id: int
+) -> ArchiveTarget:
+    """The archive file `archive_id`, if the student may read it: the same rule as
+    `search_archive` (T081 Q1). An unknown entry, a hidden duplicate (T080) and an
+    entry the student may not see get the same answer."""
+    if isinstance(archive_id, bool) or archive_id <= 0:
+        raise tool_error(
+            "not_found", "archiveId must be a number such as 42, from search_archive."
+        )
+    found = await reader.archive_file(archive_id)
+    if found is not None:
+        scope = await visible_archive_scope(user)
+        if scope.allows(found.entry.kind, found.entry.course_code):
+            return ArchiveTarget(found.entry, found.stored)
+    raise tool_error(
+        "not_found",
+        f"There is no student archive file {archive_id} you can read. Find archive "
+        f"files and their archiveIds with {code('search_archive')}.",
+    )
+
+
 async def _find_target(
     user: UserContext,
     content_id: int | None,
@@ -187,11 +277,7 @@ async def _find_target(
     season: str | int | None,
 ) -> Target:
     if (content_id is None) == (url is None):
-        raise tool_error(
-            "not_found",
-            "Name the file by contentId (with its course) or by its CMS file link "
-            "url, not both.",
-        )
+        raise tool_error("not_found", NAME_ONE_FILE)
     path = None
     if url is not None:
         path = _uploads_path(url)
@@ -327,20 +413,16 @@ def _bad_range() -> ToolError:
 
 
 async def _extracted(
-    reader: FileReader, user: UserContext, target: Target, retry: str
+    reader: FileReader, user: UserContext, target: AnyTarget, retry: str
 ) -> StoredFile:
     """The item's stored file, downloaded if needed, once the worker has extracted
     it. Raises `still_processing` with the `retry` call while it is still being
-    read, and `unsupported` if it can't be read."""
-    try:
-        stored = await reader.downloader.ensure_file(user, item_file_url(target.item))
-    except FileDownloadError as error:
-        raise tool_error(cast(ErrorCode, error.code), str(error)) from None
-    except Exception as error:
-        converted = cms_tool_error(error, "The CMS has no such file any more.")
-        if converted is None:
-            raise
-        raise converted from None
+    read, and `unsupported` if it can't be read. An archive file is already
+    stored."""
+    if isinstance(target, ArchiveTarget):
+        stored = target.stored
+    else:
+        stored = await _downloaded(reader, user, target)
 
     state = await reader.wait_until_extracted(stored.id)
     if state.status == "failed":
@@ -354,12 +436,26 @@ async def _extracted(
     return stored
 
 
+async def _downloaded(
+    reader: FileReader, user: UserContext, target: Target
+) -> StoredFile:
+    try:
+        return await reader.downloader.ensure_file(user, item_file_url(target.item))
+    except FileDownloadError as error:
+        raise tool_error(cast(ErrorCode, error.code), str(error)) from None
+    except Exception as error:
+        converted = cms_tool_error(error, "The CMS has no such file any more.")
+        if converted is None:
+            raise
+        raise converted from None
+
+
 def _check_inner_path(stored: StoredFile, inner_path: str | None) -> None:
     if inner_path is not None and not is_zip(stored.ext):
         raise tool_error("not_found", "inner_path is only for files inside a ZIP.")
 
 
-def _missing_inner_file(target: Target) -> ToolError:
+def _missing_inner_file(target: AnyTarget) -> ToolError:
     listing = target.call("read_file")
     return tool_error(
         "not_found",
@@ -371,7 +467,7 @@ def _missing_inner_file(target: Target) -> ToolError:
 async def _read(
     reader: FileReader,
     user: UserContext,
-    target: Target,
+    target: AnyTarget,
     wanted: tuple[int, int] | None,
     inner_path: str | None,
 ) -> str:
@@ -425,7 +521,21 @@ async def _read(
 async def _view(
     reader: FileReader,
     user: UserContext,
-    target: Target,
+    target: AnyTarget,
+    page_no: int,
+    inner_path: str | None,
+) -> list[TextContent | ImageContent]:
+    content = await _view_content(reader, user, target, page_no, inner_path)
+    if isinstance(target, ArchiveTarget):
+        label = _archive_view_label(target, inner_path, page_no)
+        content.insert(0, TextContent(type="text", text=label))
+    return content
+
+
+async def _view_content(
+    reader: FileReader,
+    user: UserContext,
+    target: AnyTarget,
     page_no: int,
     inner_path: str | None,
 ) -> list[TextContent | ImageContent]:
@@ -485,7 +595,7 @@ async def _view(
 
 async def _word_page(
     reader: FileReader,
-    target: Target,
+    target: AnyTarget,
     stored: StoredFile,
     inner_path: str | None,
     page_no: int,
@@ -555,7 +665,9 @@ def _retry_arguments(
     return arguments
 
 
-def _heading(target: Target, inner_path: str | None) -> str:
+def _heading(target: AnyTarget, inner_path: str | None) -> str:
+    if isinstance(target, ArchiveTarget):
+        return _archive_heading(target, inner_path)
     item = target.item
     title = escape_markdown(f"{item.number}. {item.title}".strip())
     ids = inline_id("contentId", item.content_id)
@@ -572,7 +684,54 @@ def _heading(target: Target, inner_path: str | None) -> str:
     return compose(heading(Markdown(f"{title} ({ids})")), file_line)
 
 
-def _page(target: Target, row: StoredPage, slides: bool, inner_path: str | None) -> str:
+def _archive_label(entry: ArchiveEntry) -> str:
+    """The first line of archive output (P09 R7, design-system.md#student-archive-hits):
+    the label, then the year or semester."""
+    semester = escape_markdown(entry.semester or SEMESTER_UNKNOWN)
+    return f"_{ARCHIVE_LABEL}_{_DASH}{semester}"
+
+
+def _archive_ids(target: ArchiveTarget, inner_path: str | None) -> Markdown:
+    ids = inline_id("archiveId", target.entry.id)
+    if inner_path is not None:
+        ids = Markdown(f"{ids}, {inline_id('inner_path', inner_path)}")
+    return ids
+
+
+def _archive_name(entry: ArchiveEntry) -> str:
+    return escape_markdown(entry.rel_path.rsplit("/", 1)[-1])
+
+
+def _archive_heading(target: ArchiveTarget, inner_path: str | None) -> str:
+    entry = target.entry
+    title = heading(
+        Markdown(f"{_archive_name(entry)} ({_archive_ids(target, inner_path)})")
+    )
+    about = [entry.kind.replace("_", " ")]
+    if entry.course_code is not None:
+        about.insert(0, escape_markdown(entry.course_code))
+    return compose(
+        _archive_label(entry),
+        title,
+        f"{_DOT.join(about)}. _Prefer the CMS when it has the same material._",
+    )
+
+
+def _archive_view_label(
+    target: ArchiveTarget, inner_path: str | None, page_no: int
+) -> str:
+    entry = target.entry
+    slides = render_type(target.stored.ext, inner_path or "") in SLIDE_EXTENSIONS
+    return (
+        f"{_archive_label(entry)}{_DOT}**{_archive_name(entry)}**{_DOT}"
+        f"{'slide' if slides else 'page'} {page_no} "
+        f"({_archive_ids(target, inner_path)})"
+    )
+
+
+def _page(
+    target: AnyTarget, row: StoredPage, slides: bool, inner_path: str | None
+) -> str:
     marker = heading(f"{'Slide' if slides else 'Page'} {row.page_no}", level=3)
     notes = []
     if row.ocr:
