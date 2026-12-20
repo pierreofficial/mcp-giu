@@ -5,11 +5,8 @@ fetched: the block as Markdown, its hash, when it was first seen, the readable d
 from the user's previous version (null for the first) and when it was last shown.
 Every version is kept until the user is deleted (`ON DELETE CASCADE`).
 
-Revises 0010 directly: 0011 (T042, file access records) is developed in parallel,
-and whichever merges second re-chains its `down_revision` onto the other.
-
 Revision ID: 0012
-Revises: 0010
+Revises: 0011
 Create Date: 2026-12-20 20:00:00.000000
 """
 
@@ -19,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0012"
-down_revision: str | Sequence[str] | None = "0010"
+down_revision: str | Sequence[str] | None = "0011"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
