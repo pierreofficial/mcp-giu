@@ -1,12 +1,12 @@
 ---
 id: T079
 title: Archive processing through the shared pipeline
-status: Ready
+status: In Review
 milestone: M9
 related_prds: [P09, P04, P05]
 related_decisions: [D13, D07, D09]
 depends_on: [T077, T030, T031, T032, T033, T034, T035, T036, T074, T043]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/163"
 issue: 80
 ---
 
@@ -34,9 +34,11 @@ Archive files are processed once through the same pipeline used for CMS files, a
 
 ## Acceptance criteria
 
-- [ ] Each allowed file type (synthetic files) produces page text and a full-text index hit (test).
-- [ ] A scanned PDF in the archive is OCR'd in English within the 5-minute per-file budget (test).
-- [ ] Archive processing runs only in the worker and makes no CMS request (test).
+- [x] Each allowed file type (synthetic files) produces page text and a full-text index hit (test). A synthetic folder with a PDF, a scanned PDF, PPTX, DOCX, XLSX, TXT, MD, CSV, a code file, PNG, JPG and ZIP, plus an identical copy, is imported and processed; every file is `ready` and found by its own word, the copy as its own entry: `tests/integration/test_archive_processing.py::test_every_accepted_type_is_read_and_searchable`. Every accepted type has an existing extractor: `test_every_accepted_type_has_an_existing_extractor`. The search query (`giu_cms_mcp.store.archive_search`, `simple` configuration on `file_pages.tsv`) ranks the best page first and composes: `test_matches_carry_the_entry_mapping_and_best_page_first`.
+- [x] A scanned PDF in the archive is OCR'd in English within the 5-minute per-file budget (test). Its scanned page is OCR'd and found: `test_every_accepted_type_is_read_and_searchable`; OCR past the time limit fails the archive file and leaves it out of search: `test_archive_ocr_past_the_time_limit_is_stopped`. The archive uses the same `handle_ocr` and `OCR_TIMEOUT_SECONDS` (5 minutes) as CMS files ([T031](T031-pdf-ocr.md)).
+- [x] Archive processing runs only in the worker and makes no CMS request (test). Both processing tests run with every CMS client call and HTTP request failing and recorded (`no_cms`, `tests/integration/conftest.py`), and assert none was made. The worker loads no CMS, auth or `requests` module: `tests/unit/test_worker_isolation.py`.
+
+No migration was needed: archive page text is in `file_pages`, already indexed by `file_pages.tsv` (migration `0013`). [T080](T080-archive-duplicate-hiding.md) and [T081](T081-search-archive-tool.md) build on `archive_page_matches` ([data-model: student archive](../engineering/data-model.md#student-archive)).
 
 ## Blockers
 

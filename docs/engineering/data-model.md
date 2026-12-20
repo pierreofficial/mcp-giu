@@ -283,6 +283,7 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 
 - `files.source` is `archive` for archive files, and `url` holds the key `archive:<sha256>` (lowercase hex SHA-256 of the content) instead of an `/Uploads/...` path. The CMS course, season and week columns are null. Identical content in several folder paths is one `files` row with several entries, so it is processed once.
 - `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)). Its volume path may also be used by a CMS file with the same content (for example a content-addressed `originals/<sha256>.<ext>`); removal never deletes a path that another row still uses.
+- Archive page text is searched through `file_pages.tsv` (`simple` configuration, GIN `file_pages_tsv_idx`) once the file is `ready` ([T079](../tasks/T079-archive-processing.md)). `giu_cms_mcp.store.archive_search.archive_page_matches` is the composable query (one row per entry and page, best match first); duplicate hiding, visibility and paging are added on top by [T080](../tasks/T080-archive-duplicate-hiding.md) and [T081](../tasks/T081-search-archive-tool.md).
 
 ### `archive_entries`
 

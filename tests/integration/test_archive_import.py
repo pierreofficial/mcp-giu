@@ -8,10 +8,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-import requests.adapters
 from sqlalchemy import Engine, select, text
 
-import giu_cms_mcp.cms.client
 from giu_cms_mcp.__main__ import main as cli
 from giu_cms_mcp.archive.importer import (
     MAX_SIZE_VARIABLE,
@@ -98,20 +96,6 @@ def folder(tmp_path: Path) -> Path:
         path.write_bytes(data)
     (root / "archive-map.yaml").write_text(ARCHIVE_MAP, encoding="utf-8")
     return root
-
-
-@pytest.fixture
-def no_cms(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make any CMS client use or any HTTP request fail the test."""
-
-    def fail(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the import contacted the CMS")
-
-    client = giu_cms_mcp.cms.client.CmsClient
-    for name in ("__init__", "from_password", "get", "login"):
-        monkeypatch.setattr(client, name, fail)
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fail)
-    monkeypatch.setattr(giu_cms_mcp.cms.client.AllowListAdapter, "send", fail)
 
 
 def sha(data: bytes) -> str:
@@ -262,7 +246,7 @@ def test_cli_import_makes_no_cms_request(
     engine: Engine,
     folder: Path,
     tmp_path: Path,
-    no_cms: None,
+    no_cms: list[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -279,3 +263,4 @@ def test_cli_import_makes_no_cms_request(
     assert "fake-cms-password" not in out
     assert len(table(engine, "archive_entries")) == len(ACCEPTED)
     assert len(table(engine, "jobs")) == 5
+    assert no_cms == []
