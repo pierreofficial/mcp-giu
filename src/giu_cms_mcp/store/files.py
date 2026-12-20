@@ -22,7 +22,7 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migrations 0003 and 0004; Core only, no ORM. `source` has only a server
+# Mirrors migrations 0003 and 0008; Core only, no ORM. `source` has only a server
 # default, so inserts that leave it out get `cms`.
 files = Table(
     "files",

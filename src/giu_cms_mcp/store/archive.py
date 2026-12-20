@@ -50,7 +50,7 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 metadata = MetaData()
 
-# Mirrors migration 0004; Core only, no ORM.
+# Mirrors migration 0008; Core only, no ORM.
 archive_entries = Table(
     "archive_entries",
     metadata,

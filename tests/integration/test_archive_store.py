@@ -1,4 +1,4 @@
-"""The student archive (migration 0004, `store.archive`) against DATABASE_URL."""
+"""The student archive (migration 0008, `store.archive`) against DATABASE_URL."""
 
 import hashlib
 from collections.abc import Iterator
@@ -145,7 +145,7 @@ def test_downgrade_removes_the_archive_and_upgrade_restores_it(
     try:
         with engine.begin() as connection:
             config.attributes["connection"] = connection
-            command.downgrade(config, "0003")
+            command.downgrade(config, "0007")
         schema = inspect(engine)
         assert not schema.has_table("archive_entries")
         assert "source" not in {c["name"] for c in schema.get_columns("files")}

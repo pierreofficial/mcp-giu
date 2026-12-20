@@ -57,7 +57,9 @@ DECK = [
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs, file_pages, files RESTART IDENTITY"))
+        connection.execute(
+            text("TRUNCATE archive_entries, jobs, file_pages, files RESTART IDENTITY")
+        )
     yield migrated_engine
 
 
