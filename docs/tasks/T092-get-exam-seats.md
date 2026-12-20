@@ -1,12 +1,12 @@
 ---
 id: T092
 title: get_exam_seats tool
-status: Blocked
+status: In Review
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T088]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/203"
 issue: 190
 ---
 
@@ -35,18 +35,22 @@ issue: 190
 
 ## Acceptance criteria
 
-- [ ] The fixture with several exams returns them sorted, with every column (test).
-- [ ] The empty fixture returns the "not published yet" message (test).
-- [ ] A changed layout returns `layout_changed` (test).
-- [ ] Cache and `refresh: true` work (test); the isolation suite covers the tool.
+- [x] The fixture with several exams returns them sorted, with every column (test). Evidence: `tests/unit/test_exam_seats_tool.py::test_several_exams_are_one_sorted_table_with_every_column` (four exams of three types, out of order in the HTML, one table sorted by date then start time; dates as portal text plus ISO date) and `tests/unit/parsers/test_exam_seats.py`.
+- [x] The empty fixture returns the "not published yet" message (test). Evidence: `test_no_published_seats_says_so_and_points_to_the_cms`; the fixture is the header-only table seen live on 2026-12-21.
+- [x] A changed layout returns `layout_changed` (test). Evidence: `test_a_changed_page_is_layout_changed`, and the parser tests for a missing table, a renamed, missing or repeated column and a short row.
+- [x] Cache and `refresh: true` work (test); the isolation suite covers the tool. Evidence: `test_the_result_is_cached_for_an_hour_and_refresh_reads_again`, `test_errors_are_not_cached`, and `tests/integration/test_isolation.py::test_get_exam_seats_reads_only_the_callers_own_portal` (each student's own fake portal, shared Postgres cache, both orders).
+
+## Notes
+
+- Live check on 2026-12-21 (owner's account, two GETs): the service was open with no seats published. The page shows `Table2` with only its header row, so a missing `Table2` is always `layout_changed`. The headers read `Start Time` and `End Time`; the parser accepts those and `Start`/`End`. No data row has been seen yet, so the open-state fixtures are synthetic and the date parser only adds an ISO date when it is certain (see [cms-reference](../engineering/cms-reference.md#student-portal-exam-seats-viewexamseat_maspx)).
 
 ## Blockers
 
-[T088](T088-portal-client.md), and the open questions below.
+None. [T088](T088-portal-client.md) is merged and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How are dates shown? Suggested: the portal's text, plus an ISO date when it parses, so the assistant can say "tomorrow". | Open | |
-| Q2 | Cache TTL? Suggested: 1 hour. | Open | |
+| Q1 | How are dates shown? Suggested: the portal's text, plus an ISO date when it parses, so the assistant can say "tomorrow". | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |
+| Q2 | Cache TTL? Suggested: 1 hour. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |

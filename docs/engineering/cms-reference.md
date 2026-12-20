@@ -347,6 +347,16 @@ Quirks:
 - **Every hop is checked:** the client runs the portal `check_request`, the portal kill switch and the CMS kill switch before each request, each redirect hop and each NTLM leg.
 - **Logs:** `portal_request` (method, path, status, duration) for every request, `portal_request_failed` (error type only), `portal_auth_rejected`, `portal_service_closed`, `portal_session_restarted`, `portal_too_many_redirects` and `portal_user_paused`, all with the path only: never a query string, the closed reason, a page body, a username or a hash.
 
+## Student portal: exam seats (`ViewExamSeat_m.aspx`)
+
+`GET /GIUb/EXTStudent/ViewExamSeat_m.aspx`, read by `get_exam_seats` ([T092](../tasks/T092-get-exam-seats.md)) and parsed by [`parsers/exam_seats.py`](../../src/giu_cms_mcp/parsers/exam_seats.py). Checked live on 2026-12-21 with the owner's account (service open, no seats published yet):
+
+- The page title is `span#lbl_title` "Exam Seat". The seats are `table#Table2` (`border=1`), nested in a cell of `table#Table1` inside `div#aci`.
+- The first row is the header, as `td` cells: `Course Name - Season`, `Exam Day`, `Date`, `Start Time`, `End Time`, `Hall`, `Seat`, `Exam Type`. Each following row is one exam. The parser finds columns by header text, without case, and also accepts `Start` and `End`.
+- **No seats published:** the table has only its header row. That is not an error; the tool says so and points to the CMS for the timetable.
+- The format of the date and time cells has not been seen yet. The parser keeps the portal's text and adds an ISO date only when it is certain: an ISO or month-name date, or a numeric date whose day/month order the `Exam Day` weekday settles. Rows are sorted by that date and the start time; rows without one go last.
+- No `Table2`, a missing or repeated header, or a row with a different number of cells is `layout_changed`. A closed service redirects to `SystemMessage.aspx` like every portal page (`service_closed`).
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
