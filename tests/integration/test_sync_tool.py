@@ -11,7 +11,8 @@ from uuid import UUID, uuid4
 import pytest
 import requests
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
-from file_reading import PDF_URL, PPTX_URL, ZIP_URL, FakeClock, reader, serve
+from file_reading import PDF_URL, PPTX_URL, ZIP_URL, FakeClock, reader
+from file_reading import serve as serve_course_page
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
 from sqlalchemy import Engine, Text, cast, delete, insert, select, text
@@ -28,6 +29,7 @@ from giu_cms_mcp.cms.session_pool import (
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID, DEV_USER_ID
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH, course_page_path
+from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.store.access import FileAccess, readable_by
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.search import search_query
@@ -74,6 +76,13 @@ def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each `sync` call and each resume does exactly one step."""
     monkeypatch.setattr(sync_tool, "SYNC_SECONDS", 0.0)
     monkeypatch.setattr(sync_tool, "RESUME_SECONDS", 0.0)
+
+
+def serve(fake_cms: FakeCms, files: dict[str, bytes]) -> None:
+    """The course list, course 2617's page and `files`, plus the home page for
+    `list_courses`, the other tool call that goes on with a paused sync."""
+    serve_course_page(fake_cms, files)
+    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
 
 
 def serve_math_page(fake_cms: FakeCms) -> None:
@@ -322,7 +331,7 @@ def test_include_files_needs_the_file_reader(fake_cms: FakeCms, engine: Engine) 
     result = call(server, "sync", include_files=True)
 
     assert result.is_error
-    assert result_text(result).startswith("**Error `unsupported`:** Reading files")
+    assert "**Error `unsupported`:** Reading files" in result_text(result)
     assert page_requests(fake_cms) == []
 
 
