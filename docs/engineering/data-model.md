@@ -156,8 +156,8 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `url` | text unique (`files_url_key`) | `/Uploads/...` path. Carries the upload timestamp. A URL is stored only once |
 | `course_id`, `season_id`, `week_id` | int null | Parsed from the URL |
 | `ext`, `size_bytes`, `sha256` | text, bigint, text | |
-| `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`) |
-| `page_count` | int null | Pages or slides; null until extracted |
+| `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`). The `extract` job ([T030](../tasks/T030-pdf-text-extraction.md)) sets `processing` while it runs, then `ready`; if it queued an `ocr` job the file stays `processing` until OCR finishes ([T031](../tasks/T031-pdf-ocr.md)). On failure it sets `failed` and `error` |
+| `page_count` | int null | Pages or slides of the file itself (`inner_path = ''`); null until extracted |
 | `error` | text null | Non-sensitive error summary |
 | `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `extracted_at` | timestamptz null | |
@@ -220,7 +220,7 @@ A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` 
 | `id` | bigserial PK | |
 | `kind` | text | `extract`, `ocr`, `render` (check constraint) |
 | `file_id` | bigint FK → `files` | The FK (`jobs_file_id_fkey`) is added with `files` by [T028](../tasks/T028-file-store-tables.md) |
-| `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials** |
+| `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials**. An `extract` job reads the file's `original_path`, not the payload. An `ocr` job (one per file, queued by `extract`) lists the pages with no text layer: `{"pages": [{"inner_path": "", "page_no": 2}, ...]}` |
 | `status` | text | `queued` (default), `running`, `done`, `failed` (check constraint) |
 | `attempts` | int | Default 0. Times the job was claimed |
 | `run_after` | timestamptz | Default `now()`. The job is not claimed before this time |

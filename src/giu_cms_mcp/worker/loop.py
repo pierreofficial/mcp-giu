@@ -1,9 +1,9 @@
 """The worker process: claims jobs, runs the handler for each job's kind, records the outcome.
 
 It processes bytes the web process already downloaded and has no code path to the CMS
-client and no credentials (D09). Handlers (`extract`, `ocr`, `render`) are registered by
-later tasks with `register_handler`. Between jobs it also runs the hourly retention sweep
-(T058), which deletes rows only.
+client and no credentials (D09). `job_handlers` maps each job kind to its handler;
+`extract` is added by T030, and `ocr` and `render` by later tasks. Between jobs it also
+runs the hourly retention sweep (T058), which deletes rows only.
 """
 
 import logging
@@ -14,6 +14,7 @@ import sys
 import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import FrameType
 
 from sqlalchemy import Engine
@@ -23,48 +24,31 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.jobs import Job, claim_job, finish_job
 from giu_cms_mcp.store.vault import delete_expired_connections
+from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker.errors import JobError, safe_error
+from giu_cms_mcp.worker.extract import handle_extract
 from giu_cms_mcp.worker.settings import load_worker_settings
 
 Handler = Callable[[Job], None]
 Clock = Callable[[], datetime]
 
 POLL_INTERVAL_SECONDS = 1.0
-MAX_ERROR_LENGTH = 500
 RETENTION_SWEEP_INTERVAL = timedelta(hours=1)
-
-HANDLERS: dict[str, Handler] = {}
 
 logger = logging.getLogger(__name__)
 
 
-class JobError(Exception):
-    """A handler failure whose message is safe to store and log.
-
-    The message must not contain file content, credentials or personal data. Any other
-    exception is recorded by its type name only.
-    """
-
-
-def register_handler(kind: str, handler: Handler) -> None:
-    HANDLERS[kind] = handler
+def job_handlers(engine: Engine, store: FileStore) -> dict[str, Handler]:
+    """The handler for each job kind, bound to the database and the file store."""
+    return {"extract": partial(handle_extract, engine, store)}
 
 
 def worker_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-def safe_error(exc: Exception) -> str:
-    if isinstance(exc, JobError):
-        return str(exc)[:MAX_ERROR_LENGTH]
-    # Other messages can quote file content or paths, so only the type is kept.
-    return f"Unexpected error ({type(exc).__name__})"
-
-
-def run_one(
-    engine: Engine, worker: str, handlers: Mapping[str, Handler] | None = None
-) -> bool:
+def run_one(engine: Engine, worker: str, handlers: Mapping[str, Handler]) -> bool:
     """Claim one due job and run it. Returns `False` when there was no job to claim."""
-    handlers = HANDLERS if handlers is None else handlers
     job = claim_job(engine, worker)
     if job is None:
         return False
@@ -131,7 +115,7 @@ def run(
     engine: Engine,
     worker: str,
     stop: threading.Event,
-    handlers: Mapping[str, Handler] | None = None,
+    handlers: Mapping[str, Handler],
     poll_interval: float = POLL_INTERVAL_SECONDS,
     clock: Clock = utc_now,
 ) -> None:
@@ -162,10 +146,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     signal.signal(signal.SIGINT, request_stop)
 
     engine = create_engine(settings)
+    store = FileStore.from_environ(environ)
     worker = worker_id()
     logger.info("worker_started", extra={"worker": worker})
     try:
-        run(engine, worker, stop)
+        run(engine, worker, stop, job_handlers(engine, store))
     finally:
         engine.dispose()
     logger.info("worker_stopped", extra={"worker": worker})

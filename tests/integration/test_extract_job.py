@@ -1,0 +1,207 @@
+"""The worker's `extract` job on generated PDFs, against the Postgres named by DATABASE_URL."""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from generated_files import FakePage, make_pdf
+from sqlalchemy import Engine, insert, select, text
+
+from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker.loop import job_handlers, run_one
+
+ORIGINAL = "originals/fake-lecture.pdf"
+
+
+@pytest.fixture
+def engine(migrated_engine: Engine) -> Iterator[Engine]:
+    with migrated_engine.begin() as connection:
+        connection.execute(text("TRUNCATE jobs, file_pages, files RESTART IDENTITY"))
+    yield migrated_engine
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> FileStore:
+    return FileStore(tmp_path)
+
+
+def queue_extract(
+    engine: Engine, store: FileStore, data: bytes | None, ext: str = "pdf"
+) -> int:
+    """Store `data` as a kept original (none if `None`) and queue its `extract` job."""
+    if data is not None:
+        store.write(ORIGINAL, data)
+    with engine.begin() as connection:
+        file_id: int = connection.execute(
+            insert(files)
+            .values(
+                url="/Uploads/2617/70/1/fake-lecture.pdf",
+                ext=ext,
+                size_bytes=0 if data is None else len(data),
+                sha256="0" * 64,
+                original_path=ORIGINAL,
+            )
+            .returning(files.c.id)
+        ).scalar_one()
+        connection.execute(
+            insert(jobs).values(
+                kind="extract", file_id=file_id, payload={"path": ORIGINAL}
+            )
+        )
+    return file_id
+
+
+def run_extract(engine: Engine, store: FileStore) -> None:
+    assert run_one(engine, "worker-a", job_handlers(engine, store))
+
+
+def file_row(engine: Engine, file_id: int) -> Any:
+    with engine.connect() as connection:
+        return connection.execute(select(files).where(files.c.id == file_id)).one()
+
+
+def page_rows(engine: Engine, file_id: int) -> list[tuple[Any, ...]]:
+    with engine.connect() as connection:
+        return [
+            tuple(row)
+            for row in connection.execute(
+                select(
+                    file_pages.c.inner_path,
+                    file_pages.c.page_no,
+                    file_pages.c.text,
+                    file_pages.c.ocr,
+                    file_pages.c.has_images,
+                    file_pages.c.image_path,
+                )
+                .where(file_pages.c.file_id == file_id)
+                .order_by(file_pages.c.page_no)
+            )
+        ]
+
+
+def job_rows(engine: Engine) -> list[tuple[Any, ...]]:
+    with engine.connect() as connection:
+        return [
+            tuple(row)
+            for row in connection.execute(
+                select(
+                    jobs.c.kind, jobs.c.status, jobs.c.payload, jobs.c.error
+                ).order_by(jobs.c.id)
+            )
+        ]
+
+
+def test_text_pdf_yields_one_page_row_per_page(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pdf([FakePage("Fake lecture one"), FakePage("Fake lecture two")])
+    file_id = queue_extract(engine, store, data)
+
+    run_extract(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, "Fake lecture one", False, False, None),
+        ("", 2, "Fake lecture two", False, False, None),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 2, None)
+    assert file.extracted_at is not None
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+    # The original is kept for on-demand rendering (D12).
+    assert store.read(ORIGINAL) == data
+
+
+def test_pages_with_images_are_flagged(engine: Engine, store: FileStore) -> None:
+    data = make_pdf([FakePage("Text only"), FakePage("Diagram below", image=True)])
+    file_id = queue_extract(engine, store, data)
+
+    run_extract(engine, store)
+
+    assert [row[4] for row in page_rows(engine, file_id)] == [False, True]
+
+
+def test_page_with_no_text_layer_queues_an_ocr_job(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_pdf(
+        [
+            FakePage("Typed page"),
+            FakePage("Fake scan one", scanned=True),
+            FakePage("Typed again", image=True),
+            FakePage("Fake scan two", scanned=True),
+        ]
+    )
+    file_id = queue_extract(engine, store, data)
+
+    run_extract(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, "Typed page", False, False, None),
+        ("", 2, "", False, True, None),
+        ("", 3, "Typed again", False, True, None),
+        ("", 4, "", False, True, None),
+    ]
+    assert job_rows(engine) == [
+        ("extract", "done", {"path": ORIGINAL}, None),
+        (
+            "ocr",
+            "queued",
+            {
+                "pages": [
+                    {"inner_path": "", "page_no": 2},
+                    {"inner_path": "", "page_no": 4},
+                ]
+            },
+            None,
+        ),
+    ]
+    with engine.connect() as connection:
+        assert connection.execute(select(jobs.c.file_id)).scalars().all() == [
+            file_id,
+            file_id,
+        ]
+    # The file is ready only once OCR has filled in the scanned pages (T031).
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count) == ("processing", 4)
+
+
+def test_extracting_again_replaces_the_pages(engine: Engine, store: FileStore) -> None:
+    file_id = queue_extract(engine, store, make_pdf([FakePage("Old"), FakePage("Old")]))
+    run_extract(engine, store)
+    store.write(ORIGINAL, make_pdf([FakePage("New")]))
+    with engine.begin() as connection:
+        connection.execute(insert(jobs).values(kind="extract", file_id=file_id))
+
+    run_extract(engine, store)
+
+    assert page_rows(engine, file_id) == [("", 1, "New", False, False, None)]
+    assert file_row(engine, file_id).page_count == 1
+
+
+@pytest.mark.parametrize(
+    ("data", "ext", "error"),
+    [
+        (b"not a pdf", "pdf", "The file is not a readable PDF."),
+        (
+            make_pdf([FakePage("Secret")], password="fake-password"),
+            "pdf",
+            "The PDF is password-protected.",
+        ),
+        (b"fake", "fake-ext", "This file type is not supported."),
+        (None, "pdf", "The original file is missing from the file store."),
+    ],
+)
+def test_failed_extraction_marks_the_job_and_the_file_failed(
+    engine: Engine, store: FileStore, data: bytes | None, ext: str, error: str
+) -> None:
+    file_id = queue_extract(engine, store, data, ext)
+
+    run_extract(engine, store)
+
+    assert job_rows(engine) == [("extract", "failed", {"path": ORIGINAL}, error)]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error, file.page_count) == ("failed", error, None)
+    assert page_rows(engine, file_id) == []
