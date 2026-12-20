@@ -28,7 +28,7 @@ from giu_cms_mcp.parsers.chat import (
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH, parse_course_page
 from giu_cms_mcp.parsers.notification import notification_path
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
-from giu_cms_mcp.store.search import SearchDoc, course_page_docs
+from giu_cms_mcp.store.search import SearchDoc, SearchResults, course_page_docs
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -195,6 +195,17 @@ class BrokenSearch:
         self, user_id: str, docs: Sequence[SearchDoc], *, overwrite: bool = True
     ) -> None:
         raise OperationalError("INSERT", {}, Exception("fake outage"))
+
+    def search(
+        self,
+        user_id: str,
+        query: str,
+        *,
+        course_id: int | None = None,
+        offset: int = 0,
+        limit: int = 10,
+    ) -> SearchResults:
+        raise OperationalError("SELECT", {}, Exception("fake outage"))
 
 
 def test_tools_answer_when_the_index_cannot_be_written(

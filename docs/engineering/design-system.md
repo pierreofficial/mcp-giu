@@ -198,7 +198,7 @@ Details:
 - The footer follows a blank line, so `---` is a rule and not a heading underline. Only the cached line (below) may come before it; nothing comes after it.
 - The range uses an en dash: `pages 1–20`. A one-item chunk names the item: `page 7`.
 - When the total is unknown, the footer leaves out "of N": `Showing messages 1–50. Next: …`.
-- The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`).
+- The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`, `End of results.`).
 - Arguments in a "Next" call (and any other copy-ready call, such as `view_page(course=2617, season=70, contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
 - A row-list tool such as `get_notifications` takes an `offset` (rows to skip) for its next chunk. Its "Next" call repeats the filters (a `course` as its resolved `courseId`), leaves out arguments at their defaults, and sets `offset`, for example ``Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)` ``.
 - `get_group_chat` pages by message ID instead, because new messages would shift an offset: its "Next" call sets `before` to the smallest `postId` shown, with the resolved `courseId` and `seasonId`, for example ``Showing messages 1–50. Next: `get_group_chat(course=2617, season=70, before=90003)` ``. The total is not known, so it is left out. The last chunk ends `End of chat.`
@@ -217,6 +217,22 @@ Details:
 - Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). An image is large when it covers at least 25% of its page or slide, or is at least 300×300 px (pixel size only in Word files). If the OCR time limit ran out before some images were reached, the page says so in their place, for example `[Image text, page 3: 2 images not read, OCR reached the 5-minute limit for this file]` or, in a Word file, `[Image text: not read, OCR reached the 5-minute limit for this file]`.
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
 - `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, it says so with a short retry hint rather than blocking longer.
+
+### Search hits
+
+[T044](../tasks/T044-search-tool.md). `search` opens with what it covered (the course pages, notifications and files read so far, [P05](../prd/P05-search-and-sync.md) R5), then lists hits best first. Each hit is a numbered heading with its title, a line saying where it is (joined with ` · `), a snippet quoted on one line with the matching words in bold, and the copy-ready call that opens it. The last chunk ends `End of results.` Example:
+
+```markdown
+### 1. Lecture 9 slides
+
+Page 2 of `GIU_2617_70_9001_20261130120000.pdf` · CSEN 401 – Example Programming Lab (`courseId: 2617`, `seasonId: 70`) · Week 2026-11-30 · `contentId: 5001`
+
+> **Dijkstra**'s algorithm finds **shortest** paths
+
+Open: `read_file(course=2617, season=70, contentId=5001, pages=2)`
+```
+
+A slide hit says `Slide n` and opens with `slides=n`; a file inside a ZIP adds its `inner_path`. A notification hit shows its `notificationId` and opens with `get_notification`.
 
 ### Student archive hits
 

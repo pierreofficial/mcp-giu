@@ -244,7 +244,12 @@ Rules:
 - Rows are written only for the user whose CMS session read the page, and never shared. A course page read from the CMS replaces that user's documents of the course and season (an item gone from the page leaves the index); the notifications feed and a notification's detail page add or update theirs, and a feed row doesn't overwrite text from the detail page. Reads answered from the [per-user cache](#per-user-cache) write nothing, so pages cached before migration `0013` are indexed on their next CMS read. If the index can't be written, the tool still answers and the failure is logged.
 - In dev mode, every row belongs to the same fixed `users` row as the cache.
 
-A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` joined through `file_access` (filtered by `user_id`, `store.access.readable_by`). Queries go through `websearch_to_tsquery('simple', ...)` (`store.search.search_query`).
+A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` joined through `file_access` (filtered by `user_id`, `store.access.readable_by`), so a file the student can't read never appears. Queries go through `websearch_to_tsquery('simple', ...)` (`store.search.search_query`). `SearchIndex.search` ([T044](../tasks/T044-search-tool.md)):
+
+- Ranks with `ts_rank` (weights: title `A` 1.0, body `B` and file text 0.4; length normalization 1), so a title match comes first. Ties are broken by document key, then page, so pages of results never overlap.
+- Builds each snippet with `ts_headline` on the first 100,000 characters (up to 2 fragments of 12–30 words).
+- With a `course`, keeps that `courseId`'s documents (from `ref`) and the files whose `file_access` row names it, in any season.
+- Also counts what is covered: the user's course pages (with their course codes), notifications, and readable files with text.
 
 ## Jobs
 

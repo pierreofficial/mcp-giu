@@ -47,9 +47,9 @@ All students. Mostly during revision and when looking for a half-remembered deta
 
 ## Acceptance criteria
 
-- [ ] A phrase inside a lecture PDF fixture is found by `search` with its course, week and page (M5).
-- [ ] A phrase in an announcements fixture and one in a notification fixture are both found.
-- [ ] Two fake users: user B gets no hits from user A's per-user data or from files only A has access to (isolation test, M5).
+- [x] A phrase inside a lecture PDF fixture is found by `search` with its course, week and page (M5). Evidence: `tests/integration/test_search_tool.py::test_a_file_page_hit_says_where_it_is_and_how_to_open_it` ([T044](../tasks/T044-search-tool.md)).
+- [x] A phrase in an announcements fixture and one in a notification fixture are both found. Evidence: `tests/integration/test_search_tool.py::test_course_page_hits_rank_a_title_match_first` and `test_a_notification_read_from_the_feed_is_found` ([T044](../tasks/T044-search-tool.md)).
+- [x] Two fake users: user B gets no hits from user A's per-user data or from files only A has access to (isolation test, M5). Evidence: `tests/integration/test_search_tool.py::test_a_file_the_user_cannot_read_never_appears` ([T044](../tasks/T044-search-tool.md)).
 - [ ] `sync(include_files=true)` on a fixture course queues file jobs, reports progress, and a second call doesn't duplicate jobs.
 - [ ] `search` before any sync says its coverage is partial.
 

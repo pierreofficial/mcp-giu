@@ -17,7 +17,14 @@ characters of a text are indexed. `search_query` turns a student's query into a
 Tools don't use `SearchIndex` directly: a course page, the notifications feed or a
 notification read from the CMS (not the cache) is indexed through
 `UserContext.index_course_page`, `index_notifications` and `index_notification`,
-all keyed by the caller.
+all keyed by the caller, and the `search` tool (T044) queries through
+`UserContext.search`.
+
+`SearchIndex.search` unions the caller's `search_docs` with the `file_pages` of
+the files they have a `file_access` row for, ranks them with `ts_rank` (a title
+counts most; a file page's text counts like a document's body) and returns one
+page of hits, each with where it is and a `ts_headline` snippet, plus what the
+index covers so far.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -27,27 +34,41 @@ from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     Computed,
+    Connection,
     DateTime,
     Engine,
     ForeignKey,
     Index,
+    Join,
     PrimaryKeyConstraint,
     Table,
     Text,
     Uuid,
+    and_,
+    cast,
     delete,
+    exists,
     func,
+    literal,
+    null,
+    select,
+    tuple_,
+    union_all,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, insert
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL, TSVECTOR, insert
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import Subquery
 
 from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.parsers.notification import NotificationDetail
 from giu_cms_mcp.parsers.notifications import Notification
+from giu_cms_mcp.store.access import file_access, readable_by
 from giu_cms_mcp.store.cache import add_local_user, utc_now
+from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.oauth import metadata
 from giu_cms_mcp.store.vault import users
 
@@ -96,6 +117,70 @@ def search_query(query: str) -> ColumnElement[object]:
     """A student's query as a `tsquery` with `SEARCH_CONFIG` (web-search syntax:
     quoted phrases, `or`, `-word`), to match against a `tsv` column with `@@`."""
     return func.websearch_to_tsquery(SEARCH_CONFIG, query)
+
+
+TEXT_LIMIT = 100_000
+"""How many characters of a body or page text are indexed (migration 0013)."""
+HITS_PER_PAGE = 10
+"""Hits in one page of `search` results (T044 Q1)."""
+HIT_START = "\x02"
+HIT_END = "\x03"
+"""Around each match in a `SearchHit.snippet`."""
+
+type HitKind = Literal["announcement", "item", "notification", "file"]
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """One search hit: a document of the user, or a page of a file they can read,
+    and where it is."""
+
+    kind: HitKind
+    title: str
+    """The document's title; for a file page, its item's title (or file name)."""
+    snippet: str
+    """A short extract with each match between `HIT_START` and `HIT_END`; may be
+    empty when only the title matched an empty body."""
+    course_id: int | None = None
+    season_id: int | None = None
+    course_code: str | None = None
+    course_name: str | None = None
+    week: str | None = None
+    """The week's start date, `YYYY-MM-DD`."""
+    content_id: int | None = None
+    notification_id: int | None = None
+    posted_at: str | None = None
+    """A notification's date and time, ISO 8601."""
+    file_name: str | None = None
+    inner_path: str | None = None
+    """For a page of a file inside a ZIP."""
+    page: int | None = None
+    """A file page's (or slide's) number."""
+    slides: bool = False
+    """Whether the file's pages are slides (PowerPoint)."""
+    has_file: bool = False
+    """Whether `read_file` can open it: a file page, or an item with a file link."""
+
+
+@dataclass(frozen=True)
+class SearchCoverage:
+    """What a user's search covers: what has been read and indexed for them so far."""
+
+    course_pages: int
+    """Course pages (a course in a season) indexed."""
+    course_codes: list[str]
+    notifications: int
+    files: int
+    """Files whose text has been read, among those the user can read."""
+
+
+@dataclass(frozen=True)
+class SearchResults:
+    hits: list[SearchHit]
+    """One page of hits, best first."""
+    total: int
+    """Every hit, over all pages."""
+    coverage: SearchCoverage
 
 
 @dataclass(frozen=True)
@@ -315,12 +400,320 @@ class SearchIndex:
                 add_local_user(connection, self._local_user, now)
             connection.execute(statement)
 
+    def search(
+        self,
+        user_id: str,
+        query: str,
+        *,
+        course_id: int | None = None,
+        offset: int = 0,
+        limit: int = HITS_PER_PAGE,
+    ) -> SearchResults:
+        """The user's hits for `query`, best first: `limit` of them from `offset`,
+        with the total and what the index covers. With `course_id`, only that
+        course's documents and files (any season) are searched.
+
+        Documents are the user's own `search_docs` rows. File pages are reached only
+        through the user's `file_access` rows (and `readable_by`), so a file they
+        can't read never appears. Ties are broken by key, then page, so the pages
+        of a result don't overlap.
+        """
+        row_user = self.row_user(user_id)
+        tsquery = search_query(query)
+        hits = _hits_query(row_user, tsquery, course_id)
+        order = (
+            hits.c.rank.desc(),
+            hits.c.sort_key,
+            hits.c.inner_path,
+            hits.c.page_no,
+        )
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(hits, func.count().over().label("total"))
+                .order_by(*order)
+                .offset(offset)
+                .limit(limit)
+            ).all()
+            if rows:
+                total = int(rows[0].total)
+            else:
+                total = connection.execute(
+                    select(func.count()).select_from(hits)
+                ).scalar_one()
+            docs = _doc_hits(
+                connection,
+                row_user,
+                tsquery,
+                [r.doc_key for r in rows if r.doc_key is not None],
+            )
+            pages = _file_hits(
+                connection,
+                row_user,
+                tsquery,
+                [
+                    (r.file_id, r.inner_path, r.page_no)
+                    for r in rows
+                    if r.file_id is not None
+                ],
+            )
+            coverage = _coverage(connection, row_user, course_id)
+        found = [
+            docs[r.doc_key]
+            if r.doc_key is not None
+            else pages[(r.file_id, r.inner_path, r.page_no)]
+            for r in rows
+        ]
+        return SearchResults(hits=found, total=total, coverage=coverage)
+
     def row_user(self, user_id: str) -> UUID:
         """The `users.id` the rows of `user_id` are stored under."""
         return self._local_user if self._local_user is not None else UUID(user_id)
 
     def __repr__(self) -> str:
         return "SearchIndex()"
+
+
+# Search ----------------------------------------------------------------------
+
+# `ts_rank` weights for D, C, B, A: a title (A) counts most, and a file page's
+# text (unweighted, so D) as much as a document's body (B).
+_WEIGHTS = "{0.4, 0.2, 0.4, 1.0}"
+# Divide a rank by 1 + log(length), so a long page doesn't win on length alone.
+_NORMALIZATION = 1
+_HEADLINE = (
+    f"StartSel={HIT_START}, StopSel={HIT_END}, MaxWords=30, MinWords=12, "
+    'MaxFragments=2, FragmentDelimiter=" \N{HORIZONTAL ELLIPSIS} "'
+)
+
+
+def _rank(
+    tsv: ColumnElement[object], tsquery: ColumnElement[object]
+) -> ColumnElement[float]:
+    weights = cast(literal(_WEIGHTS), ARRAY(REAL))
+    return func.ts_rank(weights, tsv, tsquery, _NORMALIZATION, type_=REAL)
+
+
+def _headline(
+    text: ColumnElement[str], tsquery: ColumnElement[object]
+) -> ColumnElement[str]:
+    """A short extract of `text` around the matches, each match between `HIT_START`
+    and `HIT_END`. Only the indexed part of a long text is used."""
+    return func.ts_headline(
+        SEARCH_CONFIG, func.left(text, TEXT_LIMIT), tsquery, _HEADLINE, type_=Text
+    )
+
+
+def _course_doc(course_id: int) -> ColumnElement[bool]:
+    condition: ColumnElement[bool] = search_docs.c.ref["courseId"].astext == str(
+        course_id
+    )
+    return condition
+
+
+# The user's `file_access` rows joined to the pages, under another name so that
+# `readable_by` (an EXISTS on `file_access`) still correlates only with `files`.
+_seen = file_access.alias("seen")
+
+
+def _hits_query(
+    row_user: UUID, tsquery: ColumnElement[object], course_id: int | None
+) -> Subquery:
+    """Every hit of the user, unordered: a document key or a file page, and its rank."""
+    docs = select(
+        search_docs.c.key.label("doc_key"),
+        cast(null(), BigInteger).label("file_id"),
+        literal("").label("inner_path"),
+        literal(0).label("page_no"),
+        search_docs.c.key.label("sort_key"),
+        _rank(search_docs.c.tsv, tsquery).label("rank"),
+    ).where(
+        search_docs.c.user_id == row_user,
+        search_docs.c.tsv.op("@@")(tsquery),
+    )
+    pages = (
+        select(
+            cast(null(), Text).label("doc_key"),
+            file_pages.c.file_id,
+            file_pages.c.inner_path,
+            file_pages.c.page_no,
+            files.c.url.label("sort_key"),
+            _rank(file_pages.c.tsv, tsquery).label("rank"),
+        )
+        .select_from(_readable_pages(row_user))
+        .where(file_pages.c.tsv.op("@@")(tsquery), readable_by(row_user))
+    )
+    if course_id is not None:
+        docs = docs.where(_course_doc(course_id))
+        pages = pages.where(_seen.c.course_id == course_id)
+    return union_all(docs, pages).subquery("hits")
+
+
+def _readable_pages(row_user: UUID) -> Join:
+    """`file_pages` of the files the user has a `file_access` row for."""
+    return file_pages.join(files, files.c.id == file_pages.c.file_id).join(
+        _seen,
+        and_(_seen.c.file_url == files.c.url, _seen.c.user_id == row_user),
+    )
+
+
+def _doc_hits(
+    connection: Connection,
+    row_user: UUID,
+    tsquery: ColumnElement[object],
+    keys: Sequence[str],
+) -> dict[str, SearchHit]:
+    if not keys:
+        return {}
+    rows = connection.execute(
+        select(
+            search_docs.c.key,
+            search_docs.c.kind,
+            search_docs.c.title,
+            search_docs.c.ref,
+            _headline(search_docs.c.body, tsquery).label("snippet"),
+        ).where(search_docs.c.user_id == row_user, search_docs.c.key.in_(keys))
+    ).all()
+    return {
+        row.key: _doc_hit(row.kind, row.title, row.ref, row.snippet) for row in rows
+    }
+
+
+def _doc_hit(
+    kind: DocKind, title: str, ref: Mapping[str, object], snippet: str
+) -> SearchHit:
+    file_url = _text(ref.get("fileUrl"))
+    return SearchHit(
+        kind=kind,
+        title=title,
+        snippet=snippet,
+        course_id=_number(ref.get("courseId")),
+        season_id=_number(ref.get("seasonId")),
+        course_code=_text(ref.get("courseCode")),
+        course_name=_text(ref.get("courseName")),
+        week=_text(ref.get("week")),
+        content_id=_number(ref.get("contentId")),
+        notification_id=_number(ref.get("notificationId")),
+        posted_at=_text(ref.get("postedAt")),
+        has_file=file_url is not None,
+    )
+
+
+def _file_hits(
+    connection: Connection,
+    row_user: UUID,
+    tsquery: ColumnElement[object],
+    pages: Sequence[tuple[int, str, int]],
+) -> dict[tuple[int, str, int], SearchHit]:
+    if not pages:
+        return {}
+    item = search_docs.alias("item")
+    item_key = func.concat(
+        "course:",
+        _seen.c.course_id,
+        ":",
+        _seen.c.season_id,
+        ":item:",
+        _seen.c.content_id,
+    )
+    rows = connection.execute(
+        select(
+            file_pages.c.file_id,
+            file_pages.c.inner_path,
+            file_pages.c.page_no,
+            _headline(file_pages.c.text, tsquery).label("snippet"),
+            files.c.url,
+            files.c.ext,
+            _seen.c.content_id,
+            _seen.c.course_id,
+            _seen.c.season_id,
+            _seen.c.week_label,
+            item.c.title,
+            item.c.ref,
+        )
+        .select_from(
+            _readable_pages(row_user).outerjoin(
+                item, and_(item.c.user_id == row_user, item.c.key == item_key)
+            )
+        )
+        .where(
+            tuple_(
+                file_pages.c.file_id, file_pages.c.inner_path, file_pages.c.page_no
+            ).in_(pages),
+            readable_by(row_user),
+        )
+    ).all()
+    hits: dict[tuple[int, str, int], SearchHit] = {}
+    for row in rows:
+        ref: Mapping[str, object] = row.ref or {}
+        file_name = row.url.rsplit("/", 1)[-1]
+        hits[(row.file_id, row.inner_path, row.page_no)] = SearchHit(
+            kind="file",
+            title=row.title or file_name,
+            snippet=row.snippet,
+            course_id=row.course_id,
+            season_id=row.season_id,
+            course_code=_text(ref.get("courseCode")),
+            course_name=_text(ref.get("courseName")),
+            week=row.week_label,
+            content_id=row.content_id,
+            file_name=file_name,
+            inner_path=row.inner_path or None,
+            page=row.page_no,
+            slides=_is_slides(row.inner_path or file_name),
+            has_file=True,
+        )
+    return hits
+
+
+def _is_slides(name: str) -> bool:
+    """Whether the file's pages are slides (a PowerPoint file)."""
+    return name.lower().endswith(".pptx")
+
+
+def _coverage(
+    connection: Connection, row_user: UUID, course_id: int | None
+) -> SearchCoverage:
+    mine = search_docs.c.user_id == row_user
+    course_rows = select(
+        search_docs.c.ref["courseId"].astext.label("course_id"),
+        search_docs.c.ref["seasonId"].astext.label("season_id"),
+        search_docs.c.ref["courseCode"].astext.label("code"),
+    ).where(mine, search_docs.c.key.startswith("course:", autoescape=True))
+    notifications = select(func.count()).where(
+        mine, search_docs.c.key.startswith("notification:", autoescape=True)
+    )
+    read_files = (
+        select(func.count(func.distinct(files.c.id)))
+        .select_from(
+            files.join(
+                file_access,
+                and_(
+                    file_access.c.file_url == files.c.url,
+                    file_access.c.user_id == row_user,
+                ),
+            )
+        )
+        .where(exists().where(file_pages.c.file_id == files.c.id))
+    )
+    if course_id is not None:
+        course_rows = course_rows.where(_course_doc(course_id))
+        notifications = notifications.where(_course_doc(course_id))
+        read_files = read_files.where(file_access.c.course_id == course_id)
+    pages = connection.execute(course_rows.distinct()).all()
+    return SearchCoverage(
+        course_pages=len({(r.course_id, r.season_id) for r in pages}),
+        course_codes=sorted({r.code for r in pages if r.code}),
+        notifications=connection.execute(notifications).scalar_one(),
+        files=connection.execute(read_files).scalar_one(),
+    )
+
+
+def _number(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def _rows(

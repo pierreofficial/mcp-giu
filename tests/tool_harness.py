@@ -22,7 +22,13 @@ from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementChange, SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
 from giu_cms_mcp.store.reader import FileReader
-from giu_cms_mcp.store.search import SearchDoc
+from giu_cms_mcp.store.search import (
+    HITS_PER_PAGE,
+    SearchCoverage,
+    SearchDoc,
+    SearchHit,
+    SearchResults,
+)
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
@@ -218,6 +224,7 @@ class MemorySearch:
     def __init__(self) -> None:
         self.docs: dict[str, dict[str, SearchDoc]] = {}
         self.writes = 0
+        self.searches: list[tuple[str, str, int | None, int]] = []
 
     def replace(self, user_id: str, scope: str, docs: Sequence[SearchDoc]) -> None:
         self.writes += 1
@@ -235,6 +242,42 @@ class MemorySearch:
             old = mine.get(doc.key)
             if old is None or overwrite:
                 mine[doc.key] = doc
+
+    def search(
+        self,
+        user_id: str,
+        query: str,
+        *,
+        course_id: int | None = None,
+        offset: int = 0,
+        limit: int = HITS_PER_PAGE,
+    ) -> SearchResults:
+        """Documents whose title or body contains `query`, ignoring case, by key."""
+        self.searches.append((user_id, query, course_id, offset))
+        found = [
+            doc
+            for key, doc in sorted(self.docs.get(user_id, {}).items())
+            if query.lower() in f"{doc.title} {doc.body}".lower()
+            and (course_id is None or doc.ref.get("courseId") == course_id)
+        ]
+        hits = [
+            SearchHit(
+                kind=doc.kind,
+                title=doc.title,
+                snippet=doc.body,
+                course_id=_int(doc.ref.get("courseId")),
+                season_id=_int(doc.ref.get("seasonId")),
+                content_id=_int(doc.ref.get("contentId")),
+                notification_id=_int(doc.ref.get("notificationId")),
+            )
+            for doc in found[offset : offset + limit]
+        ]
+        coverage = SearchCoverage(0, [], 0, 0)
+        return SearchResults(hits, len(found), coverage)
+
+
+def _int(value: object) -> int | None:
+    return value if isinstance(value, int) else None
 
 
 def page_requests(fake_cms: FakeCms) -> list[str]:
