@@ -1,11 +1,11 @@
 ---
 name: pre-pr-security-check
-description: Use before opening or updating any pull request in this repository. Checks for secrets and personal data, real CMS HTML in fixtures, allow-list changes, logging of secrets, user isolation, and that docs were updated. The repository will become public, so everything committed must be safe to publish.
+description: Use before opening or updating any pull request in this repository. Checks for secrets and personal data, real CMS HTML in fixtures, allow-list changes, logging of secrets, user isolation, and that docs were updated. The repository is public, so everything committed must be safe to publish.
 ---
 
 # Pre-PR security check
 
-Run this on the full diff against `main` before every PR. The repository is private now but will be made public before launch ([security](../../../docs/engineering/security.md), [launch checklist](../../../docs/engineering/operations.md#launch-checklist)), and git history is forever.
+Run this on the full diff against `main` before every PR. The repository is public ([security](../../../docs/engineering/security.md)): everything pushed is visible to anyone, and git history is forever.
 
 ## 1. Look at the whole diff
 
