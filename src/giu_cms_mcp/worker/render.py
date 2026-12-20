@@ -2,20 +2,39 @@
 
 Queued by `store.render.request_render` when `view_page` asks for a page with no image
 yet; the payload names the page (`{"inner_path": "", "page_no": 3}`). Only that page is
-rendered, from the original on the volume (a PDF inside a ZIP is read from the kept ZIP
-by its `inner_path`), with no CMS request. The PNG is written to the volume and the
-page's `image_path` is set. A page that already has an image is left as it is.
+rendered, from the original on the volume (a PDF or PPTX inside a ZIP is read from the
+kept ZIP by its `inner_path`), with no CMS request. The PNG is written to the volume and
+the page's `image_path` is set. A page that already has an image is left as it is.
+
+A PPTX slide is drawn from the deck converted to PDF by LibreOffice (T038). The deck is
+converted once: the PDF is kept on the volume by the deck's content hash
+(`converted/<sha256>.pdf`), and one conversion per deck runs at a time across workers
+(a transaction advisory lock), so the other slides reuse it. When the conversion fails
+or takes longer than 2 minutes, the failure is logged and kept
+(`converted/<sha256>.error`, so later slides don't retry it) and the slide's embedded
+pictures are drawn instead; if the slide has none, the job fails with the conversion's
+error.
 
 Rendering runs in a child process stopped after `RENDER_TIMEOUT_SECONDS`. A failure
 fails the job only: the file's text stays readable, so `files.status` is not changed.
 """
 
+import contextlib
 import hashlib
+import logging
+from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, func, select, update
 
 from giu_cms_mcp.render.pdf_page import RenderError, render_pdf_page
+from giu_cms_mcp.render.pptx_slide import (
+    CONVERT_TIMEOUT_SECONDS,
+    ConversionError,
+    convert_pptx_to_pdf,
+    render_slide,
+    render_slide_images,
+)
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job
 from giu_cms_mcp.store.render import RENDERABLE, render_type
@@ -30,12 +49,15 @@ TIMEOUT_ERROR = (
 NO_PAGE = "The page to render does not exist."
 UNSUPPORTED = "Page images are not supported for this file type."
 
+logger = logging.getLogger(__name__)
+
 
 def handle_render(
     engine: Engine,
     store: FileStore,
     job: Job,
     timeout: float = RENDER_TIMEOUT_SECONDS,
+    convert_timeout: float = CONVERT_TIMEOUT_SECONDS,
 ) -> None:
     inner_path, page_no = render_target(job.payload)
     with engine.connect() as connection:
@@ -52,19 +74,18 @@ def handle_render(
         raise JobError(NO_PAGE)
     if page.image_path is not None:
         return
-    if render_type(page.ext, inner_path) not in RENDERABLE:
+    file_type = render_type(page.ext, inner_path)
+    if file_type not in RENDERABLE:
         raise JobError(UNSUPPORTED)
     try:
         data = store.read(page.original_path)
     except (FileNotFoundError, InvalidStorePath):
         raise JobError("The original file is missing from the file store.") from None
-    pdf = inner_file(data, inner_path)
-    try:
-        png = run_with_timeout(render_pdf_page, (pdf, page_no), timeout)
-    except OcrTimeout:
-        raise JobError(TIMEOUT_ERROR) from None
-    except RenderError as exc:
-        raise JobError(str(exc)) from None
+    document = inner_file(data, inner_path)
+    if file_type == "pptx":
+        png = slide_png(engine, store, document, page_no, timeout, convert_timeout)
+    else:
+        png = render_in_child(render_pdf_page, document, page_no, timeout)
     path = page_image_path(job.file_id, inner_path, page_no)
     store.write(path, png)
     with engine.begin() as connection:
@@ -78,6 +99,78 @@ def handle_render(
             )
             .values(image_path=path)
         )
+
+
+def slide_png(
+    engine: Engine,
+    store: FileStore,
+    deck: bytes,
+    slide_no: int,
+    timeout: float,
+    convert_timeout: float,
+) -> bytes:
+    """Slide `slide_no` of the PPTX `deck`, from its converted PDF, or its embedded
+    pictures when the deck can't be converted."""
+    try:
+        pdf = converted_pdf(engine, store, deck, convert_timeout)
+    except ConversionError as exc:
+        logger.warning("Slide conversion failed, using embedded images: %s", exc)
+        try:
+            return render_in_child(render_slide_images, deck, slide_no, timeout)
+        except JobError as fallback:
+            raise JobError(f"{exc} {fallback}") from None
+    return render_in_child(render_slide, pdf, slide_no, timeout)
+
+
+def converted_pdf(
+    engine: Engine, store: FileStore, deck: bytes, timeout: float
+) -> bytes:
+    """The PDF of `deck`, converted once and kept on the volume. Raises
+    `ConversionError` when it can't be converted, now or in an earlier job."""
+    digest = hashlib.sha256(deck).hexdigest()
+    pdf_path, error_path = f"converted/{digest}.pdf", f"converted/{digest}.error"
+
+    def cached() -> bytes | None:
+        with contextlib.suppress(FileNotFoundError):
+            return store.read(pdf_path)
+        with contextlib.suppress(FileNotFoundError):
+            raise ConversionError(store.read(error_path).decode())
+        return None
+
+    pdf = cached()
+    if pdf is not None:
+        return pdf
+    with engine.begin() as connection:
+        # A worker converting the same deck holds this until it has stored the result;
+        # the others wait here, then find it on the volume.
+        key = f"convert:{digest}"
+        connection.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
+        )
+        pdf = cached()
+        if pdf is not None:
+            return pdf
+        try:
+            pdf = convert_pptx_to_pdf(deck, timeout)
+        except ConversionError as exc:
+            store.write(error_path, str(exc).encode())
+            raise
+        except RenderError as exc:
+            # The deck itself is unreadable: no fallback can draw it either.
+            raise JobError(str(exc)) from None
+        store.write(pdf_path, pdf)
+    return pdf
+
+
+def render_in_child(
+    render: Callable[[bytes, int], bytes], data: bytes, page_no: int, timeout: float
+) -> bytes:
+    try:
+        return run_with_timeout(render, (data, page_no), timeout)
+    except OcrTimeout:
+        raise JobError(TIMEOUT_ERROR) from None
+    except RenderError as exc:
+        raise JobError(str(exc)) from None
 
 
 def render_target(payload: dict[str, Any]) -> tuple[str, int]:
