@@ -38,10 +38,71 @@ flowchart LR
 | Signal | How |
 |---|---|
 | Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. Not yet: worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
-| Errors | Error tracking (tool to choose in M7), with the same scrubbing as the [logging rules](security.md#logging-rules) |
-| Metrics | Request counts and latency per tool; CMS requests per second (global and per user); cache hit rate; job queue length and age; login attempts and blocks |
-| Alerts | CMS errors spike; 401s spike; [parser breakage](#parser-breakage); blocked request attempted (always a bug); job queue stuck |
-| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `job_failed`, `kill_switch_on` |
+| Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
+| Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
+| Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `cms_request_failed`, `job_failed`, `kill_switch_on` |
+
+### Metrics from logs
+
+There is no metrics service: these log events are the metrics ([T062](../tasks/T062-metrics-and-alerts.md)). Count them, or average their durations, with the platform's log queries. None holds a user, a username or CMS content.
+
+| Metric | Event | Fields |
+|---|---|---|
+| Tool calls, errors and latency per tool | `tool_call` (info) | `tool` (`unknown` for a name that isn't a tool), `duration_ms`, `outcome`: `ok`, the [error code](design-system.md#errors) (`auth_invalid`, `layout_changed`, `rate_limited`, ...), `error` (unknown tool or invalid arguments) or `crash` with `error_type` |
+| CMS requests: count, status and latency | `cms_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`. Each NTLM handshake leg is a request, and its 401 is normal |
+| CMS requests that got no answer | `cms_request_failed` (warning) | `method`, `path`, `error_type` (for example `ConnectTimeout`), `duration_ms` |
+| CMS 401s (credentials rejected) | `cms_auth_rejected` (warning) | `path`. The final 401 of a request, once per session: the client never retries it |
+| Blocked requests | `cms_request_blocked` (error) | `method`, `path`, `blocked_total` (blocked in this process since it started) |
+| Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
+| Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
+| Failed jobs | `job_failed` (worker) | `job_id`, `kind`, `error` (the job's own message, or only the exception type) |
+
+### Alerts
+
+Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the platform's built-in alerting, sent by email, Telegram, SMS or phone, and WhatsApp. Every process (`web`, `worker`, dev mode, the CLI) watches its own log events (`giu_cms_mcp.alerts`). When a rule fires it writes one critical `alert` line; the platform needs a single log alert on that line.
+
+```json
+{"ts": "2026-12-20T10:15:02.120+00:00", "level": "critical", "process": "web", "logger": "giu_cms_mcp.alerts", "event": "alert", "rule": "cms_layout_changed", "count": 1, "page": "home"}
+```
+
+| `rule` | Fires when | Extra fields | First action |
+|---|---|---|---|
+| `cms_request_blocked` | A request was blocked by the allow-list (the blocked count is above zero). Always a bug ([security](security.md#request-allow-list)) | `method`, `path`, `blocked_total` | Find the code that built the request from the `cms_request_blocked` lines; fix it |
+| `cms_layout_changed` | A parser didn't find the elements it expects. One alert per page type | `page` | [Parser breakage](#parser-breakage) |
+| `kill_switch_on` | The process saw the [kill switch](#kill-switch) turn on (it reads the setting when a CMS request is about to leave), or started with `CMS_PAUSED` set | `source` (`database` or `environment`) | Confirm it was intended |
+| `cms_auth_rejected_spike` | 10 or more CMS 401s (`cms_auth_rejected`) within 5 minutes | `threshold`, `window_seconds` | [Incident basics](#incident-basics): 401 spike |
+| `cms_errors_spike` | 10 or more CMS server errors (status 500 or more) or failed requests (`cms_request_failed`) within 5 minutes | `threshold`, `window_seconds` | Check whether the CMS is down; consider the kill switch if it is struggling |
+
+- **Cooldown:** a rule (for `cms_layout_changed`, each page type) alerts at most once every 15 minutes. `count` is how many times it matched since its last alert; for a spike, the events in the window.
+- **Per process:** each process counts its own events, and the counts restart with the process. With several `web` replicas the spike thresholds apply to each replica.
+- **Content:** an alert copies only the fields above, never a user, a username or CMS content, and goes through the same formatter as every log line.
+- The thresholds, window and cooldown are defaults (`AUTH_REJECTED_SPIKE`, `CMS_ERRORS_SPIKE`, `DEFAULT_COOLDOWN_SECONDS` in `src/giu_cms_mcp/alerts.py`); change them there.
+
+#### Wiring the channels at deploy time
+
+Not done yet: it needs the hosting provider ([D11](../tdr/D11-hosting-region-and-provider.md)) and is set up with staging ([T064](../tasks/T064-staging-deployment.md)). The app side is done; the platform needs:
+
+1. **Logs collected.** The platform keeps the containers' stderr in a searchable log store (on Azure Container Apps, a Log Analytics workspace).
+2. **One log alert rule:** "any log line whose `event` is `alert`", checked every 5 minutes, firing on one result or more, with the lines' `rule`, `count`, `process` and extra fields in the notification. For example, in Azure Monitor (Log Analytics):
+
+   ```kusto
+   ContainerAppConsoleLogs_CL
+   | where Log_s has '"event": "alert"'
+   | extend entry = parse_json(Log_s)
+   | where entry.event == "alert"
+   | project TimeGenerated, ContainerAppName_s, rule = tostring(entry.rule), count_ = toint(entry["count"]), entry
+   ```
+
+3. **The channels**, all on that one rule (in Azure, one action group):
+   - **Email:** the platform's email notification (action group email receiver).
+   - **SMS and phone:** the platform's SMS and voice notifications, if they support the maintainers' country; otherwise a webhook to an SMS and voice provider (for example Twilio).
+   - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets.
+   - **WhatsApp:** the same relay, calling the WhatsApp Business Cloud API (or Twilio's WhatsApp API). Business-initiated messages need an approved message template.
+   - Keep every token (bot, WhatsApp, SMS provider) in the provider's secret store, never in the repo or the image.
+4. **Test on staging** ([launch checklist](#launch-checklist)): turn the [kill switch](#flipping-it) on and call any tool that reads the CMS. The process logs a `kill_switch_on` alert when it sees the switch; confirm every channel receives it, then turn the switch off.
+
+On another provider the shape is the same: a log alert on `event == "alert"`, its own email and SMS notifications, and a webhook relay for Telegram and WhatsApp.
 
 ### Health endpoint
 
@@ -63,7 +124,7 @@ Probes (Azure Container Apps, set up by the deployment task):
 The CMS can change its HTML without notice.
 
 - Each parser checks that the elements it expects exist ([cms-reference](cms-reference.md)). If not, it raises `LayoutChanged`.
-- The tool returns the `layout_changed` error ([design-system](design-system.md#errors)) instead of empty results, and an alert fires with the page type (not the HTML, not the user).
+- The tool returns the `layout_changed` error ([design-system](design-system.md#errors)) instead of empty results, and a `cms_layout_changed` [alert](#alerts) fires with the page type (not the HTML, not the user).
 - Fix: describe the change, write a new synthetic fixture, update the parser ([add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md)), ship through a PR.
 - Cached good data for other pages keeps working.
 
@@ -79,7 +140,7 @@ One setting pauses **all** CMS traffic, for example if the university asks.
 
 - Stored as the `cms_paused` row of the `settings` table ([data-model](data-model.md#settings)), with an environment variable override (`CMS_PAUSED`) so it works even if the database is unhealthy.
 - While on: no CMS request leaves the server, including logins. The CMS client checks the switch before every request, each NTLM handshake leg and each redirect hop included ([T060](../tasks/T060-kill-switch.md)). Tools return `cms_paused` ("The service is paused for now and isn't contacting the CMS. Try again later."); cached data may still be served (proposed). The login page shows "This service is paused" ([T053](../tasks/T053-login-page.md)).
-- Turning it on is logged and alerts the maintainers.
+- Turning it on is logged, and each process that sees it on sends a `kill_switch_on` [alert](#alerts) to the maintainers.
 - Test it on staging before launch.
 
 ### Flipping it
@@ -226,9 +287,11 @@ Bachelor Thesis:
 | Situation | First action |
 |---|---|
 | The university asks us to stop | Turn on the kill switch: `mcp-giu kill-switch on` ([Flipping it](#flipping-it)) |
-| 401 spike | Check whether the CMS changed its login; the no-retry rule already limits lockouts |
+| 401 spike (`cms_auth_rejected_spike` alert) | Check whether the CMS changed its login; the no-retry rule already limits lockouts |
+| CMS errors spike (`cms_errors_spike` alert) | Check whether the CMS is down or slow; if the university may see us as the cause, turn on the kill switch |
+| Blocked request (`cms_request_blocked` alert) | A bug: find the code that built the request from the `cms_request_blocked` lines and fix it; nothing left the server |
 | Suspected secret leak | Rotate server keys; revoke all tokens (students reconnect); assess what leaked |
-| Parser breakage | See [Parser breakage](#parser-breakage) |
+| Parser breakage (`cms_layout_changed` alert) | See [Parser breakage](#parser-breakage) |
 | CMS down | Nothing to do; tools return `cms_unavailable` |
 
 ## Known risks
@@ -251,7 +314,7 @@ Before making the repo public and opening production (M8):
 - [ ] Repository made public only after the two items above.
 - [ ] Hosting provider and domain chosen; HTTPS working.
 - [ ] Production deployed by tag; backups running; a restore tested.
-- [ ] Monitoring, alerts and the kill switch tested on staging.
+- [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on staging.
 - [ ] Privacy and risk page live ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)); contact address set.
 - [ ] Student guide ("add custom connector") published.
 - [ ] Works end to end from the Claude mobile app; VS Code and Cursor checked.

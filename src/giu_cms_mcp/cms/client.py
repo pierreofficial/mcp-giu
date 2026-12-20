@@ -49,9 +49,11 @@ def _record_blocked(error: BlockedRequestError) -> None:
     global _blocked_count
     with _blocked_lock:
         _blocked_count += 1
+        total = _blocked_count
     # Method and path only: the error never holds the query string or the body.
     logger.error(
-        "cms_request_blocked", extra={"method": error.method, "path": error.path}
+        "cms_request_blocked",
+        extra={"method": error.method, "path": error.path, "blocked_total": total},
     )
 
 
@@ -103,14 +105,27 @@ class AllowListAdapter(BaseAdapter):
         kill_switch = self._kill_switch or current_kill_switch()
         kill_switch.check(request.method or "", urlsplit(request.url or "").path)
         started = time.monotonic()
-        response = self._inner.send(
-            request,
-            stream=stream,
-            timeout=timeout,
-            verify=verify,
-            cert=cert,
-            proxies=proxies,
-        )
+        try:
+            response = self._inner.send(
+                request,
+                stream=stream,
+                timeout=timeout,
+                verify=verify,
+                cert=cert,
+                proxies=proxies,
+            )
+        except requests.RequestException as error:
+            # The error type only: its message quotes the URL.
+            logger.warning(
+                "cms_request_failed",
+                extra={
+                    "method": request.method,
+                    "path": urlsplit(request.url or "").path,
+                    "error_type": type(error).__name__,
+                    "duration_ms": round((time.monotonic() - started) * 1000),
+                },
+            )
+            raise
         # Method, path, status and duration only: no query string, headers or body.
         logger.info(
             "cms_request",
@@ -227,6 +242,9 @@ class CmsClient:
             if response.status_code == 401:
                 self._invalid = True
                 response.close()
+                # Counted by the `cms_auth_rejected_spike` alert (T062). The path only:
+                # no query string, no account.
+                logger.warning("cms_auth_rejected", extra={"path": urlsplit(path).path})
                 raise CmsAuthError()
         try:
             check_response(response)

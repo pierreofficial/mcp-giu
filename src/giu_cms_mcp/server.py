@@ -9,6 +9,9 @@ T056), and the CMS session from the pool. Tools take nothing else
 `FileReader` (T039): the shared file cache, which holds no personal data.
 """
 
+import logging
+import re
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -17,10 +20,14 @@ from typing import Any
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.user_context import UserContext
+
+logger = logging.getLogger(__name__)
 
 SERVER_NAME = "giu-cms"
 INSTRUCTIONS = (
@@ -43,6 +50,55 @@ class ServerState:
 
 
 type GiuServer = MCPServer[ServerState]
+
+# The code in an error from `tools.output.error_text`: "**Error `code`:** ...".
+_ERROR_CODE = re.compile(r"\*\*Error `([a-z_]+)`:\*\*")
+
+
+class _MeteredServer(MCPServer[ServerState]):
+    """`MCPServer` that logs a `tool_call` event for every tool call (T062).
+
+    The event has the tool, the duration and the outcome: `ok`, the error code of
+    an expected tool error (`auth_invalid`, `layout_changed`, ...), `error` for
+    one without a code (an unknown tool, invalid arguments), or `crash` with
+    `error_type`. Never the arguments or the result, which are the student's data.
+    """
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[ServerState, Any] | None = None,
+    ) -> CallToolResult | InputRequiredResult:
+        started = time.monotonic()
+        fields: dict[str, Any] = {"outcome": "ok"}
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as error:
+            cause = error.__cause__
+            fields = {
+                "outcome": "crash",
+                "error_type": type(cause or error).__name__,
+            }
+            raise
+        except ToolError as error:
+            match = _ERROR_CODE.search(str(error))
+            fields = {"outcome": match.group(1) if match else "error"}
+            raise
+        except BaseException as error:
+            fields = {"outcome": "crash", "error_type": type(error).__name__}
+            raise
+        finally:
+            known = {tool.name for tool in await self.list_tools()}
+            logger.info(
+                "tool_call",
+                extra={
+                    # A name the caller made up is not logged.
+                    "tool": name if name in known else "unknown",
+                    "duration_ms": round((time.monotonic() - started) * 1000),
+                    **fields,
+                },
+            )
 
 
 def create_server(
@@ -82,7 +138,7 @@ def create_server(
         finally:
             pool.close()
 
-    server: GiuServer = MCPServer(
+    server: GiuServer = _MeteredServer(
         SERVER_NAME,
         instructions=INSTRUCTIONS,
         lifespan=lifespan,
