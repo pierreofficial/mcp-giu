@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M9 are described in the [roadmap](../engineering/roadmap.md).
+Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M12 are described in the [roadmap](../engineering/roadmap.md).
 
 Each task file has front matter (`id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr`, `issue`) and these sections, in order: **What**, **Why**, **How**, **Acceptance criteria**, **Blockers**, **Open questions**. New tasks start from [`_template.md`](_template.md). Tasks contain no assumptions: anything the plan and docs don't decide is an open question, and every answer is recorded in the task's Open questions table.
 
@@ -37,7 +37,7 @@ Every task has one GitHub issue, titled `TXXX: <task title>`, and that issue is 
 | GitHub issue | The user story, a short summary, the acceptance checklist, the open questions or blockers, and the PR link (the PR closes the issue). |
 | Project `Status` field | The status. It always matches the task's `status:` front matter. |
 
-Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M9: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
+Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M12: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
 
 **Who sets the status:**
 
@@ -179,3 +179,16 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T080](T080-archive-duplicate-hiding.md) | [#81](https://github.com/pierreofficial/mcp-giu/issues/81) | Hide archive files that duplicate CMS files | Done | Hide archive files that duplicate a CMS file. |
 | [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | Done | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
 | [T082](T082-archive-file-reading.md) | [#83](https://github.com/pierreofficial/mcp-giu/issues/83) | Reading and viewing archive files | Done | Read or view an archive file after a search_archive hit. |
+| [T088](T088-portal-client.md) | [#186](https://github.com/pierreofficial/mcp-giu/issues/186) | Portal client and session | Blocked | NTLM portal client with the vault credentials, GET / bootstrap, browser User-Agent, closed-service detection and shared limits. |
+| [T089](T089-portal-allow-list.md) | [#187](https://github.com/pierreofficial/mcp-giu/issues/187) | Portal allow-list and deny list | Blocked | Deny-by-default GET-only portal gate with a hard deny list (credential pages, buttons, uploads, other hosts). |
+| [T090](T090-get-my-schedule.md) | [#188](https://github.com/pierreofficial/mcp-giu/issues/188) | get_my_schedule tool | Blocked | The student's weekly timetable from the portal, or one day of it. |
+| [T091](T091-get-attendance-warnings.md) | [#189](https://github.com/pierreofficial/mcp-giu/issues/189) | get_attendance_warnings tool | Blocked | Courses with an attendance warning and its level (3 = dropped). |
+| [T092](T092-get-exam-seats.md) | [#190](https://github.com/pierreofficial/mcp-giu/issues/190) | get_exam_seats tool | Blocked | Exam day, date, time, hall and seat for each published exam. |
+| [T093](T093-get-midterm-results.md) | [#191](https://github.com/pierreofficial/mcp-giu/issues/191) | Grade access opt-in and get_midterm_results tool | Blocked | Grades off by default, one guard for every grade tool, and midterm percentages per course. |
+| [T094](T094-get-pending-evaluations.md) | [#192](https://github.com/pierreofficial/mcp-giu/issues/192) | get_pending_evaluations tool | Blocked | Staff and course evaluations still to do (they lock the transcript); never submits. |
+| [T095](T095-get-portal-service-status.md) | [#193](https://github.com/pierreofficial/mcp-giu/issues/193) | get_portal_service_status tool | Blocked | Whether each seasonal portal service is open, with the portal's reason when closed. |
+| [T096](T096-portal-postback-rule.md) | [#194](https://github.com/pierreofficial/mcp-giu/issues/194) | Read-only portal postback rule | Blocked | If D16 allows it: exact (page, dropdown) postbacks only, after a supervised layout check. |
+| [T097](T097-get-course-grades.md) | [#195](https://github.com/pierreofficial/mcp-giu/issues/195) | get_course_grades tool | Blocked | Quiz and assignment grades for one course (grade access, postback). |
+| [T098](T098-get-attendance-detail.md) | [#196](https://github.com/pierreofficial/mcp-giu/issues/196) | get_attendance_detail tool | Blocked | Per-session attendance for one course (postback). |
+| [T099](T099-get-transcript.md) | [#197](https://github.com/pierreofficial/mcp-giu/issues/197) | get_transcript tool | Blocked | Transcript and GPA for one year, or the pending evaluations that lock it (grade access, postback). |
+| [T100](T100-get-previous-semester-grades.md) | [#198](https://github.com/pierreofficial/mcp-giu/issues/198) | get_previous_semester_grades tool | Blocked | Grades from a past semester (grade access, two chained postbacks). |

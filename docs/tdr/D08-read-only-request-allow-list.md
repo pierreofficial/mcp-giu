@@ -76,6 +76,8 @@ Other rules in the same layer:
 
 None.
 
+Note (2026-12-20): the student portal (`portal.giu-uni.de`) gets its own allow-list with the same deny-by-default shape, proposed in [D16](D16-portal-access.md). This CMS allow-list doesn't change. D16 also asks whether a few exact, read-only portal postbacks may be allowed; if so, the exception applies to the portal allow-list only.
+
 Resolved (2026-12-20, [T059](../tasks/T059-global-cms-cap.md)):
 - Global limit: at most **5 CMS requests per second for the whole server**, across all users, on top of the per-user limit. It is a setting so it can be tuned after the beta.
 
@@ -88,5 +90,5 @@ Resolved (2026-12-20, [T024](../tasks/T024-chat-protocol-discovery.md)):
 ## Related
 
 - PRDs: [P01](../prd/P01-product-overview.md), [P02](../prd/P02-courses-and-content.md), [P03](../prd/P03-announcements-notifications.md), [P04](../prd/P04-file-reading.md), [P06](../prd/P06-group-chat.md), [P08](../prd/P08-privacy-and-trust.md)
-- TDRs: [D01](D01-http-scraping-with-ntlm.md), [D04](D04-nt-hash-vault-per-connection-key.md)
+- TDRs: [D01](D01-http-scraping-with-ntlm.md), [D04](D04-nt-hash-vault-per-connection-key.md), [D16](D16-portal-access.md) (portal allow-list)
 - Engineering: [cms-reference](../engineering/cms-reference.md#allowed-and-blocked-requests), [security](../engineering/security.md#request-allow-list)

@@ -15,6 +15,8 @@ The hosted server ([D02](D02-hosted-remote-mcp-as-production.md)) must log in to
 Facts that shape the decision:
 
 - **NTLM can log in with the NT hash alone** (verified on 2026-12-19). The NT hash is MD4 of the UTF-16LE password. It can't be typed into ordinary login pages (webmail, the university portal), but it **can** log in to NTLM services, so it is still a secret.
+
+  > **Correction (2026-12-20, [D16](D16-portal-access.md)):** the student portal (`portal.giu-uni.de`) is an NTLM service with the same login as the CMS, so a leaked NT hash would likely open it too, grades included. Logging in to the portal with the hash itself is not tested yet ([T088](../tasks/T088-portal-client.md)). Webmail is Microsoft 365 and doesn't accept NTLM. The decision below doesn't change; the risk is larger than stated here ([security](../engineering/security.md#assets)).
 - A student may connect several AI clients (Claude, VS Code, ...). Each OAuth connection gets its own tokens.
 - The server's database, backups or host could be compromised. A stolen database alone must not reveal usable credentials.
 - A 401 for a stale password must not be retried, or the university's Active Directory may lock the account.
@@ -76,5 +78,5 @@ Resolved (2026-12-19):
 ## Related
 
 - PRDs: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md)
-- TDRs: [D02](D02-hosted-remote-mcp-as-production.md), [D09](D09-web-owns-cms-worker-has-no-credentials.md), [D10](D10-on-demand-announcement-tracking.md)
+- TDRs: [D02](D02-hosted-remote-mcp-as-production.md), [D09](D09-web-owns-cms-worker-has-no-credentials.md), [D10](D10-on-demand-announcement-tracking.md), [D16](D16-portal-access.md) (the portal reuses this vault)
 - Engineering: [security](../engineering/security.md#password-vault), [data-model](../engineering/data-model.md#identity-and-vault)
