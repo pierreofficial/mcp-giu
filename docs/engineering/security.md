@@ -69,9 +69,10 @@ How the server protects students' credentials, data and university accounts, and
 ## Lockout protection
 
 - **Never retry a 401.** Not in the login check, not in re-authentication, not in background downloads.
-- The first 401 for a stored credential marks the vault entry `invalid` and stops all CMS requests for it. The tool returns: "your university password changed, reconnect the connector".
-- The first 401 invalidates **all** of that username's vault entries and connections at once, so a student with three clients causes one bad attempt instead of three ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)).
-- One CMS session per student is shared by all their connections. Whichever connection makes a request while it is expired logs in again.
+- The first 401 for a stored credential marks the vault entry `invalid` and stops all CMS requests for it. The tool returns `auth_invalid`: update the password and reconnect.
+- The first 401 invalidates **all** of that username's vault entries and connections at once, so a student with three clients causes one bad attempt instead of three ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). The session pool takes a per-student lock for logins and refuses the student from the first 401, so concurrent requests from any of their connections send no second login; a restarted process reads `invalid` from the vault and sends nothing.
+- One CMS session per student is shared by all their connections. Whichever connection makes a request while it is expired logs in again, with its own vault entry.
+- A successful sign-in on the login page resets the pool for that student, so the new connection logs in once. Until then, an invalid, revoked or deleted connection gets `auth_invalid` without a CMS request, and it doesn't block the student's other connections.
 - An alert fires when 401s spike (possible CMS-side change or attack).
 
 ## Request allow-list

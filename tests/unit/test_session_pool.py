@@ -39,6 +39,10 @@ class FakeCredentialSource:
     async def mark_invalid(self, user_id: str) -> None:
         self.invalidated.append(user_id)
 
+    def set_password(self, user_id: str, password: str) -> None:
+        username, _ = self._accounts[user_id]
+        self._accounts[user_id] = (username, password)
+
 
 @pytest.fixture
 def other_cms() -> Iterator[FakeCms]:
@@ -93,7 +97,8 @@ def test_two_calls_for_the_same_user_reuse_one_session(fake_cms: FakeCms) -> Non
 
     asyncio.run(run())
 
-    assert source.lookups == [USER_A]
+    # The credential source is asked on every request; there is one login.
+    assert source.lookups == [USER_A] * 4
     assert len(fake_cms.authenticate_messages()) == 1
 
 
@@ -106,7 +111,7 @@ def test_concurrent_first_calls_create_one_session(fake_cms: FakeCms) -> None:
     clients = asyncio.run(run())
 
     assert all(client is clients[0] for client in clients)
-    assert source.lookups == [USER_A]
+    assert source.lookups == [USER_A] * 5
 
 
 def test_expired_session_reauthenticates_once_then_succeeds(fake_cms: FakeCms) -> None:
@@ -120,8 +125,7 @@ def test_expired_session_reauthenticates_once_then_succeeds(fake_cms: FakeCms) -
     assert response.status_code == 200
     assert response.text == HOME_HTML
     assert len(fake_cms.authenticate_messages()) == 2
-    # Same session and same credentials: the credential source isn't asked again.
-    assert source.lookups == [USER_A]
+    assert source.lookups == [USER_A] * 2
     assert source.invalidated == []
 
 
@@ -148,8 +152,71 @@ def test_401_during_reauthentication_is_not_retried(fake_cms: FakeCms) -> None:
         asyncio.run(ctx.cms_get(HOME_PATH))
 
     assert len(fake_cms.requests) == sent
-    assert source.lookups == [USER_A]
+    assert source.lookups == [USER_A] * 2
     assert source.invalidated == [USER_A]
+
+
+def test_concurrent_401s_report_once_and_send_one_failed_login(
+    fake_cms: FakeCms,
+) -> None:
+    pool, source = make_pool(fake_cms)
+    asyncio.run(pool.get(USER_A, "/"))
+    change_password(fake_cms)
+
+    async def run() -> list[BaseException | object]:
+        calls = (pool.get(USER_A, HOME_PATH) for _ in range(5))
+        return await asyncio.gather(*calls, return_exceptions=True)
+
+    results = asyncio.run(run())
+
+    assert all(isinstance(result, CmsAuthError) for result in results)
+    # The client sends one request at a time and nothing after its 401.
+    assert len(fake_cms.authenticate_messages()) == 2
+    assert source.invalidated == [USER_A]
+
+
+def test_reset_lets_the_user_log_in_again_once(fake_cms: FakeCms) -> None:
+    pool, source = make_pool(fake_cms)
+    asyncio.run(pool.get(USER_A, "/"))
+    change_password(fake_cms)
+    with pytest.raises(CmsAuthError):
+        asyncio.run(pool.get(USER_A, HOME_PATH))
+    # The student reconnects with the new password.
+    source.set_password(USER_A, "Changed-Passw0rd!")
+    logins = len(fake_cms.authenticate_messages())
+
+    asyncio.run(pool.reset(USER_A))
+    responses = [asyncio.run(pool.get(USER_A, HOME_PATH)) for _ in range(2)]
+
+    assert [r.text for r in responses] == [HOME_HTML] * 2
+    assert len(fake_cms.authenticate_messages()) == logins + 1
+    assert source.invalidated == [USER_A]
+
+
+def test_reset_of_an_unknown_user_does_nothing(fake_cms: FakeCms) -> None:
+    pool, _ = make_pool(fake_cms)
+
+    asyncio.run(pool.reset(USER_B))
+
+    assert repr(pool) == "SessionPool(sessions=0)"
+
+
+def test_a_401_of_a_session_dropped_by_reset_refuses_nobody(fake_cms: FakeCms) -> None:
+    pool, source = make_pool(fake_cms)
+    old = asyncio.run(pool.session(USER_A))
+    change_password(fake_cms)
+    source.set_password(USER_A, "Changed-Passw0rd!")
+    asyncio.run(pool.reset(USER_A))
+
+    # A request that was already on its way with the old session gets a 401.
+    async def stale_request() -> None:
+        await pool._refuse(USER_A, old)
+
+    asyncio.run(stale_request())
+    response = asyncio.run(pool.get(USER_A, HOME_PATH))
+
+    assert response.status_code == 200
+    assert source.invalidated == []
 
 
 def test_two_users_never_share_a_session(fake_cms: FakeCms, other_cms: FakeCms) -> None:
@@ -163,7 +230,7 @@ def test_two_users_never_share_a_session(fake_cms: FakeCms, other_cms: FakeCms) 
 
     asyncio.run(run())
 
-    assert sorted(source.lookups) == [USER_A, USER_B]
+    assert sorted(source.lookups) == [USER_A, USER_A, USER_B, USER_B]
     # Each fake CMS accepts only its own account, and each saw exactly one login.
     assert fake_cms.authenticated and other_cms.authenticated
     assert len(fake_cms.authenticate_messages()) == 1

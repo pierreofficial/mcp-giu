@@ -11,7 +11,7 @@ from uuid import UUID
 import httpx2
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
-from hosted_app import serve
+from hosted_app import NoCredentials, serve
 from mcp.server.auth.provider import AccessToken
 from sqlalchemy import Engine, select, text
 
@@ -28,7 +28,6 @@ from giu_cms_mcp.auth.vault import KeyedHasher
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.login_attempts import login_attempts
 from giu_cms_mcp.web.app import (
-    NoCredentialVault,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -181,7 +180,7 @@ def test_five_failures_block_the_sixth_without_a_cms_request(
         limiter=limiter,
     )
     server = create_hosted_server(
-        settings, token_verifier=NoTokens(), source=NoCredentialVault()
+        settings, token_verifier=NoTokens(), source=NoCredentials()
     )
     add_login_page(server, page)
 

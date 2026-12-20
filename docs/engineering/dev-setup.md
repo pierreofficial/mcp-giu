@@ -85,7 +85,7 @@ For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings
 
 - Every request to `/mcp` needs a bearer token (`Authorization: Bearer <token>`). Without a valid one the server answers HTTP 401 before reading any MCP message, with a `WWW-Authenticate` header pointing at the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`, RFC 9728). The caller's user ID is the token's subject.
 - The OAuth endpoints come from the `mcp` SDK: `/.well-known/oauth-authorization-server` (metadata), `/register` (dynamic client registration), `/authorize` (authorization code with PKCE S256), `/token` and `/revoke`. The only scope is `cms:read`. Access tokens last 1 hour, refresh tokens 90 days; each refresh rotates both. Revoking any token disconnects: every token of that connection stops working.
-- `/authorize` sends the browser to the login page, `/login?request=<id>` ([T053](../tasks/T053-login-page.md)). It checks the username and password with one CMS login (a 401 is never retried), stores the username and NT hash in the vault, encrypted with the new connection's key ([T054](../tasks/T054-nt-hash-vault.md)), and then sends the browser back to the client with the code. **Tool calls over HTTP don't read the vault until the hosted user context ([T056](../tasks/T056-hosted-user-context.md)), so they fail**; use stdio dev mode to call the tools. Tests sign in through the page with the fake CMS (`tests/unit/test_login_page.py`, `tests/integration/test_oauth.py`) or use a test token verifier (`tests/unit/test_web.py`).
+- `/authorize` sends the browser to the login page, `/login?request=<id>` ([T053](../tasks/T053-login-page.md)). It checks the username and password with one CMS login (a 401 is never retried), stores the username and NT hash in the vault, encrypted with the new connection's key ([T054](../tasks/T054-nt-hash-vault.md)), and then sends the browser back to the client with the code. Tool calls then run as that connection: each request opens its vault entry, and all of a student's connections share one CMS session ([T056](../tasks/T056-hosted-user-context.md)). Tests sign in through the page with the fake CMS (`tests/unit/test_login_page.py`, `tests/integration/test_oauth.py`) or use a test token verifier (`tests/unit/test_web.py`).
 - Tokens must be issued for this server's resource, `PUBLIC_URL/mcp` (RFC 8707); a token for another resource gets 401.
 - Requests must name the public host in `Host` (and, from a browser, the public origin in `Origin`), or they get HTTP 421 or 403 (DNS-rebinding protection). With a loopback `PUBLIC_URL` any loopback host and port is accepted.
 - There is no access log: it would hold client IPs ([security](security.md#logging-rules)).
@@ -101,7 +101,7 @@ curl.exe -i -X POST http://localhost:8000/mcp
 curl.exe http://localhost:8000/.well-known/oauth-protected-resource/mcp
 curl.exe http://localhost:8000/.well-known/oauth-authorization-server
 
-# MCP Inspector, CLI, with a token from the OAuth flow (tool calls work once T056 reads the vault)
+# MCP Inspector, CLI, with a token from the OAuth flow
 npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
 ```
 

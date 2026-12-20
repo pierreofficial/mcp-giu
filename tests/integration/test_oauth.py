@@ -20,7 +20,7 @@ import httpx2
 import pytest
 from alembic import command
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
-from hosted_app import serve
+from hosted_app import NoCredentials, serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
 from mcp.server.auth.provider import AuthorizationParams, AuthorizeError, TokenError
@@ -47,7 +47,6 @@ from giu_cms_mcp.server import ServerState
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
 from giu_cms_mcp.store.oauth import oauth_tokens
 from giu_cms_mcp.web.app import (
-    NoCredentialVault,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -617,7 +616,7 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
         on_connection_revoked=revoked,
     )
     server = create_hosted_server(
-        SETTINGS, auth_server_provider=provider, source=NoCredentialVault()
+        SETTINGS, auth_server_provider=provider, source=NoCredentials()
     )
 
     @server.tool()

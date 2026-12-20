@@ -23,6 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from giu_cms_mcp.cms.client import CmsAuthError
 from giu_cms_mcp.cms.error_page import NotFound
 from giu_cms_mcp.cms.rate_limiter import RateLimitedError
+from giu_cms_mcp.cms.session_pool import ReconnectRequired
 from giu_cms_mcp.parsers.errors import LayoutChanged
 
 logger = logging.getLogger(__name__)
@@ -277,6 +278,12 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
             "auth_invalid",
             "The CMS rejected your university username or password, so the "
             "server won't send them again. Update the password and reconnect.",
+        )
+    if isinstance(error, ReconnectRequired):
+        return tool_error(
+            "auth_invalid",
+            "This connection is no longer valid. Reconnect the connector and sign "
+            "in again to continue.",
         )
     if isinstance(error, NotFound):
         return tool_error("not_found", not_found)

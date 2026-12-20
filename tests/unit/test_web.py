@@ -17,7 +17,7 @@ from typing import Any, cast
 import httpx2
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
-from hosted_app import fake_pool_factory, serve
+from hosted_app import NoCredentials, fake_pool_factory, serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
 from mcp.server.auth.provider import AccessToken
@@ -30,7 +30,6 @@ from giu_cms_mcp.config import ConfigError, Secret
 from giu_cms_mcp.server import SERVER_NAME, GiuServer, ServerState, user_context
 from giu_cms_mcp.web.app import (
     DEFAULT_PUBLIC_URL,
-    NoCredentialVault,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -88,7 +87,7 @@ def hosted_server(fake_cms: FakeCms, source: Any = None) -> GiuServer:
     return create_hosted_server(
         SETTINGS,
         token_verifier=StaticTokens(),
-        source=source or NoCredentialVault(),
+        source=source or NoCredentials(),
         pool_factory=fake_pool_factory(fake_cms),
     )
 
@@ -149,7 +148,7 @@ def test_rejects_a_token_issued_for_another_server(fake_cms: FakeCms) -> None:
     server = create_hosted_server(
         SETTINGS,
         token_verifier=StaticTokens(resource="https://other.example.com/mcp"),
-        source=NoCredentialVault(),
+        source=NoCredentials(),
         pool_factory=fake_pool_factory(fake_cms),
     )
 
@@ -209,11 +208,11 @@ def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
 
 def test_a_hosted_server_needs_exactly_one_way_to_check_tokens() -> None:
     with pytest.raises(ValueError):
-        create_hosted_server(SETTINGS, source=NoCredentialVault())
+        create_hosted_server(SETTINGS, source=NoCredentials())
     with pytest.raises(ValueError):
         create_hosted_server(
             SETTINGS,
-            source=NoCredentialVault(),
+            source=NoCredentials(),
             token_verifier=StaticTokens(),
             auth_server_provider=cast(Any, object()),
         )

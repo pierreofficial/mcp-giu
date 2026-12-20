@@ -19,7 +19,7 @@ import httpx2
 import pytest
 import requests
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
-from hosted_app import serve
+from hosted_app import NoCredentials, serve
 from mcp.server.auth.provider import AccessToken
 
 from giu_cms_mcp.auth.oauth import (
@@ -32,7 +32,6 @@ from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.web import login
 from giu_cms_mcp.web.app import (
-    NoCredentialVault,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -174,6 +173,7 @@ def site(
     limiter: RecordingLimiter | None = None,
     check: Any = None,
     client_ip: Any = None,
+    on_signed_in: Any = None,
     **request: Any,
 ) -> Iterator[Site]:
     requests_ = FakeRequests()
@@ -187,9 +187,10 @@ def site(
         vault=vault,
         limiter=limiter,
         client_ip=client_ip,
+        on_signed_in=on_signed_in,
     )
     server = create_hosted_server(
-        SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
+        SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
     )
     add_login_page(server, page)
     with serve(create_web_app(SETTINGS, server)) as url:
@@ -523,6 +524,43 @@ def test_a_failed_completion_discards_the_connection(
     assert discarded.connection_id == UUID(int=1)
 
 
+def test_a_sign_in_resets_the_students_cms_session(fake_cms: FakeCms) -> None:
+    # The web process passes `SessionPool.reset` here (T056).
+    signed_in: list[UUID] = []
+
+    async def on_signed_in(user_id: UUID) -> None:
+        signed_in.append(user_id)
+
+    with site(fake_cms, on_signed_in=on_signed_in) as s, s.browser() as browser:
+        s.requests.fail_completion = LookupError("gone")
+        failed = submit(browser, open_form(browser))
+        s.requests.fail_completion = None
+        s.requests.add()
+        response = submit(browser, open_form(browser))
+
+    assert failed.status_code == 400
+    assert response.status_code == 303
+    # Only the completed sign-in, with the student's user ID from the vault.
+    assert signed_in == [UUID(int=2)]
+
+
+def test_a_failing_sign_in_hook_still_signs_in(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def on_signed_in(user_id: UUID) -> None:
+        raise RuntimeError(f"reset failed for {FAKE_USERNAME}")
+
+    with site(fake_cms, on_signed_in=on_signed_in) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser))
+
+    assert response.status_code == 303
+    [record] = [
+        r for r in caplog.records if r.getMessage() == "login_signed_in_hook_failed"
+    ]
+    assert record.__dict__["error"] == "RuntimeError"
+    assert FAKE_USERNAME not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("content_type", "body"),
     [
@@ -589,7 +627,7 @@ def test_over_https_the_cookie_is_secure_and_host_only() -> None:
         requests_, public_url="https://mcp.example.com", vault=RecordingVault()
     )
     server = create_hosted_server(
-        SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
+        SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
     )
     add_login_page(server, page)
     with serve(create_web_app(SETTINGS, server)) as url:
