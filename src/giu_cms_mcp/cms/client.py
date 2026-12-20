@@ -10,7 +10,9 @@ returned.
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import BaseAdapter, HTTPAdapter
@@ -46,7 +48,9 @@ def _record_blocked(error: BlockedRequestError) -> None:
     with _blocked_lock:
         _blocked_count += 1
     # Method and path only: the error never holds the query string or the body.
-    logger.error("Blocked CMS request: %s %s", error.method, error.path)
+    logger.error(
+        "cms_request_blocked", extra={"method": error.method, "path": error.path}
+    )
 
 
 class CmsAuthError(Exception):
@@ -60,7 +64,8 @@ class AllowListAdapter(BaseAdapter):
     """Transport adapter that sends a request only if it passes the allow-list.
 
     It wraps the real transport (`inner`). Blocked requests are logged (method
-    and path only), counted, and raised as `BlockedRequestError`.
+    and path only), counted, and raised as `BlockedRequestError`. Sent requests
+    are logged with their method, path, status and duration.
     """
 
     def __init__(self, inner: BaseAdapter) -> None:
@@ -86,6 +91,7 @@ class AllowListAdapter(BaseAdapter):
         except BlockedRequestError as error:
             _record_blocked(error)
             raise
+        started = time.monotonic()
         response = self._inner.send(
             request,
             stream=stream,
@@ -93,6 +99,16 @@ class AllowListAdapter(BaseAdapter):
             verify=verify,
             cert=cert,
             proxies=proxies,
+        )
+        # Method, path, status and duration only: no query string, headers or body.
+        logger.info(
+            "cms_request",
+            extra={
+                "method": request.method,
+                "path": urlsplit(request.url or "").path,
+                "status": response.status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000),
+            },
         )
         # requests-ntlm sends the handshake legs with `response.connection.send`:
         # point it back at this adapter so they are checked too.

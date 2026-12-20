@@ -288,7 +288,7 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
     if isinstance(error, NotFound):
         return tool_error("not_found", not_found)
     if isinstance(error, LayoutChanged):
-        logger.error("CMS layout changed: %s page", error.page)
+        logger.error("cms_layout_changed", extra={"page": error.page})
         return tool_error(
             "layout_changed",
             "The CMS page changed and can't be read for now. The team has been "

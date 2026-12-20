@@ -117,6 +117,16 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 - Exceptions are logged with types and safe messages; any exception that may contain a secret is re-raised as a sanitised error.
 - A test runs a full fake session and asserts that no known secret string appears in captured logs.
 
+How the code does it ([T061](../tasks/T061-structured-logging.md)): every process calls `giu_cms_mcp.logs.configure_logging(process)` once at start-up (`web`, `worker`, `stdio`), after creating the MCP server, which installs its own handler, and before serving. Each line on stderr is one JSON object with `ts`, `level`, `process`, `logger`, `event` and the event's fields. Code logs a fixed snake_case event name with its data in `extra`, never secrets or content:
+
+```python
+logger.error(
+    "cms_request_blocked", extra={"method": "GET", "path": "/signalr/negotiate"}
+)
+```
+
+As a safety net the formatter writes a `Secret` as `***` and bytes as their size. It writes an exception as its type and stack frames without its message, and replaces NT-hash-shaped values, `Authorization` values and CMS session cookies with `***`. Third-party libraries log only from WARNING, because their debug lines can quote URLs, headers and content. Usernames are not logged yet; the keyed hash needs the HMAC key ([Secrets management](#secrets-management)). `tests/unit/test_logs.py` runs a fake login, tool calls, a layout change, a blocked request and a 401, then scans the output for the fake secrets and page content.
+
 ## Secrets management
 
 - Server secrets (signing keys, HMAC key for username and IP hashes, database URL) come from the provider's secret store in staging and production, and from a local `.env` (git-ignored) in dev.

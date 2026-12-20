@@ -41,7 +41,7 @@ flowchart LR
 | Errors | Error tracking (tool to choose in M7), with the same scrubbing as the [logging rules](security.md#logging-rules) |
 | Metrics | Request counts and latency per tool; CMS requests per second (global and per user); cache hit rate; job queue length and age; login attempts and blocks |
 | Alerts | CMS errors spike; 401s spike; [parser breakage](#parser-breakage); blocked request attempted (always a bug); job queue stuck |
-| Logs | Structured, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)) |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `job_failed` |
 
 ### Health endpoint
 

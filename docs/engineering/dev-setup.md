@@ -74,9 +74,9 @@ For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings
 }
 ```
 
-- stdout carries the MCP protocol. Messages go to stderr: Claude Desktop keeps them in its MCP logs (`mcp-server-giu-cms.log`), the Inspector shows them in its UI.
+- stdout carries the MCP protocol. Messages go to stderr, logs as one JSON object per line ([logging rules](security.md#logging-rules)): Claude Desktop keeps them in its MCP logs (`mcp-server-giu-cms.log`), the Inspector shows them in its UI.
 - Credentials are never printed. A missing variable is reported by name only, and the process exits with code 1.
-- The server logs in to the CMS on the first tool call, not at startup. If the CMS rejects the account (HTTP 401), it logs that once and sends no more requests with it: fix `.env` and restart. A wrong password counts toward the university's account lockout, so don't restart in a loop.
+- The server logs in to the CMS on the first tool call, not at startup. If the CMS rejects the account (HTTP 401), it logs that once (event `cms_auth_rejected`) and sends no more requests with it: fix `.env` and restart. A wrong password counts toward the university's account lockout, so don't restart in a loop.
 - Don't rely on your shell environment: the Inspector passes the server only a few default variables (such as `PATH`) plus the ones it is given. `--env-file` gives the server the three variables.
 
 ### Hosted mode (web)
