@@ -15,6 +15,8 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M7 | Production hardening | Not started |
 | M8 | Production launch | Not started |
 | M9 | Student archive | Not started (can start any time after M5) |
+| M11 | Student portal | Not started (can start any time after M6; needs D16 accepted) |
+| M12 | Student portal details | Blocked (needs the D16 postback decision and M11) |
 
 ```mermaid
 flowchart LR
@@ -27,6 +29,8 @@ flowchart LR
     M6 --> M7[M7 Hardening]
     M7 --> M8[M8 Launch]
     M5 --> M9[M9 Student archive]
+    M6 --> M11[M11 Student portal]
+    M11 --> M12[M12 Portal details]
 ```
 
 ## Feasibility (done 2026-12-19)
@@ -130,3 +134,35 @@ Needs the domain ([T068](../tasks/T068-domain-and-https.md)) and beta group deci
 - An archive copy of a CMS file is hidden.
 
 Can start any time after M5. The owner answered its open points on 2026-12-19 ([P09](../prd/P09-student-archive.md#decided-2026-12-19)). PRD: [P09](../prd/P09-student-archive.md). Decision: [D13](../tdr/D13-student-archive-import.md).
+
+## M11: Student portal
+
+**Scope:** read the student portal (`portal.giu-uni.de`) with the credentials already in the vault, **GET requests only**:
+
+- a portal client with one reused session per student, the first-request bootstrap, a browser `User-Agent`, closed-service detection, and the CMS rate limits and kill switch;
+- a deny-by-default portal allow-list with a hard deny list (pages that show credentials for another system, account and admission pages, the assessment hand-off, every button and upload);
+- `get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_pending_evaluations` and `get_portal_service_status`;
+- a grade access opt-in, off by default, and `get_midterm_results`.
+
+Tasks [T088](../tasks/T088-portal-client.md) to [T095](../tasks/T095-get-portal-service-status.md).
+
+**Done when:**
+
+- Each tool answers its user story from synthetic fixtures, and the isolation suite covers every portal tool.
+- Tests prove that no request outside the portal allow-list is sent and that every deny-list page is blocked.
+- A student without grade access gets no grades, and no grade page is requested for them.
+- The live smoke test reads the M11 pages with the owner's account (NT-hash login included) and stores nothing.
+- The privacy page lists the portal data and the grade opt-in.
+
+Can start any time after M6 (vault and consent page); the tools also work in dev mode. Needs [D16](../tdr/D16-portal-access.md) accepted, and the NT-hash login on the portal confirmed first ([T088](../tasks/T088-portal-client.md)). Email is out of scope ([P11](../prd/P11-student-portal.md#non-goals)). PRD: [P11](../prd/P11-student-portal.md). Decision: [D16](../tdr/D16-portal-access.md).
+
+## M12: Student portal details
+
+**Scope:** the portal data that is only shown after choosing from a dropdown (a read-only "postback"): per-course grades, per-session attendance, the transcript and GPA, and previous-semester grades. Tasks [T096](../tasks/T096-portal-postback-rule.md) to [T100](../tasks/T100-get-previous-semester-grades.md).
+
+**Done when:**
+
+- Only the exact, reviewed dropdown selections can be sent, with no button or other field, and tests prove every other POST is blocked.
+- Each tool answers its user story from synthetic fixtures built after one supervised layout check.
+
+Blocked until the owner decides whether read-only postbacks are allowed ([D16](../tdr/D16-portal-access.md#read-only-postbacks-open-needed-before-m12), recommended: a strict per-page allow-list). If they are not, M12 is dropped. PRD: [P11](../prd/P11-student-portal.md).
