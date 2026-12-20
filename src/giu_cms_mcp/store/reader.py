@@ -8,6 +8,9 @@ For `view_page` it asks for a page image (`request_render`, which queues a `rend
 job for the worker when the page has none yet, D12) and waits for it the same bounded
 time, reads a page image from the volume, and reads a Word page's pictures from the
 kept original (`docx_page_images`).
+
+Student archive files (T082) are already stored by the import: `archive_file` finds
+one by its `archiveId` instead of downloading it, then the same waits and reads apply.
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from sqlalchemy import Engine, func, select
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.extract.docx import EmbeddedImage, docx_page_images
 from giu_cms_mcp.extract.zip import read_member
+from giu_cms_mcp.store.archive import ArchiveEntry, get_visible_archive_entry
 from giu_cms_mcp.store.download import FileDownloader, StoredFile
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.render import RenderRequest, request_render
@@ -51,6 +55,14 @@ class StoredPage:
 
 
 @dataclass(frozen=True)
+class ArchiveFile:
+    """A student archive entry (`archiveId`) and its stored file."""
+
+    entry: ArchiveEntry
+    stored: StoredFile
+
+
+@dataclass(frozen=True)
 class FileReader:
     """What `read_file` and `view_page` need: the downloader, the database and the
     wait limits."""
@@ -74,6 +86,32 @@ class FileReader:
         return await self._wait(
             partial(self._state, file_id), lambda state: state.status in FINISHED
         )
+
+    async def archive_file(self, entry_id: int) -> ArchiveFile | None:
+        """The archive entry `entry_id` and its file, or `None` if there is no such
+        entry or its file is hidden as a duplicate of a CMS file (T080). Who may
+        read it is the caller's check (T081 Q1)."""
+        return await asyncio.to_thread(self._archive_file, entry_id)
+
+    def _archive_file(self, entry_id: int) -> ArchiveFile | None:
+        with self.engine.connect() as connection:
+            entry = get_visible_archive_entry(connection, entry_id)
+            if entry is None:
+                return None
+            row = connection.execute(
+                select(
+                    files.c.id,
+                    files.c.url,
+                    files.c.ext,
+                    files.c.size_bytes,
+                    files.c.sha256,
+                    files.c.original_path,
+                    files.c.status,
+                ).where(files.c.id == entry.file_id, files.c.source == "archive")
+            ).one_or_none()
+        if row is None:
+            return None
+        return ArchiveFile(entry, StoredFile(**row._asdict(), downloaded=False))
 
     async def page_count(self, file_id: int, inner_path: str = "") -> int:
         """The number of pages stored for the file (`""`) or one of its inner files."""

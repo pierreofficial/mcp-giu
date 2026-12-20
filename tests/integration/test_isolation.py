@@ -587,6 +587,41 @@ def archive_files(world: World, student: Student, **arguments: Any) -> set[str]:
     return {line.split("**")[1] for line in body.splitlines() if line.startswith("- ")}
 
 
+@covers("read_file", "view_page")
+def test_the_other_students_course_archive_file_is_not_found(
+    world: World, pair: tuple[Student, Student]
+) -> None:
+    # A takes MATH 000 (2618) and B takes ASTR 000 (2620): each reads only the
+    # archive file of their own course by archiveId (T082).
+    first, second = pair
+    course_code = {2618: "MATH 000", 2620: "ASTR 000"}
+    archive_id = {
+        student.other_course: add_archive_file(
+            world.engine,
+            f"x/{course_code[student.other_course]}.pdf",
+            [f"{ARCHIVE_WORD} {course_code[student.other_course]}"],
+            course_code=course_code[student.other_course],
+        )
+        for student in (first, second)
+    }
+    own = archive_id[first.other_course]
+    others = archive_id[second.other_course]
+    first_words = f"{ARCHIVE_WORD} {course_code[first.other_course]}"
+
+    body = result_text(world.call(first, "read_file", archiveId=own))
+    by_file = world.call(second, "read_file", archiveId=own)
+    by_page = world.call(second, "view_page", page=1, archiveId=own)
+
+    assert first_words in body, body
+    for result in (by_file, by_page):
+        assert result.is_error
+        assert "**Error `not_found`:** " in result_text(result)
+        assert first_words not in result_text(result)
+    assert ARCHIVE_WORD in result_text(
+        world.call(second, "read_file", archiveId=others)
+    )
+
+
 @covers("sync")
 def test_sync_state_and_its_resume_are_per_student(
     world: World, pair: tuple[Student, Student], monkeypatch: pytest.MonkeyPatch
