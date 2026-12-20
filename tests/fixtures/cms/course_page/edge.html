@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: edge cases on a course page. Arabic text, a long title with " - " in it, a type with a trailing space ("Assignment "), a file uploaded under another course's path with an old GUC_ name, a download link outside /Uploads/, a missing seen mark, and a week with no content. Fake names; structure from docs/engineering/cms-reference.md. -->
+<html>
+<head><title>Course</title></head>
+<body>
+<form method="post" action="./CourseViewStn.aspx?id=3105&amp;sid=67" id="form1">
+  <input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="fake" />
+  <div class="app-sidebar">
+    <ul class="vertical-nav-menu">
+      <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+    </ul>
+  </div>
+  <div class="app-main">
+    <div class="app-main__inner">
+      <div class="page-title-heading">
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_LabelCourseName">(|ARAB 201|) لغة عربية - مثال (3105)</span>
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_LabelseasonName">Spring 2025</span>
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_Labelstatus"></span>
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_Labeltotalweeks">2</span>
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_Labelposts">12</span>
+        <span id="ContentPlaceHolderright_ContentPlaceHoldercontent_Labelunseencontent">0</span>
+      </div>
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldcourseid" id="ContentPlaceHolderright_ContentPlaceHoldercontent_HiddenFieldcourseid" value="3105" />
+      <input type="hidden" name="ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$HiddenFieldseasonid" id="ContentPlaceHolderright_ContentPlaceHoldercontent_HiddenFieldseasonid" value="67" />
+      <div id="ContentPlaceHolderright_ContentPlaceHoldercontent_desc"><p dir="rtl">مرحبا بكم في المقرر</p></div>
+      <div class="container-fluid p-0 m-0">
+
+        <div class="card mb-5 weeksdata" data-id="x1" data-username="">
+          <div class="card-header">
+            <h2 class="text-big">Week: 2025-3-2</h2>
+            <div class="menu-header-title text-right"></div>
+          </div>
+          <div class="p-3">
+            <div>
+              <div><strong>Announcement</strong></div>
+              <p class="m-2 p2">الواجب الأول</p>
+            </div>
+            <div>
+              <div><strong>Description</strong></div>
+              <p class="m-2 p2">Week 3</p>
+            </div>
+            <div>
+              <strong><span id="ContentPlaceHolderright_ContentPlaceHoldercontent_r1_contentlable_0">Content</span></strong>
+
+              <div class="card mb-2"><div class="card-body">
+                <div id="content7101"><strong>12 - Assignment 1 - Part A - a very long example title that keeps going to check nothing is cut off</strong>
+                  (Assignment )</div>
+                <div>Read <b>section 2</b> first.<br>Then <a href="https://example.com/x">this</a>.</div>
+                <div>
+                  <a href="/Uploads/61/2999/8001/GUC_1_2_3_2023-02-27T10_11_12_4.PDF" id="download" download class="btn btn-primary contentbtn" data-contentid="7101">Download Content</a>
+                  <input type="button" value="Watch Video" class="btn btn-primary vodbutton contentbtn" data-url="/Uploads/61/2999/8001/GUC_1_2_3_2023-02-27T10_11_12_4.PDF" style="display: none" data-contentid="7101" />
+                </div>
+              </div></div>
+
+              <div class="card mb-2"><div class="card-body">
+                <div id="content7102"><strong>13 - ملخص الدرس</strong> (Supplementary notes)</div>
+                <div></div>
+                <div>
+                  <a href="https://drive.example.com/file/abc" id="download" download class="btn btn-primary contentbtn" data-contentid="7102" data-seen="YES">Download Content</a>
+                  <input type="button" value="Watch Video" class="btn btn-primary vodbutton contentbtn" data-url="https://drive.example.com/file/abc" style="display:none;" data-contentid="7102" data-seen="YES" />
+                </div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mb-5 weeksdata" data-id="" data-username="">
+          <div class="card-header">
+            <h2 class="text-big">Week: 2025-2-23</h2>
+            <div class="menu-header-title text-right"></div>
+          </div>
+          <div class="p-3">
+            <div style="display:none;">
+              <div><strong>Announcement</strong></div>
+              <p class="m-2 p2"></p>
+            </div>
+            <div>
+              <div><strong>Description</strong></div>
+              <p class="m-2 p2"></p>
+            </div>
+            <div>
+              <strong></strong>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</form>
+</body>
+</html>

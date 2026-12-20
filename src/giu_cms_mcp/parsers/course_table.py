@@ -52,22 +52,30 @@ def parse_course_table(table: Tag, page: str) -> list[Course]:
         cells = [text(cell) for cell in row.find_all("td")]
         if len(cells) != len(headers):
             raise LayoutChanged(page)
-        label = _LABEL.match(cells[column["Name"]])
+        code, name, _ = course_label(cells[column["Name"]], page)
         course_id = integer(cells[column["ID"]], page)
         season_id = integer(cells[column["SeasonId"]], page)
         status = cells[column["Active"]]
-        if label is None or not status:
+        if not status:
             raise LayoutChanged(page)
         courses.append(
             Course(
-                code=label["code"],
-                name=label["name"],
+                code=code,
+                name=name,
                 course_id=course_id,
                 season_id=season_id,
                 status=status,
             )
         )
     return courses
+
+
+def course_label(value: str, page: str) -> tuple[str, str, int]:
+    """The code, name and course ID in `(|CODE|) Name (courseId)`, or `LayoutChanged(page)`."""
+    label = _LABEL.match(value)
+    if label is None:
+        raise LayoutChanged(page)
+    return label["code"], label["name"], integer(label["id"], page)
 
 
 def text(element: Tag) -> str:
