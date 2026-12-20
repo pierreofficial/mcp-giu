@@ -167,7 +167,7 @@ Rules:
 
 ## Shared file cache
 
-`files` and `file_pages` are created by migration `0003` ([T028](../tasks/T028-file-store-tables.md)), which also adds the foreign key from `jobs.file_id` to `files`. Migration `0008` adds `files.source` for the [student archive](#student-archive) ([T075](../tasks/T075-archive-storage.md)). Migration `0013` adds `file_pages.tsv` and its index ([T043](../tasks/T043-full-text-index.md)). Paths in these tables are relative to the shared volume's root (`FILE_STORE_DIR`, see [dev setup](dev-setup.md#environment-variables)).
+`files` and `file_pages` are created by migration `0003` ([T028](../tasks/T028-file-store-tables.md)), which also adds the foreign key from `jobs.file_id` to `files`. Migration `0008` adds `files.source` for the [student archive](#student-archive) ([T075](../tasks/T075-archive-storage.md)). Migration `0013` adds `file_pages.tsv` and its index ([T043](../tasks/T043-full-text-index.md)). Migration `0014` adds `files.text_sha256` ([T080](../tasks/T080-archive-duplicate-hiding.md)). Paths in these tables are relative to the shared volume's root (`FILE_STORE_DIR`, see [dev setup](dev-setup.md#environment-variables)).
 
 ### `files`
 
@@ -183,6 +183,7 @@ Rules:
 | `error` | text null | Non-sensitive error summary |
 | `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | `extracted_at` | timestamptz null | |
+| `text_sha256` | text null | Fingerprint of the file's extracted text: lowercase hex SHA-256 of all its page text (ordered by `inner_path`, `page_no`, joined with spaces) with whitespace runs collapsed to one space, lower-cased and trimmed. Computed in SQL (`store.files.page_text_sha256`) when the file becomes `ready`, reset to null when it is reprocessed; null while not ready or if the file has no text. Used to hide archive files that duplicate CMS files ([T080](../tasks/T080-archive-duplicate-hiding.md)). Added and backfilled by migration `0014`, with partial indexes on CMS files' `sha256` (`files_cms_sha256_idx`) and `text_sha256` (`files_cms_text_sha256_idx`) |
 
 ### `file_pages`
 
@@ -283,7 +284,7 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 
 - `files.source` is `archive` for archive files, and `url` holds the key `archive:<sha256>` (lowercase hex SHA-256 of the content) instead of an `/Uploads/...` path. The CMS course, season and week columns are null. Identical content in several folder paths is one `files` row with several entries, so it is processed once.
 - `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)). Its volume path may also be used by a CMS file with the same content (for example a content-addressed `originals/<sha256>.<ext>`); removal never deletes a path that another row still uses.
-- Archive page text is searched through `file_pages.tsv` (`simple` configuration, GIN `file_pages_tsv_idx`) once the file is `ready` ([T079](../tasks/T079-archive-processing.md)). `giu_cms_mcp.store.archive_search.archive_page_matches` is the composable query (one row per entry and page, best match first); duplicate hiding, visibility and paging are added on top by [T080](../tasks/T080-archive-duplicate-hiding.md) and [T081](../tasks/T081-search-archive-tool.md).
+- Archive page text is searched through `file_pages.tsv` (`simple` configuration, GIN `file_pages_tsv_idx`) once the file is `ready` ([T079](../tasks/T079-archive-processing.md)). `giu_cms_mcp.store.archive_search.archive_page_matches` is the composable query (one row per entry and page, best match first). It already leaves out duplicates of CMS files ([T080](../tasks/T080-archive-duplicate-hiding.md), below); visibility and paging are added on top by [T081](../tasks/T081-search-archive-tool.md).
 
 ### `archive_entries`
 
@@ -304,7 +305,7 @@ A path whose content changed is not updated in place: the old entry is removed (
 
 **Removal** ([T075](../tasks/T075-archive-storage.md) Q2). Removing an entry deletes it and, unless another entry still points to the same file, the file's `jobs`, its `files` row and its page text (`file_pages` cascade), so it disappears from search. After the commit, its page images and kept original are deleted from the volume, except a path that another `files` or `file_pages` row still uses (for example a CMS file with the same content sharing the original).
 
-Duplicates of CMS files are not stored as a flag: they are detected at search time by matching `files.sha256`, or normalised page text, against CMS files in the shared cache ([T080](../tasks/T080-archive-duplicate-hiding.md)).
+Duplicates of CMS files are not stored as a flag: they are detected at search and read time, for every student, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if it arrived after the import ([T080](../tasks/T080-archive-duplicate-hiding.md)). An archive file is a duplicate if a CMS `files` row has the same `sha256` (in any status, since its bytes are already in the cache), or a `ready` CMS row has the same non-null `text_sha256` (the same text after normalising whitespace and case). File names are never compared. The predicate is `giu_cms_mcp.store.archive.cms_duplicate(files)`: queries over archive files add `~cms_duplicate(files)`. `is_hidden_duplicate(connection, file_id)` checks one file, and `get_visible_archive_entry(connection, entry_id)` returns an entry only if its file is not hidden, for archive search ([T081](../tasks/T081-search-archive-tool.md)) and reading ([T082](../tasks/T082-archive-file-reading.md)).
 
 ## Settings
 
