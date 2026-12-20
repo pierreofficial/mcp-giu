@@ -1,7 +1,7 @@
 ---
 id: T094
 title: get_pending_evaluations tool
-status: Blocked
+status: In Progress
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]
@@ -40,11 +40,11 @@ The portal locks the transcript until all staff evaluations are done, and studen
 
 ## Blockers
 
-[T088](T088-portal-client.md), and the open questions below.
+None. This task is built on the [T088](T088-portal-client.md) branch, and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Are staff names returned? Suggested: yes; they are the student's own teachers, as on the CMS course pages. | Open | |
-| Q2 | Cache TTL? Suggested: 15 minutes, so a student who just finished an evaluation sees it soon. | Open | |
+| Q1 | Are staff names returned? Suggested: yes; they are the student's own teachers, as on the CMS course pages. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Yes: the tool returns the staff names. |
+| Q2 | Cache TTL? Suggested: 15 minutes, so a student who just finished an evaluation sees it soon. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. 15 minutes. |
