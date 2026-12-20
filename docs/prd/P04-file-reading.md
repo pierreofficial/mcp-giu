@@ -2,8 +2,8 @@
 id: P04
 title: File reading
 status: Approved
-last_updated: 2026-12-19
-related_tdrs: [D06, D07, D09]
+last_updated: 2026-12-20
+related_tdrs: [D06, D07, D09, D14]
 ---
 
 # P04: File reading
@@ -36,7 +36,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
-| R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)) |
+| R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)). Planned in M10: a token budget per call instead of a fixed page count, compact lossless text for every file type, and a footer saying how much of the file was read ([P10](P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)) |
 | R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
 | R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
@@ -93,7 +93,8 @@ None.
 
 ## Related
 
-- TDRs: [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)
+- TDRs: [D06](../tdr/D06-shared-file-cache-access-rule.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D14](../tdr/D14-compact-complete-file-reading.md)
 - Engineering: [architecture](../engineering/architecture.md#file-reading-flow), [data-model](../engineering/data-model.md#shared-file-cache), [design-system](../engineering/design-system.md#chunking)
 - PRD: [P09](P09-student-archive.md): archive files go through the same extraction and OCR pipeline. After a `search_archive` hit, `read_file` and `view_page` accept an `archiveId` ([T082](../tasks/T082-archive-file-reading.md))
-- Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule), M9 (student archive)
+- PRD: [P10](P10-file-reading-quality.md): file reading quality (reading benchmark and load test, compact lossless text, token-budgeted chunks, worker priority and partial OCR reads, `outline`, MCP prompts)
+- Milestones: M4 (`read_file`, `view_page`), M5 (shared cache with access rule), M9 (student archive), M10 (file reading quality)

@@ -15,6 +15,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M7 | Production hardening | In progress (5 of 7 tasks done) |
 | M8 | Production launch | In progress (1 of 8 tasks done) |
 | M9 | Student archive | Done 2026-12-20 |
+| M10 | File reading quality | Not started (measure first: T083 and T102, then the baseline report) |
 | M11 | Student portal | Done 2026-12-21 |
 | M12 | Student portal details | Done 2026-12-21 (live checks still open in T097, T099 and T100) |
 
@@ -31,6 +32,7 @@ flowchart LR
     M5 --> M9[M9 Student archive]
     M6 --> M11[M11 Student portal]
     M11 --> M12[M12 Portal details]
+    M5 --> M10[M10 File reading quality]
 ```
 
 ## Feasibility (done 2026-12-19)
@@ -134,6 +136,36 @@ Needs the domain ([T068](../tasks/T068-domain-and-https.md)) and beta group deci
 - An archive copy of a CMS file is hidden.
 
 Can start any time after M5. The owner answered its open points on 2026-12-19 ([P09](../prd/P09-student-archive.md#decided-2026-12-19)). PRD: [P09](../prd/P09-student-archive.md). Decision: [D13](../tdr/D13-student-archive-import.md).
+
+## M10: File reading quality
+
+**Scope:** read every course file (lectures, labs, tutorials, assignments, sheets, exams; PDF, PowerPoint, Word, Excel, ZIP, text and code, images) with fewer tokens and no lost content, keep the worker responsive under load, and answer completely at a fitting length:
+
+- a reading benchmark with a lossless coverage test, and a concurrency load test against a fake CMS;
+- a baseline report to the owner before any optimisation;
+- worker job priority, OCR in small batches and partial reads that list pages still waiting for OCR;
+- compact, lossless page text with a rule per file type;
+- token-budgeted `read_file` chunks with a progress footer and an actionable `still_processing`;
+- an `outline` tool for a course and a file, and a search notice when course files aren't read yet;
+- MCP study prompts for any material with a completeness rule, and the same reading guidance in the server instructions and tool descriptions.
+
+Tasks [T083](../tasks/T083-reading-benchmark.md) to [T087](../tasks/T087-mcp-prompts.md), [T101](../tasks/T101-worker-priority-chunked-ocr.md) and [T102](../tasks/T102-concurrency-load-test.md).
+
+**Order** ([D14](../tdr/D14-compact-complete-file-reading.md) decision 1, [tasks README](../tasks/README.md#m10-order)):
+
+1. T083 and T102 (measurement).
+2. The baseline report on current `main`, sent to the owner.
+3. T101 (independent), and the PR stack T084 → T085 → T086 → T087, each PR with before/after tables.
+4. The final summary of the full baseline against the end result, in T087's PR.
+
+**Done when:**
+
+- Reading the benchmark's slide fixtures fully takes at least 40% fewer tokens than the baseline, no other type takes more, and coverage is 100% for every file type.
+- In the load test, an extract job never waits behind more than one OCR batch, and a file with OCR pending returns its readable pages at once.
+- Every optimisation PR shows before/after tables, the recorded results are up to date, and the final summary went to the owner.
+- In the [real-world reading check](testing.md#real-world-reading-check), a full-course summary has one section per file, every file is read to its last page, and the coverage line matches the course.
+
+It works the same on a local or the production server: compaction happens at read time, so files already in the production cache need no re-extraction ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4). Server-side LLM summaries were rejected (they drop information). Scaling the worker out is only a plan ([D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)) and needs the owner's approval. PRD: [P10](../prd/P10-file-reading-quality.md). Decision: [D14](../tdr/D14-compact-complete-file-reading.md).
 
 ## M11: Student portal
 
