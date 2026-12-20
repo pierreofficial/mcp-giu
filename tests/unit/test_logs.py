@@ -224,6 +224,8 @@ def test_a_full_fake_session_logs_no_secret_or_content(
         "cms_layout_changed",
         "cms_request_blocked",
         "cms_auth_rejected",
+        "tool_call",
+        "alert",
     } <= events
     authorization = [
         str(r.headers["Authorization"]).split(" ", 1)[1]

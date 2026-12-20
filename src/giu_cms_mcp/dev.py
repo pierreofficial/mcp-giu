@@ -53,8 +53,9 @@ class EnvCredentialSource:
         return self._credentials
 
     async def mark_invalid(self, user_id: str) -> None:
+        # Not `cms_auth_rejected`: the client logged that already (T062 counts it).
         logger.error(
-            "cms_auth_rejected",
+            "dev_account_rejected",
             extra={
                 "user_id": user_id,
                 "detail": "The CMS rejected the account in GIU_USERNAME and "

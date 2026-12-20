@@ -30,6 +30,7 @@ import traceback
 from datetime import UTC, datetime
 from typing import IO, Any
 
+from giu_cms_mcp.alerts import AlertMonitor
 from giu_cms_mcp.config import REDACTED, Secret
 
 APP_LOGGER = "giu_cms_mcp"
@@ -124,11 +125,29 @@ def _frames(error: BaseException) -> list[str]:
 
 
 class _AppHandler(logging.StreamHandler[IO[str]]):
-    """The handler `configure_logging` installs, so a second call can replace it."""
+    """The handler `configure_logging` installs, so a second call can replace it.
+
+    After writing a record it passes it to the alert monitor, so an `alert` line
+    follows the event that fired it.
+    """
+
+    def __init__(self, stream: IO[str], alerts: AlertMonitor) -> None:
+        super().__init__(stream)
+        self.alerts = alerts
+
+    def handle(self, record: logging.LogRecord) -> bool:
+        written = super().handle(record)
+        if written:
+            self.alerts.observe(record)
+        return bool(written)
 
 
 def configure_logging(
-    process: str, *, stream: IO[str] | None = None, level: int = logging.INFO
+    process: str,
+    *,
+    stream: IO[str] | None = None,
+    level: int = logging.INFO,
+    alerts: AlertMonitor | None = None,
 ) -> logging.Handler:
     """Send all logs to `stream` (default: stderr) as JSON lines for `process`.
 
@@ -137,8 +156,14 @@ def configure_logging(
     content. Existing root handlers are removed, including the one the MCP SDK
     installs when a server is created, so call this after creating the server and
     before serving. Returns the installed handler.
+
+    Every line also goes to `alerts` (default: a new `AlertMonitor`, T062), which
+    logs an `alert` event when one of its rules fires.
     """
-    handler = _AppHandler(sys.stderr if stream is None else stream)
+    handler = _AppHandler(
+        sys.stderr if stream is None else stream,
+        AlertMonitor() if alerts is None else alerts,
+    )
     handler.setFormatter(JsonFormatter(process))
     root = logging.getLogger()
     for existing in list(root.handlers):
