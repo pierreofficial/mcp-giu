@@ -140,7 +140,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 | Tool | Chunk size |
 |---|---|
 | `read_file` | About 20 pages or slides |
-| `get_notifications` | `limit` rows (default 20) |
+| `get_notifications` | `limit` rows (default 20), from `offset` (default 0) |
 | `search` | 10 hits per page |
 | `get_group_chat` | `limit` messages (default 50) |
 | `search_archive` (M9) | 10 hits per page |
@@ -161,6 +161,7 @@ Details:
 - When the total is unknown, the footer leaves out "of N": `Showing messages 1–50. Next: …`.
 - The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`).
 - Arguments in a "Next" call (and any other copy-ready call, such as `view_page(contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
+- A row-list tool such as `get_notifications` takes an `offset` (rows to skip) for its next chunk. Its "Next" call repeats the filters (a `course` as its resolved `courseId`), leaves out arguments at their defaults, and sets `offset`, for example ``Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)` ``.
 
 ### Pages and slides
 

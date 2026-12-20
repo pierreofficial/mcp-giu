@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: notification feed edge cases (Arabic, Markdown characters, a long title, 12 AM and 12 PM, a code without a space, two seasons). Fake data. -->
+<html>
+<head><title>Notifications</title></head>
+<body>
+  <div class="app-sidebar">
+    <ul class="vertical-nav-menu">
+      <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+      <li>
+        <a href="#"><i class="metismenu-icon"></i>Courses</a>
+        <ul>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=3001&amp;sid=71"><i class="metismenu-icon"></i>(|DMET000|) Example Media</a></li>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=3002&amp;sid=71"><i class="metismenu-icon"></i>(|ARAB 000|) مقرر تجريبي</a></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+  <div class="app-main">
+    <h4>All Notifications</h4>
+    <table class="table table-hover table-striped table-bordered" id="grv_CourseContentCount">
+      <tr><th scope="col">&nbsp;</th><th scope="col">Title</th><th scope="col">Announcement</th><th scope="col">Details</th><th scope="col">Date</th><th scope="col">username</th><th scope="col">Course</th><th scope="col">Season</th><th scope="col">ID</th></tr>
+      <tr>
+        <td><input type="submit" value="View" /></td>
+        <td>  Lab | Tutorial *2* &lt;draft&gt;
+          [v2]  </td>
+        <td>Content</td>
+        <td>New content has been added to course: '(|DMET000|) Example Media (Lab | Tutorial) (3001)', Content Name: Lab | Tutorial *2*</td>
+        <td>1/2/2027 12:00:00 AM</td>
+        <td>ta_sample</td>
+        <td>(|DMET000|) Example Media (Lab | Tutorial) (3001)</td>
+        <td>71</td>
+        <td>60003</td>
+      </tr>
+      <tr>
+        <td><input type="submit" value="View" /></td>
+        <td>إعلان هام عن الامتحان</td>
+        <td>Announcement</td>
+        <td>Announcement was updated in course: '(|ARAB 000|) مقرر تجريبي (3002)'</td>
+        <td>12/31/2026 12:30:15 PM</td>
+        <td>dr.example</td>
+        <td>(|ARAB 000|) مقرر تجريبي (3002)</td>
+        <td>71</td>
+        <td>60002</td>
+      </tr>
+      <tr>
+        <td><input type="submit" value="View" /></td>
+        <td>A notification title that is very long and goes on and on for testing purposes only, with more words</td>
+        <td>Week</td>
+        <td>Week: 7/5/2026 was added to course: (|DMET000|) Example Media (Lab | Tutorial) (2990)</td>
+        <td>7/5/2026 11:59:59 PM</td>
+        <td>ta.example</td>
+        <td>(|DMET000|) Example Media (Lab | Tutorial) (2990)</td>
+        <td>65</td>
+        <td>40001</td>
+      </tr>
+    </table>
+  </div>
+</body>
+</html>

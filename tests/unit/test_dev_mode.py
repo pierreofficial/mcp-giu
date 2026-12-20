@@ -127,7 +127,12 @@ def test_dev_server_starts_without_contacting_the_cms(fake_cms: FakeCms) -> None
     name, tools = asyncio.run(run())
 
     assert name == SERVER_NAME
-    assert tools == ["list_courses", "get_course", "get_announcements"]
+    assert tools == [
+        "list_courses",
+        "get_course",
+        "get_announcements",
+        "get_notifications",
+    ]
     assert fake_cms.requests == []
 
 

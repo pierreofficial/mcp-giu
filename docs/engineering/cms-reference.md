@@ -142,9 +142,15 @@ Synthetic shape (not real HTML):
 
 ### Notification feed (`AllNotification.aspx`)
 
-- Table `#grv_CourseContentCount`. All rows (about 30) are in the HTML; no paging needed.
-- Columns: Title, Type (Content, Week, Announcement, ...), Details, Date, posted by, Course `(|CODE|) Name (courseId)`, Season, notification ID.
-- An announcement edit appears only as "Update: Announcement" ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+Checked live (read-only, counts only) on 2026-12-20 for [T022](../tasks/T022-notifications-feed.md); parsed by `src/giu_cms_mcp/parsers/notifications.py`.
+
+- One table, ID ending `grv_CourseContentCount` (classes `table table-hover table-striped table-bordered`), inside the usual page with the `ul.vertical-nav-menu` sidebar. All rows (about 30, covering about three weeks) are in the HTML; no paging needed.
+- Rows are newest first, with notification IDs descending.
+- Header row (`th` cells), found by text: an unlabelled button column, then **Title**, **Announcement** (the type: Content, Week, Announcement, ...), **Details**, **Date**, **username** (the poster), **Course** `(|CODE|) Name (courseId)`, **Season** (the seasonId) and **ID** (the notificationId). Every row has the same number of `td` cells.
+- The button column holds an `input type=submit value=View`: a postback, never used (see the detail page below).
+- **Date** is `M/D/YYYY h:mm:ss AM` (no zero padding of month, day or hour), in CMS local time with no time zone.
+- **Details** is a one-line description, such as `Week: M/D/YYYY ... course: (|CODE|) ...` or `... course: '(|CODE|) Name (courseId)' ...`.
+- An announcement edit appears only as "Update: Announcement" with type Announcement ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 
 ### Notification detail (`NotificationStn.aspx?id=`)
 
@@ -215,4 +221,5 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
 | Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system and T039 still say Dacast (T020 returns video links only) | M2 / M4 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
+| Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
