@@ -82,14 +82,33 @@ def link_url(href: str) -> str | None:
     return _url(href, _LINK_SCHEMES)
 
 
-def announcements_markdown(html: str) -> Markdown:
-    """The announcements block as Markdown, or `NO_ANNOUNCEMENTS` when it shows nothing."""
+def announcements_markdown(html: str, min_level: int = 1) -> Markdown:
+    """The announcements block as Markdown, or `NO_ANNOUNCEMENTS` when it shows nothing.
+
+    `min_level` is the highest heading level the block may use, so it fits
+    under the heading a tool puts above it. When the block's highest heading
+    is above it, every heading moves down by the same number of levels, down
+    to level 6 at most: with `min_level=4`, `<h2>` and `<h3>` become `####`
+    and `#####`.
+    """
+    if not 1 <= min_level <= 6:
+        raise ValueError(f"min_level must be 1 to 6, not {min_level}")
     soup = BeautifulSoup(html, "lxml")
     for tag in soup.find_all(_DROP):
         tag.decompose()
+    _shift_headings(soup, min_level)
     root = soup.body if soup.body is not None else soup
     markdown = "\n\n".join(_blocks(root))
     return Markdown(markdown) if markdown else NO_ANNOUNCEMENTS
+
+
+def _shift_headings(soup: BeautifulSoup, min_level: int) -> None:
+    headings = soup.find_all(list(_HEADINGS))
+    if not headings:
+        return
+    shift = max(0, min_level - min(_HEADINGS[tag.name] for tag in headings))
+    for tag in headings:
+        tag.name = f"h{min(_HEADINGS[tag.name] + shift, 6)}"
 
 
 # Blocks ----------------------------------------------------------------------

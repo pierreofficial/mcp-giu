@@ -117,7 +117,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T018](T018-announcements-to-markdown.md) | [#19](https://github.com/pierreofficial/mcp-giu/issues/19) | Announcements block to Markdown | Done | Convert a course's announcements block to Markdown as-is, keeping tables and links. |
 | [T019](T019-course-argument-resolution.md) | [#20](https://github.com/pierreofficial/mcp-giu/issues/20) | Course argument resolution | Done | Resolve a course argument given as a code, partial name or ID. |
 | [T020](T020-get-course-tool.md) | [#21](https://github.com/pierreofficial/mcp-giu/issues/21) | get_course tool | Done | Return a course's announcements, then weeks and items with contentIds. |
-| [T021](T021-get-announcements-tool.md) | [#22](https://github.com/pierreofficial/mcp-giu/issues/22) | get_announcements tool | Ready | Return every course's announcements in one call. |
+| [T021](T021-get-announcements-tool.md) | [#22](https://github.com/pierreofficial/mcp-giu/issues/22) | get_announcements tool | Done | Return every course's announcements in one call. |
 | [T022](T022-notifications-feed.md) | [#23](https://github.com/pierreofficial/mcp-giu/issues/23) | Notifications feed and get_notifications | Ready | Parse the notification feed and expose get_notifications with filters and chunking. |
 | [T023](T023-notification-detail.md) | [#24](https://github.com/pierreofficial/mcp-giu/issues/24) | get_notification tool | Ready | Return one notification's title, summary and details. |
 | [T024](T024-chat-protocol-discovery.md) | [#25](https://github.com/pierreofficial/mcp-giu/issues/25) | Group chat protocol discovery | Ready | Document the chat page path, PageMethod URLs and formats; build synthetic fixtures. |

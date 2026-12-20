@@ -157,3 +157,26 @@ def test_images_iframes_layout_tables_and_bare_links(edge: str) -> None:
 )
 def test_unsafe_markup_never_passes_through(html: str, expected: str) -> None:
     assert announcements_markdown(html) == expected
+
+
+@pytest.mark.parametrize(
+    ("html", "min_level", "expected"),
+    [
+        ("<h1>A</h1><h3>B</h3>", 4, "#### A\n\n###### B"),
+        ("<h2>A</h2><h5>B</h5><h6>C</h6>", 3, "### A\n\n###### B\n\n###### C"),
+        ("<h4>A</h4><h5>B</h5>", 3, "#### A\n\n##### B"),
+        ("<h3>A</h3>", 1, "### A"),
+        ("<p>no headings</p>", 4, "no headings"),
+    ],
+    ids=["shift-down", "clamped-at-6", "already-low-enough", "default", "none"],
+)
+def test_min_level_moves_headings_down_together(
+    html: str, min_level: int, expected: str
+) -> None:
+    assert announcements_markdown(html, min_level=min_level) == expected
+
+
+@pytest.mark.parametrize("min_level", [0, 7])
+def test_min_level_outside_1_to_6_is_rejected(min_level: int) -> None:
+    with pytest.raises(ValueError):
+        announcements_markdown("<h1>A</h1>", min_level=min_level)

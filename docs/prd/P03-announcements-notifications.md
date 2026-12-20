@@ -77,7 +77,7 @@ All students, every week of the semester.
 
 ## Acceptance criteria
 
-- [ ] A synthetic announcements fixture with a TA office-hours table comes out as a Markdown table (M2).
+- [x] A synthetic announcements fixture with a TA office-hours table comes out as a Markdown table (M2). Evidence: `tests/unit/parsers/test_announcements.py` ([T018](../tasks/T018-announcements-to-markdown.md)) and, through `get_announcements`, `tests/unit/test_announcements_tool.py` ([T021](../tasks/T021-get-announcements-tool.md)).
 - [ ] An edited announcements fixture (quiz day changed from Sunday to Tuesday) produces a diff that shows the change, shown by both `get_announcements` and `overview` (M5).
 - [ ] The first fetch of a course says tracking starts now; it doesn't show a diff.
 - [ ] Two students fetching the same course have separate version histories (isolation test).
