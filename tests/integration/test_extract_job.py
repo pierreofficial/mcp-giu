@@ -7,7 +7,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from generated_files import FakePage, FakeSlide, make_pdf, make_pptx
+from generated_files import (
+    FakeHeading,
+    FakeImage,
+    FakePage,
+    FakeSlide,
+    FakeTable,
+    make_docx,
+    make_pdf,
+    make_pptx,
+)
 from sqlalchemy import Engine, insert, select, text
 
 from giu_cms_mcp.store.files import file_pages, files
@@ -212,6 +221,28 @@ def test_pptx_yields_one_page_row_per_slide(engine: Engine, store: FileStore) ->
     assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
 
 
+def test_docx_yields_its_text_in_order_and_flags_pictures(
+    engine: Engine, store: FileStore
+) -> None:
+    data = make_docx(
+        [
+            FakeHeading("Fake lab"),
+            "Do this.",
+            FakeTable([["A", "B"], ["1", "2"]]),
+            FakeImage(),
+        ]
+    )
+    file_id = queue_extract(engine, store, data, ext="docx")
+
+    run_next_job(engine, store)
+
+    text = "# Fake lab\n\nDo this.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"
+    assert page_rows(engine, file_id) == [("", 1, text, False, True, None)]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+
+
 @pytest.mark.parametrize(
     ("data", "ext", "error"),
     [
@@ -221,6 +252,7 @@ def test_pptx_yields_one_page_row_per_slide(engine: Engine, store: FileStore) ->
             "pdf",
             "The PDF is password-protected.",
         ),
+        (b"not a docx", "docx", "The file is not a readable Word file."),
         (b"fake", "fake-ext", "This file type is not supported."),
         (None, "pdf", "The original file is missing from the file store."),
     ],

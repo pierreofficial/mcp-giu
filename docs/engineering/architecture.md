@@ -234,7 +234,7 @@ src/giu_cms_mcp/
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers) and course_arg (resolves a tool's `course` argument)
   cms/          client, session pool, allow-list, rate limiter, kill switch, error-page detection
   parsers/      home, all_courses, course_page, notifications, notification, chat
-  extract/      registry (__init__), base (Page), pdf, ocr, pptx, docx, xlsx, zip, text
+  extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, pptx, docx, xlsx, zip, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
   store/        db, migrations, cache, files, volume, download, search, announcements, jobs, settings

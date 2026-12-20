@@ -22,6 +22,7 @@ from pptx.slide import Slide
 from pptx.table import Table
 
 from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
+from giu_cms_mcp.extract.markdown import markdown_table, text_lines
 
 NOTES_HEADING = "[Speaker notes]"
 
@@ -87,31 +88,11 @@ def shape_text(shape: BaseShape) -> str:
     if shape.is_placeholder and shape.placeholder_format.type in SKIPPED_PLACEHOLDERS:
         return ""
     if isinstance(shape, GraphicFrame) and shape.has_table:
-        return markdown_table(shape.table)
+        return table_text(shape.table)
     if isinstance(shape, Shape) and shape.has_text_frame:
         return text_lines(shape.text_frame.text)
     return ""
 
 
-def text_lines(text: str) -> str:
-    """One line per paragraph or line break, without empty lines."""
-    lines = (line.strip() for line in text.replace("\v", "\n").splitlines())
-    return "\n".join(line for line in lines if line)
-
-
-def markdown_table(table: Table) -> str:
-    """The first row is the header row, as in most slide tables."""
-    rows = [[cell_text(cell.text) for cell in row.cells] for row in table.rows]
-    if not rows or not rows[0]:
-        return ""
-    lines = [markdown_row(rows[0]), markdown_row(["---"] * len(rows[0]))]
-    lines += [markdown_row(row) for row in rows[1:]]
-    return "\n".join(lines)
-
-
-def markdown_row(cells: list[str]) -> str:
-    return "| " + " | ".join(cells) + " |"
-
-
-def cell_text(text: str) -> str:
-    return " ".join(text_lines(text).splitlines()).replace("|", "\\|")
+def table_text(table: Table) -> str:
+    return markdown_table([[cell.text for cell in row.cells] for row in table.rows])
