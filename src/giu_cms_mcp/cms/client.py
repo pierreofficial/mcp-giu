@@ -103,6 +103,14 @@ class AllowListAdapter(BaseAdapter):
         self._inner.close()
 
 
+def _ntlm_auth(username: Secret[str], nt_hash: Secret[str]) -> HttpNtlmAuth:
+    if not is_nt_hash(nt_hash.get_secret_value()):
+        raise ValueError("nt_hash must be 32 hex digits")
+    user = username.get_secret_value()
+    account = user if "\\" in user else f"{NTLM_DOMAIN}\\{user}"
+    return HttpNtlmAuth(account, f"{_EMPTY_LM_HASH}:{nt_hash.get_secret_value()}")
+
+
 class CmsClient:
     """One student's CMS session (D01).
 
@@ -119,18 +127,12 @@ class CmsClient:
         transport: BaseAdapter | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
-        if not is_nt_hash(nt_hash.get_secret_value()):
-            raise ValueError("nt_hash must be 32 hex digits")
-        user = username.get_secret_value()
-        account = user if "\\" in user else f"{NTLM_DOMAIN}\\{user}"
-        password = f"{_EMPTY_LM_HASH}:{nt_hash.get_secret_value()}"
-
         self._timeout = timeout
         self._lock = threading.Lock()
         self._invalid = False
         self._session = requests.Session()
         self._session.trust_env = False
-        self._session.auth = HttpNtlmAuth(account, password)
+        self._session.auth = _ntlm_auth(username, nt_hash)
         adapter = AllowListAdapter(transport or HTTPAdapter())
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)
@@ -156,6 +158,16 @@ class CmsClient:
     def invalid(self) -> bool:
         """True after a 401: the client sends nothing more."""
         return self._invalid
+
+    def use_credentials(self, username: Secret[str], nt_hash: Secret[str]) -> None:
+        """Log in with these credentials from now on, when the session next expires.
+
+        The current session is kept: nothing is sent. Waits for a request in
+        progress to finish.
+        """
+        auth = _ntlm_auth(username, nt_hash)
+        with self._lock:
+            self._session.auth = auth
 
     def get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False
@@ -208,7 +220,9 @@ class CmsClient:
         await asyncio.to_thread(self.login)
 
     def close(self) -> None:
-        self._session.close()
+        """Close the session; waits for a request in progress to finish."""
+        with self._lock:
+            self._session.close()
 
     def __repr__(self) -> str:
         return f"CmsClient(invalid={self._invalid})"

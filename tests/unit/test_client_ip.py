@@ -6,12 +6,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from hosted_app import serve
+from hosted_app import NoCredentials, serve
 from mcp.server.auth.provider import AccessToken
 from starlette.requests import HTTPConnection
 
 from giu_cms_mcp.web.app import (
-    NoCredentialVault,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -92,7 +91,7 @@ class NoTokens:
 def test_register_is_limited_per_client_ip() -> None:
     settings = WebSettings(trusted_proxies=parse_trusted_proxies("127.0.0.1"))
     server = create_hosted_server(
-        settings, token_verifier=NoTokens(), source=NoCredentialVault()
+        settings, token_verifier=NoTokens(), source=NoCredentials()
     )
     with (
         serve(create_web_app(settings, server)) as url,

@@ -87,7 +87,9 @@ sequenceDiagram
 
 Notes:
 
-- If the CMS session expired, the CMS client logs in again from the decrypted hash (about 2.3 s). A 401 marks the vault entry invalid and returns "reconnect the connector". It is never retried.
+- `resolve token` is the bearer gate: the token's subject is the user ID, and its connection ID and key open that connection's vault entry for each request (`auth/vault_source.py`), which also updates `last_used_at` at most once an hour. A revoked, deleted or invalid connection returns `auth_invalid` without a CMS request.
+- The session pool keeps one CMS session per student, shared by all their connections ([T056](../tasks/T056-hosted-user-context.md)). If it expired, the CMS client logs in again (about 2.3 s) with the vault entry of the connection that made the request.
+- A 401 is never retried. The first one marks all of that student's connections invalid and deletes their vault entries at once, and the pool refuses the student until they reconnect, so concurrent requests send no second login. A successful sign-in on the login page resets the pool for that student.
 - In dev mode, `auth` is replaced by a `UserContext` built from environment variables.
 
 ## Login flow

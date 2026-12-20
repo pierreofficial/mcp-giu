@@ -14,9 +14,14 @@ The tokens come from the OAuth 2.1 authorization server at `PUBLIC_URL` itself
 (`giu_cms_mcp.web.login`, T053), which checks the student's username and password
 with one CMS login, stores the username and NT hash in the vault
 (`giu_cms_mcp.auth.vault`, T054), encrypted with a per-connection key that goes into
-the tokens, and then completes the authorization. Tool calls don't read the vault
-yet (T056): the CMS credentials come from `NoCredentialVault`, which has none, so
-tool calls fail.
+the tokens, and then completes the authorization.
+
+A tool call runs as the token's subject, with the CMS credentials of the token's
+connection: the session pool opens that connection's vault entry with the key in
+the token (`giu_cms_mcp.auth.vault_source`, T056). The pool keeps one CMS session
+per student, shared by all their connections. The first CMS 401 ends every
+connection of the student, and a successful sign-in on the login page resets the
+student's session, so the next tool call logs in with the new credentials.
 
 Login attempts are limited per username and per client IP in Postgres
 (`giu_cms_mcp.auth.login_limiter`, T055), and `/register` per client IP
@@ -52,7 +57,8 @@ from starlette.applications import Starlette
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
-from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
+from giu_cms_mcp.auth.vault_source import VaultCredentialSource
+from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.db import create_engine
@@ -146,20 +152,6 @@ def _parse_public_url(value: str | None) -> str:
     if port is not None and port != _DEFAULT_PORTS[url.scheme]:
         host = f"{host}:{port}"
     return f"{url.scheme}://{host}"
-
-
-class NoCredentialVault:
-    """The hosted credential source until the hosted user context (T056).
-
-    It holds no credentials: the login page stores the student's NT hash in the
-    vault (T054), but tool calls don't read it until T056, so a tool call fails.
-    """
-
-    async def credentials(self, user_id: str) -> CmsCredentials:
-        raise LookupError("Hosted mode has no credential vault yet.")
-
-    async def mark_invalid(self, user_id: str) -> None:
-        return None
 
 
 def token_user_id(_: Context[Any, Any]) -> str:
@@ -272,8 +264,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         resource_url=settings.resource_url,
         on_connection_revoked=vault.revoke_connection,
     )
+    # One pool for the process, so the login page can reset a student's session.
+    source = VaultCredentialSource(vault)
+    pool = SessionPool(source)
     server = create_hosted_server(
-        settings, auth_server_provider=provider, source=NoCredentialVault()
+        settings,
+        auth_server_provider=provider,
+        source=source,
+        pool_factory=lambda _: pool,
     )
     page = LoginPage(
         provider,
@@ -281,6 +279,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         vault=vault,
         limiter=PostgresLoginLimiter(engine, hasher),
         client_ip=ClientIp(settings.trusted_proxies),
+        on_signed_in=lambda user_id: pool.reset(str(user_id)),
     )
     add_login_page(server, page)
     app = create_web_app(settings, server)
@@ -288,8 +287,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
         f"Every request needs a bearer token from the OAuth server at "
-        f"{settings.public_url}; students sign in at {settings.public_url}/login. "
-        f"Tool calls don't read the vault yet (T056), so they fail.",
+        f"{settings.public_url}; students sign in at {settings.public_url}/login.",
         file=sys.stderr,
     )
     logger.info(

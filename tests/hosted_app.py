@@ -11,7 +11,12 @@ from fake_cms import FakeCms
 from starlette.applications import Starlette
 
 from giu_cms_mcp.cms.client import CmsClient
-from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
+from giu_cms_mcp.cms.session_pool import (
+    CmsCredentials,
+    CredentialSource,
+    ReconnectRequired,
+    SessionPool,
+)
 
 
 @contextmanager
@@ -49,3 +54,13 @@ def fake_pool_factory(fake_cms: FakeCms) -> Any:
         return SessionPool(source, client_factory=client)
 
     return factory
+
+
+class NoCredentials:
+    """A credential source with no credentials, for tests that send no CMS request."""
+
+    async def credentials(self, user_id: str) -> CmsCredentials:
+        raise ReconnectRequired()
+
+    async def mark_invalid(self, user_id: str) -> None:
+        return None

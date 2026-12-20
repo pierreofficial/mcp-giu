@@ -16,6 +16,9 @@
    new connection key and returns the connection, and completes the authorization:
    the browser goes back to the AI app with the code. On "Cancel", the AI app gets
    `access_denied`.
+5. After a successful sign-in, calls `on_signed_in` with the student's user ID. The
+   web process resets the student's CMS session there (T056), so a student who
+   reconnects after a password change is let back in, with the new credentials.
 
 The password is wrapped in `Secret` as soon as it is read, turned into the NT hash
 for the CMS login, and then dropped: it is never logged, stored or sent back in the
@@ -33,13 +36,14 @@ import logging
 import math
 import secrets
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from html import escape
 from importlib import resources
 from typing import Protocol
 from urllib.parse import parse_qs
+from uuid import UUID
 
 from requests.adapters import BaseAdapter
 from starlette.requests import HTTPConnection, Request
@@ -267,7 +271,11 @@ class _FormState:
 
 
 class LoginPage:
-    """The login and consent page at `LOGIN_PATH` (GET shows it, POST submits it)."""
+    """The login and consent page at `LOGIN_PATH` (GET shows it, POST submits it).
+
+    `on_signed_in(user_id)` runs after each successful sign-in; if it fails, the
+    failure is logged and the sign-in still succeeds.
+    """
 
     def __init__(
         self,
@@ -279,8 +287,10 @@ class LoginPage:
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
         strings: Mapping[str, str] | None = None,
+        on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._requests = requests
+        self._on_signed_in = on_signed_in
         self._secure = public_url.startswith("https://")
         self._check: CredentialCheck = check or CmsCredentialCheck()
         self._vault = vault
@@ -443,7 +453,19 @@ class LoginPage:
             )
             return self._message(500, "failed_title", "failed")
         logger.info("login_succeeded", extra=extra)
+        await self._signed_in(grant, extra)
         return self._redirect(url, request_id)
+
+    async def _signed_in(self, grant: ConnectionGrant, extra: dict[str, str]) -> None:
+        if self._on_signed_in is None:
+            return
+        try:
+            await self._on_signed_in(grant.user_id)
+        except Exception as exc:  # noqa: BLE001 - logged; the connection still works
+            logger.error(
+                "login_signed_in_hook_failed",
+                extra=extra | {"error": type(exc).__name__},
+            )
 
     async def _discard(self, grant: ConnectionGrant, extra: dict[str, str]) -> None:
         try:
