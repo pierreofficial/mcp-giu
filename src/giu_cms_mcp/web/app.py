@@ -80,6 +80,7 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess
 from giu_cms_mcp.store.announcements import AnnouncementHistory
+from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
@@ -89,6 +90,7 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
+    ArchiveSearchStore,
     CacheStore,
     SearchStore,
 )
@@ -249,6 +251,7 @@ def create_hosted_server(
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
+    archive_search: ArchiveSearchStore | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -257,7 +260,8 @@ def create_hosted_server(
     `file_reader` serves `read_file` (T039); `cache` is the per-user cache (T041),
     `file_access` keeps the file access rule (T042), `history` the announcement
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
-    keeps where a sync stopped (T049), all keyed by the token's user.
+    keeps where a sync stopped (T049), all keyed by the token's user;
+    `archive_search` searches the shared student archive (T081).
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -274,6 +278,7 @@ def create_hosted_server(
         history=history,
         search_index=search_index,
         sync_state=sync_state,
+        archive_search=archive_search,
     )
 
 
@@ -339,6 +344,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         history=AnnouncementHistory(engine),
         search_index=SearchIndex(engine),
         sync_state=SyncStateStore(engine),
+        archive_search=ArchiveSearch(engine),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

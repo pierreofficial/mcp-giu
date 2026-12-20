@@ -15,6 +15,7 @@ def register_tools(server: GiuServer) -> None:
         notifications,
         overview,
         search,
+        search_archive,
         sync,
     )
 
@@ -26,3 +27,4 @@ def register_tools(server: GiuServer) -> None:
     files.register(server)
     search.register(server)
     sync.register(server)
+    search_archive.register(server)

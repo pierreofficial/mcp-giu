@@ -177,5 +177,5 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T078](T078-archive-incremental-reimport.md) | [#79](https://github.com/pierreofficial/mcp-giu/issues/79) | Incremental archive re-import | Done | Re-import each semester that processes only new or changed files. |
 | [T079](T079-archive-processing.md) | [#80](https://github.com/pierreofficial/mcp-giu/issues/80) | Archive processing through the shared pipeline | In Review | Run archive files through the shared extraction, OCR and search pipeline. |
 | [T080](T080-archive-duplicate-hiding.md) | [#81](https://github.com/pierreofficial/mcp-giu/issues/81) | Hide archive files that duplicate CMS files | In Review | Hide archive files that duplicate a CMS file. |
-| [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | Ready | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
+| [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | In Review | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
 | [T082](T082-archive-file-reading.md) | [#83](https://github.com/pierreofficial/mcp-giu/issues/83) | Reading and viewing archive files | Ready | Read or view an archive file after a search_archive hit. |

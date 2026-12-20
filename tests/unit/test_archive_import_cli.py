@@ -318,7 +318,13 @@ def test_no_mcp_tool_reaches_the_import() -> None:
     tools = asyncio.run(server.list_tools())
     names = [tool.name for tool in tools]
     assert names
-    assert not [name for name in names if "archive" in name or "import" in name]
+    # Students may search the archive (T081) but no tool imports into it.
+    read_only = {"search_archive"}
+    assert not [
+        name
+        for name in names
+        if ("archive" in name or "import" in name) and name not in read_only
+    ]
 
 
 def test_only_the_cli_entry_point_imports_the_importer() -> None:

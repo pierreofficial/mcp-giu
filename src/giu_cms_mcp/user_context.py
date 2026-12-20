@@ -38,6 +38,8 @@ from giu_cms_mcp.parsers.notification import NotificationDetail
 from giu_cms_mcp.parsers.notifications import Notification
 from giu_cms_mcp.store.access import FileLink
 from giu_cms_mcp.store.announcements import SinceLastLooked
+from giu_cms_mcp.store.archive import ArchiveKind
+from giu_cms_mcp.store.archive_search import ArchiveResults, ArchiveScope
 from giu_cms_mcp.store.cache import CacheEntry, Json
 from giu_cms_mcp.store.search import (
     HITS_PER_PAGE,
@@ -102,6 +104,23 @@ class SearchStore(Protocol):
         offset: int = 0,
         limit: int = HITS_PER_PAGE,
     ) -> SearchResults: ...
+
+
+class ArchiveSearchStore(Protocol):
+    """Where the shared student archive is searched (T081):
+    `store.archive_search.ArchiveSearch` on Postgres, or a fake in tests.
+    Synchronous; called in a worker thread. The archive holds no personal data:
+    what a caller may find is the `ArchiveScope` the tool passes (T081 Q1)."""
+
+    def search(
+        self,
+        query: str,
+        scope: ArchiveScope,
+        *,
+        kind: ArchiveKind | None = None,
+        offset: int = 0,
+        limit: int = HITS_PER_PAGE,
+    ) -> ArchiveResults: ...
 
 
 @dataclass(frozen=True)

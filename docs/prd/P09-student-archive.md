@@ -62,10 +62,10 @@ Much of the folder duplicates the CMS, and the CMS copy is newer. The assistant 
 ## Acceptance criteria
 
 - [ ] An import of a synthetic test folder makes its past-exam text findable with `search_archive`, and no CMS request is made (M9).
-- [ ] Every `search_archive` hit shows "student archive, may be outdated" and its year or semester.
+- [x] Every `search_archive` hit shows "student archive, may be outdated" and its year or semester.
 - [ ] A re-import with one changed file and one unchanged file processes only the changed file.
-- [ ] An archive file identical to a CMS file in the shared cache is not returned.
-- [ ] Thesis and internship files carry their own category and can be filtered with `kind`.
+- [x] An archive file identical to a CMS file in the shared cache is not returned.
+- [x] Thesis and internship files carry their own category and can be filtered with `kind`.
 - [ ] A student can't import or change archive content.
 
 ## Open questions

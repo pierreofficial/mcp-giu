@@ -30,6 +30,7 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess
 from giu_cms_mcp.store.announcements import AnnouncementHistory
+from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
@@ -39,6 +40,7 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
+    ArchiveSearchStore,
     CacheStore,
     SearchStore,
 )
@@ -105,13 +107,15 @@ def create_dev_server(
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
+    archive_search: ArchiveSearchStore | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
     `file_reader` serves `read_file` (T039), `cache` is the per-user cache (T041),
     `file_access` keeps the file access rule (T042), `history` the announcement
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
-    keeps where a sync stopped (T049); `main` passes all six on the database.
+    keeps where a sync stopped (T049) and `archive_search` searches the student
+    archive (T081); `main` passes all seven on the database.
     Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
@@ -125,6 +129,7 @@ def create_dev_server(
         history=history,
         search_index=search_index,
         sync_state=sync_state,
+        archive_search=archive_search,
     )
 
 
@@ -150,6 +155,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             history=history,
             search_index=search_index,
             sync_state=sync_state,
+            archive_search=ArchiveSearch(engine),
         )
         kill_switch = KillSwitch.from_settings(settings)
     except ConfigError as exc:

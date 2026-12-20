@@ -34,6 +34,7 @@ from giu_cms_mcp.store.sync import SyncStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
+    ArchiveSearchStore,
     CacheStore,
     SearchStore,
     UserContext,
@@ -57,6 +58,7 @@ def dev_server(
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
+    archive_search: ArchiveSearchStore | None = None,
     rate_limiter: RateLimiter | None = None,
     source: Callable[[CredentialSource], CredentialSource] | None = None,
 ) -> GiuServer:
@@ -91,6 +93,7 @@ def dev_server(
         history=history,
         search_index=search_index,
         sync_state=sync_state,
+        archive_search=archive_search,
     )
 
 
