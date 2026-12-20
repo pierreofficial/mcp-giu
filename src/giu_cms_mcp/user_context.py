@@ -364,6 +364,20 @@ class UserContext:
             self._user_id, path, allow_redirects=allow_redirects, stream=stream
         )
 
+    async def portal_get(self, path: str) -> requests.Response:
+        """GET `path` on the student portal with this user's portal session (T088).
+
+        Returns the page (HTTP 200); the caller reads `.text` and closes it.
+        Raises `PortalServiceClosed` (with the portal's `reason`) when the
+        service is closed, `PortalAuthError` when the portal refused the login
+        (no portal request for an hour; the vault is kept), `RateLimitedError`,
+        `CmsPausedError` while the kill switch or the portal switch is on,
+        `PortalUnavailableError` when the portal doesn't answer, and
+        `BlockedPortalRequestError` for a page off the portal allow-list.
+        `tools.output.portal_errors` turns these into tool errors.
+        """
+        return await self._pool.portal_get(self._user_id, path)
+
     async def cms_post(
         self, path: str, json_body: Mapping[str, object]
     ) -> requests.Response:

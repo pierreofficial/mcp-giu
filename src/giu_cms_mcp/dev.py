@@ -27,6 +27,10 @@ from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, Secret, Settings, load_settings
 from giu_cms_mcp.logs import configure_logging
+from giu_cms_mcp.portal.kill_switch import (
+    PortalKillSwitch,
+    configure_portal_kill_switch,
+)
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess
 from giu_cms_mcp.store.announcements import AnnouncementHistory
@@ -158,12 +162,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             archive_search=ArchiveSearch(engine),
         )
         kill_switch = KillSwitch.from_settings(settings)
+        portal_kill_switch = PortalKillSwitch.from_settings(settings)
     except ConfigError as exc:
         print(f"mcp-giu stdio: {exc}", file=sys.stderr)
         return 1
     # Replaces the handler the SDK installs when the server is created.
     configure_logging("stdio")
     configure_kill_switch(kill_switch)
+    configure_portal_kill_switch(portal_kill_switch)
     print(
         "mcp-giu stdio: dev mode, one account from the environment, "
         "MCP on stdin and stdout, no network port.",

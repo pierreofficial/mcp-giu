@@ -4,10 +4,12 @@ import traceback
 import pytest
 
 from giu_cms_mcp.config import (
+    DEFAULT_PORTAL_USER_AGENT,
     ConfigError,
     DownloadLimits,
     Secret,
     load_download_limits,
+    load_portal_user_agent,
     load_settings,
 )
 
@@ -63,7 +65,7 @@ def test_secrets_are_wrapped_from_the_first_read() -> None:
     assert repr(settings) == (
         "Settings(database_url=***, giu_username=***, giu_password=***, "
         "download_limits=DownloadLimits(max_bytes=104857600, timeout_seconds=120.0), "
-        "giu_hmac_key=***, cms_paused=False)"
+        "giu_hmac_key=***, cms_paused=False, portal_paused=False)"
     )
 
 
@@ -88,6 +90,28 @@ def test_cms_paused_reads_the_kill_switch_override(value: str, paused: bool) -> 
 
 def test_cms_paused_is_off_when_unset() -> None:
     assert load_settings(FULL_ENV).cms_paused is False
+
+
+def test_portal_paused_is_its_own_override() -> None:
+    assert load_settings(FULL_ENV).portal_paused is False
+    settings = load_settings({**FULL_ENV, "PORTAL_PAUSED": "1"})
+    assert settings.portal_paused is True
+    assert settings.cms_paused is False
+
+
+@pytest.mark.parametrize(
+    ("environ", "user_agent"),
+    [
+        ({}, DEFAULT_PORTAL_USER_AGENT),
+        ({"PORTAL_USER_AGENT": "  "}, DEFAULT_PORTAL_USER_AGENT),
+        ({"PORTAL_USER_AGENT": " Fake Agent/1.0 "}, "Fake Agent/1.0"),
+    ],
+)
+def test_portal_user_agent_defaults_to_desktop_chrome(
+    environ: dict[str, str], user_agent: str
+) -> None:
+    assert load_portal_user_agent(environ) == user_agent
+    assert "Chrome/" in DEFAULT_PORTAL_USER_AGENT
 
 
 def test_invalid_cms_paused_names_it_and_prints_no_value() -> None:

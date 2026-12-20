@@ -58,6 +58,14 @@ class ConfigError(Exception):
     """A setting is missing or invalid. The message names the variables, not values."""
 
 
+# The portal serves downlevel markup to browsers it doesn't know (D16), so the
+# portal client sends a current desktop Chrome string, the same for every student.
+DEFAULT_PORTAL_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
 @dataclass(frozen=True)
 class DownloadLimits:
     """Limits for one CMS file download (T029, Q1): size and total time."""
@@ -75,6 +83,8 @@ class Settings:
     giu_hmac_key: Secret[str] | None = None
     cms_paused: bool = False
     """`CMS_PAUSED`: the kill switch's override, on whatever the database says."""
+    portal_paused: bool = False
+    """`PORTAL_PAUSED`: the portal switch's override (T088 Q3)."""
 
     def hmac_key(self) -> Secret[bytes]:
         """The server's key for keyed hashes of usernames, required in hosted mode.
@@ -126,6 +136,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         download_limits=load_download_limits(env),
         giu_hmac_key=_read_secret(env, HMAC_KEY_VARIABLE),
         cms_paused=_read_flag(env, "CMS_PAUSED"),
+        portal_paused=_read_flag(env, "PORTAL_PAUSED"),
     )
 
 
@@ -155,6 +166,16 @@ def load_max_download_bytes(environ: Mapping[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
     max_bytes = _read_positive(env, MAX_DOWNLOAD_BYTES_VARIABLE, int)
     return DEFAULT_MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes
+
+
+def load_portal_user_agent(environ: Mapping[str, str] | None = None) -> str:
+    """The browser `User-Agent` sent to the portal, from `PORTAL_USER_AGENT`.
+
+    One desktop Chrome string for every student (T088 Q6); empty means the
+    default.
+    """
+    env = os.environ if environ is None else environ
+    return env.get("PORTAL_USER_AGENT", "").strip() or DEFAULT_PORTAL_USER_AGENT
 
 
 def _read_positive[N: (int, float)](

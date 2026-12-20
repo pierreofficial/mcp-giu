@@ -11,10 +11,13 @@ from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.config import load_settings
 from giu_cms_mcp.store.settings import (
     CMS_PAUSED,
+    PORTAL_PAUSED,
     cms_paused_changed_at,
     read_cms_paused,
+    read_portal_paused,
     settings,
     write_cms_paused,
+    write_flag,
 )
 
 
@@ -54,6 +57,19 @@ def test_a_missing_row_counts_as_off_and_is_recreated(engine: Engine) -> None:
     assert read_cms_paused(engine) is False
     write_cms_paused(engine, True)
     assert read_cms_paused(engine) is True
+
+
+def test_the_portal_switch_is_its_own_row(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(delete(settings).where(settings.c.key == PORTAL_PAUSED))
+    assert read_portal_paused(engine) is False
+
+    write_flag(engine, PORTAL_PAUSED, True)
+    try:
+        assert read_portal_paused(engine) is True
+        assert read_cms_paused(engine) is False
+    finally:
+        write_flag(engine, PORTAL_PAUSED, False)
 
 
 def test_a_running_switch_follows_the_database(engine: Engine) -> None:

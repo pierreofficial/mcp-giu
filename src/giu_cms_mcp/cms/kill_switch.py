@@ -41,9 +41,10 @@ class CmsPausedError(Exception):
     """The kill switch is on: nothing was sent to the CMS."""
 
     code = "cms_paused"
+    message = "CMS traffic is paused by the kill switch; nothing was sent."
 
     def __init__(self) -> None:
-        super().__init__("CMS traffic is paused by the kill switch; nothing was sent.")
+        super().__init__(self.message)
 
 
 class KillSwitch:
@@ -51,7 +52,15 @@ class KillSwitch:
 
     `read_flag` reads the database setting; without it only `forced` (the
     environment override) counts. Safe to use from several threads.
+
+    Subclasses (the portal's own switch, `giu_cms_mcp.portal.kill_switch`) change
+    the event names and the error below.
     """
+
+    on_event = "kill_switch_on"
+    off_event = "kill_switch_off"
+    request_paused_event = "cms_request_paused"
+    error: type[CmsPausedError] = CmsPausedError
 
     def __init__(
         self,
@@ -90,9 +99,9 @@ class KillSwitch:
             paused = self._forced or self._database_flag()
             if paused != self._paused:
                 if paused:
-                    logger.warning("kill_switch_on", extra={"source": "database"})
+                    logger.warning(self.on_event, extra={"source": "database"})
                 elif self._paused is not None:
-                    logger.info("kill_switch_off", extra={"source": "database"})
+                    logger.info(self.off_event, extra={"source": "database"})
                 self._paused = paused
             return paused
 
@@ -102,8 +111,10 @@ class KillSwitch:
         `path` must not contain the query string.
         """
         if self.paused():
-            logger.info("cms_request_paused", extra={"method": method, "path": path})
-            raise CmsPausedError()
+            logger.info(
+                self.request_paused_event, extra={"method": method, "path": path}
+            )
+            raise self.error()
 
     def _database_flag(self) -> bool:
         if self._read_flag is None or self._forced:
@@ -127,7 +138,12 @@ class KillSwitch:
         return self._flag
 
     def __repr__(self) -> str:
-        return f"KillSwitch(forced={self._forced}, paused={self._paused})"
+        name = type(self).__name__
+        return f"{name}(forced={self._forced}, paused={self._paused})"
+
+    def announce_forced(self) -> None:
+        """Log that the environment override holds the switch on."""
+        logger.warning(self.on_event, extra={"source": "environment"})
 
     @property
     def forced(self) -> bool:
@@ -157,5 +173,5 @@ def configure_kill_switch(switch: KillSwitch) -> KillSwitch:
     with _current_lock:
         previous, _current = _current, switch
     if switch.forced:
-        logger.warning("kill_switch_on", extra={"source": "environment"})
+        switch.announce_forced()
     return previous

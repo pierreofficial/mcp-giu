@@ -77,6 +77,10 @@ from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.logs import configure_logging
+from giu_cms_mcp.portal.kill_switch import (
+    PortalKillSwitch,
+    configure_portal_kill_switch,
+)
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess
 from giu_cms_mcp.store.announcements import AnnouncementHistory
@@ -312,6 +316,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         settings = load_web_settings(environ)
         hasher = KeyedHasher(config.hmac_key())
         kill_switch = KillSwitch.from_settings(config)
+        portal_kill_switch = PortalKillSwitch.from_settings(config)
     except ConfigError as exc:
         print(f"mcp-giu web: {exc}", file=sys.stderr)
         return 1
@@ -372,6 +377,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     # Replaces the handler the SDK installs when the server is created.
     configure_logging("web")
     configure_kill_switch(kill_switch)
+    configure_portal_kill_switch(portal_kill_switch)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
