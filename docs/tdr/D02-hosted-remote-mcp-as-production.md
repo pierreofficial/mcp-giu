@@ -51,7 +51,7 @@ Both modes run the **same core code**. Dev mode skips OAuth and builds the user 
 ## Open points
 
 - Whether VS Code and Cursor work end-to-end (checked in M8).
-- Hosting provider and domain ([D11](D11-hosting-region-and-provider.md)).
+- Domain ([T068](../tasks/T068-domain-and-https.md)). The hosting provider is decided: Azure ([D15](D15-azure-container-apps-hosting.md)).
 
 ## Related
 

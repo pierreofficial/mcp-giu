@@ -1,12 +1,15 @@
 ---
 id: D11
 title: Hosting region and provider
-status: Accepted (region) / Open (provider)
+status: Accepted (region) / Superseded by D15 (provider)
 date: 2026-12-19
 related_prds: [P01, P08]
+superseded_by: D15 (provider part)
 ---
 
 # D11: Hosting region and provider
+
+> **Provider part superseded (2026-12-20)** by [D15](D15-azure-container-apps-hosting.md): Azure Container Apps and Postgres Flexible Server in Germany West Central. The region decision below still stands.
 
 ## Context
 
@@ -31,7 +34,7 @@ The hosted server ([D02](D02-hosted-remote-mcp-as-production.md)) must:
 
 **Region: Europe. Accepted.** It is the fastest region to the CMS and puts the data under the GDPR.
 
-**Provider: open.** To be decided before M7. Options below.
+**Provider: decided in [D15](D15-azure-container-apps-hosting.md)** (2026-12-20): Azure Container Apps with Azure Database for PostgreSQL Flexible Server, in Germany West Central. The options below are kept as the record of what was compared.
 
 ## Options considered
 
@@ -43,7 +46,7 @@ The hosted server ([D02](D02-hosted-remote-mcp-as-production.md)) must:
 | Middle East / Egypt | Close to students | Europe measured fastest to the CMS; fewer affordable managed options | Not chosen |
 | US | Cheapest options | Slower to the CMS than Europe; weaker fit for GDPR-based privacy promises | Not chosen |
 
-### Provider (open)
+### Provider (decided in D15)
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -66,11 +69,13 @@ The feasibility results table above (2026-12-19).
 
 | Decision | Needed before |
 |---|---|
-| Hosting provider (Europe) | M7 |
-| Domain name | M8 |
+| Domain name | M8 ([T068](../tasks/T068-domain-and-https.md)) |
+
+Resolved (2026-12-20, [D15](D15-azure-container-apps-hosting.md)):
+- Hosting provider: Azure Container Apps and Postgres Flexible Server, Germany West Central. Staging uses the free `azurecontainerapps.io` domain; the custom domain is bought before production.
 
 ## Related
 
 - PRDs: [P01](../prd/P01-product-overview.md), [P08](../prd/P08-privacy-and-trust.md)
-- TDRs: [D02](D02-hosted-remote-mcp-as-production.md), [D05](D05-postgres-storage-and-search.md)
+- TDRs: [D02](D02-hosted-remote-mcp-as-production.md), [D05](D05-postgres-storage-and-search.md), [D15](D15-azure-container-apps-hosting.md) (provider)
 - Engineering: [operations](../engineering/operations.md)

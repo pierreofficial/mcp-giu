@@ -78,7 +78,7 @@ Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-produ
 | Parser breakage detected before a student reports it | Always | Parser-check alerts ([operations](../engineering/operations.md)) |
 | Accidental write requests sent to the CMS | Zero, ever | Allow-list tests and blocked-request counter |
 | AD account lockouts caused by the server | Zero | No-retry-on-401 tests; support reports |
-| Monthly running cost at launch | Roughly 5–20 USD | Provider bill |
+| Monthly running cost at launch | Roughly 5–20 USD at first; the Azure estimate is about 55–80 USD per environment ([D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)) | Azure bill |
 
 Exact numeric targets for latency and login success are set during the beta.
 
@@ -93,7 +93,7 @@ Exact numeric targets for latency and login success are set during the beta.
 
 | Question | Owner / when to decide |
 |---|---|
-| Hosting provider (Europe) | Before M7, see [D11](../tdr/D11-hosting-region-and-provider.md) |
+| Hosting provider (Europe) | Decided: Azure Container Apps ([D15](../tdr/D15-azure-container-apps-hosting.md)) |
 | Domain name | Before M8 |
 | Which students form the beta group | Before M8 |
 | Whether VS Code and Cursor work as clients | Checked in M8 |

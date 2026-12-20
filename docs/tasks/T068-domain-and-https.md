@@ -4,7 +4,7 @@ title: Domain and HTTPS
 status: Blocked
 milestone: M8
 related_prds: [P07]
-related_decisions: [D11]
+related_decisions: [D11, D15]
 depends_on: [T064]
 pr: ""
 issue: 69
@@ -12,31 +12,69 @@ issue: 69
 
 # T068: Domain and HTTPS
 
-**Related:** [P07](../prd/P07-student-login-and-onboarding.md), [D11](../tdr/D11-hosting-region-and-provider.md)  
+**Related:** [P07](../prd/P07-student-login-and-onboarding.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)  
 **Engineering:** [operations: hosting](../engineering/operations.md#hosting)  
 **Depends on:** [T064](T064-staging-deployment.md)
 
 ## What
 
-Point the chosen domain at production with automatic TLS (Caddy or the provider's).
+Buy the production domain and make the infrastructure able to serve production on it:
+
+- its DNS records;
+- a custom hostname on Azure Container Apps;
+- ACA's free managed certificate.
+
+Staging keeps its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). [T069](T069-production-deployment.md) binds the domain to the production app.
 
 ## Why
 
-Students add the server URL as a custom connector; it needs a stable HTTPS domain.
+- Students add the server URL as a custom connector, so it needs a stable HTTPS domain that we own.
+- `PUBLIC_URL` is the OAuth issuer and the only `Host` accepted on `/mcp`. Changing it after launch breaks every student's connection, so production must start on its final domain.
 
 ## How
 
-1. Register the domain, set DNS, enable automatic TLS.
-2. Use it as the OAuth issuer URL.
+**Owner steps:**
+
+1. Choose and buy the domain (Q1) from a registrar, paid by the owner.
+2. Host its DNS. Suggested: an Azure DNS zone in `rg-mcp-giu-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The registrar's own DNS also works, with the records below added by hand.
+
+**Agent steps:**
+
+3. Use a subdomain for the server, for example `mcp.<domain>`, not the bare domain.
+   - A subdomain needs only a `CNAME` to the app's address plus a `TXT` record `asuid.mcp` holding the environment's domain verification ID.
+   - The bare domain would need an `A` record to the environment's IP, which is not guaranteed static.
+4. Add custom-domain support to `infra/`:
+   - an optional `customDomain` parameter;
+   - the DNS records (if Azure DNS is used);
+   - the managed certificate (`Microsoft.App/managedEnvironments/managedCertificates`, CNAME validation);
+   - the hostname binding on the `web` app with SNI.
+   The binding is two steps (add the hostname, then bind the certificate once it is issued), so the deployment runs in that order ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
+   - When the parameter is set, `PUBLIC_URL` becomes `https://<customDomain>`.
+   - HTTP redirects to HTTPS.
+   - Add HSTS on the login and privacy pages if [security](../engineering/security.md#infrastructure) still proposes it.
+5. Prove the flow on staging with a temporary hostname, for example `staging.<domain>`:
+   1. The certificate is issued and the page loads over HTTPS with a valid certificate.
+   2. `/healthz` answers.
+   3. The OAuth metadata shows the custom issuer.
+   4. Remove the hostname, so staging returns to its free address.
+6. Document in [operations: hosting](../engineering/operations.md#hosting):
+   - the domain and DNS records;
+   - that managed certificates renew themselves while the `CNAME` points at the app, and break if it is removed.
 
 ## Acceptance criteria
 
-- [ ] The domain serves the server over HTTPS with a valid certificate.
+- [ ] The domain is bought and its DNS is set up, with no personal data in public WHOIS (registrar privacy on).
+- [ ] `infra/` can bind a custom domain with an ACA managed certificate and sets `PUBLIC_URL` from it.
+- [ ] The flow was proven on staging: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain.
+- [ ] operations names the domain, the records and the renewal condition.
 
 ## Blockers
 
-- The domain name is not chosen ([D11](../tdr/D11-hosting-region-and-provider.md)).
+- The domain name is not chosen or bought (Q1; the owner buys it before production).
 
 ## Open questions
 
-None.
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service, with `mcp.` as the server's subdomain. | Open | |
+| Q2 | TLS: Caddy or the platform's certificates? | Answered | ACA's free managed certificate on the custom domain; staging uses the free `azurecontainerapps.io` domain until then ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). (owner, 2026-12-20) |

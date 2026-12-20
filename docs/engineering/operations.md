@@ -1,22 +1,28 @@
 # Operations
 
-How the service is deployed, run and watched. Most of this is built in M7 and M8 ([roadmap](roadmap.md)). Decisions: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md).
+How the service is deployed, run and watched. Most of this is built in M7 and M8 ([roadmap](roadmap.md)). Decisions: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md) (region), [D15](../tdr/D15-azure-container-apps-hosting.md) (Azure hosting).
 
 ## Environments
 
 | Environment | Where | Accounts | Purpose |
 |---|---|---|---|
 | `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
-| `staging` | Hosting provider, Europe | Test accounts | Same image as production; full OAuth flow from Claude web |
-| `production` | Hosting provider, Europe | All GIU students (beta group first) | The public service |
+| `staging` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-staging`, free `*.azurecontainerapps.io` address ([T064](../tasks/T064-staging-deployment.md)) | Test accounts | Same image as production; full OAuth flow from Claude web |
+| `production` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-prod`, own domain ([T069](../tasks/T069-production-deployment.md)) | All GIU students (beta group first) | The public service |
 
 ## Hosting
 
 - **Region:** Europe (decided). Verified on 2026-12-19: about 300 ms to the CMS from Amsterdam, Germany and Finland ([D11](../tdr/D11-hosting-region-and-provider.md)).
-- **Provider: open.** Options: a small VPS (for example Hetzner) with `docker compose` (cheapest, more manual), or a managed container platform (for example Fly.io, Railway, Azure Container Apps) with managed Postgres (easier, a bit more expensive). Decide before M7.
-- **Domain: open.** Own domain with automatic TLS (Caddy or the provider's). Decide before M8.
-- **Scale:** start with one `web` and one `worker` container. OCR and rendering run only in the worker, so they never slow down tool calls.
-- **Cost:** roughly 5–20 USD a month at launch (one small VM or container app plus Postgres). Students' AI usage is on their own AI accounts.
+- **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in Germany West Central:
+  - Azure Container Apps for `web`, `worker` and the `migrate` job;
+  - Azure Database for PostgreSQL Flexible Server (PostgreSQL 18);
+  - an Azure Files share for `/data/files`;
+  - Key Vault for secrets;
+  - Log Analytics for logs and alerts;
+  - Bicep for the infrastructure, deployed by GitHub Actions with OIDC.
+- **Domain:** staging uses the free `*.azurecontainerapps.io` HTTPS address. Production gets its own domain, bought before M8, with ACA's free managed certificate ([T068](../tasks/T068-domain-and-https.md)).
+- **Scale:** one `web` and one `worker` replica. OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
+- **Cost:** about 55–80 USD a month per environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A subscription budget alert warns the owner. Students' AI usage is on their own AI accounts.
 
 ## Deployment
 
@@ -30,8 +36,8 @@ flowchart LR
 
 - GitHub Actions builds the image on each merge and deploys to staging.
 - Production deploys by tag.
-- Database migrations run before the new version starts (tool to choose in M1).
-- Secrets (server signing keys, HMAC key, database URL) come from the provider's secret store; never in the repo or the image.
+- Database migrations (Alembic) run before the new version starts, as the `migrate` Container Apps job.
+- Secrets (server signing keys, HMAC key, database URL) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
 
 ## Monitoring
 
@@ -81,7 +87,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 
 #### Wiring the channels at deploy time
 
-Not done yet: it needs the hosting provider ([D11](../tdr/D11-hosting-region-and-provider.md)) and is set up with staging ([T064](../tasks/T064-staging-deployment.md)). The app side is done; the platform needs:
+Not done yet: it is set up with staging on Azure ([D15](../tdr/D15-azure-container-apps-hosting.md#logs-and-monitoring), [T064](../tasks/T064-staging-deployment.md)). The app side is done; the platform needs:
 
 1. **Logs collected.** The platform keeps the containers' stderr in a searchable log store (on Azure Container Apps, a Log Analytics workspace).
 2. **One log alert rule:** "any log line whose `event` is `alert`", checked every 5 minutes, firing on one result or more, with the lines' `rule`, `count`, `process` and extra fields in the notification. For example, in Azure Monitor (Log Analytics):
@@ -99,7 +105,7 @@ Not done yet: it needs the hosting provider ([D11](../tdr/D11-hosting-region-and
    - **SMS and phone:** the platform's SMS and voice notifications, if they support the maintainers' country; otherwise a webhook to an SMS and voice provider (for example Twilio).
    - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets.
    - **WhatsApp:** the same relay, calling the WhatsApp Business Cloud API (or Twilio's WhatsApp API). Business-initiated messages need an approved message template.
-   - Keep every token (bot, WhatsApp, SMS provider) in the provider's secret store, never in the repo or the image.
+   - Keep every token (bot, WhatsApp, SMS provider) in Key Vault, never in the repo or the image.
 4. **Test on staging** ([launch checklist](#launch-checklist)): turn the [kill switch](#flipping-it) on and call any tool that reads the CMS. The process logs a `kill_switch_on` alert when it sees the switch; confirm every channel receives it, then turn the switch off.
 
 On another provider the shape is the same: a log alert on `event == "alert"`, its own email and SMS notifications, and a webhook relay for Telegram and WhatsApp.
@@ -131,7 +137,7 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. The global cap is set in M7, starting conservatively.
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20, [T059](../tasks/T059-global-cms-cap.md)).
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 
@@ -146,7 +152,7 @@ One setting pauses **all** CMS traffic, for example if the university asks.
 
 ### Flipping it
 
-Run the command where `DATABASE_URL` is set, for example in the app image (in production, the same command in the provider's app container):
+Run the command where `DATABASE_URL` is set, for example in the app image (on Azure, the same command in the `web` app with `az containerapp exec`):
 
 ```sh
 docker compose run --rm app mcp-giu kill-switch on      # pause all CMS traffic
@@ -170,9 +176,9 @@ docker compose run --rm app mcp-giu kill-switch off     # resume
 
 ## Backups
 
-- Daily Postgres backup. Vault entries in backups stay useless without the students' tokens.
-- Retention (proposed): 7 daily backups. Restores are tested on staging before launch.
-- The rendered-image volume is not backed up; it can be regenerated from the files.
+- Daily Postgres backup: Flexible Server automatic backups, kept 7 days, with point-in-time restore ([T065](../tasks/T065-daily-backups.md)). Vault entries in backups stay useless without the students' tokens.
+- The file share (originals, page images, archive files) is backed up daily with Azure Backup snapshots, kept 7 days ([T065](../tasks/T065-daily-backups.md)).
+- Restores are tested on staging before launch.
 - A student's deletion request removes their rows from the live database; backups age out within the retention window, which the privacy page states.
 
 ## Student archive import
@@ -314,7 +320,7 @@ Before making the repo public and opening production (M8):
 - [ ] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)).
 - [ ] Full git history scanned for secrets and personal data; fixtures confirmed synthetic.
 - [ ] Repository made public only after the two items above.
-- [ ] Hosting provider and domain chosen; HTTPS working.
+- [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought; HTTPS working.
 - [ ] Production deployed by tag; backups running; a restore tested.
 - [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on staging.
 - [ ] Privacy and risk page live ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)); contact address set.

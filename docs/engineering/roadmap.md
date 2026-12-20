@@ -108,7 +108,7 @@ The M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-ques
 **Done when:**
 - Staging runs the full flow from Claude web.
 
-Needs the hosting provider decision ([D11](../tdr/D11-hosting-region-and-provider.md)). See [operations](operations.md).
+Hosting decided: Azure Container Apps in Germany West Central ([D15](../tdr/D15-azure-container-apps-hosting.md)); global cap 5 requests per second ([T059](../tasks/T059-global-cms-cap.md)). Staging needs the owner's subscription and test accounts ([T064](../tasks/T064-staging-deployment.md)). See [operations](operations.md).
 
 ## M8: Production launch
 
@@ -118,7 +118,7 @@ Needs the hosting provider decision ([D11](../tdr/D11-hosting-region-and-provide
 - It works end to end from the **Claude mobile app**.
 - A small beta group of students uses it first, then it opens to all.
 
-Needs the domain and beta group decisions. Follow the [launch checklist](operations.md#launch-checklist).
+Needs the domain ([T068](../tasks/T068-domain-and-https.md)) and beta group decisions. The security review is done by an AI security-review agent ([T066](../tasks/T066-security-review.md)). Follow the [launch checklist](operations.md#launch-checklist).
 
 ## M9: Student archive
 
