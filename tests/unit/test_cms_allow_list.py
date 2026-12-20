@@ -24,10 +24,35 @@ CMS = "https://cms.giu-uni.de"
         f"{CMS}/Uploads/70/2617/1/Week%201%20slides.pptx",
         f"{CMS}/Uploads/70/2617/1/Lecture5_SignalReconstruction%20(1).pdf",
         f"{CMS}/Uploads/70/2617/1/%D9%85%D8%AD%D8%A7%D8%B6%D8%B1%D8%A9.pdf",
+        f"{CMS}/apps/student/Chat/StnGroupChat.aspx?id=2617&sid=70",
+        f"{CMS}/apps/student/chat/stngroupchat.aspx?id=2617&sid=70",
     ],
 )
 def test_allowed_gets_pass(url: str) -> None:
     check_request("GET", url)
+
+
+CHAT_JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"}
+CHAT_BODY = (
+    '{"courseid":"2617","seasonid":"70","group":"fake-group",'
+    '"userencrypted":"fake-user","userid":"fake-id"}'
+)
+
+
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        (f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", CHAT_BODY),
+        (
+            f"{CMS}/apps/student/Chat/StnGroupChat.aspx/getolderposts",
+            '{"id":0,' + CHAT_BODY[1:],
+        ),
+        (f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", CHAT_BODY.encode()),
+        (f"{CMS}/apps/student/chat/stngroupchat.aspx/GETALLPOSTS", CHAT_BODY),
+    ],
+)
+def test_chat_read_posts_pass(url: str, body: str | bytes) -> None:
+    check_request("POST", url, body=body, headers=CHAT_JSON_HEADERS)
 
 
 def test_allowed_get_with_ordinary_headers_and_empty_body_passes() -> None:
@@ -66,10 +91,14 @@ EXPLICITLY_BLOCKED = [
     # DeleteaPost deletes a chat post.
     ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/DeleteaPost", {"body": "{}"}),
     ("POST", f"{CMS}/apps/student/StnGroupChat.aspx/deleteapost", {}),
+    ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts?DeleteaPost", {}),
+    ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx?op=DeleteaPost", {}),
     # SignalR: any /signalr path, any WebSocket upgrade.
     ("GET", f"{CMS}/signalr/negotiate", {}),
+    ("GET", f"{CMS}/signalr/hubs", {}),
     ("GET", f"{CMS}/signalr/connect?transport=webSockets", {}),
     ("POST", f"{CMS}/SignalR/send", {"body": "data=x"}),
+    ("POST", f"{CMS}/apps/student/Chat/signalr/send", {"body": "data=x"}),
     ("GET", "wss://cms.giu-uni.de/signalr/connect", {}),
     ("GET", f"{CMS}/Uploads/SignalR/hubs.pdf", {}),
     ("GET", f"{CMS}/Uploads/%73ignalr/x.pdf", {}),
@@ -83,11 +112,26 @@ EXPLICITLY_BLOCKED = [
         f"{CMS}/apps/student/HomePageStn.aspx",
         {"headers": {"Connection": "Upgrade"}},
     ),
+    (
+        "POST",
+        f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts",
+        {"body": "{}", "headers": {"Upgrade": "websocket"}},
+    ),
     # Postbacks: ASP.NET hidden fields in the body or the query string.
     (
         "POST",
         f"{CMS}/apps/student/CourseViewStn.aspx?id=2617&sid=70",
         {"body": "__EVENTTARGET=btn&__EVENTARGUMENT=&__VIEWSTATE=fake"},
+    ),
+    (
+        "POST",
+        f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts",
+        {"body": "__EVENTTARGET=Buttonaddpost&__VIEWSTATE=fake"},
+    ),
+    (
+        "POST",
+        f"{CMS}/apps/student/Chat/StnGroupChat.aspx/getolderposts",
+        {"body": b'{"__VIEWSTATE":"fake"}'},
     ),
     ("POST", f"{CMS}/apps/student/AllNotification.aspx", {"body": b"__VIEWSTATE=fake"}),
     (
@@ -136,10 +180,31 @@ def test_explicit_blocks_win_over_any_allow_rule(
 @pytest.mark.parametrize(
     ("method", "url", "body"),
     [
-        # The two chat POSTs and the chat page are added by T025.
-        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", "{}"),
-        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/getolderposts", "{}"),
-        ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx?id=2617&sid=70", None),
+        # The chat allows only its two read PageMethods (exact paths, no query)
+        # and a GET of its page.
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetaPost", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/AddaPost", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx?id=2617&sid=70", None),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts?x=1", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts/", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts/x", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPostsX", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/getolderposts2", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChat.aspx%2FGetallPosts", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/StnGroupChatlist.aspx/GetallPosts", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/Other.aspx/GetallPosts", "{}"),
+        ("POST", f"{CMS}/apps/student/StnGroupChat.aspx/GetallPosts", "{}"),
+        ("POST", f"{CMS}/apps/student/CourseViewStn.aspx/GetallPosts", "{}"),
+        ("POST", f"{CMS}/apps/student/Chat/x/../StnGroupChat.aspx/GetallPosts", "{}"),
+        ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", None),
+        ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/getolderposts", None),
+        ("PUT", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", "{}"),
+        ("DELETE", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/GetallPosts", None),
+        ("GET", f"{CMS}/apps/student/Chat/StnGroupChatlist.aspx", None),
+        ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx/extra", None),
+        ("GET", f"{CMS}/apps/student/Chat/StnGroupChat.aspx", "a=1"),
+        ("GET", f"{CMS}/apps/student/Chat/Other.aspx", None),
         # Any other POST.
         ("POST", f"{CMS}/apps/student/HomePageStn.aspx", "a=1"),
         ("POST", f"{CMS}/apps/student/HomePageStn.aspx", None),

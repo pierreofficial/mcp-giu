@@ -33,9 +33,9 @@ The plan allows exactly these two POSTs and nothing else for the chat ([D08](../
 
 ## Acceptance criteria
 
-- [ ] The two chat POSTs pass the allow-list (test).
-- [ ] Every other POST, including `DeleteaPost`, is blocked (test).
-- [ ] cms-reference and security list the final entries.
+- [x] The two chat POSTs pass the allow-list (test).
+- [x] Every other POST, including `DeleteaPost`, is blocked (test).
+- [x] cms-reference and security list the final entries.
 
 ## Blockers
 

@@ -176,7 +176,7 @@ Checked live (read-only, counts only) on 2026-12-20 for [T023](../tasks/T023-not
 
 Checked live (read-only, structure only) on 2026-12-20 for [T024](../tasks/T024-chat-protocol-discovery.md). The only calls made were the page GET, `GetallPosts` and `getolderposts`. **Every chat the account could see (11 chats, current and previous season) was empty**, so the markup of a post was not seen; see the open items.
 
-**Page.** `GET /apps/student/Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}`. It lives in the `Chat/` subfolder, so `/apps/student/*.aspx` does not cover it ([T025](../tasks/T025-chat-allow-list-entries.md)).
+**Page.** `GET /apps/student/Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}`. It lives in the `Chat/` subfolder, so `/apps/student/*.aspx` does not cover it; it has its own allow-list entry ([T025](../tasks/T025-chat-allow-list-entries.md)).
 
 - The sidebar of every page has one chat link per current course with the same `id`/`sid` as the course link (6 of 6 checked). There's also a list of all the student's chats, current and previous seasons, at `Chat/StnGroupChatlist.aspx`: one table with one `widget-heading` link per chat. The client doesn't need it, because the chat link is built from the course and season IDs.
 - The page returns 200 HTML with no redirect: the usual layout, `LabelCourseName` (`(|CODE|) Name (courseId)`), an empty `#chatbody` (with a loading spinner) that the page's script fills, and a message box (`#postingtext`, `#Buttonaddpost`) that is never used.
@@ -254,15 +254,18 @@ The authoritative list is [D08](../tdr/D08-read-only-request-allow-list.md). Sum
 | `GET /` (login check) | Any form postback (`__VIEWSTATE`, `__EVENTTARGET`) |
 | `GET /apps/student/*.aspx` | `Goajax2`, `senddata1`, `DeleteaPost` |
 | `GET /Uploads/...` | SignalR (`/signalr`, WebSocket) |
-| `POST` chat `GetallPosts`, `getolderposts` | Any other POST, any `PUT`/`PATCH`/`DELETE` |
+| `GET /apps/student/Chat/StnGroupChat.aspx` (chat page) | `GetaPost` and any other chat PageMethod |
+| `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` | Any other POST, any `PUT`/`PATCH`/`DELETE` |
+| `POST /apps/student/Chat/StnGroupChat.aspx/getolderposts` | |
 | | Any host other than `cms.giu-uni.de` |
 | | "Report an Issue", complaints, chat posts, ratings |
 
 The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/giu_cms_mcp/cms/allow_list.py) ([T007](../tasks/T007-cms-request-allow-list.md)). How it matches:
 
 - Only `https://cms.giu-uni.de` (port 443): no other scheme, host, port, or user info in the URL.
-- `*` in `/apps/student/*.aspx` is one path segment of letters, digits and `_`. Subfolders such as `Chat/` are not covered; the chat page (`/apps/student/Chat/StnGroupChat.aspx`) and the two chat POSTs (`/apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `/getolderposts`) are not allowed yet ([T025](../tasks/T025-chat-allow-list-entries.md)).
-- A query string is allowed only on `/apps/student/*.aspx`. `GET /` and `GET /Uploads/...` have none. A GET has no body.
+- `*` in `/apps/student/*.aspx` is one path segment of letters, digits and `_`. Subfolders such as `Chat/` are not covered and need their own exact entry.
+- The group chat has three exact entries, no wildcards ([T025](../tasks/T025-chat-allow-list-entries.md)): `GET /apps/student/Chat/StnGroupChat.aspx` (the page) and `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `/getolderposts` (the read PageMethods). These two POSTs are the only POSTs allowed. Any other path under `Chat/` (for example `StnGroupChatlist.aspx`, `GetaPost`, a trailing `/`) is blocked.
+- A query string is allowed only on `/apps/student/*.aspx` and the chat page. `GET /`, `GET /Uploads/...` and the two chat POSTs have none. A GET has no body.
 - Paths are matched without case, like IIS. Paths with `.` or `..` segments, empty segments, backslashes, control characters, or an encoded `/` or `\` are blocked.
 - These are blocked before any allow rule is checked, so a wider rule added later can't let them through: `Goajax2`, `senddata1` and `DeleteaPost` anywhere in the decoded path or query; a `signalr` path segment; any query key starting with `__` and ASP.NET postback fields (`__VIEWSTATE`, `__EVENTTARGET`, `__EVENTARGUMENT`, `__EVENTVALIDATION`, `__CALLBACKID`, `__CALLBACKPARAM`) in the body; a body that is not text or bytes (a stream can't be inspected); an `Upgrade` or `Connection: upgrade` header; method-override headers (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`).
 - A blocked request raises `BlockedRequestError`, whose message names only the method and the path (no query, no body).
