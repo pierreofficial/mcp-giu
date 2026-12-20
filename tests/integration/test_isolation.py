@@ -8,6 +8,8 @@ pages say its own marker word where the fixtures say "Example", and item 5001
 links a different PDF. Student A also takes course 2618; student B takes 2620
 instead. In each case one student calls a tool, then the other calls it with the
 same arguments: the answer must be the caller's own, read from their own account.
+The student archive is shared, so `search_archive` must find only the archive
+files of the caller's own courses.
 
 The tools are those `create_server` registers: a tool without a case here fails
 `test_every_registered_tool_has_an_isolation_case`.
@@ -25,6 +27,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
@@ -51,6 +54,7 @@ from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementHistory
+from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
@@ -75,6 +79,7 @@ NOTIFICATION = 50123
 B_PDF_URL = PDF_URL.replace("120000.pdf", "120001.pdf")
 NOT_ON_PAGE = "**Error `not_found`:** That file link is not on"
 CHANGED = "Changed since you last looked"
+ARCHIVE_WORD = "archiveword"
 
 COVERED: set[str] = set()
 
@@ -258,6 +263,7 @@ class World:
             history=self.history,
             search_index=self.search_index,
             sync_state=self.sync_state,
+            archive_search=ArchiveSearch(self.engine),
         )
 
     def call(self, student: Student, tool: str, **arguments: Any) -> CallToolResult:
@@ -535,6 +541,50 @@ def test_search_finds_only_the_callers_own_content(
     for query in (second.marker, second.notes):
         body = world.own(second, "search", query=query)
         assert "### 1. " in body, body
+
+
+@covers("search_archive")
+def test_search_archive_searches_only_the_callers_own_courses(
+    world: World, pair: tuple[Student, Student]
+) -> None:
+    # The archive is shared; what each student finds comes from their own course
+    # list (cached per student): A takes MATH 000 (2618), B takes ASTR 000 (2620).
+    first, second = pair
+    own_file = {2618: "math000.pdf", 2620: "astr000.pdf"}
+    for name, course_code in [
+        ("csen401.pdf", "CSEN 401"),
+        ("math000.pdf", "MATH 000"),
+        ("astr000.pdf", "ASTR 000"),
+    ]:
+        add_archive_file(
+            world.engine, f"x/{name}", [ARCHIVE_WORD], course_code=course_code
+        )
+    add_archive_file(
+        world.engine, "x/thesis.pdf", [ARCHIVE_WORD], course_code=None, kind="thesis"
+    )
+
+    for student in (first, second, first):
+        found = archive_files(world, student, query=ARCHIVE_WORD)
+        assert found == {"csen401.pdf", own_file[student.other_course], "thesis.pdf"}
+    assert first.requests_to(ALL_COURSES_PATH) == 1
+    assert second.requests_to(ALL_COURSES_PATH) == 1
+
+    assert archive_files(
+        world, first, query=ARCHIVE_WORD, course=first.other_course
+    ) == {own_file[first.other_course]}
+    other = world.call(
+        second, "search_archive", query=ARCHIVE_WORD, course=first.other_course
+    )
+    assert other.is_error
+    assert own_file[first.other_course] not in result_text(other)
+
+
+def archive_files(world: World, student: Student, **arguments: Any) -> set[str]:
+    """The archive file names `search_archive` finds for `student`."""
+    result = world.call(student, "search_archive", **arguments)
+    body = result_text(result)
+    assert not result.is_error, body
+    return {line.split("**")[1] for line in body.splitlines() if line.startswith("- ")}
 
 
 @covers("sync")
