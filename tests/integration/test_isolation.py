@@ -363,8 +363,8 @@ def test_get_course(world: World, pair: tuple[Student, Student]) -> None:
     body = world.own(second, "get_course", **COURSE)
 
     assert second.requests_to(path) == 1
-    assert first.pdf_url not in body
-    assert second.pdf_url in body
+    assert first.pdf_url.rsplit("/", 1)[1] not in body
+    assert second.pdf_url.rsplit("/", 1)[1] in body
 
 
 @covers("get_course")
