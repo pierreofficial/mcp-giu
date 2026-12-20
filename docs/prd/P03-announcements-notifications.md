@@ -56,7 +56,7 @@ All students, every week of the semester.
 
 | # | Requirement |
 |---|---|
-| R11 | `get_notifications(course?, since?, type?, limit?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId`. The default `limit` is 20 |
+| R11 | `get_notifications(course?, since?, type?, limit?, offset?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId`. The default `limit` is 20; `offset` skips matching rows and is what the chunk footer's "Next" call sets ([T022](../tasks/T022-notifications-feed.md)) |
 | R12 | `get_notification(id)` returns the full notification: title, summary and details. Details are cached per user for 24 hours |
 | R13 | The feed and the home page's unseen list are cached per user for 10 minutes |
 | R14 | Reading notifications never marks anything as seen in the CMS |
@@ -82,7 +82,7 @@ All students, every week of the semester.
 - [ ] The first fetch of a course says tracking starts now; it doesn't show a diff.
 - [ ] Two students fetching the same course have separate version histories (isolation test).
 - [ ] A synthetic notification "Lab 5 manual" for a course is linked to the matching week item and its `contentId`.
-- [ ] `get_notifications(type="Announcement", since=...)` filters correctly.
+- [x] `get_notifications(type="Announcement", since=...)` filters correctly. Evidence: `tests/unit/test_notifications_tool.py` (`test_type_filter_ignores_case_and_carries_into_the_next_call`, `test_since_keeps_rows_from_that_day_on`, `test_course_filter_resolves_the_course_and_keeps_its_rows`, which combines `course` and `since`) ([T022](../tasks/T022-notifications-feed.md)).
 
 ## Open questions
 

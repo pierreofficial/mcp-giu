@@ -81,7 +81,12 @@ def test_stdio_handshake_lists_tools_and_opens_no_network_socket(
     stderr = errlog_path.read_text(encoding="utf-8")
 
     assert name == SERVER_NAME
-    assert tools == ["list_courses", "get_course", "get_announcements"]
+    assert tools == [
+        "list_courses",
+        "get_course",
+        "get_announcements",
+        "get_notifications",
+    ]
     assert "no network port" in stderr
     for secret in (USERNAME, PASSWORD):
         assert secret not in stderr
