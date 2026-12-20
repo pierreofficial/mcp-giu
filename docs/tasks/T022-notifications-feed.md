@@ -1,12 +1,12 @@
 ---
 id: T022
 title: Notifications feed and get_notifications
-status: Ready
+status: Done
 milestone: M2
 related_prds: [P03]
 related_decisions: [D01]
 depends_on: [T014, T015, T019]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/126"
 issue: 23
 ---
 
