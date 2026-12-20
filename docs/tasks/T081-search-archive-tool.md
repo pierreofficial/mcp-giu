@@ -1,7 +1,7 @@
 ---
 id: T081
 title: search_archive tool
-status: In Review
+status: Done
 milestone: M9
 related_prds: [P09, P05]
 related_decisions: [D13, D05, D06]

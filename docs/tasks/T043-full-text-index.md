@@ -1,7 +1,7 @@
 ---
 id: T043
 title: Full-text index
-status: In Review
+status: Done
 milestone: M5
 related_prds: [P05]
 related_decisions: [D05]

@@ -1,7 +1,7 @@
 ---
 id: T080
 title: Hide archive files that duplicate CMS files
-status: In Review
+status: Done
 milestone: M9
 related_prds: [P09]
 related_decisions: [D13, D06]

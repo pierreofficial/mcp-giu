@@ -1,7 +1,7 @@
 ---
 id: T042
 title: File access rule
-status: In Review
+status: Done
 milestone: M5
 related_prds: [P04, P08]
 related_decisions: [D06]

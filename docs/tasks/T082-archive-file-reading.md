@@ -1,7 +1,7 @@
 ---
 id: T082
 title: Reading and viewing archive files
-status: In Review
+status: Done
 milestone: M9
 related_prds: [P09, P04]
 related_decisions: [D13, D12]

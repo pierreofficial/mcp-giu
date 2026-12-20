@@ -1,7 +1,7 @@
 ---
 id: T050
 title: Isolation test suite
-status: Ready
+status: Done
 milestone: M5
 related_prds: [P08]
 related_decisions: [D06]

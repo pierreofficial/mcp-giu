@@ -1,7 +1,7 @@
 ---
 id: T044
 title: search tool
-status: In Review
+status: Done
 milestone: M5
 related_prds: [P05]
 related_decisions: [D05, D06]
