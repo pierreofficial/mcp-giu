@@ -128,7 +128,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T029](T029-file-download-in-web.md) | [#30](https://github.com/pierreofficial/mcp-giu/issues/30) | File download in the web process | Done | Web downloads /Uploads files with the student's session and queues an extract job. |
 | [T030](T030-pdf-text-extraction.md) | [#31](https://github.com/pierreofficial/mcp-giu/issues/31) | PDF text extraction | Done | Extract PDF text per page with PyMuPDF and flag pages with images. |
 | [T031](T031-pdf-ocr.md) | [#32](https://github.com/pierreofficial/mcp-giu/issues/32) | OCR for scanned PDF pages | Done | OCR scanned PDF pages with rapidocr in the worker. |
-| [T032](T032-pptx-extraction.md) | [#33](https://github.com/pierreofficial/mcp-giu/issues/33) | PowerPoint text extraction | Ready | Extract slide title, text boxes, tables and speaker notes per slide. |
+| [T032](T032-pptx-extraction.md) | [#33](https://github.com/pierreofficial/mcp-giu/issues/33) | PowerPoint text extraction | Done | Extract slide title, text boxes, tables and speaker notes per slide. |
 | [T033](T033-docx-extraction.md) | [#34](https://github.com/pierreofficial/mcp-giu/issues/34) | Word text extraction | Ready | Extract Word headings, paragraphs and tables in order. |
 | [T034](T034-xlsx-extraction.md) | [#35](https://github.com/pierreofficial/mcp-giu/issues/35) | Excel extraction | Ready | Extract each sheet as a Markdown table. |
 | [T035](T035-plain-text-and-image-files.md) | [#36](https://github.com/pierreofficial/mcp-giu/issues/36) | Text, code and image files | Ready | Return code, txt and csv as-is; keep PNG/JPG for view_page. |

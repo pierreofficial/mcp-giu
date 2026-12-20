@@ -1,12 +1,12 @@
 ---
 id: T032
 title: PowerPoint text extraction
-status: Ready
+status: Done
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T027, T028]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/116"
 issue: 33
 ---
 
@@ -32,8 +32,8 @@ Slides are the most common lecture format; their text never needs LibreOffice ([
 
 ## Acceptance criteria
 
-- [ ] A generated PPTX yields one row per slide with title, text, table and notes.
-- [ ] Slides with pictures are flagged.
+- [x] A generated PPTX yields one row per slide with title, text, table and notes. Evidence: `test_one_page_per_slide_with_title_text_table_and_notes` (unit) and `test_pptx_yields_one_page_row_per_slide` (integration, one `file_pages` row per slide).
+- [x] Slides with pictures are flagged. Evidence: `test_slides_with_pictures_are_flagged` (unit, including a picture inside a group) and `test_pptx_yields_one_page_row_per_slide` (integration, `has_images`).
 
 ## Blockers
 

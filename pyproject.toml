@@ -14,6 +14,7 @@ dependencies = [
     "opencv-python-headless>=4.5.1.48",
     "psycopg[binary]>=3.3.10",
     "pymupdf>=2.2",
+    "python-pptx>=1.0.2",
     # English OCR with the models bundled in the wheel; nothing is downloaded at runtime.
     "rapidocr-onnxruntime>=1.4.4",
     "requests>=2.34.2",

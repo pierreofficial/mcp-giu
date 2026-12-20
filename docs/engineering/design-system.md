@@ -174,6 +174,7 @@ Details:
 ### Pages and slides
 
 - `read_file` marks each page `### Page n` (PDF) or `### Slide n` (PowerPoint), so the AI can cite and call `view_page`.
+- A slide's text is its title, then the text of its other shapes in slide order, tables as Markdown tables, and its speaker notes last under `[Speaker notes]` ([T032](../tasks/T032-pptx-extraction.md)).
 - A page with images gets a note: `_(this page has images: use view_page(contentId=1234, page=7) to see them)_`.
 - OCR'd pages get `_(text from OCR)_`.
 - Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). If the OCR time limit ran out before some images were reached, `read_file` says so.
