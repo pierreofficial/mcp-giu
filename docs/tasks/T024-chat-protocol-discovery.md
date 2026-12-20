@@ -1,12 +1,12 @@
 ---
 id: T024
 title: Group chat protocol discovery
-status: Ready
+status: In Review
 milestone: M3
 related_prds: [P06]
 related_decisions: [D01, D08]
 depends_on: [T013]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/154"
 issue: 25
 ---
 
@@ -34,9 +34,9 @@ The chat was not explored in the CMS investigation, and the parser and the allow
 
 ## Acceptance criteria
 
-- [ ] cms-reference documents the path, both URLs and both formats; the M3 open items are closed.
-- [ ] Synthetic fixtures exist and contain no real names or messages.
-- [ ] No blocked endpoint was called during discovery.
+- [x] cms-reference documents the path, both URLs and both formats; the M3 open items are closed. Evidence: [cms-reference: group chat](../engineering/cms-reference.md#group-chat-chatstngroupchataspx) gives the page path `/apps/student/Chat/StnGroupChat.aspx?id=&sid=`, the hidden inputs, `POST …/StnGroupChat.aspx/GetallPosts` and `…/getolderposts` with their JSON bodies, and the `{"d": …}` response: the empty-chat HTML, the `End` marker, paging by the smallest `data-id`, and the post markup the page's script relies on. Both M3 open items (path and protocol; whether `/apps/student/*.aspx` covers the page) are removed; P06 and D08 record the answers. Checked live on 2026-12-20, read-only, structure only: 6 current-course chat pages and 5 previous-season ones, `GetallPosts` on all 11, `getolderposts` once. **All 11 chats were empty**, so the markup of a post (sender, time, replies) was not seen. It is a new, narrower open item in cms-reference for [T026](T026-get-group-chat-tool.md).
+- [x] Synthetic fixtures exist and contain no real names or messages. Evidence: `tests/fixtures/cms/chat/`: `page.html`, `get_all_posts_normal.json`, `get_all_posts_empty.json`, `get_all_posts_edge.json`, `get_older_posts_normal.json` and `get_older_posts_end.json`. All are written by hand (fake names such as `Student One`, fake tokens `00-11-…-ff`, course 2617, season 70). The empty and `End` responses have the same content as the live ones (74 and 11 bytes, plus a final newline); nothing from a live response was saved.
+- [x] No blocked endpoint was called during discovery. Evidence: the discovery scripts (local only, not committed) went through `CmsClient` and its allow-list adapter. For the run, they added in memory only the exact chat page GET, the chat list GET and the two exact POST paths. The explicit blocks (`DeleteaPost`, `signalr`, `Goajax2`, `senddata1`, postback fields, upgrade headers) still ran first. Requests sent: home page, course page, chat list page, chat page GETs, `GetallPosts` and `getolderposts`. No `GetaPost`, `DeleteaPost`, SignalR or form submit; no 401.
 
 ## Blockers
 

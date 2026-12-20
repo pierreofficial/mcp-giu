@@ -51,8 +51,14 @@ All students in a course.
 
 | Question | Owner / when to decide |
 |---|---|
-| The request and response format of `GetallPosts` and `getolderposts`, and their exact URL, are not yet documented (the chat was not explored in the CMS investigation) | M3 |
-| Whether the chat page lives under `/apps/student/Chat/`, and therefore whether the allow-list pattern for `.aspx` GETs must include that subfolder | M3 |
+| The markup of a chat post (sender, time, replies, deleted posts) has not been seen: every chat checked in [T024](../tasks/T024-chat-protocol-discovery.md) was empty. The synthetic fixtures assume it ([cms-reference](../engineering/cms-reference.md#open-items)) | M3, before or during [T026](../tasks/T026-get-group-chat-tool.md) |
+
+### Answered by T024 (2026-12-20)
+
+| Question | Answer |
+|---|---|
+| The request and response format of `GetallPosts` and `getolderposts`, and their exact URL | `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `…/getolderposts`, JSON body built from the page's hidden inputs, response `{"d": "<html>"}`; `getolderposts` takes the smallest post ID shown and returns `End` when there is nothing older ([cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx)) |
+| Whether the chat page lives under `/apps/student/Chat/` | Yes: `/apps/student/Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}`. The `.aspx` GET pattern doesn't cover it, so it needs its own allow-list entry ([T025](../tasks/T025-chat-allow-list-entries.md)) |
 
 ### Decided (2026-12-19)
 

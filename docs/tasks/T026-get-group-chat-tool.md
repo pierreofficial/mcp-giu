@@ -26,7 +26,7 @@ Course group chats hold questions and answers students need ([P06](../prd/P06-gr
 
 ## How
 
-1. Write the parser on the synthetic fixtures with the [add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md).
+1. Write the parser on the synthetic fixtures with the [add-cms-parser skill](../../.github/skills/add-cms-parser/SKILL.md). The sender and time markup in the chat fixtures is assumed, because every chat seen in [T024](T024-chat-protocol-discovery.md) was empty ([cms-reference open items](../engineering/cms-reference.md#open-items)). Check it live on a chat with posts and update the fixtures and docs if it differs.
 2. Add the tool with the [add-mcp-tool skill](../../.github/skills/add-mcp-tool/SKILL.md): newest messages first, `limit` default 50 (Q1), older messages through `getolderposts`.
 3. Show sender names exactly as they appear in the CMS (Q2). Add no first-time notice; the privacy page covers group chat (Q3).
 4. Test that a full tool call sends only allow-listed requests.
