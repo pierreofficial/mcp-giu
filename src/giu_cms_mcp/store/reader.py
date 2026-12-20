@@ -5,14 +5,16 @@ bounded time for the worker to extract it, then reads its pages from `file_pages
 The clock and sleep are injectable so the wait can be tested without waiting.
 
 For `view_page` it asks for a page image (`request_render`, which queues a `render`
-job for the worker when the page has none yet, D12), reads a page image from the
-volume, and reads a Word page's pictures from the kept original (`docx_page_images`).
+job for the worker when the page has none yet, D12) and waits for it the same bounded
+time, reads a page image from the volume, and reads a Word page's pictures from the
+kept original (`docx_page_images`).
 """
 
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 
 from sqlalchemy import Engine, func, select
 
@@ -25,7 +27,8 @@ from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.volume import FileStore
 
 EXTRACTION_WAIT_SECONDS = 20.0
-"""How long `read_file` waits for the worker before `still_processing` (T039 Q1)."""
+"""How long `read_file` and `view_page` wait for the worker before `still_processing`
+(T039 Q1; `view_page` waits as long again for a page image, T040)."""
 POLL_SECONDS = 0.5
 FINISHED = frozenset({"ready", "failed"})
 
@@ -49,7 +52,8 @@ class StoredPage:
 
 @dataclass(frozen=True)
 class FileReader:
-    """What `read_file` needs: the downloader, the database and the wait limits."""
+    """What `read_file` and `view_page` need: the downloader, the database and the
+    wait limits."""
 
     downloader: FileDownloader
     engine: Engine
@@ -67,13 +71,9 @@ class FileReader:
     async def wait_until_extracted(self, file_id: int) -> FileState:
         """The file's state once it is `ready` or `failed`, or its state when
         `wait_seconds` have passed, whichever comes first."""
-        deadline = self.clock() + self.wait_seconds
-        while True:
-            state = await asyncio.to_thread(self._state, file_id)
-            remaining = deadline - self.clock()
-            if state.status in FINISHED or remaining <= 0:
-                return state
-            await self.sleep(min(self.poll_seconds, remaining))
+        return await self._wait(
+            partial(self._state, file_id), lambda state: state.status in FINISHED
+        )
 
     async def page_count(self, file_id: int, inner_path: str = "") -> int:
         """The number of pages stored for the file (`""`) or one of its inner files."""
@@ -85,12 +85,15 @@ class FileReader:
         """Pages `first` to `last` of the file or inner file, in order."""
         return await asyncio.to_thread(self._pages, file_id, inner_path, first, last)
 
-    async def request_render(
+    async def wait_until_rendered(
         self, file_id: int, inner_path: str, page_no: int
     ) -> RenderRequest:
-        """The page's image if it has one, otherwise a `render` job queued for it."""
-        return await asyncio.to_thread(
-            request_render, self.engine, file_id, inner_path, page_no
+        """The page's image if it has one, otherwise a `render` job queued for it
+        (once) and waited for like extraction: the request's state once it is no
+        longer `queued`, or when `wait_seconds` have passed."""
+        return await self._wait(
+            partial(request_render, self.engine, file_id, inner_path, page_no),
+            lambda request: request.status != "queued",
         )
 
     async def read_image(self, image_path: str) -> bytes:
@@ -114,6 +117,16 @@ class FileReader:
         if inner_path:
             data = read_member(data, inner_path)
         return docx_page_images(data, page_no)
+
+    async def _wait[T](self, check: Callable[[], T], done: Callable[[T], bool]) -> T:
+        """Run `check` every `poll_seconds` until `done` or `wait_seconds` pass."""
+        deadline = self.clock() + self.wait_seconds
+        while True:
+            value = await asyncio.to_thread(check)
+            remaining = deadline - self.clock()
+            if done(value) or remaining <= 0:
+                return value
+            await self.sleep(min(self.poll_seconds, remaining))
 
     def _state(self, file_id: int) -> FileState:
         with self.engine.connect() as connection:

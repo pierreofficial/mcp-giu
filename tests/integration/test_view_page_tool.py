@@ -128,30 +128,55 @@ def as_metafiles(document: bytes, media: set[str]) -> bytes:
     return output.getvalue()
 
 
-def test_a_pdf_page_is_drawn_once_asked_for_then_returned_as_an_image(
-    fake_cms: FakeCms, engine: Engine, store: FileStore
-) -> None:
-    pdf = make_pdf(
+def five_page_pdf() -> bytes:
+    return make_pdf(
         [FakePage("Fake page one"), FakePage("Fake diagram", image=True)]
         + [FakePage(f"Fake page {n}") for n in range(3, 6)]
     )
-    serve(fake_cms, {PDF_URL: pdf})
 
-    first = view(fake_cms, engine, store, contentId=5001, page=2, **COURSE)
+
+def test_a_pdf_page_is_drawn_while_view_page_waits_then_returned_as_an_image(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+
+    drawn = view(fake_cms, engine, store, contentId=5001, page=2, **COURSE)
     again = view(fake_cms, engine, store, contentId=5001, page=2, **COURSE)
+
+    assert images(drawn) == [("image/png", store.read("pages/1/2.png"))]
+    assert result_text(drawn) == ""
+    assert images(again) == images(drawn)
+    # Only the page asked for is drawn, once.
+    assert render_jobs(engine) == [{"inner_path": "", "page_no": 2}]
+
+
+def test_a_page_not_drawn_in_20_seconds_is_still_processing(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+    # Extract the file first, so the wait is only for the page image.
+    extracted = dev_server(
+        fake_cms, file_reader=reader(engine, store, FakeClock(engine, store))
+    )
+    assert not call(extracted, "read_file", contentId=5001, **COURSE).is_error
+    idle = FakeClock(engine, store, worker=False)
+    server = dev_server(fake_cms, file_reader=reader(engine, store, idle))
+
+    first = call(server, "view_page", contentId=5001, page=2, **COURSE)
+    again = call(server, "view_page", contentId=5001, page=2, **COURSE)
 
     for pending in (first, again):
         assert error(pending, "still_processing").endswith(
             "`view_page(course=2617, season=70, contentId=5001, page=2)`"
         )
-    # Only the page asked for is queued, once.
+    assert idle.now == 40.0
+    assert set(idle.waits) == {0.5}
     assert render_jobs(engine) == [{"inner_path": "", "page_no": 2}]
 
     run_jobs(engine, store)
-    drawn = view(fake_cms, engine, store, contentId=5001, page=2, **COURSE)
+    drawn = call(server, "view_page", contentId=5001, page=2, **COURSE)
 
     assert images(drawn) == [("image/png", store.read("pages/1/2.png"))]
-    assert result_text(drawn) == ""
     assert render_jobs(engine) == [{"inner_path": "", "page_no": 2}]
 
 
@@ -168,12 +193,9 @@ def test_a_pptx_slide_is_returned_as_an_image(
     deck = make_pptx([FakeSlide(title="Fake slide one"), FakeSlide(title="Two")])
     serve(fake_cms, {PPTX_URL: deck})
 
-    pending = view(fake_cms, engine, store, contentId=4990, page=2, **COURSE)
-    run_jobs(engine, store)
     drawn = view(fake_cms, engine, store, contentId=4990, page=2, **COURSE)
     past_the_end = view(fake_cms, engine, store, contentId=4990, page=3, **COURSE)
 
-    assert "This slide is being drawn" in error(pending, "still_processing")
     assert images(drawn) == [("image/png", store.read("pages/1/2.png"))]
     assert "This file has 2 slides; ask for one of slides 1\N{EN DASH}2." in error(
         past_the_end, "not_found"
@@ -296,10 +318,7 @@ def test_a_page_of_a_file_inside_a_zip_is_shown(
     )
 
     assert images(word) == [("image/png", docx_page_images(document, 1)[0].data)]
-    assert error(pdf, "still_processing").endswith(
-        '`view_page(course=2617, season=70, contentId=5002, inner_path="lab5/manual.pdf", '
-        "page=1)`"
-    )
+    assert [mime_type for mime_type, _ in images(pdf)] == ["image/png"]
     assert render_jobs(engine) == [{"inner_path": "lab5/manual.pdf", "page_no": 1}]
     assert "name a file in it with inner_path" in error(whole_zip, "unsupported")
     assert "No readable file with that inner_path" in error(missing, "not_found")

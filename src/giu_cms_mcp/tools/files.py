@@ -12,8 +12,9 @@ course and season in its `/Uploads/{seasonId}/{courseId}/` path, so they are onl
 needed when the file was reused from another course.
 
 `view_page` returns a PDF page or PowerPoint slide drawn by the worker (T037, T038;
-a page not drawn yet queues a `render` job for that page only and answers
-`still_processing`), a PNG or JPG file as it is, and every picture on a Word page
+a page not drawn yet queues a `render` job for that page only and waits up to 20
+seconds for it, like extraction, before answering `still_processing`), a PNG or JPG
+file as it is, and every picture on a Word page
 in document order (T033), leaving out EMF and WMF pictures with a note.
 """
 
@@ -132,8 +133,9 @@ def register(server: GiuServer) -> None:
         Name the file as in read_file: by `contentId` with its `course` (and,
         if needed, `season`), or by its CMS file link `url`; add `inner_path` for
         a file inside a ZIP. Use it for the pages read_file marks as having
-        images, when a diagram, chart or picture matters. A page not drawn yet
-        returns still_processing: call again a few seconds later.
+        images, when a diagram, chart or picture matters. A page that takes
+        more than about 20 seconds to draw returns still_processing: call again
+        a few seconds later.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -420,7 +422,7 @@ async def _view(
     if file_type in WORD_EXTENSIONS:
         return await _word_page(reader, target, stored, inner_path, page_no)
 
-    request = await reader.request_render(stored.id, inner, page_no)
+    request = await reader.wait_until_rendered(stored.id, inner, page_no)
     if request.status == "ready":
         assert request.image_path is not None
         data = await reader.read_image(request.image_path)
