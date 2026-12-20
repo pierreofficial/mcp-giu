@@ -56,6 +56,8 @@ from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.parsers.midterm_results import MIDTERM_RESULTS_PATH
 from giu_cms_mcp.parsers.notification import notification_path
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
+from giu_cms_mcp.parsers.portal_evaluations import COURSE_PATH as EVALUATE_COURSE_PATH
+from giu_cms_mcp.parsers.portal_evaluations import STAFF_PATH as EVALUATE_STAFF_PATH
 from giu_cms_mcp.portal import allow_list as portal_allow_list
 from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.server import GiuServer, create_server
@@ -183,6 +185,14 @@ class Student:
         self.portal.pages[MIDTERM_RESULTS_PATH] = html(
             results.replace("Fake Studies", f"{self.marker} Studies")
         )
+        for path, name in (
+            (EVALUATE_STAFF_PATH, "staff_pending"),
+            (EVALUATE_COURSE_PATH, "course_pending"),
+        ):
+            evaluations = (PORTAL_FIXTURES / "evaluations" / f"{name}.html").read_text(
+                encoding="utf-8"
+            )
+            self.portal.pages[path] = html(evaluations.replace("Example", self.marker))
 
     def serve_course(
         self,
@@ -862,3 +872,18 @@ def test_get_midterm_results(world: World, pair: tuple[Student, Student]) -> Non
     assert first.marker not in body and second.marker not in body, body
     assert len(second.portal.requests) == requests
     assert f"{first.marker} Studies" in world.own(first, "get_midterm_results")
+
+
+@covers("get_pending_evaluations")
+def test_get_pending_evaluations(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    world.own(first, "get_pending_evaluations")
+
+    body = world.own(second, "get_pending_evaluations")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(EVALUATE_STAFF_PATH) == 1
+    assert second.portal.paths().count(EVALUATE_COURSE_PATH) == 1
+    assert first.marker not in body
+    assert f"Dr. {second.marker} Lecturer" in body
+    assert f"CSEN 401 {second.marker} Programming Lab" in body

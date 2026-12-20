@@ -33,6 +33,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_portal_service_status` | Whether each seasonal student-portal service (change group, summer registration, electives, exam excuse, remarking, ...) is open, with the portal's reason when closed |
 | `get_my_schedule` | The student's weekly timetable from the student portal, or one day of it (`today`, `tomorrow` or a weekday in English or Arabic, in Cairo time) |
 | `get_midterm_results` | The student's midterm percentage per course, from the student portal. Only with grade access, which the student turns on at sign-in ([T093](docs/tasks/T093-get-midterm-results.md)) |
+| `get_pending_evaluations` | Staff and course evaluations still to do on the student portal (they lock the transcript); read-only, never submits |
 
 Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
 
