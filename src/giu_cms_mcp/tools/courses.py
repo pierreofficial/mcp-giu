@@ -12,20 +12,18 @@ from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season, parse_all_
 from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.home import HOME_PATH, parse_current_courses
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.course_arg import ALL_COURSES_NOT_FOUND, season_title
 from giu_cms_mcp.tools.output import (
     Markdown,
     cms_errors,
     code,
     compose,
-    escape_markdown,
     heading,
-    inline_id,
     table,
     tool_call,
     tool_error,
 )
 
-_ALL_COURSES_NOT_FOUND = "The CMS page with all your courses was not found."
 _SEE_SEASONS = Markdown(
     f"Call {code(tool_call('list_courses', season='all'))} to see every season "
     "with its seasonId."
@@ -60,7 +58,7 @@ def register(server: GiuServer) -> None:
                 courses = parse_current_courses(response.text)
             return format_courses(courses)
 
-        with cms_errors(_ALL_COURSES_NOT_FOUND):
+        with cms_errors(ALL_COURSES_NOT_FOUND):
             response = await user.cms_get(ALL_COURSES_PATH)
             response.raise_for_status()
             seasons = parse_all_courses(response.text)
@@ -114,25 +112,15 @@ def format_all_seasons(seasons: list[Season]) -> str:
         )
     ]
     for season in sorted(seasons, key=lambda s: s.season_id, reverse=True):
-        blocks += [heading(_season_title(season), level=3), _season_body(season)]
+        blocks += [heading(season_title(season), level=3), _season_body(season)]
     return compose(*blocks)
 
 
 def format_season(season: Season) -> str:
     """One season's courses: a heading with its title, then its table."""
     return compose(
-        heading(Markdown(f"Courses in {_season_title(season)}")), _season_body(season)
+        heading(Markdown(f"Courses in {season_title(season)}")), _season_body(season)
     )
-
-
-def _season_title(season: Season) -> Markdown:
-    """`Winter 2026 (`seasonId: 70`, current)`, escaped."""
-    details = inline_id("seasonId", season.season_id)
-    if season.current:
-        details = Markdown(f"{details}, current")
-    if not season.title:
-        return Markdown(f"season ({details})")
-    return Markdown(f"{escape_markdown(season.title)} ({details})")
 
 
 def _season_body(season: Season) -> str:
