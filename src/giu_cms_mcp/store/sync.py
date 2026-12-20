@@ -174,7 +174,7 @@ class SyncStateStore:
                     sync_state.c.position,
                     sync_state.c.status,
                     sync_state.c.updated_at,
-                ).where(sync_state.c.user_id == self._row_user(user_id))
+                )
             ).first()
         if row is None:
             return None
