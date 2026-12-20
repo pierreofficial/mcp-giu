@@ -3,12 +3,14 @@
 Text is fake; nothing here comes from the CMS.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+import datetime
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from io import BytesIO
 
 import docx
 import docx.shared
+import openpyxl
 import pptx
 import pymupdf
 from pptx.enum.shapes import PP_PLACEHOLDER
@@ -191,3 +193,37 @@ def make_docx(blocks: Sequence[FakeBlock]) -> bytes:
 
 def plain_png() -> BytesIO:
     return BytesIO(plain_image().tobytes("png"))
+
+
+# A value Excel stores in a cell; `None` leaves the cell empty.
+FakeCellValue = str | int | float | datetime.date | datetime.time | None
+
+
+@dataclass(frozen=True)
+class FakeSheet:
+    """An Excel worksheet named `name` holding `rows` from A1. `merged` lists ranges
+    to merge (`"A2:A3"`), `formats` sets number formats by cell (`{"B2": "0%"}`)."""
+
+    name: str
+    rows: Sequence[Sequence[FakeCellValue]] = ()
+    merged: Sequence[str] = ()
+    formats: Mapping[str, str] = field(default_factory=dict)
+    hidden: bool = False
+
+
+def make_xlsx(sheets: Sequence[FakeSheet]) -> bytes:
+    workbook = openpyxl.Workbook()
+    workbook.remove(workbook.active)  # type: ignore[arg-type]
+    for spec in sheets:
+        sheet = workbook.create_sheet(spec.name)
+        for row in spec.rows:
+            sheet.append(list(row))
+        for cell_range in spec.merged:
+            sheet.merge_cells(cell_range)
+        for coordinate, number_format in spec.formats.items():
+            sheet[coordinate].number_format = number_format
+        if spec.hidden:
+            sheet.sheet_state = "hidden"
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()

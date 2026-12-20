@@ -11,11 +11,13 @@ from generated_files import (
     FakeHeading,
     FakeImage,
     FakePage,
+    FakeSheet,
     FakeSlide,
     FakeTable,
     make_docx,
     make_pdf,
     make_pptx,
+    make_xlsx,
 )
 from sqlalchemy import Engine, insert, select, text
 
@@ -243,6 +245,40 @@ def test_docx_yields_its_text_in_order_and_flags_pictures(
     assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
 
 
+def test_xlsx_yields_one_page_row_per_sheet(engine: Engine, store: FileStore) -> None:
+    data = make_xlsx(
+        [
+            FakeSheet("Slots", [["Group", "Slot"], ["T-1", "09:00"]]),
+            FakeSheet("Grades", [["Name", "Quiz"], ["Fake Student", 7]]),
+        ]
+    )
+    file_id = queue_extract(engine, store, data, ext="xlsx")
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        (
+            "",
+            1,
+            "# Sheet: Slots\n\n| Group | Slot |\n| --- | --- |\n| T-1 | 09:00 |",
+            False,
+            False,
+            None,
+        ),
+        (
+            "",
+            2,
+            "# Sheet: Grades\n\n| Name | Quiz |\n| --- | --- |\n| Fake Student | 7 |",
+            False,
+            False,
+            None,
+        ),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 2, None)
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+
+
 @pytest.mark.parametrize(
     ("data", "ext", "error"),
     [
@@ -253,6 +289,7 @@ def test_docx_yields_its_text_in_order_and_flags_pictures(
             "The PDF is password-protected.",
         ),
         (b"not a docx", "docx", "The file is not a readable Word file."),
+        (b"not an xlsx", "xlsx", "The file is not a readable Excel file."),
         (b"fake", "fake-ext", "This file type is not supported."),
         (None, "pdf", "The original file is missing from the file store."),
     ],
