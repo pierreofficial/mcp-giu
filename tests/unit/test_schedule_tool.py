@@ -265,6 +265,27 @@ def test_the_parser_reads_a_header_without_times_and_one_line_groups() -> None:
     ]
 
 
+def test_a_period_with_two_classes_lists_both() -> None:
+    lab = (
+        '<td><font size="2">MATH 000 Fake Mathematics</font></td>'
+        '<td><font size="2">B0.002</font></td><td><font size="2">9FAKE-M P002\n'
+        "                    Lab</font></td>\n\t</tr>\n</table>"
+    )
+    html = fixture("week").replace(
+        lab,
+        lab + '<table border="0"><tr><td><font size="2">PHYS 000 Fake Physics</font>'
+        '</td><td><font size="2">B0.005</font></td><td><font size="2">9FAKE-P P003'
+        "<br>Lab</font></td></tr></table>",
+    )
+
+    days = {day.day: day for day in parse_schedule(html).days}
+
+    assert [(c.period, c.course, c.group, c.type) for c in days["Monday"].classes] == [
+        (2, "MATH 000 Fake Mathematics", "9FAKE-M P002", "Lab"),
+        (2, "PHYS 000 Fake Physics", "9FAKE-P P003", "Lab"),
+    ]
+
+
 def test_a_day_table_without_any_times_has_no_time_column(
     fake_portal: FakePortal,
 ) -> None:
