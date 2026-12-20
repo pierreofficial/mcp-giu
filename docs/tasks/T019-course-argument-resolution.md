@@ -13,7 +13,7 @@ issue: 20
 # T019: Course argument resolution
 
 **Related:** [P02](../prd/P02-courses-and-content.md)  
-**Engineering:** [design-system: errors](../engineering/design-system.md#errors)  
+**Engineering:** [design-system: course arguments](../engineering/design-system.md#course-arguments), [errors](../engineering/design-system.md#errors)  
 **Depends on:** [T016](T016-all-courses-previous-seasons.md)
 
 ## What
@@ -33,10 +33,10 @@ The plan says course arguments accept a code, a partial name or an ID. Several t
 
 ## Acceptance criteria
 
-- [ ] Code, partial name and ID each resolve (tests).
-- [ ] No match returns `not_found`.
-- [ ] Several matches return all candidates with their IDs and pick none (test).
-- [ ] A course found in several seasons resolves to the latest one, and the output names that season (test).
+- [x] Code, partial name and ID each resolve (tests). `test_id_code_and_partial_name_resolve_to_the_same_course` resolves 13 forms of one course: the ID as a number and as text; the code with different spacing, case, hyphens and full-width characters; partial names; and the code's digits. `test_resolve_course_reads_the_all_courses_page_once` does the same through the fake CMS with one request.
+- [x] No match returns `not_found`. `test_no_match_is_not_found_with_a_hint` checks for the `list_courses(season="all")` hint. The unknown-season, invalid-argument and dropped-only tests cover the other `not_found` cases.
+- [x] Several matches return all candidates with their IDs and pick none (test). `test_several_courses_are_ambiguous_and_none_is_picked` checks the full `ambiguous` table of 8 candidates with courseId and seasonId. Two more tests cover a shared partial code, and one code with two courseIds in a season.
+- [x] A course found in several seasons resolves to the latest one, and the output names that season (test). `test_a_course_in_several_seasons_resolves_to_the_latest_and_says_so` and `test_a_course_only_in_a_previous_season_says_which_season` check the `note`. `test_a_given_season_is_used_without_a_note` checks that an explicit season adds no note. In all, `tests/unit/test_course_arg.py` has 46 passing tests.
 
 ## Blockers
 
