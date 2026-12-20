@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: the home page's "Unviewed Course Content" card with three current courses and their latest unseen items. Fake names and titles; structure from docs/engineering/cms-reference.md. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <div class="app-sidebar">
+    <ul class="vertical-nav-menu">
+      <li><a href="/apps/student/HomePageStn.aspx"><i class="metismenu-icon"></i>Home</a></li>
+      <li>
+        <a href="#"><i class="metismenu-icon"></i>Courses</a>
+        <ul>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2617&amp;sid=70"><i class="metismenu-icon"></i>(|CSEN 401|) Example Programming Lab</a></li>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2618&amp;sid=70"><i class="metismenu-icon"></i>(|MATH 000|) Example Mathematics</a></li>
+          <li><a href="/apps/student/CourseViewStn.aspx?id=2619&amp;sid=70"><i class="metismenu-icon"></i>(|ENGL 000|) Example Writing</a></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+  <div class="app-main">
+    <h3>Welcome, Student One</h3>
+    <div class="col-md-12 col-lg-12 col-sm-12">
+      <div class="card-hover-shadow profile-responsive card-border mb-3 card">
+        <div class="card-header">Unviewed Course Content:</div>
+        <div class="row body card-body">
+          <div class="col-md-12 col-lg-12 col-sm-12">
+            <div>
+              <ul class="nav nav-tabs">
+                <li class="nav-item"><a class="nav-link active" id="tab-c-0" data-toggle="tab" href="#tab-animated-0" role="tab" aria-selected="true">by Courses</a></li>
+                <li class="nav-item"><a class="nav-link" id="tab-c-1" data-toggle="tab" href="#tab-animated-1" role="tab" aria-selected="false">By Content</a></li>
+              </ul>
+            </div>
+            <div class="tab-content">
+              <div class="tab-pane show active" id="tab-animated-0" role="tabpanel">
+                <div>
+                  <table class="table table-hover table-striped table-bordered" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseen" style="width: 100%;">
+                    <tr><th scope="col">CourseName</th><th scope="col">UnSeen_Content</th></tr>
+                    <tr><td>(|MATH 000|) Example Mathematics (2618)</td><td>2 / 20</td></tr>
+                    <tr><td>(|CSEN 401|) Example Programming Lab (2617)</td><td>3 / 31</td></tr>
+                    <tr><td>(|ENGL 000|) Example Writing (2619)</td><td>12 / 12</td></tr>
+                  </table>
+                </div>
+              </div>
+              <div class="tab-pane show course-text" id="tab-animated-1" role="tabpanel">
+                <div>
+                  <table class="table table-hover table-striped table-bordered" id="ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseencontent" style="width: 100%;">
+                    <tr><th scope="col">Course</th><th scope="col">Content_Title</th><th scope="col">Type</th><th scope="col">Date</th><th scope="col">Teacher</th></tr>
+                    <tr><td>(|CSEN 401|) Example Programming Lab (2617)</td><td>Lab 5 manual</td><td>Lab manual</td><td>12/14/2026 10:05:12 AM</td><td>dr.example</td></tr>
+                    <tr><td>(|MATH 000|) Example Mathematics (2618)</td><td>Quiz 2</td><td>Quiz</td><td>12/13/2026 9:30:00 PM</td><td>ta.example</td></tr>
+                    <tr><td>(|ENGL 000|) Example Writing (2619)</td><td>Essay outline</td><td>Assignment</td><td>12/2/2026 1:00:00 PM</td><td>dr.sample</td></tr>
+                    <tr><td>(|CSEN 401|) Example Programming Lab (2617)</td><td>Lecture 9</td><td>Lecture slides</td><td>11/30/2026 8:15:45 AM</td><td>dr.example</td></tr>
+                  </table>
+                </div>
+                <p>The Last 15 Unviewed Course Materials.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

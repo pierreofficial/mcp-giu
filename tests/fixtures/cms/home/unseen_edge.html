@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture: unusual unseen rows. A course with nothing unseen, Arabic text, a code without a space, a title with a pipe and parentheses, a long title, extra whitespace, a type with a trailing space, an empty Teacher cell, and columns in another order than on the normal page. -->
+<html>
+<head><title>Home</title></head>
+<body>
+  <ul class="vertical-nav-menu">
+    <li><ul>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=3001&amp;sid=71"><i></i>(|DMET000|) Example Media</a></li>
+      <li><a href="/apps/student/CourseViewStn.aspx?id=3002&amp;sid=71"><i></i>(|ARAB 000|) مقرر تجريبي</a></li>
+    </ul></li>
+  </ul>
+  <div class="tab-content">
+    <div class="tab-pane show active" id="tab-animated-0" role="tabpanel">
+      <table class="table" id="ctl00_ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseen">
+        <tr><th>UnSeen_Content</th><th>CourseName</th></tr>
+        <tr><td>0 / 7</td><td>(|DMET000|) Example Media (Lab | Tutorial) (3001)</td></tr>
+        <tr><td>  2/40 </td><td>(| ARAB 000 |) مقرر تجريبي للغة العربية (3002)</td></tr>
+      </table>
+    </div>
+    <div class="tab-pane show course-text" id="tab-animated-1" role="tabpanel">
+      <table class="table" id="ctl00_ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewunseencontent">
+        <tr><th>Date</th><th>Teacher</th><th>Course</th><th>Type</th><th>Content_Title</th></tr>
+        <tr>
+          <td>1/5/2027 12:00:00 AM</td>
+          <td>dr.example</td>
+          <td>(| ARAB 000 |) مقرر تجريبي للغة العربية (3002)</td>
+          <td>Assignment </td>
+          <td>
+            واجب تجريبي
+            (Part 1 | Part 2)
+          </td>
+        </tr>
+        <tr>
+          <td>12/31/2026 11:59:59 PM</td>
+          <td></td>
+          <td>(| ARAB 000 |) مقرر تجريبي للغة العربية (3002)</td>
+          <td>Other</td>
+          <td>An Example Content Title That Goes On And On For Testing Purposes Only</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
