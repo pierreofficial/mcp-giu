@@ -8,11 +8,15 @@ credential source behind the session pool differs.
 `cached` reads through the caller's per-user cache (T041): every entry is keyed by
 this user's ID, and `refresh` (a tool's `refresh: true`) skips every cached read
 in the call and stores the fresh results.
+
+`record_file_access` and `can_read_file` apply the file access rule (T042, D06):
+a course page fetched with this user's session records its file links for them,
+and a shared file is only read for a user with a record of its link.
 """
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
@@ -22,6 +26,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.cms.session_pool import SessionPool
+from giu_cms_mcp.store.access import FileLink
 from giu_cms_mcp.store.cache import CacheEntry, Json
 
 logger = logging.getLogger(__name__)
@@ -36,6 +41,15 @@ class CacheStore(Protocol):
     def put(self, user_id: str, key: str, payload: Json, ttl: timedelta) -> None: ...
 
 
+class AccessStore(Protocol):
+    """Where the file access rule is kept: `store.access.FileAccess` on Postgres,
+    or a fake in tests. Synchronous; called in a worker thread."""
+
+    def record(self, user_id: str, links: Sequence[FileLink]) -> None: ...
+
+    def has_access(self, user_id: str, url: str) -> bool: ...
+
+
 @dataclass(frozen=True)
 class Cached[T]:
     """A value from `UserContext.cached`."""
@@ -47,9 +61,10 @@ class Cached[T]:
 
 
 class UserContext:
-    """The calling user, access to their CMS session and their per-user cache."""
+    """The calling user, access to their CMS session, their per-user cache and
+    their file access records."""
 
-    __slots__ = ("_cache", "_pool", "_refresh", "_user_id")
+    __slots__ = ("_access", "_cache", "_pool", "_refresh", "_user_id")
 
     def __init__(
         self,
@@ -57,11 +72,13 @@ class UserContext:
         pool: SessionPool,
         *,
         cache: CacheStore | None = None,
+        access: AccessStore | None = None,
         refresh: bool = False,
     ) -> None:
         self._user_id = user_id
         self._pool = pool
         self._cache = cache
+        self._access = access
         self._refresh = refresh
 
     @property
@@ -71,7 +88,13 @@ class UserContext:
     def refreshing(self) -> "UserContext":
         """This user with `refresh` on: for a lookup that missed on cached data
         and is worth one fresh read."""
-        return UserContext(self._user_id, self._pool, cache=self._cache, refresh=True)
+        return UserContext(
+            self._user_id,
+            self._pool,
+            cache=self._cache,
+            access=self._access,
+            refresh=True,
+        )
 
     async def cached[T](
         self,
@@ -117,6 +140,33 @@ class UserContext:
                 "cache_unavailable", extra={"error_type": type(error).__name__}
             )
             return None
+
+    async def record_file_access(self, links: Sequence[FileLink]) -> None:
+        """Grant this user the files of `links`, seen in a course page just fetched
+        from the CMS with their session (`store.access.file_links`).
+
+        Without an access store this does nothing. A store that can't be reached
+        is logged and skipped: the page is still returned, and its files stay
+        unreadable until a later fetch records them.
+        """
+        access = self._access
+        if access is None or not links:
+            return
+        try:
+            await asyncio.to_thread(access.record, self._user_id, links)
+        except SQLAlchemyError as error:
+            logger.warning(
+                "file_access_unavailable", extra={"error_type": type(error).__name__}
+            )
+
+    async def can_read_file(self, url: str) -> bool:
+        """Whether this user may read the shared file at `url` (`/Uploads/...`):
+        its link appeared in a course page fetched with their session. False
+        without an access store."""
+        access = self._access
+        if access is None:
+            return False
+        return await asyncio.to_thread(access.has_access, self._user_id, url)
 
     async def cms_get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False

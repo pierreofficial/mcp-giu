@@ -18,6 +18,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Column,
+    Connection,
     DateTime,
     Engine,
     ForeignKey,
@@ -161,16 +162,7 @@ class UserCache:
         )
         with self._engine.begin() as connection:
             if self._local_user is not None:
-                connection.execute(
-                    insert(users)
-                    .values(
-                        id=self._local_user,
-                        username_key=DEV_USERNAME_KEY,
-                        created_at=now,
-                        last_seen_at=now,
-                    )
-                    .on_conflict_do_nothing()
-                )
+                add_local_user(connection, self._local_user, now)
             connection.execute(statement)
 
     def _row_user(self, user_id: str) -> UUID:
@@ -178,6 +170,20 @@ class UserCache:
 
     def __repr__(self) -> str:
         return "UserCache()"
+
+
+def add_local_user(connection: Connection, user_id: UUID, now: datetime) -> None:
+    """Add the dev-mode account's `users` row (`DEV_USERNAME_KEY`) if it is missing."""
+    connection.execute(
+        insert(users)
+        .values(
+            id=user_id,
+            username_key=DEV_USERNAME_KEY,
+            created_at=now,
+            last_seen_at=now,
+        )
+        .on_conflict_do_nothing()
+    )
 
 
 def delete_expired_entries(engine: Engine, now: datetime) -> int:

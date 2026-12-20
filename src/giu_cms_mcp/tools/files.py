@@ -1,11 +1,14 @@
 """`read_file` (P04, T039) and `view_page` (P04, T040): a course file's text, about
 20 pages or slides at a time, and one page or slide as an image.
 
-The item is found on the student's own course page (D06), so a file is only read for
-a student who can see it there. That page comes from the per-user cache like
-`get_course`'s (T041); an item missing from a cached page is looked up once more on
-a fresh read, and `refresh: true` always reads the page again. The file is downloaded once for everyone if it isn't
-stored yet (T029); both tools then wait up to 20 seconds for the worker to extract
+The item is found on the student's own course page (D06), and its file is only read
+for a student whose own course page fetches showed its link (the file access rule,
+T042); otherwise both tools answer `not_found`, as for a file that doesn't exist, so
+they never show that a file is cached. That page comes from the per-user cache like
+`get_course`'s (T041); an item missing from a cached page, or whose link has no
+access record yet, is looked up once more on a fresh read, which records the page's
+links, and `refresh: true` always reads the page again. The file is downloaded once
+for everyone if it isn't stored yet (T029); both tools then wait up to 20 seconds for the worker to extract
 it before answering `still_processing`. Videos are links only and never downloaded.
 
 A `contentId` is only unique within a course page, so both tools take the course
@@ -210,13 +213,16 @@ async def _find_target(
     with cms_errors(course_not_found(resolved.course, resolved.season)):
         cached = await read_course_page(user, resolved.course, resolved.season)
     page = cached.value
-    if cached.age is not None and _find_item(page, content_id, path) is None:
-        # Not on the cached copy: the item may be newer than it.
+    item = _find_item(page, content_id, path)
+    if cached.age is not None and (item is None or not await _may_read(user, item)):
+        # Not on the cached copy, or its link not recorded for this user (a page
+        # cached before T042): the item may be newer, and a fresh read records it.
         with cms_errors(course_not_found(resolved.course, resolved.season)):
             cached = await read_course_page(
                 user.refreshing(), resolved.course, resolved.season
             )
         page = cached.value
+        item = _find_item(page, content_id, path)
     get_course = tool_call(
         "get_course",
         course=resolved.course.course_id,
@@ -224,7 +230,9 @@ async def _find_target(
     )
     see_items = f"Call {code(get_course)} to see its items and their contentIds."
     where = f"{course_name(resolved.course)} in this season"
-    item = _find_item(page, content_id, path)
+    if item is not None and not await _may_read(user, item):
+        # The same answer as for a file that isn't there (D06).
+        item = None
     if item is None and path is None:
         raise tool_error(
             "not_found",
@@ -237,6 +245,14 @@ async def _find_target(
             f"is shown in another course, give that course and season. {see_items}",
         )
     return Target(resolved, page, item)
+
+
+async def _may_read(user: UserContext, item: ContentItem) -> bool:
+    """Whether the user has an access record for the item's file (T042). Videos
+    and items without a file are never downloaded, so they need none."""
+    if _is_video(item) or item.file_url is None:
+        return True
+    return await user.can_read_file(item.file_url)
 
 
 def _find_item(

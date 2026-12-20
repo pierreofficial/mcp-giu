@@ -12,6 +12,9 @@ Both read through the per-user cache (T041): the course lists for 24 hours, a
 current-season course page for 30 minutes and a previous season's for 7 days. A
 result served from the cache ends with how old it is; `refresh: true` reads the
 CMS again.
+
+Every course page read from the CMS records its file links for the caller (the
+file access rule, T042), so `read_file` and `view_page` can read those files.
 """
 
 import re
@@ -35,6 +38,7 @@ from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.parsers.home import HOME_PATH, parse_current_courses
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.access import file_links
 from giu_cms_mcp.store.cache import (
     COURSE_LIST_TTL,
     COURSE_PAGE_TTL,
@@ -168,6 +172,9 @@ async def read_course_page(
     """Read and parse `course`'s page in `season`, cached per user for
     `COURSE_PAGE_TTL`, or `PAST_COURSE_PAGE_TTL` for a previous season.
 
+    A page read from the CMS (not the cache) records its file links for the user
+    (`UserContext.record_file_access`, T042).
+
     Raises what `cms_errors` maps: CMS errors, and `LayoutChanged` also when
     the CMS answers with another course or season than the one asked for.
     Errors are never cached.
@@ -181,6 +188,7 @@ async def read_course_page(
         page = parse_course_page(response.text)
         if (page.course_id, page.season_id) != (course.course_id, season.season_id):
             raise LayoutChanged(PAGE)
+        await user.record_file_access(file_links(page))
         return page
 
     ttl = COURSE_PAGE_TTL if season.current else PAST_COURSE_PAGE_TTL
