@@ -136,7 +136,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T037](T037-pdf-page-rendering.md) | [#38](https://github.com/pierreofficial/mcp-giu/issues/38) | PDF page rendering | Done | Render PDF pages to PNG with PyMuPDF for view_page. |
 | [T038](T038-pptx-slide-rendering.md) | [#39](https://github.com/pierreofficial/mcp-giu/issues/39) | PowerPoint slide rendering | Done | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
 | [T039](T039-read-file-tool.md) | [#40](https://github.com/pierreofficial/mcp-giu/issues/40) | read_file tool | In Review | Return extracted text with page/slide markers, chunked about 20 pages at a time. |
-| [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | Ready | Return one PDF page or PPTX slide as an image, or a Word page's pictures as separate images. |
+| [T040](T040-view-page-tool.md) | [#41](https://github.com/pierreofficial/mcp-giu/issues/41) | view_page tool | In Progress | Return one PDF page or PPTX slide as an image, or a Word page's pictures as separate images. |
 | [T041](T041-per-user-cache.md) | [#42](https://github.com/pierreofficial/mcp-giu/issues/42) | Per-user cache with TTLs | Ready | Postgres cache per user with the plan's TTLs and refresh: true. |
 | [T042](T042-file-access-rule.md) | [#43](https://github.com/pierreofficial/mcp-giu/issues/43) | File access rule | Ready | file_access table; shared file content only for students whose own course page shows the link. |
 | [T043](T043-full-text-index.md) | [#44](https://github.com/pierreofficial/mcp-giu/issues/44) | Full-text index | Ready | search_docs table and tsvector indexes for announcements, items, notifications and file text. |

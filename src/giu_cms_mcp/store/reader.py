@@ -1,8 +1,12 @@
-"""Reading an extracted file's pages for `read_file` (T039).
+"""Reading an extracted file's pages for `read_file` (T039) and `view_page` (T040).
 
 `FileReader` downloads a course file if needed (`FileDownloader`, T029), waits a
 bounded time for the worker to extract it, then reads its pages from `file_pages`.
 The clock and sleep are injectable so the wait can be tested without waiting.
+
+For `view_page` it asks for a page image (`request_render`, which queues a `render`
+job for the worker when the page has none yet, D12), reads a page image from the
+volume, and reads a Word page's pictures from the kept original (`docx_page_images`).
 """
 
 import asyncio
@@ -13,8 +17,11 @@ from dataclasses import dataclass, field
 from sqlalchemy import Engine, func, select
 
 from giu_cms_mcp.config import DownloadLimits
-from giu_cms_mcp.store.download import FileDownloader
+from giu_cms_mcp.extract.docx import EmbeddedImage, docx_page_images
+from giu_cms_mcp.extract.zip import read_member
+from giu_cms_mcp.store.download import FileDownloader, StoredFile
 from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.volume import FileStore
 
 EXTRACTION_WAIT_SECONDS = 20.0
@@ -77,6 +84,36 @@ class FileReader:
     ) -> list[StoredPage]:
         """Pages `first` to `last` of the file or inner file, in order."""
         return await asyncio.to_thread(self._pages, file_id, inner_path, first, last)
+
+    async def request_render(
+        self, file_id: int, inner_path: str, page_no: int
+    ) -> RenderRequest:
+        """The page's image if it has one, otherwise a `render` job queued for it."""
+        return await asyncio.to_thread(
+            request_render, self.engine, file_id, inner_path, page_no
+        )
+
+    async def read_image(self, image_path: str) -> bytes:
+        """A page image (`file_pages.image_path`) from the volume."""
+        return await asyncio.to_thread(self.downloader.store.read, image_path)
+
+    async def word_pictures(
+        self, stored: StoredFile, inner_path: str, page_no: int
+    ) -> list[EmbeddedImage]:
+        """The pictures on page `page_no` of the Word file (or the Word file at
+        `inner_path` in the ZIP), in document order. Raises `ExtractError` if the
+        kept original can't be read."""
+        return await asyncio.to_thread(
+            self._word_pictures, stored.original_path, inner_path, page_no
+        )
+
+    def _word_pictures(
+        self, original_path: str, inner_path: str, page_no: int
+    ) -> list[EmbeddedImage]:
+        data = self.downloader.store.read(original_path)
+        if inner_path:
+            data = read_member(data, inner_path)
+        return docx_page_images(data, page_no)
 
     def _state(self, file_id: int) -> FileState:
         with self.engine.connect() as connection:

@@ -23,7 +23,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_notifications` / `get_notification` | The cross-course notification feed and single notifications |
 | `get_group_chat` | Recent course group-chat messages (read-only) |
 | `read_file` | Text of a course file (PDF with OCR, PPTX, DOCX, XLSX, ZIP, text) |
-| `view_page` | One PDF page or PPTX slide as an image |
+| `view_page` | One PDF page, PPTX slide or PNG/JPG file as an image, or a Word page's pictures |
 | `search` | Full-text search across the student's courses and files |
 | `overview` | What's new across all courses, linked to weeks and files |
 | `sync` | Pre-fetches courses and file text so `search` covers everything |
