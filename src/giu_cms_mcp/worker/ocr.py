@@ -39,7 +39,7 @@ from giu_cms_mcp.extract.ocr import ocr_image, ocr_pdf_pages
 from giu_cms_mcp.extract.pdf import pdf_page_pictures
 from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
 from giu_cms_mcp.extract.zip import extension, is_zip, read_member
-from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
 from giu_cms_mcp.store.jobs import Job
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError, safe_error
@@ -76,7 +76,7 @@ def handle_ocr(
         file = connection.execute(
             update(files)
             .where(files.c.id == job.file_id)
-            .values(status="processing", error=None)
+            .values(status="processing", error=None, text_sha256=None)
             .returning(files.c.ext, files.c.original_path)
         ).one()
     try:
@@ -358,7 +358,7 @@ def save_ocr_text(
         connection.execute(
             update(files)
             .where(files.c.id == file_id)
-            .values(status="ready", error=None)
+            .values(status="ready", error=None, text_sha256=page_text_sha256(file_id))
         )
 
 

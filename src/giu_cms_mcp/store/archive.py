@@ -7,6 +7,11 @@ per file in the owner's folder: its path, course code, kind and semester. Severa
 entries can point to the same file when the folder holds identical copies.
 
 Archive rows are shared content: no `user_id`, never linked to a student.
+
+An archive file that duplicates a CMS file in the shared cache is hidden from every
+student (T080, P09 R9): `cms_duplicate` is the check, made at query time so a CMS copy
+that arrives after the import hides the archive file at once. Archive search
+(`store.archive_search`) and archive reading apply it.
 """
 
 import re
@@ -17,10 +22,12 @@ from typing import Literal, get_args
 from sqlalchemy import (
     BigInteger,
     Column,
+    ColumnElement,
     Connection,
     DateTime,
     Engine,
     ForeignKey,
+    FromClause,
     MetaData,
     Row,
     Table,
@@ -28,6 +35,7 @@ from sqlalchemy import (
     delete,
     exists,
     func,
+    or_,
     select,
     union,
     update,
@@ -234,6 +242,53 @@ def get_archive_entry(connection: Connection, entry_id: int) -> ArchiveEntry | N
         select(archive_entries).where(archive_entries.c.id == entry_id)
     ).one_or_none()
     return None if row is None else _entry(row)
+
+
+def get_visible_archive_entry(
+    connection: Connection, entry_id: int
+) -> ArchiveEntry | None:
+    """The entry, or `None` if there is none or its file is a hidden duplicate of a
+    CMS file (`cms_duplicate`). For reading an archive file by its `archiveId`."""
+    row = connection.execute(
+        select(archive_entries)
+        .join(files, files.c.id == archive_entries.c.file_id)
+        .where(archive_entries.c.id == entry_id, ~cms_duplicate(files))
+    ).one_or_none()
+    return None if row is None else _entry(row)
+
+
+def cms_duplicate(archive_file: FromClause = files) -> ColumnElement[bool]:
+    """True for an archive `files` row that duplicates a CMS file in the shared cache,
+    which hides it from every student (T080 Q1, Q2).
+
+    A duplicate is a CMS file with the same `sha256` (in any status: its bytes are in
+    the cache), or a `ready` CMS file with the same normalised text (`text_sha256`, see
+    `store.files.page_text_sha256`). File names don't count. Pass the `files` table or
+    alias the query selects archive files from; use `~cms_duplicate(...)` to keep only
+    visible files.
+    """
+    cms = files.alias("cms_files")
+    same_content = exists().where(
+        cms.c.source == "cms", cms.c.sha256 == archive_file.c.sha256
+    )
+    same_text = exists().where(
+        cms.c.source == "cms",
+        cms.c.text_sha256.is_not(None),
+        cms.c.text_sha256 == archive_file.c.text_sha256,
+    )
+    return or_(same_content, same_text)
+
+
+def is_hidden_duplicate(connection: Connection, file_id: int) -> bool:
+    """Whether archive file `file_id` is hidden as a duplicate of a CMS file
+    (`cms_duplicate`). False for a CMS file or an unknown ID."""
+    return bool(
+        connection.execute(
+            select(cms_duplicate(files)).where(
+                files.c.id == file_id, files.c.source == "archive"
+            )
+        ).scalar_one_or_none()
+    )
 
 
 def find_archive_entry_by_path(

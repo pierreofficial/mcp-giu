@@ -3,11 +3,12 @@
 Archive files go through the same worker pipeline as CMS files (`worker.extract`,
 `worker.ocr`), so their page text is in `file_pages` and indexed in
 `file_pages.tsv` with `SEARCH_CONFIG`, like every other file. A match here is one
-page of one archive entry whose file is `ready`; identical copies are separate
-entries, so each yields its own row.
+page of one archive entry whose file is `ready` and not a hidden duplicate of a CMS
+file (`store.archive.cms_duplicate`, T080); identical copies are separate entries, so
+each yields its own row.
 
-This module is the base the archive tools build on: duplicate hiding (T080),
-visibility, filters, paging and snippets (T081) are added by them. It is kept out of
+This module is the base the archive tools build on: visibility, filters, paging and
+snippets (T081) are added by them. It is kept out of
 `store.archive` because `store.search` loads the CMS parsers, which the importer and
 the worker must not load (D09).
 """
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, Row, Select, func, select
 
-from giu_cms_mcp.store.archive import ArchiveKind, archive_entries
+from giu_cms_mcp.store.archive import ArchiveKind, archive_entries, cms_duplicate
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.search import search_query
 
@@ -39,7 +40,8 @@ class ArchivePageMatch:
 def archive_page_matches(query: str) -> Select[tuple[object, ...]]:
     """Every page of a `ready` archive file matching `query` (web-search syntax, see
     `search_query`), with its entry: the columns of `ArchivePageMatch`, best match
-    first. Compose it (`.where`, `.limit`, ...) to filter or page the results."""
+    first. Files that duplicate a CMS file are left out (T080). Compose it (`.where`,
+    `.limit`, ...) to filter or page the results."""
     tsquery = search_query(query)
     rank = func.ts_rank(file_pages.c.tsv, tsquery).label("rank")
     return (
@@ -63,6 +65,7 @@ def archive_page_matches(query: str) -> Select[tuple[object, ...]]:
         .where(
             files.c.source == "archive",
             files.c.status == "ready",
+            ~cms_duplicate(files),
             file_pages.c.tsv.bool_op("@@")(tsquery),
         )
         .order_by(
