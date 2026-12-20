@@ -141,7 +141,13 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         name, tools = asyncio.run(run(url))
 
     assert name == SERVER_NAME
-    assert tools == ["list_courses"]
+    assert tools == [
+        "list_courses",
+        "get_course",
+        "get_announcements",
+        "get_notifications",
+        "get_notification",
+    ]
     assert fake_cms.requests == []
 
 
