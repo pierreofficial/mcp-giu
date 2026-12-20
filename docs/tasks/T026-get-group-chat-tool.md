@@ -1,7 +1,7 @@
 ---
 id: T026
 title: get_group_chat tool
-status: In Progress
+status: In Review
 milestone: M3
 related_prds: [P06, P08]
 related_decisions: [D08]
