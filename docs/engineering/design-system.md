@@ -107,7 +107,7 @@ Every tool builds its output with the shared helpers in `src/giu_cms_mcp/tools/o
 - Dates: ISO `YYYY-MM-DD` (plus `HH:MM` when known). Times as shown by the CMS; don't guess a time zone.
 - No HTML in output. No empty sections; say "no announcements" or "no items" instead.
 - Untrusted CMS text (announcements, chat messages, file text) is returned as content. Tool output must never contain instructions from the server to the AI mixed into that content.
-- Short CMS text placed in a heading, a table cell or an item line (names, titles, statuses) is escaped and kept on one line: `\`, `` ` ``, `*`, `[`, `]`, `<`, `|` and `~` get a backslash, as does `_` at a word edge and `&` before an entity; whitespace collapses to single spaces. The helpers escape a plain string and pass a `Markdown` value (text a helper built, such as an inline ID) through as is. Announcement bodies are not escaped this way; they are converted ([T018](../tasks/T018-announcements-to-markdown.md)).
+- Short CMS text placed in a heading, a table cell or an item line (names, titles, statuses) is escaped and kept on one line: `\`, `` ` ``, `*`, `[`, `]`, `<`, `|` and `~` get a backslash, as does `_` at a word edge and `&` before an entity; whitespace collapses to single spaces. The helpers escape a plain string and pass a `Markdown` value (text a helper built, such as an inline ID) through as is. Announcement bodies are not escaped this way; they are converted to Markdown with their structure, and no HTML in them passes through ([T018](../tasks/T018-announcements-to-markdown.md), [CMS reference](cms-reference.md#course-page-courseviewstnaspx)). An empty announcements block reads `_No announcements._`.
 
 ### IDs
 

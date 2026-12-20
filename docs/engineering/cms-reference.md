@@ -107,6 +107,12 @@ Checked live on 2026-12-20 ([T017](../tasks/T017-course-page-parser.md)) over ev
 - File types seen: PDF (most), ZIP, PPTX, DOCX, PPT, XLSX, PNG, RAR. Videos are files too: MP4, MKV and WMV under `/Uploads/`. **No Dacast IDs were found**; the `VoD` items play `/Uploads/` files.
 - 19 items had neither a file nor a video. 20 items had external links (Google Docs, Drive and Forms, GitHub, SharePoint, Medium). External links are returned, never fetched.
 - Content IDs are unique on a page. The CMS reuses content across courses, so an item's `/Uploads/` path can carry another course's or season's IDs; the parser doesn't check them.
+- The announcements block is staff rich text (often pasted from Word or Google Docs: emphasis in inline `style`s, `<br>` line breaks, tables with `rowspan`/`colspan`, Arabic `dir="rtl"` paragraphs). It may be empty or hold only `&nbsp;` and `<br>`. `parsers.announcements.announcements_markdown` ([T018](../tasks/T018-announcements-to-markdown.md)) converts it to Markdown as-is and treats it as untrusted:
+  - no HTML reaches the output; scripts, styles, forms, embeds and comments are dropped, and text is escaped (including characters that would start a heading, quote or list);
+  - links keep only `http`, `https`, `mailto` and `tel` targets, made absolute against the course page (`/Uploads/…` becomes `https://cms.giu-uni.de/Uploads/…`); other links keep only their text, and an `iframe` becomes a bare link;
+  - a table's first row is its header; a cell spanning rows is repeated in each row, and a cell's lines are joined with `; `. A one-cell (layout) table is rendered as its content;
+  - a block with nothing visible converts to `_No announcements._`.
+- The per-week "Announcement" block is kept as plain text by the course page parser (T017), not converted.
 
 Synthetic shape (not real HTML):
 
