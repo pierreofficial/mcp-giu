@@ -1,7 +1,7 @@
 """Shared helpers for tests that call tools on a dev server backed by `FakeCms`."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, TextContent
 from giu_cms_mcp.announcement_diff import diff_announcements
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID, create_dev_server
@@ -29,6 +30,7 @@ from giu_cms_mcp.store.search import (
     SearchHit,
     SearchResults,
 )
+from giu_cms_mcp.store.sync import SyncStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
@@ -54,9 +56,13 @@ def dev_server(
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
+    sync_state: SyncStore | None = None,
+    rate_limiter: RateLimiter | None = None,
+    source: Callable[[CredentialSource], CredentialSource] | None = None,
 ) -> GiuServer:
     """A dev server on `fake_cms`. With a `file_reader` and no `file_access`, the
-    file access records are kept on the reader's database, as `mcp-giu stdio` does."""
+    file access records are kept on the reader's database, as `mcp-giu stdio` does.
+    `source`, if given, wraps the dev credential source (to make it fail)."""
     if file_access is None and file_reader is not None:
         file_access = FileAccess(file_reader.engine, local_user=DEV_CACHE_USER_ID)
     settings = load_settings(
@@ -67,13 +73,14 @@ def dev_server(
         }
     )
 
-    def pool_factory(source: CredentialSource) -> SessionPool:
+    def pool_factory(dev_source: CredentialSource) -> SessionPool:
         def client(credentials: CmsCredentials) -> CmsClient:
             return CmsClient(
                 credentials.username, credentials.nt_hash, transport=fake_cms
             )
 
-        return SessionPool(source, client_factory=client)
+        wrapped = dev_source if source is None else source(dev_source)
+        return SessionPool(wrapped, client_factory=client, rate_limiter=rate_limiter)
 
     return create_dev_server(
         settings,
@@ -83,6 +90,7 @@ def dev_server(
         file_access=file_access,
         history=history,
         search_index=search_index,
+        sync_state=sync_state,
     )
 
 

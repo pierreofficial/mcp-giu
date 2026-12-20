@@ -84,6 +84,7 @@ from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
+from giu_cms_mcp.store.sync import SyncStateStore, SyncStore
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import (
     AccessStore,
@@ -247,6 +248,7 @@ def create_hosted_server(
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
+    sync_state: SyncStore | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -254,8 +256,8 @@ def create_hosted_server(
     the tokens and serves the OAuth endpoints) or `token_verifier` (tests).
     `file_reader` serves `read_file` (T039); `cache` is the per-user cache (T041),
     `file_access` keeps the file access rule (T042), `history` the announcement
-    history (T045) and `search_index` is the full-text index (T043), all keyed by
-    the token's user.
+    history (T045), `search_index` is the full-text index (T043) and `sync_state`
+    keeps where a sync stopped (T049), all keyed by the token's user.
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -271,6 +273,7 @@ def create_hosted_server(
         file_access=file_access,
         history=history,
         search_index=search_index,
+        sync_state=sync_state,
     )
 
 
@@ -335,6 +338,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         file_access=FileAccess(engine),
         history=AnnouncementHistory(engine),
         search_index=SearchIndex(engine),
+        sync_state=SyncStateStore(engine),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

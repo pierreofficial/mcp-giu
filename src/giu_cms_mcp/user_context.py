@@ -355,6 +355,12 @@ class UserContext:
         """
         return await self._pool.post(self._user_id, path, json_body)
 
+    def cms_requests_available(self) -> int:
+        """How many CMS requests this user's rate limit allows now, without using
+        any up: background-like work such as `sync` (T049) keeps some for the
+        student's own calls."""
+        return self._pool.available_requests(self._user_id)
+
     def __repr__(self) -> str:
         return f"UserContext(user_id={self._user_id!r})"
 

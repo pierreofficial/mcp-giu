@@ -34,6 +34,7 @@ from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
+from giu_cms_mcp.store.sync import SyncStateStore, SyncStore
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import (
     AccessStore,
@@ -103,14 +104,15 @@ def create_dev_server(
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
+    sync_state: SyncStore | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
     `file_reader` serves `read_file` (T039), `cache` is the per-user cache (T041),
     `file_access` keeps the file access rule (T042), `history` the announcement
-    history (T045) and `search_index` is the full-text index (T043); `main` passes
-    all five on the database. Raises `ConfigError` if
-    `GIU_USERNAME` or `GIU_PASSWORD` is missing.
+    history (T045), `search_index` is the full-text index (T043) and `sync_state`
+    keeps where a sync stopped (T049); `main` passes all six on the database.
+    Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
     return create_server(
@@ -122,6 +124,7 @@ def create_dev_server(
         file_access=file_access,
         history=history,
         search_index=search_index,
+        sync_state=sync_state,
     )
 
 
@@ -138,6 +141,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         file_access = FileAccess(engine, local_user=DEV_CACHE_USER_ID)
         history = AnnouncementHistory(engine, local_user=DEV_CACHE_USER_ID)
         search_index = SearchIndex(engine, local_user=DEV_CACHE_USER_ID)
+        sync_state = SyncStateStore(engine, local_user=DEV_CACHE_USER_ID)
         server = create_dev_server(
             settings,
             file_reader=file_reader,
@@ -145,6 +149,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             file_access=file_access,
             history=history,
             search_index=search_index,
+            sync_state=sync_state,
         )
         kill_switch = KillSwitch.from_settings(settings)
     except ConfigError as exc:

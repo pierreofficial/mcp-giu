@@ -84,6 +84,20 @@ class RateLimiter:
             state.tokens -= 1
             state.sent.append(now)
 
+    def available(self, user_id: str) -> int:
+        """How many requests `user_id` could send now, without using any up."""
+        with self._lock:
+            state = self._users.get(user_id)
+            if state is None:
+                return min(self._burst, self._per_minute)
+            now = self._clock()
+            tokens = min(
+                float(self._burst),
+                state.tokens + (now - state.updated) * self._refill_per_second,
+            )
+            recent = sum(1 for sent in state.sent if sent > now - WINDOW_SECONDS)
+            return max(0, min(int(tokens), self._per_minute - recent))
+
     def __repr__(self) -> str:
         return (
             f"RateLimiter(per_minute={self._per_minute}, burst={self._burst}, "
