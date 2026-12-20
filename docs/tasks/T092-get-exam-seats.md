@@ -1,7 +1,7 @@
 ---
 id: T092
 title: get_exam_seats tool
-status: Blocked
+status: In Progress
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]
@@ -42,11 +42,11 @@ issue: 190
 
 ## Blockers
 
-[T088](T088-portal-client.md), and the open questions below.
+None. [T088](T088-portal-client.md) is in review (its branch is this task's base) and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How are dates shown? Suggested: the portal's text, plus an ISO date when it parses, so the assistant can say "tomorrow". | Open | |
-| Q2 | Cache TTL? Suggested: 1 hour. | Open | |
+| Q1 | How are dates shown? Suggested: the portal's text, plus an ISO date when it parses, so the assistant can say "tomorrow". | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |
+| Q2 | Cache TTL? Suggested: 1 hour. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |
