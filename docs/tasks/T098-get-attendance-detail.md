@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T096, T091]
 pr: ""
-issue: ""
+issue: 196
 ---
 
 # T098: get_attendance_detail tool

@@ -7,7 +7,7 @@ related_prds: [P11, P07]
 related_decisions: [D16, D04, D01, D09]
 depends_on: [T089]
 pr: ""
-issue: ""
+issue: 186
 ---
 
 # T088: Portal client and session

@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T088]
 pr: ""
-issue: ""
+issue: 193
 ---
 
 # T095: get_portal_service_status tool

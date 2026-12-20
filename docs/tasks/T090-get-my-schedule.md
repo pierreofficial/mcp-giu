@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T088]
 pr: ""
-issue: ""
+issue: 188
 ---
 
 # T090: get_my_schedule tool

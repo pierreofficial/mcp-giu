@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T088]
 pr: ""
-issue: ""
+issue: 189
 ---
 
 # T091: get_attendance_warnings tool

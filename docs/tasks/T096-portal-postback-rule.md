@@ -7,7 +7,7 @@ related_prds: [P11, P08]
 related_decisions: [D16, D08]
 depends_on: [T088, T089]
 pr: ""
-issue: ""
+issue: 194
 ---
 
 # T096: Read-only portal postback rule

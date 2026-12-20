@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T096, T093, T094]
 pr: ""
-issue: ""
+issue: 197
 ---
 
 # T099: get_transcript tool

@@ -7,7 +7,7 @@ related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T096, T093]
 pr: ""
-issue: ""
+issue: 198
 ---
 
 # T100: get_previous_semester_grades tool

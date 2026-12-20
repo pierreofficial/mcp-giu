@@ -7,7 +7,7 @@ related_prds: [P11, P08]
 related_decisions: [D16, D08]
 depends_on: []
 pr: ""
-issue: ""
+issue: 187
 ---
 
 # T089: Portal allow-list and deny list
