@@ -1,0 +1,60 @@
+"""The OAuth tables `oauth_clients` and `oauth_tokens` (T052, D04).
+
+`oauth_tokens` holds authorization codes, access tokens and refresh tokens by the
+SHA-256 hash of the token only. The token, and the per-connection vault key inside
+it, are never stored (docs/engineering/security.md#password-vault).
+"""
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    MetaData,
+    Table,
+    Text,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+
+metadata = MetaData()
+
+# Mirrors migration 0004; Core only, no ORM.
+oauth_clients = Table(
+    "oauth_clients",
+    metadata,
+    Column("client_id", Text, primary_key=True),
+    Column("metadata", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+oauth_tokens = Table(
+    "oauth_tokens",
+    metadata,
+    Column("token_hash", LargeBinary, primary_key=True),
+    Column("kind", Text, nullable=False),
+    Column(
+        "client_id",
+        Text,
+        ForeignKey("oauth_clients.client_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("connection_id", Uuid, nullable=False),
+    Column("user_id", Uuid, nullable=False),
+    Column("scopes", ARRAY(Text), nullable=False),
+    Column("resource", Text, nullable=False),
+    Column("code_challenge", Text),
+    Column("redirect_uri", Text),
+    Column("redirect_uri_provided_explicitly", Boolean),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    CheckConstraint(
+        "kind IN ('auth_code', 'access', 'refresh')", name="oauth_tokens_kind_check"
+    ),
+    Index("oauth_tokens_connection_id_idx", "connection_id"),
+    Index("oauth_tokens_expires_at_idx", "expires_at"),
+)

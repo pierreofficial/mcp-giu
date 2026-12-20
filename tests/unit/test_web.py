@@ -9,32 +9,27 @@ import os
 import socket
 import subprocess
 import sys
-import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
 import httpx2
 import pytest
-import uvicorn
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
+from hosted_app import fake_pool_factory, serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
 from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import Context
-from starlette.applications import Starlette
 
-from giu_cms_mcp.cms.client import CmsClient
+from giu_cms_mcp.auth.oauth import SCOPE
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
-from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
+from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import ConfigError, Secret
 from giu_cms_mcp.server import SERVER_NAME, GiuServer, ServerState, user_context
 from giu_cms_mcp.web.app import (
     DEFAULT_PUBLIC_URL,
     NoCredentialVault,
-    NoTokensYet,
     WebSettings,
     create_hosted_server,
     create_web_app,
@@ -65,7 +60,7 @@ class StaticTokens:
         return AccessToken(
             token=token,
             client_id="test-client",
-            scopes=[],
+            scopes=[SCOPE],
             resource=self.resource,
             subject=TOKENS[token],
         )
@@ -85,38 +80,6 @@ class RecordingSource:
 
     async def mark_invalid(self, user_id: str) -> None:
         return None
-
-
-@contextmanager
-def serve(app: Starlette) -> Iterator[str]:
-    """Run `app` with uvicorn on a free loopback port; yields its base URL."""
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
-    )
-    thread = threading.Thread(target=server.run)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 10
-        while not server.started:
-            assert thread.is_alive() and time.monotonic() < deadline
-            time.sleep(0.01)
-        port = server.servers[0].sockets[0].getsockname()[1]
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join()
-
-
-def fake_pool_factory(fake_cms: FakeCms) -> Any:
-    def factory(source: CredentialSource) -> SessionPool:
-        def client(credentials: CmsCredentials) -> CmsClient:
-            return CmsClient(
-                credentials.username, credentials.nt_hash, transport=fake_cms
-            )
-
-        return SessionPool(source, client_factory=client)
-
-    return factory
 
 
 def hosted_server(fake_cms: FakeCms, source: Any = None) -> GiuServer:
@@ -242,8 +205,16 @@ def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
     assert source.asked == ["alice", "bob"]
 
 
-def test_production_verifier_accepts_no_token() -> None:
-    assert asyncio.run(NoTokensYet().verify_token("alice-token")) is None
+def test_a_hosted_server_needs_exactly_one_way_to_check_tokens() -> None:
+    with pytest.raises(ValueError):
+        create_hosted_server(SETTINGS, source=NoCredentialVault())
+    with pytest.raises(ValueError):
+        create_hosted_server(
+            SETTINGS,
+            source=NoCredentialVault(),
+            token_verifier=StaticTokens(),
+            auth_server_provider=cast(Any, object()),
+        )
 
 
 def test_a_call_without_an_authenticated_user_is_refused(
@@ -307,7 +278,7 @@ def free_port() -> int:
         return port
 
 
-def test_web_process_serves_mcp_and_rejects_every_token(tmp_path: Path) -> None:
+def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> None:
     port = free_port()
     env = {
         **os.environ,
@@ -338,10 +309,18 @@ def test_web_process_serves_mcp_and_rejects_every_token(tmp_path: Path) -> None:
                     )
                 except httpx2.TransportError:
                     time.sleep(0.1)
+            # Neither needs the database, which isn't running here.
+            metadata = httpx2.get(
+                f"http://127.0.0.1:{port}/.well-known/oauth-authorization-server"
+            )
+            login = httpx2.get(f"http://127.0.0.1:{port}/login?request=x")
         finally:
             process.terminate()
             process.wait(timeout=30)
 
     assert response.status_code == 401
     assert response.headers["www-authenticate"].startswith("Bearer ")
+    assert metadata.status_code == 200
+    assert metadata.json()["token_endpoint"] == f"http://localhost:{port}/token"
+    assert login.status_code == 503
     assert "hosted mode" in stderr_path.read_text("utf-8")

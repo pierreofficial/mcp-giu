@@ -1,0 +1,710 @@
+"""The OAuth authorization server (T052) against the Postgres named by DATABASE_URL.
+
+The provider tests drive `GiuOAuthProvider` directly with a fake clock; the flow test
+goes through the SDK's endpoints over HTTP, as an MCP client would.
+"""
+
+import asyncio
+import base64
+import hashlib
+import logging
+import secrets
+import time
+from collections.abc import Iterator
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID, uuid4
+
+import httpx2
+import pytest
+from alembic import command
+from hosted_app import serve
+from mcp.client import Client
+from mcp.client.oauth import BearerAuth
+from mcp.server.auth.provider import AuthorizationParams, AuthorizeError, TokenError
+from mcp.server.mcpserver import Context
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from pydantic import AnyUrl
+from sqlalchemy import Engine, inspect, select, text
+
+from giu_cms_mcp.auth.oauth import (
+    ACCESS_TOKEN_LIFETIME,
+    AUTHORIZATION_CODE_LIFETIME,
+    MAX_PENDING_AUTHORIZATIONS,
+    PENDING_AUTHORIZATION_LIFETIME,
+    REFRESH_TOKEN_LIFETIME,
+    SCOPE,
+    ConnectionGrant,
+    GiuOAuthProvider,
+    new_connection_key,
+)
+from giu_cms_mcp.config import Secret
+from giu_cms_mcp.server import ServerState
+from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
+from giu_cms_mcp.store.oauth import oauth_tokens
+from giu_cms_mcp.web.app import (
+    NoCredentialVault,
+    WebSettings,
+    add_login_placeholder,
+    create_hosted_server,
+    create_web_app,
+    token_user_id,
+)
+
+SETTINGS = WebSettings()
+REDIRECT_URI = "http://127.0.0.1:33418/callback"
+DAY = 24 * 60 * 60
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        # The SDK checks code and refresh token expiry against the real time, so the
+        # fake clock never runs behind it.
+        self.now = time.time()
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class RevokedConnections:
+    def __init__(self) -> None:
+        self.ids: list[UUID] = []
+
+    async def __call__(self, connection_id: UUID) -> None:
+        self.ids.append(connection_id)
+
+
+@pytest.fixture
+def engine(migrated_engine: Engine) -> Iterator[Engine]:
+    with migrated_engine.begin() as connection:
+        connection.execute(text("TRUNCATE oauth_tokens, oauth_clients"))
+    yield migrated_engine
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def revoked() -> RevokedConnections:
+    return RevokedConnections()
+
+
+@pytest.fixture
+def provider(
+    engine: Engine, clock: FakeClock, revoked: RevokedConnections
+) -> GiuOAuthProvider:
+    return GiuOAuthProvider(
+        engine,
+        public_url=SETTINGS.public_url,
+        resource_url=SETTINGS.resource_url,
+        clock=clock,
+        on_connection_revoked=revoked,
+    )
+
+
+def register(provider: GiuOAuthProvider) -> OAuthClientInformationFull:
+    client = OAuthClientInformationFull(
+        client_id=secrets.token_hex(8),
+        client_secret=secrets.token_hex(32),
+        redirect_uris=[AnyUrl(REDIRECT_URI)],
+        token_endpoint_auth_method="client_secret_post",
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        scope=SCOPE,
+    )
+    asyncio.run(provider.register_client(client))
+    return client
+
+
+def authorization_params(**overrides: Any) -> AuthorizationParams:
+    values: dict[str, Any] = {
+        "state": "state-1",
+        "scopes": [SCOPE],
+        "code_challenge": "c" * 43,
+        "redirect_uri": AnyUrl(REDIRECT_URI),
+        "redirect_uri_provided_explicitly": True,
+        "resource": SETTINGS.resource_url,
+    }
+    return AuthorizationParams(**(values | overrides))
+
+
+def start(
+    provider: GiuOAuthProvider, client: OAuthClientInformationFull, **overrides: Any
+) -> str:
+    """Run `/authorize`; returns the ID of the request the login page receives."""
+    url = asyncio.run(provider.authorize(client, authorization_params(**overrides)))
+    assert url.startswith(f"{SETTINGS.public_url}/login?")
+    return parse_qs(urlsplit(url).query)["request"][0]
+
+
+def new_grant() -> ConnectionGrant:
+    return ConnectionGrant(uuid4(), uuid4(), new_connection_key())
+
+
+def redirect_query(url: str) -> dict[str, str]:
+    assert url.startswith(f"{REDIRECT_URI}?")
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def sign_in(
+    provider: GiuOAuthProvider,
+    client: OAuthClientInformationFull,
+    grant: ConnectionGrant,
+) -> str:
+    """The student signs in on the login page; returns the authorization code."""
+    request_id = start(provider, client)
+    url = asyncio.run(provider.complete_authorization(request_id, grant))
+    query = redirect_query(url)
+    assert query["state"] == "state-1"
+    return query["code"]
+
+
+def exchange_code(
+    provider: GiuOAuthProvider, client: OAuthClientInformationFull, code: str
+) -> OAuthToken:
+    loaded = asyncio.run(provider.load_authorization_code(client, code))
+    assert loaded is not None
+    return asyncio.run(provider.exchange_authorization_code(client, loaded))
+
+
+def connect(
+    provider: GiuOAuthProvider,
+    client: OAuthClientInformationFull,
+    grant: ConnectionGrant | None = None,
+) -> OAuthToken:
+    return exchange_code(
+        provider, client, sign_in(provider, client, grant or new_grant())
+    )
+
+
+def refresh(
+    provider: GiuOAuthProvider, client: OAuthClientInformationFull, token: str
+) -> OAuthToken:
+    loaded = asyncio.run(provider.load_refresh_token(client, token))
+    if loaded is None:
+        raise TokenError("invalid_grant", "unknown refresh token")
+    return asyncio.run(provider.exchange_refresh_token(client, loaded, loaded.scopes))
+
+
+def can_use(provider: GiuOAuthProvider, tokens: OAuthToken) -> bool:
+    return asyncio.run(provider.load_access_token(tokens.access_token)) is not None
+
+
+def test_migration_creates_the_tables(engine: Engine) -> None:
+    schema = inspect(engine)
+    assert {c["name"] for c in schema.get_columns("oauth_clients")} == {
+        "client_id",
+        "metadata",
+        "created_at",
+    }
+    assert {c["name"] for c in schema.get_columns("oauth_tokens")} == {
+        "token_hash",
+        "kind",
+        "client_id",
+        "connection_id",
+        "user_id",
+        "scopes",
+        "resource",
+        "code_challenge",
+        "redirect_uri",
+        "redirect_uri_provided_explicitly",
+        "created_at",
+        "expires_at",
+        "revoked_at",
+    }
+    [foreign_key] = schema.get_foreign_keys("oauth_tokens")
+    assert foreign_key["referred_table"] == "oauth_clients"
+    assert foreign_key["options"].get("ondelete") == "CASCADE"
+
+
+def test_downgrade_removes_the_tables_and_upgrade_restores_them(
+    engine: Engine,
+) -> None:
+    config = alembic_config()
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0003")
+        schema = inspect(engine)
+        assert not schema.has_table("oauth_tokens")
+        assert not schema.has_table("oauth_clients")
+    finally:
+        upgrade_to_head(engine)
+    assert inspect(engine).has_table("oauth_tokens")
+
+
+def test_a_registered_client_is_found_again(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+
+    assert asyncio.run(provider.get_client(client.client_id or "")) == client
+    assert asyncio.run(provider.get_client("unknown")) is None
+
+
+def test_access_token_lasts_an_hour_and_carries_the_connection(
+    provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+    grant = new_grant()
+    tokens = connect(provider, client, grant)
+
+    assert tokens.expires_in == ACCESS_TOKEN_LIFETIME == 3600
+    assert tokens.scope == SCOPE
+    loaded = asyncio.run(provider.load_access_token(tokens.access_token))
+    assert loaded is not None
+    assert loaded.subject == str(grant.user_id)
+    assert loaded.client_id == client.client_id
+    assert loaded.resource == SETTINGS.resource_url
+    assert loaded.connection_id == grant.connection_id
+    assert (
+        loaded.connection_key.get_secret_value()
+        == grant.connection_key.get_secret_value()
+    )
+
+    clock.advance(ACCESS_TOKEN_LIFETIME - 1)
+    assert can_use(provider, tokens)
+    clock.advance(1)
+    assert not can_use(provider, tokens)
+
+
+def test_refresh_issues_a_new_hour_and_another_90_days(
+    provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+    tokens = connect(provider, client)
+
+    clock.advance(ACCESS_TOKEN_LIFETIME)
+    renewed = refresh(provider, client, tokens.refresh_token or "")
+    assert can_use(provider, renewed)
+    assert renewed.refresh_token != tokens.refresh_token
+
+    # Each refresh token lasts 90 days from when it was issued.
+    clock.advance(REFRESH_TOKEN_LIFETIME - 1)
+    renewed = refresh(provider, client, renewed.refresh_token or "")
+    assert can_use(provider, renewed)
+
+    clock.advance(REFRESH_TOKEN_LIFETIME)
+    assert (
+        asyncio.run(provider.load_refresh_token(client, renewed.refresh_token or ""))
+        is None
+    )
+
+
+def test_refresh_revokes_the_previous_access_token(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+    tokens = connect(provider, client)
+
+    renewed = refresh(provider, client, tokens.refresh_token or "")
+
+    assert not can_use(provider, tokens)
+    assert can_use(provider, renewed)
+
+
+def test_a_code_works_once_and_reusing_it_revokes_the_connection(
+    provider: GiuOAuthProvider, revoked: RevokedConnections
+) -> None:
+    client = register(provider)
+    grant = new_grant()
+    code = sign_in(provider, client, grant)
+    tokens = exchange_code(provider, client, code)
+
+    assert asyncio.run(provider.load_authorization_code(client, code)) is None
+    assert not can_use(provider, tokens)
+    assert (
+        asyncio.run(provider.load_refresh_token(client, tokens.refresh_token or ""))
+        is None
+    )
+    assert revoked.ids == [grant.connection_id]
+
+
+def test_only_one_of_two_concurrent_exchanges_gets_tokens(
+    provider: GiuOAuthProvider,
+) -> None:
+    client = register(provider)
+    code = sign_in(provider, client, new_grant())
+    loaded = asyncio.run(provider.load_authorization_code(client, code))
+    assert loaded is not None
+
+    asyncio.run(provider.exchange_authorization_code(client, loaded))
+    with pytest.raises(TokenError) as excinfo:
+        asyncio.run(provider.exchange_authorization_code(client, loaded))
+    assert excinfo.value.error == "invalid_grant"
+
+
+def test_a_code_expires_after_5_minutes(
+    provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+    code = sign_in(provider, client, new_grant())
+
+    clock.advance(AUTHORIZATION_CODE_LIFETIME)
+
+    assert asyncio.run(provider.load_authorization_code(client, code)) is None
+
+
+def test_a_code_or_refresh_token_of_another_client_is_unknown(
+    provider: GiuOAuthProvider,
+) -> None:
+    client, other = register(provider), register(provider)
+    code = sign_in(provider, client, new_grant())
+    assert asyncio.run(provider.load_authorization_code(other, code)) is None
+
+    tokens = exchange_code(provider, client, code)
+    assert (
+        asyncio.run(provider.load_refresh_token(other, tokens.refresh_token or ""))
+        is None
+    )
+    assert can_use(provider, tokens)
+
+
+def test_reusing_a_rotated_refresh_token_revokes_the_connection(
+    provider: GiuOAuthProvider, revoked: RevokedConnections
+) -> None:
+    client = register(provider)
+    grant = new_grant()
+    tokens = connect(provider, client, grant)
+    renewed = refresh(provider, client, tokens.refresh_token or "")
+
+    assert (
+        asyncio.run(provider.load_refresh_token(client, tokens.refresh_token or ""))
+        is None
+    )
+    assert not can_use(provider, renewed)
+    assert (
+        asyncio.run(provider.load_refresh_token(client, renewed.refresh_token or ""))
+        is None
+    )
+    assert revoked.ids == [grant.connection_id]
+
+
+def test_revoking_a_token_revokes_the_connection_only(
+    provider: GiuOAuthProvider, revoked: RevokedConnections
+) -> None:
+    client = register(provider)
+    grant = new_grant()
+    tokens = connect(provider, client, grant)
+    other = connect(provider, client)
+    loaded = asyncio.run(provider.load_access_token(tokens.access_token))
+    assert loaded is not None
+
+    asyncio.run(provider.revoke_token(loaded))
+
+    assert not can_use(provider, tokens)
+    assert (
+        asyncio.run(provider.load_refresh_token(client, tokens.refresh_token or ""))
+        is None
+    )
+    assert can_use(provider, other)
+    assert revoked.ids == [grant.connection_id]
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "",
+        "giu_at_",
+        "giu_at_" + "A" * 86,
+        "giu_at_" + "A" * 85 + "!",
+        "giu_rt_" + "A" * 86,
+        "Bearer giu_at_" + "A" * 86,
+    ],
+)
+def test_malformed_or_unknown_tokens_are_rejected(
+    provider: GiuOAuthProvider, token: str
+) -> None:
+    assert asyncio.run(provider.load_access_token(token)) is None
+
+
+def test_a_token_with_another_key_is_rejected(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+    tokens = connect(provider, client)
+    raw = base64.urlsafe_b64decode(tokens.access_token[len("giu_at_") :] + "==")
+    forged = raw[:32] + secrets.token_bytes(32)
+    token = "giu_at_" + base64.urlsafe_b64encode(forged).rstrip(b"=").decode()
+
+    assert asyncio.run(provider.load_access_token(token)) is None
+
+
+def test_authorize_rejects_another_resource(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+
+    with pytest.raises(AuthorizeError) as excinfo:
+        start(provider, client, resource="https://other.example.com/mcp")
+    assert excinfo.value.error == "invalid_target"
+
+
+def test_authorize_defaults_the_resource_and_scope(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+    request_id = start(provider, client, resource=None, scopes=None)
+
+    pending = provider.pending_authorization(request_id)
+    assert pending is not None
+    assert pending.resource == SETTINGS.resource_url
+    assert pending.scopes == [SCOPE]
+    assert pending.client_id == client.client_id
+
+
+def test_denying_redirects_back_with_access_denied(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+    request_id = start(provider, client)
+
+    query = redirect_query(provider.deny_authorization(request_id))
+
+    assert query == {"error": "access_denied", "state": "state-1"}
+    assert provider.pending_authorization(request_id) is None
+    with pytest.raises(LookupError):
+        asyncio.run(provider.complete_authorization(request_id, new_grant()))
+
+
+def test_a_sign_in_request_expires_after_10_minutes(
+    provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+    request_id = start(provider, client)
+
+    clock.advance(PENDING_AUTHORIZATION_LIFETIME)
+
+    assert provider.pending_authorization(request_id) is None
+    with pytest.raises(LookupError):
+        asyncio.run(provider.complete_authorization(request_id, new_grant()))
+    with pytest.raises(LookupError):
+        provider.deny_authorization("unknown")
+
+
+def test_too_many_sign_ins_in_progress_are_refused(
+    provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+
+    async def fill() -> None:
+        for _ in range(MAX_PENDING_AUTHORIZATIONS):
+            await provider.authorize(client, authorization_params())
+
+    asyncio.run(fill())
+
+    with pytest.raises(AuthorizeError) as excinfo:
+        start(provider, client)
+    assert excinfo.value.error == "temporarily_unavailable"
+
+    # Expired requests make room again.
+    clock.advance(PENDING_AUTHORIZATION_LIFETIME)
+    start(provider, client)
+
+
+def test_the_connection_key_must_be_32_bytes(provider: GiuOAuthProvider) -> None:
+    client = register(provider)
+    request_id = start(provider, client)
+    grant = ConnectionGrant(uuid4(), uuid4(), Secret(b"short"))
+
+    with pytest.raises(ValueError, match="32 bytes"):
+        asyncio.run(provider.complete_authorization(request_id, grant))
+
+
+def test_the_connection_key_is_kept_out_of_reprs_and_dumps(
+    provider: GiuOAuthProvider,
+) -> None:
+    client = register(provider)
+    grant = new_grant()
+    tokens = connect(provider, client, grant)
+    loaded = asyncio.run(provider.load_access_token(tokens.access_token))
+    assert loaded is not None
+    key = grant.connection_key.get_secret_value()
+
+    for text_form in (repr(loaded), str(loaded.model_dump()), repr(grant)):
+        assert key.hex() not in text_form
+        assert repr(key) not in text_form
+    assert "connection_key" not in loaded.model_dump()
+
+
+def test_expired_codes_and_tokens_are_deleted(
+    engine: Engine, provider: GiuOAuthProvider, clock: FakeClock
+) -> None:
+    client = register(provider)
+    connect(provider, client)
+    clock.advance(REFRESH_TOKEN_LIFETIME)
+
+    connect(provider, client)
+
+    with engine.connect() as connection:
+        kinds = connection.execute(select(oauth_tokens.c.kind)).scalars().all()
+    # Only the new connection's spent code and its access and refresh tokens remain.
+    assert sorted(kinds) == ["access", "auth_code", "refresh"]
+
+
+def pkce() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
+    engine: Engine,
+    revoked: RevokedConnections,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    provider = GiuOAuthProvider(
+        engine,
+        public_url=SETTINGS.public_url,
+        resource_url=SETTINGS.resource_url,
+        on_connection_revoked=revoked,
+    )
+    server = create_hosted_server(
+        SETTINGS, auth_server_provider=provider, source=NoCredentialVault()
+    )
+
+    @server.tool()
+    async def whoami(ctx: Context[ServerState, Any]) -> str:
+        return token_user_id(ctx)
+
+    add_login_placeholder(server)
+    grant = new_grant()
+    verifier, challenge = pkce()
+
+    async def call_whoami(url: str, token: str) -> str:
+        async with Client(f"{url}/mcp", auth=BearerAuth(token)) as mcp_client:
+            result = await mcp_client.call_tool("whoami", {})
+        assert not result.is_error, result
+        return str(result.structured_content)
+
+    def mcp_status(url: str, token: str) -> int:
+        return httpx2.post(
+            f"{url}/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            headers={
+                "accept": "application/json, text/event-stream",
+                "authorization": f"Bearer {token}",
+            },
+        ).status_code
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        metadata = httpx2.get(f"{url}/.well-known/oauth-authorization-server").json()
+        registered = httpx2.post(
+            f"{url}/register",
+            json={"redirect_uris": [REDIRECT_URI], "client_name": "Test client"},
+        )
+        assert registered.status_code == 201, registered.text
+        client = registered.json()
+        credentials = {
+            "client_id": client["client_id"],
+            "client_secret": client["client_secret"],
+        }
+
+        authorize = httpx2.get(
+            f"{url}/authorize",
+            params={
+                "response_type": "code",
+                "client_id": client["client_id"],
+                "redirect_uri": REDIRECT_URI,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "state": "state-1",
+                "resource": SETTINGS.resource_url,
+            },
+            follow_redirects=False,
+        )
+        assert authorize.status_code == 302, authorize.text
+        login = urlsplit(authorize.headers["location"])
+        assert f"{login.scheme}://{login.netloc}{login.path}" == (
+            f"{SETTINGS.public_url}/login"
+        )
+        login_page = httpx2.get(f"{url}/login?{login.query}")
+
+        request_id = parse_qs(login.query)["request"][0]
+        back = asyncio.run(provider.complete_authorization(request_id, grant))
+        code = redirect_query(back)["code"]
+
+        token_response = httpx2.post(
+            f"{url}/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+                "code_verifier": verifier,
+                "resource": SETTINGS.resource_url,
+                **credentials,
+            },
+        )
+        assert token_response.status_code == 200, token_response.text
+        tokens = token_response.json()
+        assert token_response.headers["cache-control"] == "no-store"
+        assert tokens["token_type"].lower() == "bearer"
+        assert tokens["expires_in"] == 3600
+        assert tokens["scope"] == SCOPE
+        user = asyncio.run(call_whoami(url, tokens["access_token"]))
+
+        refreshed = httpx2.post(
+            f"{url}/token",
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": tokens["refresh_token"],
+                **credentials,
+            },
+        ).json()
+        old_access_status = mcp_status(url, tokens["access_token"])
+        refreshed_user = asyncio.run(call_whoami(url, refreshed["access_token"]))
+
+        revocation = httpx2.post(
+            f"{url}/revoke",
+            data={"token": refreshed["refresh_token"], **credentials},
+        )
+        revoked_access_status = mcp_status(url, refreshed["access_token"])
+        refresh_after_revoke = httpx2.post(
+            f"{url}/token",
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refreshed["refresh_token"],
+                **credentials,
+            },
+        )
+
+    assert metadata["issuer"].rstrip("/") == SETTINGS.public_url
+    assert metadata["scopes_supported"] == [SCOPE]
+    assert metadata["registration_endpoint"] == f"{SETTINGS.public_url}/register"
+    assert metadata["revocation_endpoint"] == f"{SETTINGS.public_url}/revoke"
+    assert metadata["code_challenge_methods_supported"] == ["S256"]
+    assert login_page.status_code == 503
+    assert str(grant.user_id) in user
+    assert old_access_status == 401
+    assert refreshed_user == user
+    assert revocation.status_code == 200
+    assert revoked_access_status == 401
+    assert refresh_after_revoke.status_code == 400
+    assert refresh_after_revoke.json()["error"] == "invalid_grant"
+    assert revoked.ids == [grant.connection_id]
+
+    # Neither the database nor the logs hold a code, token or connection key.
+    key = grant.connection_key.get_secret_value()
+    secret_values = [
+        code,
+        tokens["access_token"],
+        tokens["refresh_token"],
+        refreshed["access_token"],
+        refreshed["refresh_token"],
+        key.hex(),
+        base64.urlsafe_b64encode(key).rstrip(b"=").decode(),
+    ]
+    with engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT string_agg(row_to_json(t)::text, '') FROM oauth_tokens t")
+        ).scalar_one()
+    logged = "\n".join(
+        f"{record.getMessage()} {record.__dict__}" for record in caplog.records
+    )
+    assert {
+        "oauth_client_registered",
+        "oauth_authorization_started",
+        "oauth_code_issued",
+        "oauth_tokens_issued",
+        "oauth_tokens_refreshed",
+        "oauth_connection_revoked",
+    } <= {record.getMessage() for record in caplog.records}
+    for value in [*secret_values, credentials["client_secret"]]:
+        assert value not in logged
+    for value in secret_values:
+        assert value not in stored
+    assert key.hex() not in stored.replace("\\x", "")

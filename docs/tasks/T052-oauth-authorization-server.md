@@ -1,12 +1,12 @@
 ---
 id: T052
 title: OAuth 2.1 authorization server
-status: Ready
+status: Done
 milestone: M6
 related_prds: [P07]
 related_decisions: [D02, D03, D04]
 depends_on: [T051, T004]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/115"
 issue: 53
 ---
 
@@ -33,10 +33,10 @@ Claude web, mobile and desktop add custom connectors through OAuth ([P07](../prd
 
 ## Acceptance criteria
 
-- [ ] A client registers dynamically and completes the PKCE flow (test).
-- [ ] Access tokens expire after 1 hour, and the refresh token issues a new one (fake clock).
-- [ ] Refresh tokens expire after 90 days (fake clock).
-- [ ] Revocation invalidates the tokens (test).
+- [x] A client registers dynamically and completes the PKCE flow (test). `tests/integration/test_oauth.py::test_an_mcp_client_connects_refreshes_and_disconnects_over_http` serves the hosted app with uvicorn and, over HTTP, registers at `/register`, is sent from `/authorize` (PKCE S256) to `/login?request=…`, signs in through `GiuOAuthProvider.complete_authorization` (the hook the login page of [T053](T053-login-page.md) calls), exchanges the code with its verifier at `/token`, and calls a tool over `/mcp` as the signed-in user. Migration `0004` creates `oauth_clients` and `oauth_tokens` (`test_migration_creates_the_tables`, `test_downgrade_removes_the_tables_and_upgrade_restores_them`). A code works once and reusing it revokes the connection (`test_a_code_works_once_and_reusing_it_revokes_the_connection`).
+- [x] Access tokens expire after 1 hour, and the refresh token issues a new one (fake clock). `test_access_token_lasts_an_hour_and_carries_the_connection` (valid at 59:59, rejected at 1:00:00) and `test_refresh_issues_a_new_hour_and_another_90_days`; over HTTP the refreshed token works and the previous access token gets 401.
+- [x] Refresh tokens expire after 90 days (fake clock). `test_refresh_issues_a_new_hour_and_another_90_days`: a refresh token still works 1 second before 90 days, and the one it issued is rejected 90 days later. Reusing a rotated refresh token revokes the connection (`test_reusing_a_rotated_refresh_token_revokes_the_connection`).
+- [x] Revocation invalidates the tokens (test). Over HTTP, `/revoke` with the refresh token makes the access token get 401 and the refresh token `invalid_grant`, and calls the `on_connection_revoked` hook; `test_revoking_a_token_revokes_the_connection_only` checks other connections keep working. The HTTP test also checks that neither the database nor the logs hold a code, token or connection key, and that the logs hold no client secret.
 
 ## Blockers
 
