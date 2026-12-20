@@ -53,7 +53,7 @@ flowchart LR
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`giu-cms-mcp archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
-| `worker` | Separate process, same image. Polls the job table. **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
+| `worker` | Separate process, same image. Polls the job table, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 
 ## Tool call flow
 

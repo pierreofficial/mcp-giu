@@ -77,7 +77,7 @@ A connection whose token is revoked (the AI app disconnects at `/revoke`, or reu
 | `version` | smallint | Crypto format version: `1` |
 | `created_at` | timestamptz | |
 
-Deleted on disconnect, logout, or 90 days unused (checked at each sign-in, `NtHashVault.delete_unused`, and by the worker with `store.vault.delete_expired_connections`). The "disconnect all devices" page deletes the user with all their connections. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16): every table that refers to `users` or `connections` does so with `ON DELETE CASCADE`, and a test checks it for new tables too.
+Deleted on disconnect, logout, or 90 days unused (checked at each sign-in, `NtHashVault.delete_unused`, and hourly by the worker with `store.vault.delete_expired_connections`, which is safe when several workers run it at once). The "disconnect all devices" page deletes the user with all their connections. The first CMS 401 for a username marks all of that user's connections `invalid` at once ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). When a user's last connection is removed, the user row and all their per-user rows are deleted ([P07](../prd/P07-student-login-and-onboarding.md) R16): every table that refers to `users` or `connections` does so with `ON DELETE CASCADE`, and a test checks it for new tables too.
 
 ### `oauth_tokens`
 
@@ -280,7 +280,7 @@ Duplicates of CMS files are not stored as a flag: they are detected at search ti
 | Data | Retention |
 |---|---|
 | `users` and all per-user rows | Deleted when the user's last connection is removed |
-| `vault_entries` | Until disconnect or 90 days unused |
+| `vault_entries` | Until disconnect or 90 days unused (checked hourly by the worker, [T058](../tasks/T058-vault-expiry-cleanup.md)) |
 | `oauth_tokens` | Until expiry. Revoked rows are kept until then so a reused code or refresh token is recognised; expired rows are deleted each time a client connects ([T052](../tasks/T052-oauth-authorization-server.md)). Deleted with their connection |
 | `cache_entries` | Expire by TTL; deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
