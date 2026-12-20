@@ -11,8 +11,8 @@ import pytest
 from generated_files import FakeSheet, make_docx, make_xlsx
 
 from giu_cms_mcp.extract import Page, extract_file, extractor_for
-from giu_cms_mcp.extract.base import ExtractError
-from giu_cms_mcp.extract.xlsx import PAGE_CHARS, extract_xlsx
+from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError
+from giu_cms_mcp.extract.xlsx import extract_xlsx
 
 
 def test_each_sheet_is_a_named_markdown_table() -> None:

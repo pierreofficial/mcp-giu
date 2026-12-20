@@ -31,11 +31,8 @@ from docx.parts.image import ImagePart
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
+from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError, Page, clean_text
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
-
-# About one printed page of text.
-PAGE_CHARS = 3000
 
 UNREADABLE = "The file is not a readable Word file."
 

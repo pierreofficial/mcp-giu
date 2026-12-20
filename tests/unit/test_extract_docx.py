@@ -15,9 +15,8 @@ from generated_files import (
 )
 
 from giu_cms_mcp.extract import Page, extract_file, extractor_for
-from giu_cms_mcp.extract.base import ExtractError
+from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError
 from giu_cms_mcp.extract.docx import (
-    PAGE_CHARS,
     EmbeddedImage,
     docx_page_images,
     extract_docx,

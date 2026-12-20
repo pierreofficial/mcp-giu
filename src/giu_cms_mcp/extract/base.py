@@ -3,6 +3,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+# About one printed page of text: the page size of formats with no fixed pages (Word,
+# Excel sheets, text and code files).
+PAGE_CHARS = 3000
+
 
 @dataclass(frozen=True)
 class Page:

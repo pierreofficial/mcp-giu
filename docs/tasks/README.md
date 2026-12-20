@@ -131,7 +131,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T032](T032-pptx-extraction.md) | [#33](https://github.com/pierreofficial/mcp-giu/issues/33) | PowerPoint text extraction | Done | Extract slide title, text boxes, tables and speaker notes per slide. |
 | [T033](T033-docx-extraction.md) | [#34](https://github.com/pierreofficial/mcp-giu/issues/34) | Word text extraction | Done | Extract Word headings, paragraphs and tables in order. |
 | [T034](T034-xlsx-extraction.md) | [#35](https://github.com/pierreofficial/mcp-giu/issues/35) | Excel extraction | Done | Extract each sheet as a Markdown table. |
-| [T035](T035-plain-text-and-image-files.md) | [#36](https://github.com/pierreofficial/mcp-giu/issues/36) | Text, code and image files | Ready | Return code, txt and csv as-is; keep PNG/JPG for view_page. |
+| [T035](T035-plain-text-and-image-files.md) | [#36](https://github.com/pierreofficial/mcp-giu/issues/36) | Text, code and image files | Done | Return code, txt and csv as-is; keep PNG/JPG for view_page. |
 | [T036](T036-zip-inner-files.md) | [#37](https://github.com/pierreofficial/mcp-giu/issues/37) | ZIP listing and inner files | Ready | List ZIP contents and read each inner file by its own type. |
 | [T037](T037-pdf-page-rendering.md) | [#38](https://github.com/pierreofficial/mcp-giu/issues/38) | PDF page rendering | Ready | Render PDF pages to PNG with PyMuPDF for view_page. |
 | [T038](T038-pptx-slide-rendering.md) | [#39](https://github.com/pierreofficial/mcp-giu/issues/39) | PowerPoint slide rendering | Ready | Render slides via LibreOffice (PPTX to PDF once, then PyMuPDF), else embedded images. |
