@@ -357,6 +357,16 @@ Quirks:
 - The format of the date and time cells has not been seen yet. The parser keeps the portal's text and adds an ISO date only when it is certain: an ISO or month-name date, or a numeric date whose day/month order the `Exam Day` weekday settles. Rows are sorted by that date and the start time; rows without one go last.
 - No `Table2`, a missing or repeated header, or a row with a different number of cells is `layout_changed`. A closed service redirects to `SystemMessage.aspx` like every portal page (`service_closed`).
 
+## Student portal: attendance warnings
+
+`GET /GIUb/EXTStudent/ClassAttendance_ViewStudentAttendance_b.aspx` (title "GIU AS- Class Attendance"), read by `get_attendance_warnings` ([T091](../tasks/T091-get-attendance-warnings.md)). Seen live on 2026-12-20:
+
+- The warnings are `table#DG_AbsenceReport`, nested in the page's layout tables. The page also has a course drop-down (`select#DDL_Courses`) for per-course attendance, which the tool doesn't use.
+- The first row is the header, written as `td` cells, not `th`: `SettingsTitle`, `Code`, `Name`, `AbsenceLevel`. Each other row is one course with a warning, with four cells. `AbsenceLevel` is a single digit: 1 first warning, 2 second warning, 3 dropped from the course (more than 25% absence).
+- `SettingsTitle` is the season's settings label, for example `Winter 2026 XXX-XX-Settings` (fake value). Every row seen had the same one.
+- The parser (`parsers/attendance_warnings.py`) finds the columns by their header text. A header-only table means no warnings. A missing table also means no warnings if the page says "no warnings", "no records" or "no data"; otherwise it is `layout_changed`, as is a missing column, a row with a different number of cells, an empty code or a level that isn't a number.
+- Open: the page with **no** warnings was never seen live (the account checked had warnings).
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.

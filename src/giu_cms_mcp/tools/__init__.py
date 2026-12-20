@@ -9,6 +9,7 @@ def register_tools(server: GiuServer) -> None:
     # this package first, and the tool modules import those parsers.
     from giu_cms_mcp.tools import (
         announcements,
+        attendance_warnings,
         chat,
         courses,
         exam_seats,
@@ -30,3 +31,4 @@ def register_tools(server: GiuServer) -> None:
     sync.register(server)
     search_archive.register(server)
     exam_seats.register(server)
+    attendance_warnings.register(server)

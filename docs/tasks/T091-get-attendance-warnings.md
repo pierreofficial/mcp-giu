@@ -1,7 +1,7 @@
 ---
 id: T091
 title: get_attendance_warnings tool
-status: Blocked
+status: In Progress
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]
@@ -35,19 +35,19 @@ A level 3 warning means the student is dropped from the course. Students need to
 
 ## Acceptance criteria
 
-- [ ] Fixtures with no warnings and with levels 1, 2 and 3 return the right lines and meanings (test).
-- [ ] The SettingsTitle is shown as decided in Q1 (test).
-- [ ] A changed layout returns `layout_changed` (test).
-- [ ] Cache and `refresh: true` work as for CMS pages (test); the isolation suite covers the tool.
+- [x] Fixtures with no warnings and with levels 1, 2 and 3 return the right lines and meanings (test).
+- [x] The SettingsTitle is shown as decided in Q1 (test).
+- [x] A changed layout returns `layout_changed` (test).
+- [x] Cache and `refresh: true` work as for CMS pages (test); the isolation suite covers the tool.
 
 ## Blockers
 
-[T088](T088-portal-client.md), and the open questions below.
+None.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | What is `SettingsTitle`? Suggested: the season or semester label; shown once as a heading when it's the same for every row. Checked when the fixtures are written. | Open | |
-| Q2 | How much does the tool explain? Suggested: only the level meanings above and "check with your faculty"; no advice beyond what the portal says. | Open | |
-| Q3 | Cache TTL? Suggested: 30 minutes. | Open | |
+| Q1 | What is `SettingsTitle`? Suggested: the season or semester label; shown once as a heading when it's the same for every row. Checked when the fixtures are written. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. A read-only live check found the same season label (with a year) on every row. |
+| Q2 | How much does the tool explain? Suggested: only the level meanings above and "check with your faculty"; no advice beyond what the portal says. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |
+| Q3 | Cache TTL? Suggested: 30 minutes. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. |
