@@ -18,14 +18,16 @@ flowchart LR
     subgraph app["giu-cms-mcp (Docker, Europe)"]
         mcp["MCP endpoint /mcp<br/>Streamable HTTP"]
         oauth["OAuth server + login page<br/>/authorize /token /register"]
-        tools["tools/<br/>12 MCP tools"]
+        tools["tools/<br/>18 MCP tools"]
         cms["cms/ client<br/>sessions, allow-list,<br/>rate limits"]
+        portal["portal/ client<br/>allow-list, kill switch"]
         parsers["parsers/"]
         worker["worker process<br/>extract, OCR, render"]
     end
     pg[("Postgres")]
     vol[("Image volume")]
     cmsext["cms.giu-uni.de<br/>HTTPS + NTLM"]
+    portalext["portal.giu-uni.de<br/>HTTPS + NTLM"]
 
     client -->|"HTTPS + OAuth bearer"| mcp
     client -->|"login (browser)"| oauth
@@ -33,6 +35,9 @@ flowchart LR
     tools --> cms
     cms --> parsers
     cms -->|"GET + 2 chat POSTs"| cmsext
+    tools --> portal
+    portal --> parsers
+    portal -->|"GET only"| portalext
     tools --> pg
     oauth --> pg
     worker --> pg
@@ -46,8 +51,9 @@ flowchart LR
 |---|---|
 | `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
 | `auth/` | The OAuth authorization server: clients, codes and tokens, which carry the per-connection vault key. Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
-| `tools/` | The 12 MCP tools (`search_archive` from M9). Each call receives a `UserContext` (user, connection, CMS session handle) and nothing else |
+| `tools/` | The 18 MCP tools: 12 CMS tools (`search_archive` from M9) and 6 student portal tools from M11 (`get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_midterm_results`, `get_pending_evaluations`, `get_portal_service_status`). Each call receives a `UserContext` (user, connection, CMS and portal session handles) and nothing else. Grade tools check the student's grade access opt-in first ([T093](../tasks/T093-get-midterm-results.md)) |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
+| `portal/` | M11: the student portal client (`PortalClient`, [T088](../tasks/T088-portal-client.md)), its deny-by-default GET-only allow-list ([T089](../tasks/T089-portal-allow-list.md)) and its own kill switch (`PORTAL_PAUSED`). Uses the student's vault credentials; the portal session lives in the `cms/` session pool |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
 | `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) and of PNG and JPG files, with the same limits |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
@@ -233,10 +239,10 @@ src/giu_cms_mcp/
   kill_switch_cli.py  the operator command that flips the kill switch
   web/          app factory, routes (/mcp, OAuth, login, privacy, health at /healthz in health.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
   auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), login attempt limiter (login_limiter.py), token → UserContext
-  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
+  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive; portal: schedule, attendance_warnings, exam_seats, grades, evaluations, portal_service_status), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection
   portal/       student portal (M11): allow-list (T089), client (PortalClient: NTLM, bootstrap, User-Agent, closed-service detection; T088), kill switch (PORTAL_PAUSED)
-  parsers/      home, all_courses, course_page, notifications, notification, chat
+  parsers/      home, all_courses, course_page, notifications, notification, chat; portal: portal_schedule, attendance_warnings, exam_seats, midterm_results, portal_evaluations, portal_service
   extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, xlsx, zip, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)

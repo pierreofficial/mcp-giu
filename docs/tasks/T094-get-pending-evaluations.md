@@ -1,7 +1,7 @@
 ---
 id: T094
 title: get_pending_evaluations tool
-status: In Review
+status: Done
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]

@@ -1,7 +1,7 @@
 ---
 id: T093
 title: Grade access opt-in and get_midterm_results tool
-status: In Review
+status: Done
 milestone: M11
 related_prds: [P11, P08, P07]
 related_decisions: [D16]
