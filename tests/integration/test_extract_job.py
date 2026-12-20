@@ -18,6 +18,7 @@ from generated_files import (
     make_pdf,
     make_pptx,
     make_xlsx,
+    plain_image,
 )
 from sqlalchemy import Engine, insert, select, text
 
@@ -279,6 +280,53 @@ def test_xlsx_yields_one_page_row_per_sheet(engine: Engine, store: FileStore) ->
     assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
 
 
+def test_text_file_yields_its_content_as_is(engine: Engine, store: FileStore) -> None:
+    code = 'def main():\n    print("Fake lab")\n'
+    file_id = queue_extract(engine, store, code.encode(), ext="py")
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, 'def main():\n    print("Fake lab")', False, False, None)
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+
+
+def test_text_file_in_an_unknown_encoding_is_read(
+    engine: Engine, store: FileStore
+) -> None:
+    # Windows-1252 with a byte that is undefined there too; not valid UTF-8.
+    data = "Fake “notes” café".encode("cp1252") + b"\x81"
+    file_id = queue_extract(engine, store, data, ext="csv")
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, "Fake “notes” café\ufffd", False, False, None)
+    ]
+    assert file_row(engine, file_id).status == "ready"
+
+
+@pytest.mark.parametrize("ext", ["png", "jpg"])
+def test_image_file_page_points_at_the_kept_original(
+    engine: Engine, store: FileStore, ext: str
+) -> None:
+    data = plain_image().tobytes(ext)
+    file_id = queue_extract(engine, store, data, ext=ext)
+
+    run_next_job(engine, store)
+
+    # `view_page` (T040) returns the page's image, which is the file itself.
+    assert page_rows(engine, file_id) == [("", 1, "", False, True, ORIGINAL)]
+    assert store.read(ORIGINAL) == data
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    # Images have no text and are not OCR'd (D07).
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+
+
 @pytest.mark.parametrize(
     ("data", "ext", "error"),
     [
@@ -290,6 +338,12 @@ def test_xlsx_yields_one_page_row_per_sheet(engine: Engine, store: FileStore) ->
         ),
         (b"not a docx", "docx", "The file is not a readable Word file."),
         (b"not an xlsx", "xlsx", "The file is not a readable Excel file."),
+        (
+            bytes(range(256)),
+            "txt",
+            "The file is not a readable text file: it looks like binary data.",
+        ),
+        (b"not a png", "png", "The file is not a readable PNG or JPG image."),
         (b"fake", "fake-ext", "This file type is not supported."),
         (None, "pdf", "The original file is missing from the file store."),
     ],

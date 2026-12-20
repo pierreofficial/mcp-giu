@@ -7,8 +7,10 @@ module here and one entry to `EXTRACTORS`.
 
 from giu_cms_mcp.extract.base import ExtractError, Extractor, Page
 from giu_cms_mcp.extract.docx import extract_docx
+from giu_cms_mcp.extract.image import IMAGE_EXTENSIONS, extract_image, is_image
 from giu_cms_mcp.extract.pdf import extract_pdf
 from giu_cms_mcp.extract.pptx import extract_pptx
+from giu_cms_mcp.extract.text import TEXT_EXTENSIONS, extract_text
 from giu_cms_mcp.extract.xlsx import extract_xlsx
 
 __all__ = [
@@ -19,6 +21,7 @@ __all__ = [
     "UnsupportedFileType",
     "extract_file",
     "extractor_for",
+    "is_image",
 ]
 
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
@@ -27,6 +30,8 @@ EXTRACTORS: dict[str, Extractor] = {
     "pdf": extract_pdf,
     "pptx": extract_pptx,
     "xlsx": extract_xlsx,
+    **dict.fromkeys(sorted(TEXT_EXTENSIONS), extract_text),
+    **dict.fromkeys(sorted(IMAGE_EXTENSIONS), extract_image),
 }
 
 

@@ -29,11 +29,8 @@ from openpyxl.reader.excel import ExcelReader
 from openpyxl.utils.cell import range_boundaries
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
-from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
+from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError, Page, clean_text
 from giu_cms_mcp.extract.markdown import cell_text, markdown_row, markdown_table
-
-# About one printed page of text, as for Word files.
-PAGE_CHARS = 3000
 
 UNREADABLE = "The file is not a readable Excel file."
 # Password-protected Office files and old binary .xls files are OLE compound files.
