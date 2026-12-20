@@ -16,6 +16,8 @@ from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 CMS_HOST = "cms.giu-uni.de"
 
+_CHAT_PAGE = "/apps/student/Chat/StnGroupChat.aspx"
+
 # Names of CMS PageMethods that change state. Blocked wherever they appear in the
 # path or query, before any allow rule is looked at (D08: "tested to be blocked,
 # even if a future pattern would match them").
@@ -71,7 +73,7 @@ ALLOWED: tuple[AllowRule, ...] = (
     # Login check: GET / redirects to /apps/student/HomePageStn.aspx, covered below.
     AllowRule("GET", re.compile(r"/"), query_allowed=False),
     # Student pages. `*` is one path segment: subfolders such as Chat/ are not
-    # covered and need their own entry (T025).
+    # covered and need their own exact entry.
     AllowRule(
         "GET",
         re.compile(r"/apps/student/[a-z0-9_]+\.aspx", re.IGNORECASE),
@@ -80,6 +82,23 @@ ALLOWED: tuple[AllowRule, ...] = (
     # File downloads.
     AllowRule(
         "GET", re.compile(r"/uploads(?:/[^/]+)+", re.IGNORECASE), query_allowed=False
+    ),
+    # Group chat (T025): the page and its two read-only PageMethods, exact paths.
+    # These are the only POSTs allowed.
+    AllowRule(
+        "GET",
+        re.compile(re.escape(_CHAT_PAGE), re.IGNORECASE),
+        query_allowed=True,
+    ),
+    AllowRule(
+        "POST",
+        re.compile(re.escape(f"{_CHAT_PAGE}/GetallPosts"), re.IGNORECASE),
+        query_allowed=False,
+    ),
+    AllowRule(
+        "POST",
+        re.compile(re.escape(f"{_CHAT_PAGE}/getolderposts"), re.IGNORECASE),
+        query_allowed=False,
     ),
 )
 

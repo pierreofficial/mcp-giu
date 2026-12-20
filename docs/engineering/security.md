@@ -89,8 +89,8 @@ How the server protects students' credentials, data and university accounts, and
 ([D08](../tdr/D08-read-only-request-allow-list.md))
 
 - One function in `cms/` builds and checks every outgoing request. No other module imports `requests` for the CMS. The check is `check_request` in `cms/allow_list.py`; matching rules in [cms-reference](cms-reference.md#allowed-and-blocked-requests).
-- Deny by default. Allowed: `GET /apps/student/*.aspx`, `GET /Uploads/...` and the login check. The two chat POSTs (`GetallPosts`, `getolderposts`) are added by [T025](../tasks/T025-chat-allow-list-entries.md) once their URLs are confirmed; until then they are blocked.
-- Explicit blocks with tests: `Goajax2`, `senddata1`, `DeleteaPost`, SignalR, any postback, any other method or host.
+- Deny by default. Allowed: `GET /apps/student/*.aspx`, `GET /Uploads/...`, the login check, and the group chat's exact paths ([T025](../tasks/T025-chat-allow-list-entries.md)): `GET /apps/student/Chat/StnGroupChat.aspx` and the only two POSTs, `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `POST /apps/student/Chat/StnGroupChat.aspx/getolderposts`.
+- Explicit blocks with tests: `Goajax2`, `senddata1`, `DeleteaPost`, SignalR, any postback, any other method or host. Any other POST, including `GetaPost` and any other path on the chat page, is blocked.
 - A blocked request raises, increments a counter, logs the method and path (no query secrets, no body), and fires an alert. It is always a bug.
 - External links in course content are returned, never fetched.
 

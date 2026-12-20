@@ -1,12 +1,12 @@
 ---
 id: T025
 title: Chat entries in the allow-list
-status: Ready
+status: In Review
 milestone: M3
 related_prds: [P06, P08]
 related_decisions: [D08]
 depends_on: [T024, T007]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/156"
 issue: 26
 ---
 
@@ -33,9 +33,9 @@ The plan allows exactly these two POSTs and nothing else for the chat ([D08](../
 
 ## Acceptance criteria
 
-- [ ] The two chat POSTs pass the allow-list (test).
-- [ ] Every other POST, including `DeleteaPost`, is blocked (test).
-- [ ] cms-reference and security list the final entries.
+- [x] The two chat POSTs pass the allow-list (test).
+- [x] Every other POST, including `DeleteaPost`, is blocked (test).
+- [x] cms-reference and security list the final entries.
 
 ## Blockers
 
