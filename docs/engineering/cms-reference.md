@@ -70,7 +70,29 @@ Checked live on 2026-12-19 ([T012](../tasks/T012-list-courses-current.md)). The 
 - Name format: `(|CODE|) Name (courseId)`, for example `(|CSEN 401|) Example Course Name (2617)` (synthetic example). The code may lack a space.
 - **Current season ID**: the SeasonId column of this table. Every row is in the current season, and the sidebar links' `sid` carry the same ID. The "Active" column of `ViewAllCourseStn.aspx` can't tell it (see below).
 - A student with no current courses: no course links and no table, which is an empty list. Course links without the table, or no sidebar, is `layout_changed`.
-- The home page also has `GridViewunseen` (CourseName, UnSeen_Content) and `GridViewunseencontent` (Course, Content_Title, Type, Date, Teacher), for the unseen-content open item below.
+- The home page also has the unseen-content tables `GridViewunseen` and `GridViewunseencontent`; see [Unseen content](#unseen-content-homepagestnaspx).
+
+### Unseen content (`HomePageStn.aspx`)
+
+Checked live on 2026-12-20 ([T047](../tasks/T047-unseen-content-parser.md)). `parsers.home.parse_unseen` reads it from the same home page GET.
+
+| Element | Selector / shape |
+|---|---|
+| Card | `div.card` with header "Unviewed Course Content:", holding a `div.tab-content` with two tabs, "by Courses" (`a[href="#tab-animated-0"]`) and "By Content" (`a[href="#tab-animated-1"]`) |
+| Counts per course | in `div#tab-animated-0`, a `table` whose ID ends with `GridViewunseen`. Header row of `th`: **CourseName, UnSeen_Content** |
+| CourseName | `(\|CODE\|) Name (courseId)`, the same format as the course tables |
+| UnSeen_Content | `{unseen} / {total}`. For two courses checked, `unseen` was the number of items with `data-seen="no"` on the course page and `total` the number of items on it |
+| Latest unseen items | in `div#tab-animated-1`, a `table` whose ID ends with `GridViewunseencontent`, followed by the text "The Last 15 Unviewed Course Materials.". Header row of `th`: **Course, Content_Title, Type, Date, Teacher** |
+| Content_Title | the course page's item title without its `{n} - ` prefix |
+| Type | the course page's content type, for example `Lecture slides`, `Lab manual`, `Quiz` |
+| Date | `M/D/YYYY h:mm:ss AM` with no zero padding, like the notification feed; no time zone |
+| Teacher | a staff account name such as `first.last` |
+
+- The counts table had one row per current course, in a different order from the courses table, and no row with 0 unseen was seen (every course had unseen content).
+- The latest-items table had 15 rows while 94 items were unseen, newest first and not grouped by course. It holds only the last 15; the full list is on the course pages (`data-seen="no"`).
+- Cells are plain text: no links, buttons or content IDs. An item is matched to its course page by course ID and title.
+- The home page has no `senddata1`, `Goajax2`, PageMethods or signalr; reading it marks nothing seen. `senddata1` stays blocked ([allow-list](#allow-list)).
+- Not seen live: a student with nothing unseen. ASP.NET leaves an empty GridView out, so the parser reads a missing table as no rows when its tab is there with no table in it, or when the student has no current courses. A missing tab while the student has courses, another table in the tab, latest items without the counts table, or unseen counts without the latest-items table, is `layout_changed`.
 
 ### All courses (`ViewAllCourseStn.aspx`)
 
@@ -278,7 +300,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 
 | Item | Milestone |
 |---|---|
-| Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
 | Markup of a group chat **post** (sender, time, text, replies, deleted posts): every chat seen live was empty ([T024](../tasks/T024-chat-protocol-discovery.md)). Check on a chat with posts before or during [T026](../tasks/T026-get-group-chat-tool.md) and update the fixtures | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |

@@ -86,9 +86,13 @@ All students, every week of the semester.
 
 ## Open questions
 
-| Question | Owner / when to decide |
+None.
+
+### Decided (2026-12-20)
+
+| Question | Decision |
 |---|---|
-| Exact selectors for the home page's unseen-content list (not yet documented in the CMS findings) | M2 / M5, see [cms-reference](../engineering/cms-reference.md#open-items) |
+| Exact selectors for the home page's unseen-content list | Documented in [cms-reference](../engineering/cms-reference.md#unseen-content-homepagestnaspx): per-course `unseen / total` counts and the latest 15 unseen items, with no content IDs ([T047](../tasks/T047-unseen-content-parser.md)) |
 
 ### Decided (2026-12-19)
 
