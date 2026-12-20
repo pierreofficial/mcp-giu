@@ -14,7 +14,9 @@ There are three ways a connection ends:
   vault entry and token.
 - **90 days unused.** The worker (T058) calls
   `giu_cms_mcp.store.vault.delete_expired_connections`, which deletes the expired
-  connections and every user left with none, in one transaction.
+  connections (and invalid or revoked ones whose tokens are all dead), then each
+  user left with none, under that user's row lock so a student who is signing in
+  is never deleted.
 
 When a student's last connection goes, the `users` row is deleted. Every per-user
 table references `users` (or `connections`) with `ON DELETE CASCADE`, so all their
