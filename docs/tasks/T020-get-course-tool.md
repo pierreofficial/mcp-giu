@@ -1,7 +1,7 @@
 ---
 id: T020
 title: get_course tool
-status: Ready
+status: In Progress
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
