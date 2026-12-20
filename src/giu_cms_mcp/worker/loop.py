@@ -21,6 +21,7 @@ from sqlalchemy import Engine
 
 from giu_cms_mcp.config import ConfigError
 from giu_cms_mcp.logs import configure_logging
+from giu_cms_mcp.store.cache import delete_expired_entries
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.jobs import Job, claim_job, finish_job
 from giu_cms_mcp.store.vault import delete_expired_connections
@@ -80,7 +81,8 @@ def utc_now() -> datetime:
 
 
 class RetentionSweep:
-    """Runs `delete_expired_connections` at most once per `interval` (T058).
+    """Runs `delete_expired_connections` at most once per `interval` (T058), then
+    deletes expired per-user cache entries (T041).
 
     Every worker runs it; overlapping runs are safe because each connection row is
     deleted by one transaction only, and a user is deleted under its row lock once
@@ -109,11 +111,17 @@ class RetentionSweep:
         self._last_run = now
         try:
             deleted = delete_expired_connections(self._engine, now)
+            entries = delete_expired_entries(self._engine, now)
         # A failed sweep is retried at the next interval; it must not stop the jobs.
         except Exception as exc:  # noqa: BLE001
             logger.warning("Retention sweep failed: %s", safe_error(exc))
             return None
-        logger.info("Retention sweep deleted %d expired connection(s)", deleted)
+        logger.info(
+            "Retention sweep deleted %d expired connection(s) and %d expired cache "
+            "entries",
+            deleted,
+            entries,
+        )
         return deleted
 
 

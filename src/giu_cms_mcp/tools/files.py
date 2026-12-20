@@ -2,7 +2,9 @@
 20 pages or slides at a time, and one page or slide as an image.
 
 The item is found on the student's own course page (D06), so a file is only read for
-a student who can see it there. The file is downloaded once for everyone if it isn't
+a student who can see it there. That page comes from the per-user cache like
+`get_course`'s (T041); an item missing from a cached page is looked up once more on
+a fresh read, and `refresh: true` always reads the page again. The file is downloaded once for everyone if it isn't
 stored yet (T029); both tools then wait up to 20 seconds for the worker to extract
 it before answering `still_processing`. Videos are links only and never downloaded.
 
@@ -87,6 +89,7 @@ def register(server: GiuServer) -> None:
         pages: str | int | None = None,
         slides: str | int | None = None,
         inner_path: str | None = None,
+        refresh: bool = False,
     ) -> str:
         """Read a course file's text: PDF, PowerPoint, Word, Excel, text, code,
         images (by OCR) and ZIP archives.
@@ -102,7 +105,8 @@ def register(server: GiuServer) -> None:
         A ZIP returns its listing; read a file inside it with `inner_path`
         (its path from the listing). A video item returns its link only;
         videos are never downloaded or transcribed. A file still being read
-        returns still_processing: call again a little later.
+        returns still_processing: call again a little later. refresh: true
+        reads the course page again instead of its cached copy.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -110,7 +114,7 @@ def register(server: GiuServer) -> None:
                 "unsupported", "Reading files isn't set up on this server."
             )
         wanted = _page_range(pages, slides)
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         target = await _find_target(user, contentId, url, course, season)
         if _is_video(target.item):
             return format_video(target)
@@ -125,6 +129,7 @@ def register(server: GiuServer) -> None:
         course: str | int | None = None,
         season: str | int | None = None,
         inner_path: str | None = None,
+        refresh: bool = False,
     ) -> list[TextContent | ImageContent]:
         """See one page of a course file as an image: a PDF page or a PowerPoint
         slide (`page` is the slide number), or a PNG or JPG file (page 1).
@@ -135,7 +140,8 @@ def register(server: GiuServer) -> None:
         a file inside a ZIP. Use it for the pages read_file marks as having
         images, when a diagram, chart or picture matters. A page that takes
         more than about 20 seconds to draw returns still_processing: call again
-        a few seconds later.
+        a few seconds later. refresh: true reads the course page again instead
+        of its cached copy.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -144,7 +150,7 @@ def register(server: GiuServer) -> None:
             )
         if isinstance(page, bool) or page < 1:
             raise tool_error("not_found", "page must be a page number such as 7.")
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         target = await _find_target(user, contentId, url, course, season)
         if _is_video(target.item):
             return [TextContent(type="text", text=format_video(target))]
@@ -202,7 +208,15 @@ async def _find_target(
 
     resolved = await resolve_course(user, course, season)
     with cms_errors(course_not_found(resolved.course, resolved.season)):
-        page = await read_course_page(user, resolved.course, resolved.season)
+        cached = await read_course_page(user, resolved.course, resolved.season)
+    page = cached.value
+    if cached.age is not None and _find_item(page, content_id, path) is None:
+        # Not on the cached copy: the item may be newer than it.
+        with cms_errors(course_not_found(resolved.course, resolved.season)):
+            cached = await read_course_page(
+                user.refreshing(), resolved.course, resolved.season
+            )
+        page = cached.value
     get_course = tool_call(
         "get_course",
         course=resolved.course.course_id,
@@ -210,26 +224,31 @@ async def _find_target(
     )
     see_items = f"Call {code(get_course)} to see its items and their contentIds."
     where = f"{course_name(resolved.course)} in this season"
-    if path is None:
-        assert content_id is not None
-        try:
-            item = find_item(page, content_id)
-        except FileDownloadError:
-            raise tool_error(
-                "not_found",
-                f"Content {content_id} is not on the course page of {where}. "
-                f"{see_items}",
-            ) from None
-    else:
-        found = _item_with_url(page, path)
-        if found is None:
-            raise tool_error(
-                "not_found",
-                f"That file link is not on the course page of {where}. If the file "
-                f"is shown in another course, give that course and season. {see_items}",
-            )
-        item = found
+    item = _find_item(page, content_id, path)
+    if item is None and path is None:
+        raise tool_error(
+            "not_found",
+            f"Content {content_id} is not on the course page of {where}. {see_items}",
+        )
+    if item is None:
+        raise tool_error(
+            "not_found",
+            f"That file link is not on the course page of {where}. If the file "
+            f"is shown in another course, give that course and season. {see_items}",
+        )
     return Target(resolved, page, item)
+
+
+def _find_item(
+    page: CoursePage, content_id: int | None, path: str | None
+) -> ContentItem | None:
+    if path is not None:
+        return _item_with_url(page, path)
+    assert content_id is not None
+    try:
+        return find_item(page, content_id)
+    except FileDownloadError:
+        return None
 
 
 def _uploads_path(url: str) -> str:

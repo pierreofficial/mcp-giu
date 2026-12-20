@@ -78,9 +78,11 @@ from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
+from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.user_context import CacheStore
 from giu_cms_mcp.web.client_ip import (
     TRUSTED_PROXIES_VARIABLE,
     ClientIp,
@@ -233,12 +235,14 @@ def create_hosted_server(
     token_verifier: TokenVerifier | None = None,
     pool_factory: Callable[[CredentialSource], SessionPool] = SessionPool,
     file_reader: FileReader | None = None,
+    cache: CacheStore | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
     Pass exactly one of `auth_server_provider` (production: this server issues
     the tokens and serves the OAuth endpoints) or `token_verifier` (tests).
-    `file_reader` serves `read_file` (T039).
+    `file_reader` serves `read_file` (T039); `cache` is the per-user cache (T041),
+    keyed by the token's user.
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -250,6 +254,7 @@ def create_hosted_server(
         token_verifier=token_verifier,
         auth_server_provider=auth_server_provider,
         file_reader=file_reader,
+        cache=cache,
     )
 
 
@@ -310,6 +315,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         file_reader=FileReader.create(
             engine, FileStore.from_environ(environ), config.download_limits
         ),
+        cache=UserCache(engine),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

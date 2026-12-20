@@ -195,6 +195,13 @@ def cached_line(age: timedelta) -> Markdown:
     return Markdown(f"_Cached {ago} ago. Use refresh: true for a fresh copy._")
 
 
+def oldest(ages: Iterable[timedelta | None]) -> timedelta | None:
+    """The oldest cached age of a result built from several reads, for `compose`:
+    `None` when every read was fresh."""
+    cached = [age for age in ages if age is not None]
+    return max(cached) if cached else None
+
+
 def compose(
     *blocks: str, cached_age: timedelta | None = None, footer: str | None = None
 ) -> str:

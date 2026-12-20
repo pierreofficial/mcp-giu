@@ -1,9 +1,12 @@
 """Resolve a tool's `course` argument to one course in one season (P02 R5, R11).
 
 Tools that take `course` (and an optional `season`) call `resolve_course`. It
-reads the all-courses page once and returns a `ResolvedCourse`, or raises a
-`ToolError` (`not_found` or `ambiguous`, plus the CMS errors of `cms_errors`).
-`match_course` does the same on seasons that are already parsed.
+reads the all-courses page once, through the per-user cache (`read_all_courses`,
+T041), and returns a `ResolvedCourse`, or raises a `ToolError` (`not_found` or
+`ambiguous`, plus the CMS errors of `cms_errors`). When the cached course list
+doesn't resolve the argument, the page is read fresh once and matched again, so a
+course added since it was cached is still found. `match_course` does the same on
+seasons that are already parsed.
 
 Matching, against the student's courses in the given season, or in every
 season when none is given (docs/engineering/design-system.md#course-arguments):
@@ -37,9 +40,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import TypeAdapter
 
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season, parse_all_courses
 from giu_cms_mcp.parsers.course_table import Course
+from giu_cms_mcp.store.cache import COURSE_LIST_TTL, COURSES_ALL_KEY
 from giu_cms_mcp.tools.output import (
     Markdown,
     cms_errors,
@@ -50,7 +55,7 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
-from giu_cms_mcp.user_context import UserContext
+from giu_cms_mcp.user_context import Cached, UserContext
 
 ALL_COURSES_NOT_FOUND = "The CMS page with all your courses was not found."
 SEE_COURSES = Markdown(
@@ -61,6 +66,7 @@ _SHOWN_LENGTH = 60
 _WORD = re.compile(r"[^\W_]+")
 
 type SeasonArgument = int | str | None
+_SEASONS = TypeAdapter(list[Season])
 type _Entry = tuple[Season, Course]
 
 
@@ -92,15 +98,35 @@ async def resolve_course(
     """Resolve `course` within `season` (a seasonId, "current", or None for any).
 
     Checks both arguments before any CMS request, then reads the all-courses
-    page. Raises `ToolError`: see `match_course` and `cms_errors`.
+    page (from the cache when it can: a miss on cached data is matched once more on
+    a fresh read). Raises `ToolError`: see `match_course` and `cms_errors`.
     """
     _course_query(course)
     _season_argument(season)
-    with cms_errors(ALL_COURSES_NOT_FOUND):
-        response = await user.cms_get(ALL_COURSES_PATH)
-        response.raise_for_status()
-        seasons = parse_all_courses(response.text)
-    return match_course(seasons, course, season)
+    seasons = await read_all_courses(user)
+    if seasons.age is None:
+        return match_course(seasons.value, course, season)
+    try:
+        return match_course(seasons.value, course, season)
+    except ToolError:
+        pass
+    fresh = await read_all_courses(user.refreshing())
+    return match_course(fresh.value, course, season)
+
+
+async def read_all_courses(user: UserContext) -> Cached[list[Season]]:
+    """The all-courses page's seasons, cached per user for `COURSE_LIST_TTL`.
+
+    Raises `ToolError` for CMS errors (`cms_errors`).
+    """
+
+    async def read() -> list[Season]:
+        with cms_errors(ALL_COURSES_NOT_FOUND):
+            response = await user.cms_get(ALL_COURSES_PATH)
+            response.raise_for_status()
+            return parse_all_courses(response.text)
+
+    return await user.cached(COURSES_ALL_KEY, COURSE_LIST_TTL, _SEASONS, read)
 
 
 def match_course(
