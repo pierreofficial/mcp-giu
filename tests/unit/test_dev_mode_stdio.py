@@ -95,6 +95,7 @@ def test_stdio_handshake_lists_tools_and_opens_no_network_socket(
         "read_file",
         "view_page",
         "search",
+        "sync",
     ]
     assert "no network port" in stderr
     for secret in (USERNAME, PASSWORD):

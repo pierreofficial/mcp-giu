@@ -189,6 +189,10 @@ class SessionPool:
             await self._refuse(user_id, client)
             raise
 
+    def available_requests(self, user_id: str) -> int:
+        """How many CMS requests the user's rate limit allows now (none used up)."""
+        return self._rate_limiter.available(user_id)
+
     async def _refuse(self, user_id: str, client: CmsClient) -> None:
         # Check and set with no await in between: concurrent 401s of one user
         # report it once. A client dropped by `reset` meanwhile belongs to the

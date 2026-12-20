@@ -32,6 +32,7 @@ from mcp.types import CallToolResult, InputRequiredResult
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.sync import SyncStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
@@ -56,7 +57,8 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
     and, when they are set up, the file reader, the per-user cache, the file
-    access records, the announcement history and the full-text index."""
+    access records, the announcement history, the full-text index and the sync
+    positions."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
@@ -65,6 +67,7 @@ class ServerState:
     file_access: AccessStore | None = None
     history: AnnouncementHistoryStore | None = None
     search_index: SearchStore | None = None
+    sync_state: SyncStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -91,7 +94,7 @@ class _MeteredServer(MCPServer[ServerState]):
         started = time.monotonic()
         fields: dict[str, Any] = {"outcome": "ok"}
         try:
-            return await super().call_tool(name, arguments, context)
+            result = await super().call_tool(name, arguments, context)
         except UnexpectedToolError as error:
             cause = error.__cause__
             fields = {
@@ -117,6 +120,29 @@ class _MeteredServer(MCPServer[ServerState]):
                     **fields,
                 },
             )
+        if (
+            name != "sync"
+            and context is not None
+            and isinstance(result, CallToolResult)
+            and not result.is_error
+        ):
+            await _resume_sync(context)
+        return result
+
+
+async def _resume_sync(context: Context[ServerState, Any]) -> None:
+    """Continue the caller's paused sync (T049) after their successful tool call.
+
+    The tool's result is already made; a failure here is logged and never changes
+    it.
+    """
+    # The tool modules import this module, so it is imported here.
+    from giu_cms_mcp.tools.sync import resume_sync
+
+    try:
+        await resume_sync(context)
+    except Exception as error:  # noqa: BLE001 - the tool's result still goes back
+        logger.warning("sync_resume_failed", extra={"error_type": type(error).__name__})
 
 
 def create_server(
@@ -132,6 +158,7 @@ def create_server(
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
+    sync_state: SyncStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -161,6 +188,10 @@ def create_server(
     `search_index` is the per-user full-text index (`store.search.SearchIndex`,
     T043): course pages and notifications read from the CMS are indexed in it for
     the caller. Without one, nothing is indexed.
+
+    `sync_state` keeps where each student's sync stopped
+    (`store.sync.SyncStateStore`, T049). Without one, `sync` answers that
+    syncing isn't set up on this server.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -177,6 +208,7 @@ def create_server(
                 file_access=file_access,
                 history=history,
                 search_index=search_index,
+                sync_state=sync_state,
             )
         finally:
             pool.close()
