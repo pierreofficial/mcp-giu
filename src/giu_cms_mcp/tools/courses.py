@@ -14,7 +14,8 @@ result served from the cache ends with how old it is; `refresh: true` reads the
 CMS again.
 
 Every course page read from the CMS records its file links for the caller (the
-file access rule, T042), so `read_file` and `view_page` can read those files.
+file access rule, T042), so `read_file` and `view_page` can read those files, and
+adds its announcements and items to the caller's full-text index (T043).
 
 A course page read from the CMS (not from the cache) also records the caller's
 announcements version for change tracking (T045, D10): any tool that loads the
@@ -182,7 +183,8 @@ async def read_course_page(
 
     A page read from the CMS (not the cache) records its file links for the user
     (`UserContext.record_file_access`, T042) and their announcements version
-    (`UserContext.record_announcements`, T045).
+    (`UserContext.record_announcements`, T045), and is indexed for them
+    (`UserContext.index_course_page`, T043).
 
     Raises what `cms_errors` maps: CMS errors, and `LayoutChanged` also when
     the CMS answers with another course or season than the one asked for.
@@ -201,6 +203,7 @@ async def read_course_page(
         await user.record_announcements(
             page.course_id, page.season_id, history_markdown(page.announcements_html)
         )
+        await user.index_course_page(page)
         return page
 
     ttl = COURSE_PAGE_TTL if season.current else PAST_COURSE_PAGE_TTL

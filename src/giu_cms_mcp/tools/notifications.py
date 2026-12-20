@@ -15,6 +15,9 @@ Both read through the per-user cache (T041): the feed for 10 minutes, so the
 next chunks of a listing come from the same copy, and a notification's detail
 for 24 hours. A result served from the cache ends with how old it is;
 `refresh: true` reads the CMS again. The next-chunk call leaves `refresh` out.
+
+The feed and a notification's detail read from the CMS are added to the caller's
+full-text index (T043).
 """
 
 from collections.abc import Sequence
@@ -157,7 +160,9 @@ async def read_notifications(user: UserContext) -> Cached[list[Notification]]:
         with cms_errors(NOTIFICATIONS_NOT_FOUND):
             response = await user.cms_get(NOTIFICATIONS_PATH)
             response.raise_for_status()
-            return parse_notifications(response.text)
+            feed = parse_notifications(response.text)
+        await user.index_notifications(feed)
+        return feed
 
     return await user.cached(NOTIFICATIONS_KEY, NOTIFICATIONS_TTL, _FEED, read)
 
@@ -177,7 +182,8 @@ async def read_notification(
             detail = parse_notification(response.text)
             if detail.notification_id != notification_id:
                 raise LayoutChanged(NOTIFICATION_PAGE)
-            return detail
+        await user.index_notification(detail)
+        return detail
 
     key = notification_key(notification_id)
     return await user.cached(key, NOTIFICATION_TTL, _DETAIL, read)

@@ -12,7 +12,8 @@ read through the per-user cache (T041), when the server has one, with
 `refresh: true` on. The file tools check the file access rule (T042) in the
 server's `AccessStore`, which course page fetches fill. With an announcement
 history store (T045), a course page fetched from the CMS records the caller's
-announcements version.
+announcements version. Course pages and notifications read from the CMS are
+added to the caller's full-text index (T043) in the server's `SearchStore`.
 """
 
 import logging
@@ -35,6 +36,7 @@ from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
     CacheStore,
+    SearchStore,
     UserContext,
 )
 
@@ -54,7 +56,7 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
     and, when they are set up, the file reader, the per-user cache, the file
-    access records and the announcement history."""
+    access records, the announcement history and the full-text index."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
@@ -62,6 +64,7 @@ class ServerState:
     cache: CacheStore | None = None
     file_access: AccessStore | None = None
     history: AnnouncementHistoryStore | None = None
+    search_index: SearchStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -128,6 +131,7 @@ def create_server(
     cache: CacheStore | None = None,
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
+    search_index: SearchStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -153,6 +157,10 @@ def create_server(
 
     `history` is the announcement history (`store.announcements.AnnouncementHistory`);
     without one, `get_announcements` shows no changes.
+
+    `search_index` is the per-user full-text index (`store.search.SearchIndex`,
+    T043): course pages and notifications read from the CMS are indexed in it for
+    the caller. Without one, nothing is indexed.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -168,6 +176,7 @@ def create_server(
                 cache=cache,
                 file_access=file_access,
                 history=history,
+                search_index=search_index,
             )
         finally:
             pool.close()
@@ -198,5 +207,6 @@ def user_context(
         cache=state.cache,
         access=state.file_access,
         history=state.history,
+        search=state.search_index,
         refresh=refresh,
     )

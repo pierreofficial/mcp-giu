@@ -11,7 +11,7 @@ requests for it, so dev mode makes at most one failed login attempt per run.
 
 The per-user cache (T041) and the announcement history (T045) work as in hosted
 mode, for the one account: their rows are stored under `DEV_CACHE_USER_ID`, and
-so are its file access records (T042).
+so are its file access records (T042) and its full-text index (T043).
 """
 
 import logging
@@ -33,8 +33,14 @@ from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.volume import FileStore
-from giu_cms_mcp.user_context import AccessStore, AnnouncementHistoryStore, CacheStore
+from giu_cms_mcp.user_context import (
+    AccessStore,
+    AnnouncementHistoryStore,
+    CacheStore,
+    SearchStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +48,8 @@ DEV_USER_ID = "dev"
 """The user ID of the one dev-mode account. Not the CMS username, which is never logged."""
 
 DEV_CACHE_USER_ID = UUID("00000000-0000-4000-8000-00000000de00")
-"""The `users` row the dev-mode account's cache entries, file access records and
-announcement versions belong to (added on first use)."""
+"""The `users` row the dev-mode account's cache entries, file access records,
+announcement versions and search documents belong to (added on first use)."""
 
 
 class EnvCredentialSource:
@@ -96,13 +102,14 @@ def create_dev_server(
     cache: CacheStore | None = None,
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
+    search_index: SearchStore | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
-    `file_reader` serves `read_file` (T039), `cache` is the per-user cache (T041)
-    and `file_access` keeps the file access rule (T042) and `history` the
-    announcement history (T045); `main` passes all four on the database. Raises
-    `ConfigError` if
+    `file_reader` serves `read_file` (T039), `cache` is the per-user cache (T041),
+    `file_access` keeps the file access rule (T042), `history` the announcement
+    history (T045) and `search_index` is the full-text index (T043); `main` passes
+    all five on the database. Raises `ConfigError` if
     `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
@@ -114,6 +121,7 @@ def create_dev_server(
         cache=cache,
         file_access=file_access,
         history=history,
+        search_index=search_index,
     )
 
 
@@ -129,12 +137,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         cache = UserCache(engine, local_user=DEV_CACHE_USER_ID)
         file_access = FileAccess(engine, local_user=DEV_CACHE_USER_ID)
         history = AnnouncementHistory(engine, local_user=DEV_CACHE_USER_ID)
+        search_index = SearchIndex(engine, local_user=DEV_CACHE_USER_ID)
         server = create_dev_server(
             settings,
             file_reader=file_reader,
             cache=cache,
             file_access=file_access,
             history=history,
+            search_index=search_index,
         )
         kill_switch = KillSwitch.from_settings(settings)
     except ConfigError as exc:
