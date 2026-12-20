@@ -33,7 +33,7 @@ import logging
 import math
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from html import escape
@@ -42,7 +42,7 @@ from typing import Protocol
 from urllib.parse import parse_qs
 
 from requests.adapters import BaseAdapter
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from giu_cms_mcp.auth.oauth import (
@@ -55,6 +55,7 @@ from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, CmsAuthError, CmsCli
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.web.client_ip import ClientIp
 
 logger = logging.getLogger(__name__)
 
@@ -204,13 +205,14 @@ class LoginLimiter(Protocol):
     async def retry_after(self, attempt: LoginAttempt) -> float | None:
         """Seconds until this attempt is allowed, or `None` to let it go ahead.
 
-        Runs before any CMS request; a blocked attempt never reaches the CMS. It
-        may wait (the escalating delay after failures) before it returns.
+        Runs before any CMS request; a blocked attempt never reaches the CMS. The
+        escalating delay after failures is returned as a wait, never slept, so no
+        connection is held open. If it raises, the attempt is refused.
         """
         ...
 
     async def record(self, attempt: LoginAttempt, outcome: LoginOutcome) -> None:
-        """Count an attempt that reached the CMS."""
+        """Count an attempt that `retry_after` allowed and that reached the CMS."""
         ...
 
 
@@ -275,6 +277,7 @@ class LoginPage:
         vault: ConnectionVault,
         check: CredentialCheck | None = None,
         limiter: LoginLimiter | None = None,
+        client_ip: Callable[[HTTPConnection], str | None] | None = None,
         strings: Mapping[str, str] | None = None,
     ) -> None:
         self._requests = requests
@@ -282,6 +285,7 @@ class LoginPage:
         self._check: CredentialCheck = check or CmsCredentialCheck()
         self._vault = vault
         self._limiter: LoginLimiter = limiter or NoLoginLimiter()
+        self._client_ip = client_ip or ClientIp()
         self._text = dict(strings or load_strings())
         self._bindings: dict[str, _Binding] = {}
 
@@ -367,9 +371,7 @@ class LoginPage:
             state.errors.append(_Error(self._text["wrong_credentials"]))
             return self._form(pending, cookie, state)
 
-        attempt = LoginAttempt(
-            Secret(username), request.client.host if request.client else None
-        )
+        attempt = LoginAttempt(Secret(username), self._client_ip(request))
         binding.checking = True
         try:
             return await self._sign_in(request_id, pending, cookie, attempt, password)
@@ -386,16 +388,21 @@ class LoginPage:
     ) -> Response:
         extra = {"client_id": pending.client_id}
         state = _FormState(attempt.username.get_secret_value())
-        wait = await self._limiter.retry_after(attempt)
+        try:
+            wait = await self._limiter.retry_after(attempt)
+        except Exception as exc:  # noqa: BLE001 - no limiter answer, no CMS login
+            logger.error(
+                "login_limiter_failed", extra=extra | {"error": type(exc).__name__}
+            )
+            state.errors.append(_Error(self._text["cms_unavailable"]))
+            return self._form(pending, cookie, state, status=503)
         if wait is not None:
-            minutes = max(1, math.ceil(wait / 60))
-            logger.info("login_blocked", extra=extra | {"retry_after_minutes": minutes})
-            if minutes == 1:
-                message = self._text["too_many_attempts_one"]
-            else:
-                message = self._text["too_many_attempts_other"].format(minutes=minutes)
-            state.errors.append(_Error(message))
-            return self._form(pending, cookie, state, status=429)
+            seconds = max(1, math.ceil(wait))
+            logger.info("login_blocked", extra=extra | {"retry_after_seconds": seconds})
+            state.errors.append(_Error(self._too_many_attempts(seconds)))
+            response = self._form(pending, cookie, state, status=429)
+            response.headers["Retry-After"] = str(seconds)
+            return response
         try:
             nt_hash = await self._check(attempt.username, password)
         except CmsAuthError:
@@ -510,6 +517,17 @@ class LoginPage:
         if len(name) > MAX_CLIENT_NAME_LENGTH:
             name = name[: MAX_CLIENT_NAME_LENGTH - 1].rstrip() + "…"
         return name
+
+    def _too_many_attempts(self, seconds: int) -> str:
+        t = self._text
+        if seconds < 60:
+            if seconds == 1:
+                return t["too_many_attempts_seconds_one"]
+            return t["too_many_attempts_seconds_other"].format(seconds=seconds)
+        minutes = math.ceil(seconds / 60)
+        if minutes == 1:
+            return t["too_many_attempts_one"]
+        return t["too_many_attempts_other"].format(minutes=minutes)
 
     def _form(
         self,

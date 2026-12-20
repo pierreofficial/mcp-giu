@@ -27,6 +27,8 @@
   "wrong_credentials": "Wrong username or password.",
   "too_many_attempts_one": "Too many attempts. Try again in 1 minute.",
   "too_many_attempts_other": "Too many attempts. Try again in {minutes} minutes.",
+  "too_many_attempts_seconds_one": "Too many attempts. Try again in 1 second.",
+  "too_many_attempts_seconds_other": "Too many attempts. Try again in {seconds} seconds.",
   "cms_unavailable": "The CMS isn't responding. Try again later.",
   "already_checking": "Still checking your last attempt. Wait a moment, then try again.",
   "expired_title": "This sign-in link has expired",
