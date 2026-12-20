@@ -211,12 +211,68 @@ def test_blocked_redirect_hop_is_logged_counted_and_never_sent(
     assert "fake-query-secret" not in caplog.text
 
 
+CHAT_POSTS_PATH = "/apps/student/Chat/StnGroupChat.aspx/GetallPosts"
+JSON = {"Content-Type": "application/json; charset=utf-8"}
+
+
+def test_post_sends_the_body_as_json_through_the_handshake(fake_cms: FakeCms) -> None:
+    client = make_client(fake_cms)
+    fake_cms.pages[CHAT_POSTS_PATH] = Page(body='{"d":"End"}', headers=JSON)
+
+    response = client.post(CHAT_POSTS_PATH, {"courseid": "2617", "name": "طالب"})
+
+    assert response.json() == {"d": "End"}
+    assert [(r.method, r.ntlm_message_type) for r in fake_cms.requests] == [
+        ("POST", None),
+        ("POST", 1),
+        ("POST", 3),
+    ]
+    final = fake_cms.requests[-1]
+    assert final.headers["Content-Type"] == "application/json; charset=utf-8"
+    assert final.body == '{"courseid": "2617", "name": "طالب"}'.encode()
+
+
+def test_post_other_than_the_chat_reads_is_blocked_and_never_sent(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = make_client(fake_cms)
+    before = blocked_request_count()
+
+    with (
+        caplog.at_level(logging.ERROR, logger=client_module.__name__),
+        pytest.raises(BlockedRequestError),
+    ):
+        client.post("/apps/student/Chat/StnGroupChat.aspx/DeleteaPost", {"id": 1})
+
+    assert blocked_request_count() == before + 1
+    assert fake_cms.requests == []
+    assert [blocked(r) for r in caplog.records] == [
+        ("POST", "/apps/student/Chat/StnGroupChat.aspx/DeleteaPost")
+    ]
+
+
+def test_401_on_a_post_invalidates_the_client(fake_cms: FakeCms) -> None:
+    client = make_client(fake_cms)
+    client.login()
+    fake_cms.pages[CHAT_POSTS_PATH] = Page(status=401)
+
+    with pytest.raises(CmsAuthError):
+        client.post(CHAT_POSTS_PATH, {})
+    sent = len(fake_cms.requests)
+    with pytest.raises(CmsAuthError):
+        client.post(CHAT_POSTS_PATH, {})
+
+    assert client.invalid
+    assert len(fake_cms.requests) == sent
+
+
 def test_async_calls_run_in_a_worker_thread(fake_cms: FakeCms) -> None:
     client = make_client(fake_cms)
 
     async def run() -> int:
         await client.alogin()
         response = await client.aget(HOME_PATH)
+        await client.apost(CHAT_POSTS_PATH, {})
         return response.status_code
 
     assert asyncio.run(run()) == 200

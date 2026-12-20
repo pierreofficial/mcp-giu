@@ -6,6 +6,8 @@ Dev mode (T011) and hosted mode (T056) build it the same way; only the
 credential source behind the session pool differs.
 """
 
+from collections.abc import Mapping
+
 import requests
 
 from giu_cms_mcp.cms.session_pool import SessionPool
@@ -38,6 +40,16 @@ class UserContext:
         return await self._pool.get(
             self._user_id, path, allow_redirects=allow_redirects, stream=stream
         )
+
+    async def cms_post(
+        self, path: str, json_body: Mapping[str, object]
+    ) -> requests.Response:
+        """POST `json_body` as JSON to `path` with this user's session.
+
+        Only the group chat's read PageMethods pass the allow-list (D08). Raises
+        like `cms_get`.
+        """
+        return await self._pool.post(self._user_id, path, json_body)
 
     def __repr__(self) -> str:
         return f"UserContext(user_id={self._user_id!r})"
