@@ -71,6 +71,7 @@ def test_migration_creates_both_tables(engine: Engine) -> None:
         "original_path",
         "extracted_at",
         "source",
+        "text_sha256",
     }
     assert {c["name"] for c in schema.get_columns("file_pages")} == {
         "file_id",
