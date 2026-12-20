@@ -48,6 +48,7 @@ Dev mode runs the same Postgres in Docker, so caching behaves the same everywher
 | Previous-season course pages | Per user | 7 days |
 | Notifications feed, unseen list | Per user | 10 min |
 | Group chat | Per user | 5 min |
+| Notification detail | Per user | 24 h (added by [T041](../tasks/T041-per-user-cache.md) Q1; the plan set none) |
 | Announcement version history | Per user | Kept |
 | Extracted file text, OCR, page/slide images | Shared by file URL | Permanent |
 

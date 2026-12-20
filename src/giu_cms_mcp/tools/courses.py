@@ -6,15 +6,22 @@ or a season ID the all-courses page.
 `get_course` resolves its `course` argument (T019), then reads that course's
 page in the resolved season, current or previous, and returns its
 announcements, then its weeks and items. Videos are given as links only and
-never downloaded. The per-user cache for both comes with T041.
+never downloaded.
+
+Both read through the per-user cache (T041): the course lists for 24 hours, a
+current-season course page for 30 minutes and a previous season's for 7 days. A
+result served from the cache ends with how old it is; `refresh: true` reads the
+CMS again.
 """
 
 import re
+from datetime import timedelta
 from typing import Any
 
 from mcp.server.mcpserver import Context
+from pydantic import TypeAdapter
 
-from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season, parse_all_courses
+from giu_cms_mcp.parsers.all_courses import Season
 from giu_cms_mcp.parsers.announcements import announcements_markdown, link_url
 from giu_cms_mcp.parsers.course_page import (
     PAGE,
@@ -28,10 +35,17 @@ from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.parsers.home import HOME_PATH, parse_current_courses
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.cache import (
+    COURSE_LIST_TTL,
+    COURSE_PAGE_TTL,
+    COURSES_CURRENT_KEY,
+    PAST_COURSE_PAGE_TTL,
+    course_page_key,
+)
 from giu_cms_mcp.tools.course_arg import (
-    ALL_COURSES_NOT_FOUND,
     SEE_COURSES,
     ResolvedCourse,
+    read_all_courses,
     resolve_course,
     season_title,
 )
@@ -47,7 +61,10 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
-from giu_cms_mcp.user_context import UserContext
+from giu_cms_mcp.user_context import Cached, UserContext
+
+_COURSES = TypeAdapter(list[Course])
+_COURSE_PAGE = TypeAdapter(CoursePage)
 
 _SEE_SEASONS = Markdown(
     f"Call {code(tool_call('list_courses', season='all'))} to see every season "
@@ -60,7 +77,9 @@ def register(server: GiuServer) -> None:
 
     @server.tool()
     async def list_courses(
-        ctx: Context[ServerState, Any], season: str | int = "current"
+        ctx: Context[ServerState, Any],
+        season: str | int = "current",
+        refresh: bool = False,
     ) -> str:
         """List the student's courses, by default in the current season.
 
@@ -72,26 +91,24 @@ def register(server: GiuServer) -> None:
         newest first, each with its title, and the current one is marked.
         Use the courseId and seasonId to open a course, including one from a
         previous season. Call this first when the student mentions a course
-        or asks what they're taking.
+        or asks what they're taking. The lists are cached for 24 hours; a
+        cached result says how old it is, and refresh: true reads the CMS again.
         """
         wanted = _season(season)
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         if wanted == "current":
-            with cms_errors("The CMS home page with the course list was not found."):
-                response = await user.cms_get(HOME_PATH)
-                response.raise_for_status()
-                courses = parse_current_courses(response.text)
-            return format_courses(courses)
+            courses = await read_current_courses(user)
+            return format_courses(courses.value, cached_age=courses.age)
 
-        with cms_errors(ALL_COURSES_NOT_FOUND):
-            response = await user.cms_get(ALL_COURSES_PATH)
-            response.raise_for_status()
-            seasons = parse_all_courses(response.text)
+        seasons = await read_all_courses(user)
         if wanted == "all":
-            return format_all_seasons(seasons)
-        for found in seasons:
-            if found.season_id == wanted:
-                return format_season(found)
+            return format_all_seasons(seasons.value, cached_age=seasons.age)
+        found = _find_season(seasons.value, wanted)
+        if found is None and seasons.age is not None:
+            seasons = await read_all_courses(user.refreshing())
+            found = _find_season(seasons.value, wanted)
+        if found is not None:
+            return format_season(found, cached_age=seasons.age)
         raise tool_error(
             "not_found",
             f"You have no courses in season {wanted}. {_SEE_SEASONS}",
@@ -102,6 +119,7 @@ def register(server: GiuServer) -> None:
         ctx: Context[ServerState, Any],
         course: str | int,
         season: str | int | None = None,
+        refresh: bool = False,
     ) -> str:
         """Open one course: its announcements, then its weeks and their items.
 
@@ -118,29 +136,56 @@ def register(server: GiuServer) -> None:
         description and items. Each item has its number, title, type, file
         name and type, description, links and contentId, the ID that names
         the item in later calls. A video item gives its link only; videos are
-        never downloaded or transcribed.
+        never downloaded or transcribed. A page is cached for 30 minutes (7
+        days for a previous season); a cached result says how old it is, and
+        refresh: true reads the CMS again.
         """
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         resolved = await resolve_course(user, course, season)
         with cms_errors(course_not_found(resolved.course, resolved.season)):
             page = await read_course_page(user, resolved.course, resolved.season)
-        return format_course(resolved, page)
+        return format_course(resolved, page.value, cached_age=page.age)
+
+
+async def read_current_courses(user: UserContext) -> Cached[list[Course]]:
+    """The home page's course list, cached per user for `COURSE_LIST_TTL`.
+
+    Raises `ToolError` for CMS errors (`cms_errors`).
+    """
+
+    async def read() -> list[Course]:
+        with cms_errors("The CMS home page with the course list was not found."):
+            response = await user.cms_get(HOME_PATH)
+            response.raise_for_status()
+            return parse_current_courses(response.text)
+
+    return await user.cached(COURSES_CURRENT_KEY, COURSE_LIST_TTL, _COURSES, read)
 
 
 async def read_course_page(
     user: UserContext, course: Course, season: Season
-) -> CoursePage:
-    """Read and parse `course`'s page in `season`.
+) -> Cached[CoursePage]:
+    """Read and parse `course`'s page in `season`, cached per user for
+    `COURSE_PAGE_TTL`, or `PAST_COURSE_PAGE_TTL` for a previous season.
 
     Raises what `cms_errors` maps: CMS errors, and `LayoutChanged` also when
     the CMS answers with another course or season than the one asked for.
+    Errors are never cached.
     """
-    response = await user.cms_get(course_page_path(course.course_id, season.season_id))
-    response.raise_for_status()
-    page = parse_course_page(response.text)
-    if (page.course_id, page.season_id) != (course.course_id, season.season_id):
-        raise LayoutChanged(PAGE)
-    return page
+
+    async def read() -> CoursePage:
+        response = await user.cms_get(
+            course_page_path(course.course_id, season.season_id)
+        )
+        response.raise_for_status()
+        page = parse_course_page(response.text)
+        if (page.course_id, page.season_id) != (course.course_id, season.season_id):
+            raise LayoutChanged(PAGE)
+        return page
+
+    ttl = COURSE_PAGE_TTL if season.current else PAST_COURSE_PAGE_TTL
+    key = course_page_key(course.course_id, season.season_id)
+    return await user.cached(key, ttl, _COURSE_PAGE, read)
 
 
 def course_not_found(course: Course, season: Season) -> str:
@@ -149,6 +194,10 @@ def course_not_found(course: Course, season: Season) -> str:
         f"The CMS page of {course_name(course)} in "
         f"{season_title(season)} was not found. {SEE_COURSES}"
     )
+
+
+def _find_season(seasons: list[Season], season_id: int | str) -> Season | None:
+    return next((s for s in seasons if s.season_id == season_id), None)
 
 
 def _season(value: str | int) -> int | str:
@@ -168,20 +217,32 @@ def _season(value: str | int) -> int | str:
     )
 
 
-def format_courses(courses: list[Course]) -> str:
+def format_courses(
+    courses: list[Course], *, cached_age: timedelta | None = None
+) -> str:
     """The course list as Markdown: a heading, then a table, or a short note if empty."""
     if not courses:
-        return compose(heading("Current courses"), "No courses in the current season.")
+        return compose(
+            heading("Current courses"),
+            "No courses in the current season.",
+            cached_age=cached_age,
+        )
     seasons = ", ".join(str(s) for s in dict.fromkeys(c.season_id for c in courses))
     return compose(
-        heading(f"Current courses (seasonId: {seasons})"), _course_table(courses)
+        heading(f"Current courses (seasonId: {seasons})"),
+        _course_table(courses),
+        cached_age=cached_age,
     )
 
 
-def format_all_seasons(seasons: list[Season]) -> str:
+def format_all_seasons(
+    seasons: list[Season], *, cached_age: timedelta | None = None
+) -> str:
     """Every season, newest (highest seasonId) first, each with its course table."""
     if not seasons:
-        return compose(heading("All courses"), "No courses in any season.")
+        return compose(
+            heading("All courses"), "No courses in any season.", cached_age=cached_age
+        )
     count = sum(len(season.courses) for season in seasons)
     blocks: list[str] = [
         heading(
@@ -191,13 +252,15 @@ def format_all_seasons(seasons: list[Season]) -> str:
     ]
     for season in sorted(seasons, key=lambda s: s.season_id, reverse=True):
         blocks += [heading(season_title(season), level=3), _season_body(season)]
-    return compose(*blocks)
+    return compose(*blocks, cached_age=cached_age)
 
 
-def format_season(season: Season) -> str:
+def format_season(season: Season, *, cached_age: timedelta | None = None) -> str:
     """One season's courses: a heading with its title, then its table."""
     return compose(
-        heading(Markdown(f"Courses in {season_title(season)}")), _season_body(season)
+        heading(Markdown(f"Courses in {season_title(season)}")),
+        _season_body(season),
+        cached_age=cached_age,
     )
 
 
@@ -231,7 +294,12 @@ def _plural(count: int, noun: str) -> str:
 _LINE_START = re.compile(r"^(?:[#>+-]|[0-9]{1,9}(?=[.)]))")
 
 
-def format_course(resolved: ResolvedCourse, page: CoursePage) -> str:
+def format_course(
+    resolved: ResolvedCourse,
+    page: CoursePage,
+    *,
+    cached_age: timedelta | None = None,
+) -> str:
     """A course page as Markdown: heading, season note, announcements, then each week."""
     weeks = [_week(week) for week in page.weeks] or ["_No weeks._"]
     return compose(
@@ -246,6 +314,7 @@ def format_course(resolved: ResolvedCourse, page: CoursePage) -> str:
         heading("Announcements", level=3),
         announcements_markdown(page.announcements_html, min_level=4),
         *weeks,
+        cached_age=cached_age,
     )
 
 

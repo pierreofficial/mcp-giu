@@ -11,14 +11,18 @@ copy-ready call for the next chunk (docs/engineering/design-system.md#chunking).
 `NotificationStn.aspx?id=`, directly: never the feed's "View" postback. The
 CMS shows an unknown ID as its error page, which becomes `not_found`.
 
-The per-user cache and `refresh` for both come with T041.
+Both read through the per-user cache (T041): the feed for 10 minutes, so the
+next chunks of a listing come from the same copy, and a notification's detail
+for 24 hours. A result served from the cache ends with how old it is;
+`refresh: true` reads the CMS again. The next-chunk call leaves `refresh` out.
 """
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from mcp.server.mcpserver import Context
+from pydantic import TypeAdapter
 
 from giu_cms_mcp.parsers.announcements import NO_ANNOUNCEMENTS, announcements_markdown
 from giu_cms_mcp.parsers.errors import LayoutChanged
@@ -34,6 +38,12 @@ from giu_cms_mcp.parsers.notifications import (
     parse_notifications,
 )
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.cache import (
+    NOTIFICATION_TTL,
+    NOTIFICATIONS_KEY,
+    NOTIFICATIONS_TTL,
+    notification_key,
+)
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import course_name
 from giu_cms_mcp.tools.output import (
@@ -50,10 +60,13 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
+from giu_cms_mcp.user_context import Cached, UserContext
 
 DEFAULT_LIMIT = 20
 NOTIFICATIONS_NOT_FOUND = "The CMS notifications page was not found."
 _HEADERS = ["Date", "Type", "Title", "Course", "Posted by", "notificationId"]
+_FEED = TypeAdapter(list[Notification])
+_DETAIL = TypeAdapter(NotificationDetail)
 
 
 def register(server: GiuServer) -> None:
@@ -67,6 +80,7 @@ def register(server: GiuServer) -> None:
         type: str | None = None,
         limit: int = DEFAULT_LIMIT,
         offset: int = 0,
+        refresh: bool = False,
     ) -> str:
         """List the student's CMS notifications, newest first, as a table.
 
@@ -85,28 +99,30 @@ def register(server: GiuServer) -> None:
 
         `limit` rows are shown (default 20), skipping the first `offset`
         matching rows. When more rows match, the last line gives the exact
-        call for the next ones; copy it as is.
+        call for the next ones; copy it as is. The feed is cached for 10
+        minutes; a cached result says how old it is, and refresh: true reads
+        the CMS again.
         """
         wanted_since = _since(since)
         wanted_type = _type(type)
         _check_chunk(limit, offset)
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         resolved = None if course is None else await resolve_course(user, course)
-        with cms_errors(NOTIFICATIONS_NOT_FOUND):
-            response = await user.cms_get(NOTIFICATIONS_PATH)
-            response.raise_for_status()
-            feed = parse_notifications(response.text)
+        feed = await read_notifications(user)
         return format_notifications(
-            feed,
+            feed.value,
             course=resolved,
             since=wanted_since,
             type=wanted_type,
             limit=limit,
             offset=offset,
+            cached_age=feed.age,
         )
 
     @server.tool()
-    async def get_notification(ctx: Context[ServerState, Any], id: int) -> str:
+    async def get_notification(
+        ctx: Context[ServerState, Any], id: int, refresh: bool = False
+    ) -> str:
         """Show one CMS notification in full: title, summary, flag and details.
 
         `id` is the notification's notificationId, as `get_notifications`
@@ -115,7 +131,9 @@ def register(server: GiuServer) -> None:
         flag is how the CMS marks it, such as "Normal". The details are
         converted to Markdown as-is, with their links and tables.
 
-        Reading a notification doesn't mark it as seen on the CMS.
+        Reading a notification doesn't mark it as seen on the CMS. A
+        notification is cached for 24 hours; a cached result says how old it
+        is, and refresh: true reads the CMS again.
         """
         if isinstance(id, bool) or not isinstance(id, int) or id < 1:
             raise tool_error(
@@ -124,14 +142,45 @@ def register(server: GiuServer) -> None:
                 f"{code(tool_call('get_notifications'))} to see your notifications "
                 "with their notificationId.",
             )
-        user = user_context(ctx)
-        with cms_errors(_notification_not_found(id)):
-            response = await user.cms_get(notification_path(id))
+        user = user_context(ctx, refresh=refresh)
+        detail = await read_notification(user, id)
+        return format_notification(detail.value, cached_age=detail.age)
+
+
+async def read_notifications(user: UserContext) -> Cached[list[Notification]]:
+    """The notifications feed, newest first, cached per user for `NOTIFICATIONS_TTL`.
+
+    Raises `ToolError` for CMS errors (`cms_errors`).
+    """
+
+    async def read() -> list[Notification]:
+        with cms_errors(NOTIFICATIONS_NOT_FOUND):
+            response = await user.cms_get(NOTIFICATIONS_PATH)
+            response.raise_for_status()
+            return parse_notifications(response.text)
+
+    return await user.cached(NOTIFICATIONS_KEY, NOTIFICATIONS_TTL, _FEED, read)
+
+
+async def read_notification(
+    user: UserContext, notification_id: int
+) -> Cached[NotificationDetail]:
+    """One notification's detail page, cached per user for `NOTIFICATION_TTL`.
+
+    Raises `ToolError` for CMS errors (`cms_errors`); an unknown ID is `not_found`.
+    """
+
+    async def read() -> NotificationDetail:
+        with cms_errors(_notification_not_found(notification_id)):
+            response = await user.cms_get(notification_path(notification_id))
             response.raise_for_status()
             detail = parse_notification(response.text)
-            if detail.notification_id != id:
+            if detail.notification_id != notification_id:
                 raise LayoutChanged(NOTIFICATION_PAGE)
-        return format_notification(detail)
+            return detail
+
+    key = notification_key(notification_id)
+    return await user.cached(key, NOTIFICATION_TTL, _DETAIL, read)
 
 
 def _notification_not_found(notification_id: int) -> str:
@@ -142,7 +191,9 @@ def _notification_not_found(notification_id: int) -> str:
     )
 
 
-def format_notification(detail: NotificationDetail) -> str:
+def format_notification(
+    detail: NotificationDetail, *, cached_age: timedelta | None = None
+) -> str:
     """One notification's detail page as Markdown; see `get_notification`."""
     facts = [
         f"- Summary: {escape_markdown(detail.summary)}" if detail.summary else "",
@@ -157,6 +208,7 @@ def format_notification(detail: NotificationDetail) -> str:
         "\n".join(line for line in facts if line),
         heading("Details", level=3),
         details,
+        cached_age=cached_age,
     )
 
 
@@ -207,11 +259,12 @@ def format_notifications(
     type: str | None = None,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
+    cached_age: timedelta | None = None,
 ) -> str:
     """The chunk of `feed` the filters select, with its footer; see `get_notifications`."""
     title = heading("Notifications, newest first")
     if not feed:
-        return compose(title, "No notifications in your feed.")
+        return compose(title, "No notifications in your feed.", cached_age=cached_age)
     rows = [
         n
         for n in feed
@@ -221,7 +274,7 @@ def format_notifications(
     ]
     filters = _filters_line(course, since, type)
     if not rows:
-        return compose(title, filters, _nothing_matches(feed))
+        return compose(title, filters, _nothing_matches(feed), cached_age=cached_age)
     if offset >= len(rows):
         raise tool_error(
             "not_found",
@@ -245,7 +298,11 @@ def format_notifications(
         end="End of notifications.",
     )
     return compose(
-        title, filters, table(_HEADERS, [_row(n) for n in shown]), footer=footer
+        title,
+        filters,
+        table(_HEADERS, [_row(n) for n in shown]),
+        cached_age=cached_age,
+        footer=footer,
     )
 
 

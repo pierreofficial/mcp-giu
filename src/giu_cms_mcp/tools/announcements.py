@@ -8,23 +8,27 @@ page can't be read gets its error under its heading and the others are still
 returned; only a rejected password, or every course failing, fails the call.
 
 With a `course`, it resolves it like `get_course` and reads that page only.
-Change tracking comes with T045 and the per-user cache with T041.
+
+Pages come from the per-user cache like `get_course`'s (T041): a result with any
+cached page ends with the oldest cached page's age, and `refresh: true` reads
+every page again. Change tracking comes with T045.
 """
 
+from datetime import timedelta
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from giu_cms_mcp.cms.client import CmsAuthError
-from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season, parse_all_courses
+from giu_cms_mcp.parsers.all_courses import Season
 from giu_cms_mcp.parsers.announcements import announcements_markdown
 from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.tools.course_arg import (
-    ALL_COURSES_NOT_FOUND,
     SEE_COURSES,
     ResolvedCourse,
+    read_all_courses,
     resolve_course,
     season_title,
 )
@@ -36,6 +40,7 @@ from giu_cms_mcp.tools.output import (
     compose,
     heading,
     inline_id,
+    oldest,
     tool_error,
 )
 from giu_cms_mcp.user_context import UserContext
@@ -49,6 +54,7 @@ def register(server: GiuServer) -> None:
         ctx: Context[ServerState, Any],
         course: str | int | None = None,
         season: str | int | None = None,
+        refresh: bool = False,
     ) -> str:
         """Read the announcements section of every current course, or of one course.
 
@@ -69,22 +75,29 @@ def register(server: GiuServer) -> None:
         or "No announcements." when it is empty. Read it for quiz dates,
         deadlines, office hours and links. If one course's page can't be
         read, its section holds the error and the other courses are still
-        shown.
+        shown. Course pages are cached like get_course's; a cached result
+        says how old it is, and refresh: true reads the CMS again.
         """
-        user = user_context(ctx)
+        user = user_context(ctx, refresh=refresh)
         if course is None:
             wanted = _season(season)
-            with cms_errors(ALL_COURSES_NOT_FOUND):
-                response = await user.cms_get(ALL_COURSES_PATH)
-                response.raise_for_status()
-                seasons = parse_all_courses(response.text)
-            return await _all_announcements(user, _pick(seasons, wanted))
+            seasons = await read_all_courses(user)
+            try:
+                picked = _pick(seasons.value, wanted)
+            except ToolError:
+                if seasons.age is None:
+                    raise
+                seasons = await read_all_courses(user.refreshing())
+                picked = _pick(seasons.value, wanted)
+            return await _all_announcements(user, picked)
 
         resolved = await resolve_course(user, course, season)
         with cms_errors(course_not_found(resolved.course, resolved.season)):
             page = await read_course_page(user, resolved.course, resolved.season)
         return format_course_announcements(
-            resolved, announcements_markdown(page.announcements_html, min_level=3)
+            resolved,
+            announcements_markdown(page.value.announcements_html, min_level=3),
+            cached_age=page.age,
         )
 
 
@@ -128,6 +141,7 @@ async def _all_announcements(user: UserContext, season: Season) -> str:
     """Each active course's section in `season`, read one course page at a time."""
     sections: list[tuple[Course, Markdown]] = []
     errors: list[ToolError] = []
+    ages: list[timedelta | None] = []
     for found in (c for c in season.courses if c.active):
         try:
             page = await read_course_page(user, found, season)
@@ -141,16 +155,20 @@ async def _all_announcements(user: UserContext, season: Season) -> str:
             errors.append(converted)
             sections.append((found, Markdown(str(converted))))
         else:
-            body = announcements_markdown(page.announcements_html, min_level=4)
+            body = announcements_markdown(page.value.announcements_html, min_level=4)
             sections.append((found, body))
+            ages.append(page.age)
     if errors and len(errors) == len(sections):
         # Nothing could be read: fail the call, like a single course would.
         raise errors[0]
-    return format_all_announcements(season, sections)
+    return format_all_announcements(season, sections, cached_age=oldest(ages))
 
 
 def format_all_announcements(
-    season: Season, sections: list[tuple[Course, Markdown]]
+    season: Season,
+    sections: list[tuple[Course, Markdown]],
+    *,
+    cached_age: timedelta | None = None,
 ) -> str:
     """A heading for the season, then each course's heading and its section."""
     blocks: list[str] = [heading(Markdown(f"Announcements in {season_title(season)}"))]
@@ -158,16 +176,21 @@ def format_all_announcements(
         blocks.append("No active courses in this season.")
     for found, body in sections:
         blocks += [heading(_course_heading(found), level=3), body]
-    return compose(*blocks)
+    return compose(*blocks, cached_age=cached_age)
 
 
-def format_course_announcements(resolved: ResolvedCourse, body: Markdown) -> str:
+def format_course_announcements(
+    resolved: ResolvedCourse,
+    body: Markdown,
+    *,
+    cached_age: timedelta | None = None,
+) -> str:
     """One course's section: its heading with the season, the season note, then the section."""
     title = Markdown(
         f"Announcements: {_course_heading(resolved.course)} in "
         f"{season_title(resolved.season)}"
     )
-    return compose(heading(title), resolved.note or "", body)
+    return compose(heading(title), resolved.note or "", body, cached_age=cached_age)
 
 
 def _course_heading(course: Course) -> Markdown:

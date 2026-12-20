@@ -1,7 +1,7 @@
 ---
 id: T026
 title: get_group_chat tool
-status: In Review
+status: Done
 milestone: M3
 related_prds: [P06, P08]
 related_decisions: [D08]
@@ -33,7 +33,7 @@ Course group chats hold questions and answers students need ([P06](../prd/P06-gr
 
 ## Acceptance criteria
 
-- [ ] Recent messages are returned from the fixtures and live (live-cms-testing). Fixtures: done (`tests/unit/test_group_chat_tool.py`, `tests/unit/parsers/test_chat.py`). Live (2026-12-20, read-only, counts only): `tests/live/test_live_group_chat.py` passes, and `get_group_chat` answered without error on all 6 current-season chats, but **all 6 were empty**, so no live message was returned and the assumed post markup is still unchecked. Until it is, posts in any other markup return `layout_changed` and alert (`test_posts_in_an_unknown_markup_are_layout_changed_and_alert`) instead of an empty chat. Tick this once a chat with posts has been read live.
+- [ ] Recent messages are returned from the fixtures and live (live-cms-testing). Fixtures: done (`tests/unit/test_group_chat_tool.py`, `tests/unit/parsers/test_chat.py`). Live (2026-12-20, read-only, counts only): `tests/live/test_live_group_chat.py` passes, and `get_group_chat` answered without error on all 6 current-season chats, but **all 6 were empty**, so no live message was returned and the assumed post markup is still unchecked. Until it is, posts in any other markup return `layout_changed` and alert (`test_posts_in_an_unknown_markup_are_layout_changed_and_alert`) instead of an empty chat. Tick this once a chat with posts has been read live. **Still open after merge (#157):** the real post markup is unverified because every chat observed so far is empty; it will be verified later, once a chat has posts.
 - [x] A test proves no blocked request is ever sent during a call. Evidence: `test_every_request_of_a_call_is_allowed` reads 200 messages of a 300-message chat (page GET, `GetallPosts`, then `getolderposts` calls) and passes every request it sent, NTLM legs included, through `check_request`; the requests are exactly the all-courses page, the chat page and the two read PageMethods. `test_newest_50_messages_by_default_newest_first` checks the exact requests and JSON bodies in order, and `test_bad_limit_or_before_sends_no_request` and `test_an_unknown_course_reads_no_chat` check that bad arguments send no chat request.
 - [x] Without `limit`, 50 messages are returned (test). Evidence: `test_newest_50_messages_by_default_newest_first` (130 messages: postIds 130 to 81, then ``Next: `get_group_chat(course=2617, season=70, before=81)` ``).
 - [x] Sender names match the CMS text (fixture test). Evidence: `test_normal_fixture_senders` and `test_sender_time_and_text_are_shown_as_in_the_cms` (Arabic sender and text, multi-line text, a link); `test_markdown_in_a_message_stays_text` checks that a message can't add Markdown structure, and a deleted message reads `_This message was deleted._`.

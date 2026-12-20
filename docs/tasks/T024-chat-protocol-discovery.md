@@ -1,7 +1,7 @@
 ---
 id: T024
 title: Group chat protocol discovery
-status: In Review
+status: Done
 milestone: M3
 related_prds: [P06]
 related_decisions: [D01, D08]

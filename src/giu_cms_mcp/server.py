@@ -6,7 +6,10 @@ own `UserContext` from `user_context(ctx)`: the caller's user ID comes from the
 mode's resolver (one fixed account in dev mode, the bearer token in hosted mode,
 T056), and the CMS session from the pool. Tools take nothing else
 (docs/engineering/security.md#isolation). `read_file` also uses the server's
-`FileReader` (T039): the shared file cache, which holds no personal data.
+`FileReader` (T039): the shared file cache, which holds no personal data. Tools
+read through the per-user cache (T041), when the server has one, with
+`UserContext.cached`; `user_context(ctx, refresh=refresh)` passes a tool's
+`refresh: true` on.
 """
 
 import logging
@@ -25,7 +28,7 @@ from mcp.types import CallToolResult, InputRequiredResult
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
-from giu_cms_mcp.user_context import UserContext
+from giu_cms_mcp.user_context import CacheStore, UserContext
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +45,12 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 @dataclass(frozen=True)
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
-    and, when file reading is set up, the file reader."""
+    and, when they are set up, the file reader and the per-user cache."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
     file_reader: FileReader | None = None
+    cache: CacheStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -110,6 +114,7 @@ def create_server(
     token_verifier: TokenVerifier | None = None,
     auth_server_provider: OAuthAuthorizationServerProvider[Any, Any, Any] | None = None,
     file_reader: FileReader | None = None,
+    cache: CacheStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -124,6 +129,9 @@ def create_server(
 
     `file_reader` serves `read_file`; without one, `read_file` answers that
     file reading isn't set up on this server.
+
+    `cache` is the per-user cache (`store.cache.UserCache`); without one, every
+    tool call reads the CMS.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -133,7 +141,10 @@ def create_server(
         pool = pool_factory(source)
         try:
             yield ServerState(
-                pool=pool, resolve_user_id=resolve_user_id, file_reader=file_reader
+                pool=pool,
+                resolve_user_id=resolve_user_id,
+                file_reader=file_reader,
+                cache=cache,
             )
         finally:
             pool.close()
@@ -150,7 +161,14 @@ def create_server(
     return server
 
 
-def user_context(ctx: Context[ServerState, Any]) -> UserContext:
-    """The `UserContext` of the caller of this tool call, built for this call."""
+def user_context(
+    ctx: Context[ServerState, Any], *, refresh: bool = False
+) -> UserContext:
+    """The `UserContext` of the caller of this tool call, built for this call.
+
+    `refresh` is the tool's `refresh` argument: the call skips cached reads.
+    """
     state = ctx.request_context.lifespan_context
-    return UserContext(state.resolve_user_id(ctx), state.pool)
+    return UserContext(
+        state.resolve_user_id(ctx), state.pool, cache=state.cache, refresh=refresh
+    )

@@ -122,13 +122,23 @@ Limit windows: 5 failed attempts per `username_key` per 15 minutes since its las
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | uuid FK | |
-| `key` | text | For example `courses:current`, `course:2617:70`, `notifications`, `unseen`, `notification:<id>` (24 h TTL), `chat:2617:70` |
-| `payload` | jsonb | Parsed result |
+| `user_id` | uuid FK | `users.id`, `ON DELETE CASCADE` |
+| `key` | text | `courses:current`, `courses:all`, `course:<courseId>:<seasonId>`, `notifications`, `notification:<id>`, `chat:<courseId>:<seasonId>:newest:<limit>` or `chat:<courseId>:<seasonId>:before:<postId>:<limit>`, `unseen` (reserved for [T048](../tasks/T048-overview-tool.md)) |
+| `payload` | jsonb | Parsed result (the parser's dataclasses, serialized with pydantic) |
 | `fetched_at`, `expires_at` | timestamptz | TTLs from [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls) |
 | PK | (`user_id`, `key`) | |
 
-Raw HTML is **not** stored; only parsed results.
+Index: `(expires_at)`, for the sweep. Added by migration `0010` ([T041](../tasks/T041-per-user-cache.md)); code in `store/cache.py`.
+
+Raw HTML pages are **not** stored; only parsed results (a course's announcements are kept as the parsed announcements fragment that is converted to Markdown on output).
+
+Rules:
+
+- Every read and write is keyed by the calling user's internal ID, so one student's entry is never returned to another. Tools never use the table directly: they call `UserContext.cached(key, ttl, adapter, read)`, which returns the parsed value and its age.
+- An expired entry is never returned. The worker's hourly retention sweep deletes expired rows.
+- `refresh: true` skips every cached read of the call and stores the fresh results.
+- CMS errors are not cached. If the database is unavailable or an entry can't be read back, the call reads the CMS as if nothing were cached.
+- In dev mode, every entry belongs to one fixed `users` row (`username_key` `dev-mode`), added on first write.
 
 ## Announcement history
 
@@ -298,7 +308,7 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | `users` and all per-user rows | Deleted when the user's last connection is removed |
 | `vault_entries` | Until disconnect or 90 days unused (checked hourly by the worker, [T058](../tasks/T058-vault-expiry-cleanup.md)) |
 | `oauth_tokens` | Until expiry. Revoked rows are kept until then so a reused code or refresh token is recognised; expired rows are deleted each time a client connects ([T052](../tasks/T052-oauth-authorization-server.md)). Deleted with their connection |
-| `cache_entries` | Expire by TTL; deleted with the user |
+| `cache_entries` | Expire by TTL (expired rows deleted by the worker's hourly retention sweep); deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
 | `files`, `file_pages`, images | Permanent (shared, no personal data), except student-archive files removed as below |
