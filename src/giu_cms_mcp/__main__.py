@@ -2,8 +2,9 @@
 
 `mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic.
 
-`mcp-giu archive import <folder>` is the admin's student archive import (T077). It is
-run by the operator inside the server container; no tool or page reaches it.
+`mcp-giu archive import [--dry-run] [--yes] <folder>` is the admin's student archive
+import (T077). It is run by the operator inside the server container; no tool or page
+reaches it.
 """
 
 import argparse
@@ -33,6 +34,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     archive_import.add_argument(
         "folder", help="the archive folder, with archive-map.yaml"
     )
+    archive_import.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what the import would do, and change nothing",
+    )
+    archive_import.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="import even if it deletes more entries than the limits, without asking",
+    )
+    archive_import.add_argument(
+        "--max-delete-percent",
+        metavar="PERCENT",
+        help="ask before deleting more than this share of the entries "
+        "(default GIU_ARCHIVE_MAX_DELETE_PERCENT, else 20)",
+    )
+    archive_import.add_argument(
+        "--max-delete-files",
+        metavar="COUNT",
+        help="ask before deleting more than this many entries "
+        "(default GIU_ARCHIVE_MAX_DELETE_FILES, else 50)",
+    )
     args = parser.parse_args(argv)
 
     if args.process == "worker":
@@ -49,7 +73,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.process == "archive":
         from giu_cms_mcp.archive.importer import main as import_main
 
-        return import_main(args.folder)
+        return import_main(
+            args.folder,
+            dry_run=args.dry_run,
+            yes=args.yes,
+            max_delete_percent=args.max_delete_percent,
+            max_delete_files=args.max_delete_files,
+        )
 
     from giu_cms_mcp.web.app import main as web_main
 

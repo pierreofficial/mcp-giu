@@ -132,11 +132,26 @@ Steps:
    ```
 
    Add `-e GIU_ARCHIVE_MAX_GB=20` to change the size limit (decimal GB, default `10`).
-3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored or removed, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, or a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`).
+3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored or removed, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`), a bad deletion limit, or a re-import over the deletion limits that wasn't confirmed (see below).
 4. Fix any unmapped folders or skipped files, and run the import again. Already-imported files are reported as unchanged and not processed again.
 5. Watch disk use after each import ([monitoring](#monitoring)); the worker processes the queued `extract` jobs.
 
-To re-import at the end of a semester ([T078](../tasks/T078-archive-incremental-reimport.md)), update the folder on the server (add, replace, move or delete files, and update `archive-map.yaml` for new top-level folders) and run the same command on it. Copy the **whole** folder: a file missing from it is deleted from the service, with its text, page images and original. Then read the report as above.
+To re-import at the end of a semester ([T078](../tasks/T078-archive-incremental-reimport.md)), update the folder on the server (add, replace, move or delete files, and update `archive-map.yaml` for new top-level folders), then:
+
+1. Copy the **whole** folder: a file missing from it is deleted from the service, with its text, page images and original.
+2. Run a dry run first. It prints the full plan (new, changed, moved, unchanged, removed, kept and skipped paths, and how many entries would be deleted) and changes nothing: nothing is stored, removed or queued, and the file store isn't touched.
+
+   ```sh
+   docker compose run --rm -v "/srv/archive/2026-12:/archive:ro" app mcp-giu archive import --dry-run /archive
+   ```
+
+3. If the plan is right, run the same command without `--dry-run`. If it would delete more than **20% of the existing archive entries or more than 50 files**, the import stops before changing anything and prints the plan with the counts (`The import would delete 64 of 410 archive entries (15.6%): 60 no longer in the folder and 4 old versions of changed files.`). Deletions are the removed paths **and** the old versions of changed files, since both lose their text, images and original; a folder copied with emptied or damaged files counts as much as a missing one.
+   - On a terminal (`docker compose run` gives one by default) it asks `Delete them and import? [y/N]`. Only `y` or `yes` goes on; anything else exits with 1 and changes nothing.
+   - Without a terminal (a script, `docker compose run -T`, input piped in) it exits with 1 and changes nothing, unless `--yes` (`-y`) is given.
+   - The limits are `--max-delete-percent` (0 to 100, default `20`) and `--max-delete-files` (a whole number, default `50`; `0` asks before any deletion), or `-e GIU_ARCHIVE_MAX_DELETE_PERCENT=...` and `-e GIU_ARCHIVE_MAX_DELETE_FILES=...` on the `app` container; a flag wins over its variable. Confirmation is needed when either limit is exceeded.
+4. Read the report as above.
+
+A first import deletes nothing, so it never asks.
 
 What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then hashes each mapped file of an accepted type (SHA-256) and compares it with the archive entries already imported:
 
