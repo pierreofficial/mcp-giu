@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
 
+import docx
+import docx.shared
 import pptx
 import pymupdf
 from pptx.enum.shapes import PP_PLACEHOLDER
@@ -136,3 +138,56 @@ def add_footer(slide: Slide, text: str) -> None:
         if placeholder.placeholder_format.type == PP_PLACEHOLDER.FOOTER
     )
     footer.text_frame.text = text
+
+
+@dataclass(frozen=True)
+class FakeHeading:
+    """A Word heading; level 0 is the Title style."""
+
+    text: str
+    level: int = 1
+
+
+@dataclass(frozen=True)
+class FakeTable:
+    """A Word table (rows of cells); `image` adds a small plain picture to its last
+    cell."""
+
+    rows: Sequence[Sequence[str]]
+    image: bool = False
+
+
+@dataclass(frozen=True)
+class FakeImage:
+    """A small plain picture in its own Word paragraph."""
+
+
+# A plain string is a body paragraph.
+FakeBlock = str | FakeHeading | FakeTable | FakeImage
+
+
+def make_docx(blocks: Sequence[FakeBlock]) -> bytes:
+    document = docx.Document()
+    for block in blocks:
+        if isinstance(block, str):
+            document.add_paragraph(block)
+        elif isinstance(block, FakeHeading):
+            document.add_heading(block.text, block.level)
+        elif isinstance(block, FakeTable):
+            rows, columns = len(block.rows), len(block.rows[0])
+            table = document.add_table(rows, columns)
+            for cells, row in zip(block.rows, table.rows, strict=True):
+                for text, cell in zip(cells, row.cells, strict=True):
+                    cell.text = text
+            if block.image:
+                run = table.rows[-1].cells[-1].paragraphs[0].add_run()
+                run.add_picture(plain_png(), width=docx.shared.Inches(1))
+        else:
+            document.add_picture(plain_png(), width=docx.shared.Inches(1))
+    output = BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
+def plain_png() -> BytesIO:
+    return BytesIO(plain_image().tobytes("png"))
