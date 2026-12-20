@@ -72,7 +72,7 @@ States:
 | State | Message |
 |---|---|
 | Wrong credentials | "Wrong username or password." (Never says which) |
-| Too many attempts | "Too many attempts. Try again in {n} minutes." No CMS request is made |
+| Too many attempts | "Too many attempts. Try again in {n} minutes." (1 minute or more), or "Try again in {n} seconds." (the 1 to 8 second delay after a failure). HTTP 429 with `Retry-After`. No CMS request is made |
 | CMS unreachable | "The CMS isn't responding. Try again later." |
 | Service paused (kill switch) | "This service is paused. Try again later." |
 | Empty field | "Enter your username." / "Enter your password.", below the field and in the error summary. No CMS request is made |
@@ -228,7 +228,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 | `not_found` | Unknown course, content or notification, the CMS's error page ("does not exist" or any other message), or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |
 | `auth_invalid` | First 401 on a stored credential | Password changed; reconnect |
-| `too_many_attempts` | Login limiter | Wait {n} minutes |
+| `too_many_attempts` | Login limiter | Wait {n} seconds or minutes |
 | `rate_limited` | Per-user or global cap hit | Try again shortly |
 | `cms_unavailable` | CMS down or timing out | Try again later |
 | `cms_paused` | Kill switch on | Service paused |

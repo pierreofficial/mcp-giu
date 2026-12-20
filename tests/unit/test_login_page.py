@@ -37,6 +37,7 @@ from giu_cms_mcp.web.app import (
     create_hosted_server,
     create_web_app,
 )
+from giu_cms_mcp.web.client_ip import ClientIp, parse_trusted_proxies
 from giu_cms_mcp.web.login import (
     CmsCredentialCheck,
     CmsUnavailableError,
@@ -172,6 +173,7 @@ def site(
     vault: RecordingVault | None = None,
     limiter: RecordingLimiter | None = None,
     check: Any = None,
+    client_ip: Any = None,
     **request: Any,
 ) -> Iterator[Site]:
     requests_ = FakeRequests()
@@ -184,6 +186,7 @@ def site(
         check=check or CmsCredentialCheck(transport=fake_cms),
         vault=vault,
         limiter=limiter,
+        client_ip=client_ip,
     )
     server = create_hosted_server(
         SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
@@ -393,6 +396,7 @@ def test_a_blocked_attempt_never_reaches_the_cms(fake_cms: FakeCms) -> None:
         response = submit(b, csrf, username=f" {FAKE_USERNAME} ")
 
     assert response.status_code == 429
+    assert response.headers["retry-after"] == "90"
     assert error_messages(response.text) == [
         "Too many attempts. Try again in 2 minutes."
     ]
@@ -401,6 +405,52 @@ def test_a_blocked_attempt_never_reaches_the_cms(fake_cms: FakeCms) -> None:
     assert attempt.client_ip == "127.0.0.1"
     assert s.limiter.recorded == []
     assert fake_cms.requests == []
+
+
+@pytest.mark.parametrize(
+    ("wait", "message"),
+    [
+        (0.2, "Too many attempts. Try again in 1 second."),
+        (7.5, "Too many attempts. Try again in 8 seconds."),
+        (59, "Too many attempts. Try again in 59 seconds."),
+        (60, "Too many attempts. Try again in 1 minute."),
+        (61, "Too many attempts. Try again in 2 minutes."),
+    ],
+)
+def test_a_short_wait_is_shown_in_seconds(
+    fake_cms: FakeCms, wait: float, message: str
+) -> None:
+    with site(fake_cms, limiter=RecordingLimiter(wait=wait)) as s, s.browser() as b:
+        response = submit(b, open_form(b))
+
+    assert response.status_code == 429
+    assert error_messages(response.text) == [message]
+    assert fake_cms.requests == []
+
+
+def test_a_failing_limiter_refuses_the_attempt(fake_cms: FakeCms) -> None:
+    class BrokenLimiter(RecordingLimiter):
+        async def retry_after(self, attempt: LoginAttempt) -> float | None:
+            raise RuntimeError("database down")
+
+    with site(fake_cms, limiter=BrokenLimiter()) as s, s.browser() as b:
+        response = submit(b, open_form(b))
+
+    assert response.status_code == 503
+    assert error_messages(response.text) == [TEXT["cms_unavailable"]]
+    assert fake_cms.requests == [] and s.vault.students == []
+
+
+def test_the_client_ip_comes_from_a_trusted_proxy(fake_cms: FakeCms) -> None:
+    recorded: list[str | None] = []
+    for proxies in ("", "127.0.0.1"):
+        with site(fake_cms, client_ip=ClientIp(parse_trusted_proxies(proxies))) as s:
+            with s.browser() as b:
+                b.headers["X-Forwarded-For"] = "6.6.6.6, 203.0.113.7"
+                submit(b, open_form(b), password="wrong")
+            recorded += [ip for _, ip, _ in s.limiter.recorded]
+
+    assert recorded == ["127.0.0.1", "203.0.113.7"]
 
 
 def test_an_unreachable_cms_says_so(fake_cms: FakeCms) -> None:

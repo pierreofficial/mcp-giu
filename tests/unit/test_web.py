@@ -5,6 +5,7 @@ SDK's HTTP client talks to it.
 """
 
 import asyncio
+import ipaddress
 import os
 import socket
 import subprocess
@@ -264,12 +265,24 @@ def test_web_settings_read_the_environment(public_url: str, expected: str) -> No
         ("PUBLIC_URL", "https://mcp.example.com?x=1"),
         ("PUBLIC_URL", "https://user:secret@mcp.example.com"),
         ("PUBLIC_URL", "https://mcp.example.com:port"),
+        ("GIU_TRUSTED_PROXIES", "10.0.0.0/8,proxy.example.com"),
+        ("GIU_TRUSTED_PROXIES", "10.0.0.0/33"),
     ],
 )
 def test_web_settings_reject_invalid_values(name: str, value: str) -> None:
     with pytest.raises(ConfigError, match=name) as exc:
         load_web_settings({name: value})
     assert "secret" not in str(exc.value)
+
+
+def test_web_settings_read_the_trusted_proxies() -> None:
+    settings = load_web_settings({"GIU_TRUSTED_PROXIES": " 10.0.0.0/16 , 192.0.2.1,"})
+
+    assert settings.trusted_proxies == (
+        ipaddress.ip_network("10.0.0.0/16"),
+        ipaddress.ip_network("192.0.2.1/32"),
+    )
+    assert load_web_settings({"GIU_TRUSTED_PROXIES": ""}).trusted_proxies == ()
 
 
 def test_web_process_needs_the_hmac_key(capsys: pytest.CaptureFixture[str]) -> None:

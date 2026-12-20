@@ -99,17 +99,19 @@ Authorization codes, access tokens and refresh tokens ([T052](../tasks/T052-oaut
 
 ### `login_attempts`
 
-For login-page protection ([security](security.md#login-page-protection)).
+For login-page protection ([security](security.md#login-page-protection)). Migration `0006`, `store/login_attempts.py`; written only by `giu_cms_mcp.auth.login_limiter` ([T055](../tasks/T055-login-attempt-limiter.md)). One row per attempt the limiter let through; blocked attempts aren't stored, so a flood of them writes nothing.
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | bigserial PK | |
-| `username_key` | bytea | Same keyed hash as `users.username_key` |
-| `ip_key` | bytea | Keyed hash of the source IP |
-| `at` | timestamptz | |
-| `outcome` | text | `ok`, `bad_credentials`, `blocked` |
+| `id` | bigint identity PK | |
+| `username_key` | bytea | Same keyed hash as `users.username_key` (`KeyedHasher.username_key`) |
+| `ip_key` | bytea | `KeyedHasher.ip_key` of the client IP, or of its /64 for IPv6, or of `unknown` without one |
+| `at` | timestamptz | When the attempt was let through; when its outcome is recorded, when the CMS answered |
+| `outcome` | text | `pending` (the CMS hasn't answered yet; counts as a failure), `succeeded`, `wrong_credentials`, `cms_unavailable` (check constraint) |
 
-Limit windows: 5 failed attempts per `username_key` per 15 minutes, 20 attempts per `ip_key` per hour ([security](security.md#login-page-protection)). Rows older than the longest window (1 hour) are deleted.
+Indexes: `(username_key, at)`, `(ip_key, at)`, `(at)`. No foreign key: an attempt may be for a username that has never signed in.
+
+Limit windows: 5 failed attempts per `username_key` per 15 minutes since its last `succeeded`, 20 attempts per `ip_key` per hour ([security](security.md#login-page-protection)). Rows older than the longest window (1 hour) are deleted.
 
 ## Per-user cache
 

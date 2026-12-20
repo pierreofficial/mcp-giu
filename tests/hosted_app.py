@@ -16,9 +16,14 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, Sessi
 
 @contextmanager
 def serve(app: Starlette) -> Iterator[str]:
-    """Run `app` with uvicorn on a free loopback port; yields its base URL."""
+    """Run `app` with uvicorn on a free loopback port; yields its base URL.
+
+    Like `mcp-giu web`, uvicorn doesn't read proxy headers: `ClientIp` does.
+    """
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+        uvicorn.Config(
+            app, host="127.0.0.1", port=0, log_level="warning", proxy_headers=False
+        )
     )
     thread = threading.Thread(target=server.run)
     thread.start()

@@ -18,8 +18,14 @@ the tokens, and then completes the authorization. Tool calls don't read the vaul
 yet (T056): the CMS credentials come from `NoCredentialVault`, which has none, so
 tool calls fail.
 
-The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL` and
-`GIU_HMAC_KEY` (docs/engineering/dev-setup.md#environment-variables).
+Login attempts are limited per username and per client IP in Postgres
+(`giu_cms_mcp.auth.login_limiter`, T055), and `/register` per client IP
+(`giu_cms_mcp.web.rate_limit`). The client IP is the TCP peer, or, from a proxy in
+`GIU_TRUSTED_PROXIES`, the address it forwarded (`giu_cms_mcp.web.client_ip`).
+
+The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`,
+`GIU_TRUSTED_PROXIES` and `GIU_HMAC_KEY`
+(docs/engineering/dev-setup.md#environment-variables).
 """
 
 import logging
@@ -43,13 +49,21 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
+from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.web.client_ip import (
+    TRUSTED_PROXIES_VARIABLE,
+    ClientIp,
+    Network,
+    parse_trusted_proxies,
+)
 from giu_cms_mcp.web.login import LoginPage, add_login_page
+from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +86,8 @@ class WebSettings:
     port: int = DEFAULT_PORT
     public_url: str = DEFAULT_PUBLIC_URL
     """Scheme, host and port only, without a trailing slash: `https://mcp.example.com`."""
+    trusted_proxies: tuple[Network, ...] = ()
+    """The reverse proxies whose `X-Forwarded-For` gives the client IP (`client_ip`)."""
 
     @property
     def resource_url(self) -> str:
@@ -80,7 +96,9 @@ class WebSettings:
 
 
 def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
-    """Read `WEB_HOST`, `WEB_PORT` and `PUBLIC_URL` (default: the process environment).
+    """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL` and `GIU_TRUSTED_PROXIES`.
+
+    The variables come from `environ`, by default the process environment.
 
     An empty variable counts as unset. Raises `ConfigError` naming an invalid variable.
     """
@@ -88,7 +106,10 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
     host = env.get("WEB_HOST") or DEFAULT_HOST
     port = _parse_port(env.get("WEB_PORT"))
     public_url = _parse_public_url(env.get("PUBLIC_URL"))
-    return WebSettings(host=host, port=port, public_url=public_url)
+    trusted_proxies = parse_trusted_proxies(env.get(TRUSTED_PROXIES_VARIABLE))
+    return WebSettings(
+        host=host, port=port, public_url=public_url, trusted_proxies=trusted_proxies
+    )
 
 
 def _parse_port(value: str | None) -> int:
@@ -220,13 +241,17 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     """The ASGI app: the MCP endpoint at `/mcp`, behind the bearer gate.
 
     Routes added with `server.custom_route` before this call are served too,
-    without authentication.
+    without authentication. `POST /register` is limited per client IP.
     """
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         transport_security=transport_security(settings),
         host=settings.host,
     )
+    app.add_middleware(
+        RegistrationRateLimit, client_ip=ClientIp(settings.trusted_proxies)
+    )
+    return app
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
@@ -250,9 +275,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     server = create_hosted_server(
         settings, auth_server_provider=provider, source=NoCredentialVault()
     )
-    add_login_page(
-        server, LoginPage(provider, public_url=settings.public_url, vault=vault)
+    page = LoginPage(
+        provider,
+        public_url=settings.public_url,
+        vault=vault,
+        limiter=PostgresLoginLimiter(engine, hasher),
+        client_ip=ClientIp(settings.trusted_proxies),
     )
+    add_login_page(server, page)
     app = create_web_app(settings, server)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
@@ -271,5 +301,13 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         },
     )
     # No access log: it would hold client IPs (docs/engineering/security.md#logging-rules).
-    uvicorn.run(app, host=settings.host, port=settings.port, access_log=False)
+    # No uvicorn proxy headers: only `ClientIp` reads X-Forwarded-For, and only from
+    # GIU_TRUSTED_PROXIES.
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        access_log=False,
+        proxy_headers=False,
+    )
     return 0
