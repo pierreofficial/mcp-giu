@@ -47,7 +47,7 @@ flowchart LR
 | Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
 | Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
 | Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
-| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `cms_request_failed`, `job_failed`, `kill_switch_on` |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `portal_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `cms_request_failed`, `job_failed`, `kill_switch_on` |
 
 ### Metrics from logs
 
@@ -60,6 +60,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | CMS requests that got no answer | `cms_request_failed` (warning) | `method`, `path`, `error_type` (for example `ConnectTimeout`), `duration_ms` |
 | CMS 401s (credentials rejected) | `cms_auth_rejected` (warning) | `path`. The final 401 of a request, once per session: the client never retries it |
 | Blocked requests | `cms_request_blocked` (error) | `method`, `path`, `blocked_total` (blocked in this process since it started) |
+| Blocked portal requests | `portal_request_blocked` (error) | `method`, `path`, `blocked_total` (portal requests blocked in this process since it started) |
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
 | Failed jobs | `job_failed` (worker) | `job_id`, `kind`, `error` (the job's own message, or only the exception type) |
@@ -75,6 +76,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 | `rule` | Fires when | Extra fields | First action |
 |---|---|---|---|
 | `cms_request_blocked` | A request was blocked by the allow-list (the blocked count is above zero). Always a bug ([security](security.md#request-allow-list)) | `method`, `path`, `blocked_total` | Find the code that built the request from the `cms_request_blocked` lines; fix it |
+| `portal_request_blocked` | A student portal request was blocked by the portal allow-list or deny list ([T089](../tasks/T089-portal-allow-list.md)). Always a bug ([security](security.md#request-allow-list)) | `method`, `path`, `blocked_total` | Find the code that built the request from the `portal_request_blocked` lines; fix it |
 | `cms_layout_changed` | A parser didn't find the elements it expects. One alert per page type | `page` | [Parser breakage](#parser-breakage) |
 | `kill_switch_on` | The process saw the [kill switch](#kill-switch) turn on (it reads the setting when a CMS request is about to leave), or started with `CMS_PAUSED` set | `source` (`database` or `environment`) | Confirm it was intended |
 | `cms_auth_rejected_spike` | 10 or more CMS 401s (`cms_auth_rejected`) within 5 minutes | `threshold`, `window_seconds` | [Incident basics](#incident-basics): 401 spike |
@@ -298,6 +300,7 @@ Bachelor Thesis:
 | 401 spike (`cms_auth_rejected_spike` alert) | Check whether the CMS changed its login; the no-retry rule already limits lockouts |
 | CMS errors spike (`cms_errors_spike` alert) | Check whether the CMS is down or slow; if the university may see us as the cause, turn on the kill switch |
 | Blocked request (`cms_request_blocked` alert) | A bug: find the code that built the request from the `cms_request_blocked` lines and fix it; nothing left the server |
+| Blocked portal request (`portal_request_blocked` alert) | The same for the student portal: find the code from the `portal_request_blocked` lines and fix it; nothing left the server |
 | Suspected secret leak | Rotate server keys; revoke all tokens (students reconnect); assess what leaked |
 | Parser breakage (`cms_layout_changed` alert) | See [Parser breakage](#parser-breakage) |
 | CMS down | Nothing to do; tools return `cms_unavailable` |

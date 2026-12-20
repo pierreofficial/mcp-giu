@@ -41,12 +41,12 @@ The portal has pages that show credentials for another GIU system in plain text 
 
 ## Acceptance criteria
 
-- [ ] Each deny-list entry is blocked, also with a different case, percent-encoding, a trailing `/`, `..` or a `;` path parameter, and also when the same URL would match an allow rule (tests).
-- [ ] Each allowed GET passes; the same paths with `POST`, `PUT` or a method-override header are blocked (tests).
-- [ ] A request to `assessment.giu-uni.de` or any other host is blocked (test).
-- [ ] A body or query with any postback or button field is blocked (test).
-- [ ] A blocked request raises, is counted, logs only the method and path, and fires the alert (test).
-- [ ] security.md and cms-reference list the portal rules.
+- [x] Each deny-list entry is blocked, also with a different case, percent-encoding, a trailing `/`, `..` or a `;` path parameter, and also when the same URL would match an allow rule (tests). Evidence: `test_denied_pages_are_blocked_in_every_form` (with an allow-list that allows every path) and `test_denied_pages_are_blocked_with_the_real_allow_list` in `tests/unit/test_portal_allow_list.py` pass; each also tries double encoding and the name in the query.
+- [x] Each allowed GET passes; the same paths with `POST`, `PUT` or a method-override header are blocked (tests). Evidence: `test_allowed_gets_pass`, `test_allowed_pages_pass_after_normalisation`, `test_allowed_paths_with_another_method_are_blocked` and `test_allowed_paths_with_a_method_override_are_blocked` pass.
+- [x] A request to `assessment.giu-uni.de` or any other host is blocked (test). Evidence: `test_other_hosts_and_schemes_are_blocked` passes.
+- [x] A body or query with any postback or button field is blocked (test). Evidence: `test_query_with_a_button_or_postback_field_is_blocked`, `test_body_with_a_button_or_postback_field_is_blocked` and `test_multipart_bodies_are_blocked` pass.
+- [x] A blocked request raises, is counted, logs only the method and path, and fires the alert (test). Evidence: `test_a_blocked_request_raises_is_counted_and_logs_method_and_path_only` and `test_a_blocked_portal_request_alerts_with_its_own_rule` (`tests/unit/test_alerts.py`) pass.
+- [x] security.md and cms-reference list the portal rules. Evidence: [security: request allow-list](../engineering/security.md#request-allow-list) and [cms-reference: student portal](../engineering/cms-reference.md#student-portal-allowed-and-blocked-requests); the event and alert are in [operations](../engineering/operations.md#alerts).
 
 ## Blockers
 
