@@ -1,12 +1,12 @@
 ---
 id: T031
 title: OCR for scanned PDF pages
-status: Ready
+status: Done
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T030]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/110"
 issue: 32
 ---
 
@@ -33,9 +33,9 @@ Scanned PDFs are in scope ([P04](../prd/P04-file-reading.md)); OCR runs only in 
 
 ## Acceptance criteria
 
-- [ ] A generated scanned PDF returns its text (test).
-- [ ] OCR'd pages are marked `ocr = true`.
-- [ ] OCR running past 5 minutes for a file is stopped and the job is marked failed with a clear error (test).
+- [x] A generated scanned PDF returns its text (test). Evidence: `test_scanned_pages_return_their_text` in `tests/unit/test_extract_ocr.py` and `test_ocr_job_fills_in_the_scanned_pages` in `tests/integration/test_extract_job.py` (the `ocr` job fills in both scanned pages of a generated three-page PDF and the file becomes `ready`).
+- [x] OCR'd pages are marked `ocr = true`. Evidence: `test_ocr_job_fills_in_the_scanned_pages` checks `ocr` is true on the two scanned pages and false on the typed page.
+- [x] OCR running past 5 minutes for a file is stopped and the job is marked failed with a clear error (test). Evidence: `test_ocr_past_the_time_limit_is_stopped` in `tests/integration/test_extract_job.py` (with the limit lowered, the job and the file are `failed` with "OCR took longer than the 5-minute limit for one file and was stopped.") and `test_child_running_past_the_limit_is_stopped` in `tests/unit/test_worker_ocr.py`. The limit is `OCR_TIMEOUT_SECONDS = 300` in `src/giu_cms_mcp/worker/ocr.py`.
 
 ## Blockers
 

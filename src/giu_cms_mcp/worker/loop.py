@@ -27,6 +27,7 @@ from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
+from giu_cms_mcp.worker.ocr import handle_ocr
 from giu_cms_mcp.worker.settings import load_worker_settings
 
 Handler = Callable[[Job], None]
@@ -40,7 +41,10 @@ logger = logging.getLogger(__name__)
 
 def job_handlers(engine: Engine, store: FileStore) -> dict[str, Handler]:
     """The handler for each job kind, bound to the database and the file store."""
-    return {"extract": partial(handle_extract, engine, store)}
+    return {
+        "extract": partial(handle_extract, engine, store),
+        "ocr": partial(handle_ocr, engine, store),
+    }
 
 
 def worker_id() -> str:

@@ -66,10 +66,13 @@ def test_stdio_handshake_lists_tools_and_opens_no_network_socket(
     )
 
     async def run(errlog: TextIO) -> tuple[str, list[str]]:
+        # Earlier tests may leave children behind, such as multiprocessing's
+        # resource tracker started by the OCR job's child process.
+        earlier = set(child_pids()) if sys.platform == "linux" else set()
         async with Client(stdio_client(params, errlog=errlog)) as client:
             tools = await client.list_tools()
             if sys.platform == "linux":
-                (pid,) = child_pids()
+                (pid,) = set(child_pids()) - earlier
                 assert socket_inodes(pid) & inet_socket_inodes() == set()
             info = client.server_info
             assert info is not None

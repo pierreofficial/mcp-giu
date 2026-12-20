@@ -156,7 +156,7 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `url` | text unique (`files_url_key`) | `/Uploads/...` path. Carries the upload timestamp. A URL is stored only once |
 | `course_id`, `season_id`, `week_id` | int null | Parsed from the URL |
 | `ext`, `size_bytes`, `sha256` | text, bigint, text | |
-| `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`). The `extract` job ([T030](../tasks/T030-pdf-text-extraction.md)) sets `processing` while it runs, then `ready`; if it queued an `ocr` job the file stays `processing` until OCR finishes ([T031](../tasks/T031-pdf-ocr.md)). On failure it sets `failed` and `error` |
+| `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`). The `extract` job ([T030](../tasks/T030-pdf-text-extraction.md)) sets `processing` while it runs, then `ready`; if it queued an `ocr` job the file stays `processing` until the `ocr` job ([T031](../tasks/T031-pdf-ocr.md)) has stored the OCR'd text of those pages (`ocr = true`) and set `ready`. On failure, including OCR stopped after 5 minutes for the file, either job sets `failed` and `error` |
 | `page_count` | int null | Pages or slides of the file itself (`inner_path = ''`); null until extracted |
 | `error` | text null | Non-sensitive error summary |
 | `original_path` | text | The kept original download on the volume, stored once per URL ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |

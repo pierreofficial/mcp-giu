@@ -2,15 +2,20 @@
 name = "mcp-giu"
 version = "0.1.0"
 description = "Hosted MCP server that gives a GIU student's AI assistant read-only access to the GIU CMS."
-requires-python = ">=3.12"
+# rapidocr-onnxruntime supports Python up to 3.12 only.
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "beautifulsoup4>=4.15.0",
     "cryptography>=51.0.1",
     "lxml>=6.2.1",
     "mcp>=2.4.0",
+    # Provides `cv2` for rapidocr without the GUI libraries (see override-dependencies).
+    "opencv-python-headless>=4.5.1.48",
     "psycopg[binary]>=3.3.10",
     "pymupdf>=2.2",
+    # English OCR with the models bundled in the wheel; nothing is downloaded at runtime.
+    "rapidocr-onnxruntime>=1.4.4",
     "requests>=2.34.2",
     "requests-ntlm>=1.3.0",
     "sqlalchemy>=2.1.10",
@@ -22,6 +27,11 @@ mcp-giu = "giu_cms_mcp.__main__:main"
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# rapidocr-onnxruntime asks for opencv-python, which needs libGL and other GUI libraries
+# the slim image lacks; opencv-python-headless provides the same `cv2` module instead.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [tool.uv.build-backend]
 module-name = "giu_cms_mcp"
@@ -50,6 +60,11 @@ explicit_package_bases = true
 strict = true
 # PyMuPDF ships py.typed but leaves some constructors (Document, Rect, Pixmap) unannotated.
 untyped_calls_exclude = ["pymupdf"]
+
+[[tool.mypy.overrides]]
+# rapidocr-onnxruntime ships no type information.
+module = ["rapidocr_onnxruntime"]
+ignore_missing_imports = true
 
 [dependency-groups]
 dev = [

@@ -1,6 +1,8 @@
-"""The worker's `extract` job on generated PDFs, against the Postgres named by DATABASE_URL."""
+"""The worker's `extract` and `ocr` jobs on generated PDFs, against the Postgres named
+by DATABASE_URL."""
 
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
+from giu_cms_mcp.worker.ocr import TIMEOUT_ERROR, handle_ocr
 
 ORIGINAL = "originals/fake-lecture.pdf"
 
@@ -54,7 +57,7 @@ def queue_extract(
     return file_id
 
 
-def run_extract(engine: Engine, store: FileStore) -> None:
+def run_next_job(engine: Engine, store: FileStore) -> None:
     assert run_one(engine, "worker-a", job_handlers(engine, store))
 
 
@@ -100,7 +103,7 @@ def test_text_pdf_yields_one_page_row_per_page(
     data = make_pdf([FakePage("Fake lecture one"), FakePage("Fake lecture two")])
     file_id = queue_extract(engine, store, data)
 
-    run_extract(engine, store)
+    run_next_job(engine, store)
 
     assert page_rows(engine, file_id) == [
         ("", 1, "Fake lecture one", False, False, None),
@@ -118,7 +121,7 @@ def test_pages_with_images_are_flagged(engine: Engine, store: FileStore) -> None
     data = make_pdf([FakePage("Text only"), FakePage("Diagram below", image=True)])
     file_id = queue_extract(engine, store, data)
 
-    run_extract(engine, store)
+    run_next_job(engine, store)
 
     assert [row[4] for row in page_rows(engine, file_id)] == [False, True]
 
@@ -136,7 +139,7 @@ def test_page_with_no_text_layer_queues_an_ocr_job(
     )
     file_id = queue_extract(engine, store, data)
 
-    run_extract(engine, store)
+    run_next_job(engine, store)
 
     assert page_rows(engine, file_id) == [
         ("", 1, "Typed page", False, False, None),
@@ -170,12 +173,12 @@ def test_page_with_no_text_layer_queues_an_ocr_job(
 
 def test_extracting_again_replaces_the_pages(engine: Engine, store: FileStore) -> None:
     file_id = queue_extract(engine, store, make_pdf([FakePage("Old"), FakePage("Old")]))
-    run_extract(engine, store)
+    run_next_job(engine, store)
     store.write(ORIGINAL, make_pdf([FakePage("New")]))
     with engine.begin() as connection:
         connection.execute(insert(jobs).values(kind="extract", file_id=file_id))
 
-    run_extract(engine, store)
+    run_next_job(engine, store)
 
     assert page_rows(engine, file_id) == [("", 1, "New", False, False, None)]
     assert file_row(engine, file_id).page_count == 1
@@ -199,9 +202,74 @@ def test_failed_extraction_marks_the_job_and_the_file_failed(
 ) -> None:
     file_id = queue_extract(engine, store, data, ext)
 
-    run_extract(engine, store)
+    run_next_job(engine, store)
 
     assert job_rows(engine) == [("extract", "failed", {"path": ORIGINAL}, error)]
     file = file_row(engine, file_id)
     assert (file.status, file.error, file.page_count) == ("failed", error, None)
     assert page_rows(engine, file_id) == []
+
+
+SCANNED_PDF = [
+    FakePage("Typed page"),
+    FakePage("Fake scanned exam question one", scanned=True),
+    FakePage("Second fake page: x = 42", scanned=True),
+]
+
+
+def test_ocr_job_fills_in_the_scanned_pages(engine: Engine, store: FileStore) -> None:
+    data = make_pdf(SCANNED_PDF)
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    assert page_rows(engine, file_id) == [
+        ("", 1, "Typed page", False, False, None),
+        ("", 2, "Fake scanned exam question one", True, True, None),
+        ("", 3, "Second fake page: x = 42", True, True, None),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 3, None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+    assert store.read(ORIGINAL) == data
+
+
+def test_ocr_past_the_time_limit_is_stopped(engine: Engine, store: FileStore) -> None:
+    file_id = queue_extract(engine, store, make_pdf(SCANNED_PDF))
+    run_next_job(engine, store)
+    # Far less than the time needed to start the child process and load the models.
+    handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
+
+    assert run_one(engine, "worker-a", handlers)
+
+    assert [(row[0], row[1], row[3]) for row in job_rows(engine)] == [
+        ("extract", "done", None),
+        ("ocr", "failed", TIMEOUT_ERROR),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("failed", TIMEOUT_ERROR)
+    assert [row[2:4] for row in page_rows(engine, file_id)] == [
+        ("Typed page", False),
+        ("", False),
+        ("", False),
+    ]
+
+
+def test_ocr_without_the_original_fails(engine: Engine, store: FileStore) -> None:
+    file_id = queue_extract(engine, store, make_pdf(SCANNED_PDF))
+    run_next_job(engine, store)
+    store.path(ORIGINAL).unlink()
+
+    run_next_job(engine, store)
+
+    error = "The original file is missing from the file store."
+    assert [(row[0], row[1], row[3]) for row in job_rows(engine)] == [
+        ("extract", "done", None),
+        ("ocr", "failed", error),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("failed", error)
