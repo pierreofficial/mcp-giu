@@ -298,11 +298,13 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 |---|---|---|
 | `not_found` | Unknown course, content or notification, the CMS's error page ("does not exist" or any other message), or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |
-| `auth_invalid` | First 401 on a stored credential, or the connection is revoked, deleted or otherwise unusable | Password changed, or connection no longer valid; reconnect |
+| `auth_invalid` | First 401 on a stored credential, or the connection is revoked, deleted or otherwise unusable. A student portal 401 too, but it pauses only the portal for that student for an hour and keeps the connection | Password changed, or connection no longer valid; reconnect. For the portal: the portal refused the login, the CMS still works |
 | `too_many_attempts` | Login limiter | Wait {n} seconds or minutes |
 | `rate_limited` | Per-user or global cap hit | Try again shortly |
 | `cms_unavailable` | CMS down or timing out | Try again later |
-| `cms_paused` | Kill switch on | Service paused |
+| `portal_unavailable` | Student portal down, timing out, or answering with an error | Try again later |
+| `service_closed` | The student portal redirected a page to its "system message" page: the service is closed for now | Say the service is closed, with the portal's own reason |
+| `cms_paused` | Kill switch on (the CMS one, or the portal's for portal tools) | Service paused |
 | `layout_changed` | A parser's structure check failed | The CMS page changed; the team has been alerted |
 | `still_processing` | File extraction or rendering not finished | Try again in a moment, or use `sync` progress |
 | `unsupported` | A file the server can't read: extraction failed (damaged, password-protected or unknown type), or file reading isn't set up on this server | Say why in a plain sentence; suggest opening the file in the CMS |
@@ -310,7 +312,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 
 Never include stack traces, URLs with session data, usernames or secrets in errors.
 
-Tools raise errors as the SDK's `ToolError` (`tool_error(code, message)`; `cms_errors()` maps CMS and parser failures). The SDK puts its own prefix in front, so the AI receives:
+Tools raise errors as the SDK's `ToolError` (`tool_error(code, message)`; `cms_errors()` maps CMS and parser failures, `portal_errors()` student portal failures). The SDK puts its own prefix in front, so the AI receives:
 
 ```text
 Error executing tool list_courses: **Error `not_found`:** The CMS home page with the course list was not found.

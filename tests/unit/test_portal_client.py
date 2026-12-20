@@ -458,10 +458,11 @@ def test_portal_and_cms_requests_share_one_rate_limit(
     start = clock.now
 
     async def run() -> None:
-        # The bootstrap and the page: 4 of the burst of 10.
-        await ctx.portal_get(SCHEDULE_PATH)
+        # The bootstrap and the page are 4 portal requests; 6 more pages make
+        # 10, the whole burst.
+        (await ctx.portal_get(SCHEDULE_PATH)).close()
         for _ in range(6):
-            (await ctx.cms_get(HOME_PATH)).close()
+            (await ctx.portal_get(SCHEDULE_PATH)).close()
         assert sessions.available_requests(USER) == 0
         sent = len(fake_portal.requests)
         with pytest.raises(RateLimitedError):
@@ -469,13 +470,15 @@ def test_portal_and_cms_requests_share_one_rate_limit(
         with pytest.raises(RateLimitedError):
             await ctx.cms_get(HOME_PATH)
         assert len(fake_portal.requests) == sent
-        # 30 a minute, whichever system: 20 more CMS fill the minute.
+        # 20 CMS requests in the same minute use up the 30.
         for _ in range(20):
             clock.now += 2
             (await ctx.cms_get(HOME_PATH)).close()
         clock.now += 2
         with pytest.raises(RateLimitedError):
             await ctx.portal_get(SCHEDULE_PATH)
+        with pytest.raises(RateLimitedError):
+            await ctx.cms_get(HOME_PATH)
         # Once the first ten leave the window, the portal works again.
         clock.now = start + 61
         (await ctx.portal_get(SCHEDULE_PATH)).close()

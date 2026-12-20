@@ -324,11 +324,34 @@ How it matches:
 - A query is allowed on the tool and service pages only, never on the three bootstrap pages.
 - A blocked request raises `BlockedPortalRequestError` (a `BlockedRequestError` whose message is `Blocked portal request: METHOD /path`), increments the portal's blocked count, logs `portal_request_blocked` with the method and path only, and fires the `portal_request_blocked` alert ([operations](operations.md#alerts)). `check_request` records the block itself, so the client must not record it again.
 
+## Student portal: client and session
+
+`PortalClient` in [`src/giu_cms_mcp/portal/client.py`](../../src/giu_cms_mcp/portal/client.py) ([T088](../tasks/T088-portal-client.md)) reads the portal as the student. The session pool keeps one per student next to their CMS session, built from the same vault credentials; tools call `UserContext.portal_get(path)`.
+
+| Page | Path | Notes |
+|---|---|---|
+| Entry | `/` | `302` to `/GIUb/Default.aspx` |
+| Default | `/GIUb/Default.aspx` | `302` to the student home |
+| Student home | `/GIUb/EXTStudent/Home.aspx` | `200`. The end of the bootstrap |
+| Tool pages | `/GIUb/EXTStudent/*_m.aspx` and the others in the [allow-list](#student-portal-allowed-and-blocked-requests) | Read by the M11 tools |
+| Service closed | `/WWW/SystemMessage.aspx?err=<reason>` | Only ever seen as a redirect target. Never opened |
+
+Quirks:
+
+- **NTLM with the NT hash works**, like the CMS: `HttpNtlmAuth` with the username and the vault's hash. Checked live on 2026-12-20 (`GET /` `302`, `Default.aspx` `302`, `Home.aspx` `200`; [T088](../tasks/T088-portal-client.md) Q5).
+- **Bootstrap:** a new session sends `GET /` and follows its redirects to `Home.aspx` before the first page. A warm session goes straight to the page. A page request that lands back on `/` or `Default.aspx` means the session expired: the client bootstraps once more and asks again, then gives up with `portal_unavailable`.
+- **`User-Agent`:** ASP.NET serves downlevel markup to unknown browsers, so every request sends one desktop Chrome string (`DEFAULT_PORTAL_USER_AGENT`, overridable with `PORTAL_USER_AGENT`), the same for every student.
+- **Closed services:** a page that is closed redirects to `/WWW/SystemMessage.aspx?err=...`. The client reads the `err` reason from the `Location` header (decoded, whitespace collapsed, at most 200 characters), raises `PortalServiceClosed(path, reason)` and never follows the redirect. Tools report it as `service_closed` with the portal's words.
+- **401:** never retried. The student gets `auth_invalid` ("The student portal refused your login, so the server won't try it again for an hour. Your CMS connection is not affected."), and no portal request is sent for them for 1 hour; reconnecting lifts the pause. The vault entry is **not** invalidated, because the same hash may still work on the CMS. A student whose CMS login was refused sends nothing to the portal either.
+- **Other failures:** any status other than `200` or a redirect, no answer, or more than 5 redirects raise `PortalUnavailableError` (`portal_unavailable`).
+- **Every hop is checked:** the client runs the portal `check_request`, the portal kill switch and the CMS kill switch before each request, each redirect hop and each NTLM leg.
+- **Logs:** `portal_request` (method, path, status, duration) for every request, `portal_request_failed` (error type only), `portal_auth_rejected`, `portal_service_closed`, `portal_session_restarted`, `portal_too_many_redirects` and `portal_user_paused`, all with the path only: never a query string, the closed reason, a page body, a username or a hash.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
-- Per-user rate limit (30 requests per minute, burst 10) and a global cap on requests per second (set and tuned in M7). The per-user limit is `RateLimiter` in `cms/rate_limiter.py` ([T010](../tasks/T010-per-user-rate-limiter.md)): a token bucket of 10 that refills at 30 per minute sets the burst, and a sliding 60-second window keeps any minute at 30. `SessionPool.get` checks it before each request; a request over the limit is not sent and raises `RateLimitedError` (error code `rate_limited`). One `SessionPool.get` counts as one request, including its NTLM handshake legs and redirect hops.
-- Kill switch pauses all CMS traffic ([operations](operations.md#kill-switch)).
+- Per-user rate limit (30 requests per minute, burst 10) and a global cap on requests per second (set and tuned in M7). The per-user limit is `RateLimiter` in `cms/rate_limiter.py` ([T010](../tasks/T010-per-user-rate-limiter.md)): a token bucket of 10 that refills at 30 per minute sets the burst, and a sliding 60-second window keeps any minute at 30. `SessionPool.get` checks it before each request; a request over the limit is not sent and raises `RateLimitedError` (error code `rate_limited`). One `SessionPool.get` counts as one request, including its NTLM handshake legs and redirect hops. Student portal requests use the same per-user allowance but count one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)); NTLM legs don't count.
+- Kill switch pauses all CMS traffic ([operations](operations.md#kill-switch)), and the portal too. The portal has its own switch as well, which pauses the portal only.
 - `User-Agent`: an honest, fixed string identifying the service (decide the exact value in M1).
 
 ## Open items

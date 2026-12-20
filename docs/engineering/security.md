@@ -7,7 +7,7 @@ How the server protects students' credentials, data and university accounts, and
 | Asset | Why it matters |
 |---|---|
 | Students' university passwords | Unlock every university service (email, portal, CMS) |
-| NT hashes | Log in to NTLM services as the student: the CMS, and likely the student portal with its grades (same NTLM login; logging in to the portal with the hash itself is not tested yet, [D16](../tdr/D16-portal-access.md)) |
+| NT hashes | Log in to NTLM services as the student: the CMS and the student portal with its grades (same NTLM login; logging in to the portal with the hash itself was checked on 2026-12-20, [T088](../tasks/T088-portal-client.md) Q5) |
 | Per-connection vault keys and OAuth tokens | Together with the database, unlock the NT hash |
 | Live CMS sessions | Act as the student in the CMS |
 | Per-user data (courses, announcements history, notifications, chat) | Personal data of the student and, in chats, of other students |
@@ -97,7 +97,7 @@ How the server protects students' credentials, data and university accounts, and
 - **Student portal (M11):** its own deny-by-default allow-list with the same shape, decided in [D16](../tdr/D16-portal-access.md) and built in [T089](../tasks/T089-portal-allow-list.md): `check_request` in `portal/allow_list.py`; matching rules in [cms-reference](cms-reference.md#student-portal-allowed-and-blocked-requests).
   - A hard deny list is checked first and wins over every allow rule: `BusReservation.aspx`, `GermanPlacementReservation.aspx`, `AccountAccess.aspx`, `/WWW/AdmissionApplication/`, `Integration/AssessmentIntegration.aspx`; any query or body field that names a button or submit; any postback field; any multipart body; any host other than `portal.giu-uni.de` (including `assessment.giu-uni.de`).
   - Then GET only, on exact pages: the session bootstrap (`/`, `/GIUb/Default.aspx`, `/GIUb/EXTStudent/Home.aspx`) and the pages the M11 tools read. No patterns, because the student folder also holds the reservation, upload and payment pages. `/WWW/SystemMessage.aspx` is not allowed: its reason is read from the redirect's `Location`.
-  - A blocked portal request raises, is counted, logs `portal_request_blocked` with the method and path only, and fires its own alert. Portal requests share the per-user and global limits and the kill switch with the CMS.
+  - A blocked portal request raises, is counted, logs `portal_request_blocked` with the method and path only, and fires its own alert. Portal requests share the per-user limit (one request per hop) and the kill switch with the CMS, and the portal has its own switch too ([T088](../tasks/T088-portal-client.md), [operations](operations.md#portal-kill-switch)).
 
 ## Isolation
 
