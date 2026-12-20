@@ -213,6 +213,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Item | Milestone |
 |---|---|
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
-| Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system, T020 and T039 still say Dacast | M2 / M4 |
+| Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system and T039 still say Dacast (T020 returns video links only) | M2 / M4 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
