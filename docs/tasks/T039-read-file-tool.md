@@ -1,7 +1,7 @@
 ---
 id: T039
 title: read_file tool
-status: In Progress
+status: In Review
 milestone: M4
 related_prds: [P04]
 related_decisions: [D06, D07]
