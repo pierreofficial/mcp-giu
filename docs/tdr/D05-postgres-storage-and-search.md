@@ -52,6 +52,7 @@ Dev mode runs the same Postgres in Docker, so caching behaves the same everywher
 | Announcement version history | Per user | Kept |
 | Extracted file text, OCR, page/slide images | Shared by file URL | Permanent |
 | Portal attendance warnings | Per user | 30 min ([T091](../tasks/T091-get-attendance-warnings.md) Q3) |
+| Portal service status, open or closed, per service | Per user | 15 min ([T095](../tasks/T095-get-portal-service-status.md) Q3) |
 
 Every tool accepts `refresh: true` to bypass the cache.
 

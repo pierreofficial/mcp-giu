@@ -24,11 +24,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 from uuid import uuid4
 
 import pytest
 from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
+from fake_cms import redirect as redirect_to
 from fake_portal import FakePortal
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
@@ -67,6 +69,7 @@ from giu_cms_mcp.store.vault import users
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import overview
 from giu_cms_mcp.tools import sync as sync_tool
+from giu_cms_mcp.tools.portal_service_status import SERVICES
 from giu_cms_mcp.user_context import AccessStore
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -777,3 +780,22 @@ def test_get_attendance_warnings(world: World, pair: tuple[Student, Student]) ->
 
     # Read from the second student's own portal session, not the first one's cache.
     assert second.portal.paths().count(ATTENDANCE_WARNINGS_PATH) == 1
+
+
+@covers("get_portal_service_status")
+def test_get_portal_service_status(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    (change_group,) = (s for s in SERVICES if s.name == "change-group")
+    for student in (first, second):
+        reason = quote_plus(f"{student.marker} switching closed")
+        student.portal.pages[change_group.path] = redirect_to(
+            f"/WWW/SystemMessage.aspx?errt=SystemMessage&err={reason}"
+        )
+    world.own(first, "get_portal_service_status", service="change-group")
+
+    body = world.own(second, "get_portal_service_status", service="change-group")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(change_group.path) == 1
+    assert f"{first.marker} switching closed" not in body
+    assert f"{second.marker} switching closed" in body
