@@ -56,7 +56,9 @@ How the server protects students' credentials, data and university accounts, and
 - At most **one** CMS request per attempt.
 - Usernames and IPs are stored as keyed hashes in `login_attempts` ([data-model](data-model.md#login_attempts)).
 - Messages don't reveal whether a username exists: "wrong username or password" / "too many attempts, try again later".
-- Proposed: the login form sets CSRF protection, `autocomplete="username"` / `"current-password"`, and is served only over HTTPS.
+- The login form ([T053](../tasks/T053-login-page.md), `giu_cms_mcp.web.login`) binds each sign-in request to the browser that opened it. The first visit sets a random token in an `HttpOnly`, `SameSite=Lax` cookie (`__Host-` prefixed and `Secure` over HTTPS) and puts the same token in a hidden form field; only its SHA-256 is kept, in memory, until the request ends. A post without the matching cookie and field (another browser, or a form posted from another site) gets 403 and never reaches the CMS, so nobody else can complete or cancel a student's sign-in.
+- The login page sends `Cache-Control: no-store`, a `Content-Security-Policy` with only same-origin styles and scripts and `frame-ancestors 'none'`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Its inputs set `autocomplete="username"` / `"current-password"`. It is served only over HTTPS in production (`PUBLIC_URL`).
+- The password is wrapped in `Secret` as soon as it is read, turned into the NT hash for the one CMS login, and dropped: it is never logged, stored, or sent back in the page. Login log events (`login_*`) carry only the client ID, never the username.
 
 ## Lockout protection
 

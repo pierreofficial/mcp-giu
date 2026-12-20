@@ -85,7 +85,7 @@ For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings
 
 - Every request to `/mcp` needs a bearer token (`Authorization: Bearer <token>`). Without a valid one the server answers HTTP 401 before reading any MCP message, with a `WWW-Authenticate` header pointing at the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`, RFC 9728). The caller's user ID is the token's subject.
 - The OAuth endpoints come from the `mcp` SDK: `/.well-known/oauth-authorization-server` (metadata), `/register` (dynamic client registration), `/authorize` (authorization code with PKCE S256), `/token` and `/revoke`. The only scope is `cms:read`. Access tokens last 1 hour, refresh tokens 90 days; each refresh rotates both. Revoking any token disconnects: every token of that connection stops working.
-- `/authorize` sends the browser to the login page, `/login?request=<id>`. **Until the login page ([T053](../tasks/T053-login-page.md)) it answers 503, so no tokens can be issued yet**; use stdio dev mode to call the tools. Tests sign in through the provider (`GiuOAuthProvider.complete_authorization`, `tests/integration/test_oauth.py`) or use a test token verifier (`tests/unit/test_web.py`).
+- `/authorize` sends the browser to the login page, `/login?request=<id>` ([T053](../tasks/T053-login-page.md)). It checks the username and password with one CMS login (a 401 is never retried) and then sends the browser back to the client with the code. **Until the vault ([T054](../tasks/T054-nt-hash-vault.md)) nothing is stored at sign-in, so tool calls over HTTP fail**; use stdio dev mode to call the tools. Tests sign in through the page with the fake CMS (`tests/unit/test_login_page.py`, `tests/integration/test_oauth.py`) or use a test token verifier (`tests/unit/test_web.py`).
 - Tokens must be issued for this server's resource, `PUBLIC_URL/mcp` (RFC 8707); a token for another resource gets 401.
 - Requests must name the public host in `Host` (and, from a browser, the public origin in `Origin`), or they get HTTP 421 or 403 (DNS-rebinding protection). With a loopback `PUBLIC_URL` any loopback host and port is accepted.
 - There is no access log: it would hold client IPs ([security](security.md#logging-rules)).
@@ -101,7 +101,7 @@ curl.exe -i -X POST http://localhost:8000/mcp
 curl.exe http://localhost:8000/.well-known/oauth-protected-resource/mcp
 curl.exe http://localhost:8000/.well-known/oauth-authorization-server
 
-# MCP Inspector, CLI, once a token can be issued (T053)
+# MCP Inspector, CLI, with a token from the OAuth flow (tool calls work once the vault, T054, stores the connection)
 npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
 ```
 
