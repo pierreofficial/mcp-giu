@@ -1,7 +1,7 @@
 ---
 id: T034
 title: Excel extraction
-status: In Review
+status: Done
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
