@@ -1,12 +1,17 @@
-"""`get_notifications` (P03 R11): the student's notification feed, as a table.
+"""`get_notifications` (P03 R11) and `get_notification` (P03 R12).
 
-It reads the feed page once (every row is in its HTML, newest first) and
-filters and chunks it here. With a `course`, it first resolves it like
-`get_course` (one all-courses request) and keeps the rows with that courseId.
-`since` keeps rows on or after a date, `type` the rows of one type. `limit`
-rows are shown (default 20), from `offset` on; the footer gives the copy-ready
-call for the next chunk (docs/engineering/design-system.md#chunking).
-The per-user cache and `refresh` come with T041.
+`get_notifications` reads the feed page once (every row is in its HTML, newest
+first) and filters and chunks it here. With a `course`, it first resolves it
+like `get_course` (one all-courses request) and keeps the rows with that
+courseId. `since` keeps rows on or after a date, `type` the rows of one type.
+`limit` rows are shown (default 20), from `offset` on; the footer gives the
+copy-ready call for the next chunk (docs/engineering/design-system.md#chunking).
+
+`get_notification` GETs one notification's detail page,
+`NotificationStn.aspx?id=`, directly: never the feed's "View" postback. The
+CMS shows an unknown ID as its error page, which becomes `not_found`.
+
+The per-user cache and `refresh` for both come with T041.
 """
 
 from collections.abc import Sequence
@@ -15,6 +20,14 @@ from typing import Any
 
 from mcp.server.mcpserver import Context
 
+from giu_cms_mcp.parsers.announcements import NO_ANNOUNCEMENTS, announcements_markdown
+from giu_cms_mcp.parsers.errors import LayoutChanged
+from giu_cms_mcp.parsers.notification import PAGE as NOTIFICATION_PAGE
+from giu_cms_mcp.parsers.notification import (
+    NotificationDetail,
+    notification_path,
+    parse_notification,
+)
 from giu_cms_mcp.parsers.notifications import (
     NOTIFICATIONS_PATH,
     Notification,
@@ -91,6 +104,60 @@ def register(server: GiuServer) -> None:
             limit=limit,
             offset=offset,
         )
+
+    @server.tool()
+    async def get_notification(ctx: Context[ServerState, Any], id: int) -> str:
+        """Show one CMS notification in full: title, summary, flag and details.
+
+        `id` is the notification's notificationId, as `get_notifications`
+        shows it (`notificationId: 50123` means id=50123). The summary is the
+        notification's type as the CMS names it, such as "Announcement"; the
+        flag is how the CMS marks it, such as "Normal". The details are
+        converted to Markdown as-is, with their links and tables.
+
+        Reading a notification doesn't mark it as seen on the CMS.
+        """
+        if isinstance(id, bool) or not isinstance(id, int) or id < 1:
+            raise tool_error(
+                "not_found",
+                "id must be a notificationId, a whole number 1 or more. Call "
+                f"{code(tool_call('get_notifications'))} to see your notifications "
+                "with their notificationId.",
+            )
+        user = user_context(ctx)
+        with cms_errors(_notification_not_found(id)):
+            response = await user.cms_get(notification_path(id))
+            response.raise_for_status()
+            detail = parse_notification(response.text)
+            if detail.notification_id != id:
+                raise LayoutChanged(NOTIFICATION_PAGE)
+        return format_notification(detail)
+
+
+def _notification_not_found(notification_id: int) -> str:
+    return (
+        f"No notification with {inline_id('notificationId', notification_id)} was "
+        f"found. Call {code(tool_call('get_notifications'))} to see your "
+        "notifications with their notificationId."
+    )
+
+
+def format_notification(detail: NotificationDetail) -> str:
+    """One notification's detail page as Markdown; see `get_notification`."""
+    facts = [
+        f"- Summary: {escape_markdown(detail.summary)}" if detail.summary else "",
+        f"- Flag: {escape_markdown(detail.flag)}" if detail.flag else "",
+        f"- {inline_id('notificationId', detail.notification_id)}",
+    ]
+    details = announcements_markdown(detail.details_html, min_level=4)
+    if details == NO_ANNOUNCEMENTS:
+        details = Markdown("_No details._")
+    return compose(
+        heading(detail.title),
+        "\n".join(line for line in facts if line),
+        heading("Details", level=3),
+        details,
+    )
 
 
 def _since(value: str | None) -> date | None:
