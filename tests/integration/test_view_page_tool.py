@@ -47,7 +47,10 @@ EMF_NOTE = "this format can't be shown as an image"
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
         connection.execute(
-            text("TRUNCATE archive_entries, jobs, file_pages, files RESTART IDENTITY")
+            text(
+                "TRUNCATE archive_entries, jobs, file_pages, files, file_access "
+                "RESTART IDENTITY"
+            )
         )
     yield migrated_engine
 

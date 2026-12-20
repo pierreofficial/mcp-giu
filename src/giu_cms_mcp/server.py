@@ -9,7 +9,8 @@ T056), and the CMS session from the pool. Tools take nothing else
 `FileReader` (T039): the shared file cache, which holds no personal data. Tools
 read through the per-user cache (T041), when the server has one, with
 `UserContext.cached`; `user_context(ctx, refresh=refresh)` passes a tool's
-`refresh: true` on.
+`refresh: true` on. The file tools check the file access rule (T042) in the
+server's `AccessStore`, which course page fetches fill.
 """
 
 import logging
@@ -28,7 +29,7 @@ from mcp.types import CallToolResult, InputRequiredResult
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
-from giu_cms_mcp.user_context import CacheStore, UserContext
+from giu_cms_mcp.user_context import AccessStore, CacheStore, UserContext
 
 logger = logging.getLogger(__name__)
 
@@ -45,12 +46,14 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 @dataclass(frozen=True)
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
-    and, when they are set up, the file reader and the per-user cache."""
+    and, when they are set up, the file reader, the per-user cache and the file
+    access records."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
     file_reader: FileReader | None = None
     cache: CacheStore | None = None
+    file_access: AccessStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -115,6 +118,7 @@ def create_server(
     auth_server_provider: OAuthAuthorizationServerProvider[Any, Any, Any] | None = None,
     file_reader: FileReader | None = None,
     cache: CacheStore | None = None,
+    file_access: AccessStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -132,6 +136,11 @@ def create_server(
 
     `cache` is the per-user cache (`store.cache.UserCache`); without one, every
     tool call reads the CMS.
+
+    `file_access` keeps the file access rule (`store.access.FileAccess`, T042):
+    course page fetches record their file links in it, and `read_file` and
+    `view_page` only read a file the caller has a record for. Without one, no
+    file is read.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -145,6 +154,7 @@ def create_server(
                 resolve_user_id=resolve_user_id,
                 file_reader=file_reader,
                 cache=cache,
+                file_access=file_access,
             )
         finally:
             pool.close()
@@ -170,5 +180,9 @@ def user_context(
     """
     state = ctx.request_context.lifespan_context
     return UserContext(
-        state.resolve_user_id(ctx), state.pool, cache=state.cache, refresh=refresh
+        state.resolve_user_id(ctx),
+        state.pool,
+        cache=state.cache,
+        access=state.file_access,
+        refresh=refresh,
     )
