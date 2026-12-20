@@ -74,11 +74,13 @@ Other rules in the same layer:
 
 ## Open points
 
-- The chat page's exact path (`/apps/student/Chat/StnGroupChat.aspx`?) and the URLs of its PageMethods. If it lives in a subfolder, the `GET /apps/student/*.aspx` pattern must explicitly include `Chat/` (M3).
 - Global rate limit (M1, tuned in M7).
 
 Resolved (2026-12-19):
 - Per-user limit: 30 CMS requests per minute, burst of 10 ([T010](../tasks/T010-per-user-rate-limiter.md)).
+
+Resolved (2026-12-20, [T024](../tasks/T024-chat-protocol-discovery.md)):
+- The chat page is `/apps/student/Chat/StnGroupChat.aspx` (a subfolder, so `GET /apps/student/*.aspx` doesn't cover it and it needs its own entry). Its read PageMethods are `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `/getolderposts` ([cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx)). The entries are added in [T025](../tasks/T025-chat-allow-list-entries.md).
 
 ## Related
 

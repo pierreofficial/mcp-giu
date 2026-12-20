@@ -58,7 +58,7 @@ All student pages are under `/apps/student/`.
 | Course page | `CourseViewStn.aspx?id={courseId}&sid={seasonId}` | `course_page` | M2 |
 | Notification feed | `AllNotification.aspx` | `notifications` | M2 |
 | Notification detail | `NotificationStn.aspx?id={notificationId}` | `notification` | M2 |
-| Group chat | `Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}` (path to confirm) | `chat` | M3 |
+| Group chat | `Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}` | `chat` | M3 |
 | Files | `/Uploads/{seasonId}/{courseId}/{weekId}/GIU_{courseId}_{seasonId}_{weekId}_{timestamp}.{ext}` | (download) | M4 |
 
 ### Course list (sidebar and `HomePageStn.aspx`)
@@ -174,11 +174,55 @@ Checked live (read-only, counts only) on 2026-12-20 for [T023](../tasks/T023-not
 
 ### Group chat (`Chat/StnGroupChat.aspx`)
 
-**Not yet explored** (to do in M3). Known so far:
+Checked live (read-only, structure only) on 2026-12-20 for [T024](../tasks/T024-chat-protocol-discovery.md). The only calls made were the page GET, `GetallPosts` and `getolderposts`. **Every chat the account could see (11 chats, current and previous season) was empty**, so the markup of a post was not seen; see the open items.
 
-- Read-only PageMethods `GetallPosts` (recent posts) and `getolderposts` (older posts), called by POST. These are the only POSTs the server may send.
-- Write paths on the same page: `DeleteaPost` and a SignalR hub. **Blocked.**
-- M3 must document: the exact page path, the PageMethod URLs, request bodies, the response format, and a synthetic fixture.
+**Page.** `GET /apps/student/Chat/StnGroupChat.aspx?id={courseId}&sid={seasonId}`. It lives in the `Chat/` subfolder, so `/apps/student/*.aspx` does not cover it ([T025](../tasks/T025-chat-allow-list-entries.md)).
+
+- The sidebar of every page has one chat link per current course with the same `id`/`sid` as the course link (6 of 6 checked). There's also a list of all the student's chats, current and previous seasons, at `Chat/StnGroupChatlist.aspx`: one table with one `widget-heading` link per chat. The client doesn't need it, because the chat link is built from the course and season IDs.
+- The page returns 200 HTML with no redirect: the usual layout, `LabelCourseName` (`(|CODE|) Name (courseId)`), an empty `#chatbody` (with a loading spinner) that the page's script fills, and a message box (`#postingtext`, `#Buttonaddpost`) that is never used.
+- The page loads `/Scripts/jquery.signalR-2.4.3.js` and `/signalr/hubs`, and its script connects to the SignalR hub `groupChatHub` on load to send and receive live messages. A client only parses the HTML and never runs these scripts.
+- Hidden inputs, found by **plain `id`** (only the `name` has the `ctl00$ctl00$ContentPlaceHolderright$ContentPlaceHoldercontent$` prefix):
+
+  | `id` | Holds | Request field |
+  |---|---|---|
+  | `HiddenFieldcourseid` | course ID, equal to the URL `id` | `courseid` |
+  | `HiddenFieldseasonid` | season ID, equal to the URL `sid` | `seasonid` |
+  | `HiddenFieldgroupID` | opaque group token: 16 hex pairs joined by `-` (47 characters) | `group` |
+  | `HiddenFieldstaffIdEncrypted` | opaque user token, same shape, different from the group token | `userencrypted` |
+  | `HiddenFieldstaffid` | the student's numeric CMS user ID | `userid` |
+  | `HiddenFieldparentID` | empty; only used to send a reply | (not used) |
+
+  The tokens and the user ID come only from the page, so a client GETs the page before calling the PageMethods. They identify the student: **never log them**.
+
+**PageMethods.** ASP.NET page methods on the same page, called by the page's own jQuery `$.ajax`:
+
+- Request: `POST /apps/student/Chat/StnGroupChat.aspx/{Method}` with no query string, `Content-Type: application/json; charset=utf-8`, and a JSON object body. The values are the hidden inputs' strings.
+- Response: 200, `Content-Type: application/json; charset=utf-8`, body `{"d": <string>}`. `<`, `>` and `'` inside `d` arrive JSON-escaped (`\u003c`, `\u003e`, `\u0027`), which any JSON parser decodes.
+
+| Method | URL | Body | `d` |
+|---|---|---|---|
+| `GetallPosts` | `/apps/student/Chat/StnGroupChat.aspx/GetallPosts` | `{"courseid", "seasonid", "group", "userencrypted", "userid"}` | HTML: the newest posts inside one `div.chat-box-wrapper` |
+| `getolderposts` | `/apps/student/Chat/StnGroupChat.aspx/getolderposts` | `{"id", "courseid", "seasonid", "group", "userencrypted", "userid"}`; `id` is the smallest post ID shown, a number | HTML with the next older posts, or the string `End` when there are none |
+| `GetaPost` | `…/GetaPost` | `{"id", …same five}` | One post's HTML, for live updates and the reply dialog. **Not called, not allowed:** a client doesn't need it |
+| `DeleteaPost` | `…/DeleteaPost` | `{"id", …same five}` | `Done` when deleted. **Blocked** |
+
+- An **empty chat** is exactly `{"d":"<div class='chat-box-wrapper'></div>"}` (all 11 chats). `getolderposts` with `id` 0, which is what the page sends when no post is shown, returned `{"d":"End"}`.
+- **Paging** (read from the page's script): the "View Old (40 Messages)" button finds the smallest `data-id` among the `.maincardchat` elements shown, calls `getolderposts` with it, and prepends the result above the posts already shown. It hides the button when `d` is `End`. Posts are numbered by an increasing integer ID. The page scrolls to the bottom after `GetallPosts`, so posts are probably oldest first, with 40 per call (inferred from the button text, not seen).
+- **Post markup**, as far as the page's script relies on it (not seen live):
+  - each post is an element with class `maincardchat` and `data-id="{postId}"`;
+  - `#M{postId}` is the post's scroll anchor and `#C{postId}` holds its text;
+  - `.Replybutton[data-id]` opens the reply dialog, and `.Deletebutton[data-id]` deletes (probably only on the student's own posts);
+  - a deleted post's `#C{postId}` is replaced on screen by `<p>This message has been deleted</p>`;
+  - messages are sent through SignalR with `>` and `<` already replaced by `&gt;` and `&lt;`, so post text is HTML-escaped;
+  - a reply carries its parent post's ID.
+
+  Where the sender name and time are, their formats, and how replies and deleted posts are rendered by the server are **unknown**.
+
+Synthetic fixtures in `tests/fixtures/cms/chat/`:
+
+- `page.html`: the chat page with its hidden inputs.
+- `get_all_posts_empty.json` and `get_older_posts_end.json`: byte-for-byte the live shapes.
+- `get_all_posts_normal.json`, `get_older_posts_normal.json` (IDs below the normal ones) and `get_all_posts_edge.json` (Arabic, long multi-line, escaped HTML, a link): these follow the script's contract above. The sender (`small.opacity-6` before `div.chat-box#C{id}`) and time (`small.opacity-6` after it, `M/D/YYYY h:mm:ss AM`) are **assumptions** borrowed from the page's theme and the notification feed. Check them live before relying on them ([T026](../tasks/T026-get-group-chat-tool.md)).
 
 ### Files (`/Uploads/...`)
 
@@ -195,8 +239,9 @@ Checked live (read-only, counts only) on 2026-12-20 for [T023](../tasks/T023-not
 | `senddata1` | Course page click handlers | Marks content "seen" | **Blocked** |
 | `GetallPosts` | Group chat | Reads recent posts | Allowed (POST) |
 | `getolderposts` | Group chat | Reads older posts | Allowed (POST) |
+| `GetaPost` | Group chat | Reads one post (live updates, reply dialog) | Not allowed (not needed) |
 | `DeleteaPost` | Group chat | Deletes a post | **Blocked** |
-| SignalR hub | Group chat | Live chat (can post) | **Blocked** |
+| SignalR hub `groupChatHub` (`/signalr`) | Group chat | Live chat: sends, receives and deletes posts | **Blocked** |
 
 The main JavaScript bundle contains only library code (jQuery, Google Maps, calendar, DataTables).
 
@@ -216,7 +261,7 @@ The authoritative list is [D08](../tdr/D08-read-only-request-allow-list.md). Sum
 The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/giu_cms_mcp/cms/allow_list.py) ([T007](../tasks/T007-cms-request-allow-list.md)). How it matches:
 
 - Only `https://cms.giu-uni.de` (port 443): no other scheme, host, port, or user info in the URL.
-- `*` in `/apps/student/*.aspx` is one path segment of letters, digits and `_`. Subfolders such as `Chat/` are not covered; the chat page and the two chat POSTs are not allowed yet ([T025](../tasks/T025-chat-allow-list-entries.md)).
+- `*` in `/apps/student/*.aspx` is one path segment of letters, digits and `_`. Subfolders such as `Chat/` are not covered; the chat page (`/apps/student/Chat/StnGroupChat.aspx`) and the two chat POSTs (`/apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `/getolderposts`) are not allowed yet ([T025](../tasks/T025-chat-allow-list-entries.md)).
 - A query string is allowed only on `/apps/student/*.aspx`. `GET /` and `GET /Uploads/...` have none. A GET has no body.
 - Paths are matched without case, like IIS. Paths with `.` or `..` segments, empty segments, backslashes, control characters, or an encoded `/` or `\` are blocked.
 - These are blocked before any allow rule is checked, so a wider rule added later can't let them through: `Goajax2`, `senddata1` and `DeleteaPost` anywhere in the decoded path or query; a `signalr` path segment; any query key starting with `__` and ASP.NET postback fields (`__VIEWSTATE`, `__EVENTTARGET`, `__EVENTARGUMENT`, `__EVENTVALIDATION`, `__CALLBACKID`, `__CALLBACKPARAM`) in the body; a body that is not text or bytes (a stream can't be inspected); an `Upgrade` or `Connection: upgrade` header; method-override headers (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`).
@@ -234,7 +279,6 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Item | Milestone |
 |---|---|
 | Markup of the home page's **unseen content** list (used by `overview`) | M2 / M5 |
-| Group chat page path, PageMethod URLs, request and response format | M3 |
+| Markup of a group chat **post** (sender, time, text, replies, deleted posts): every chat seen live was empty ([T024](../tasks/T024-chat-protocol-discovery.md)). Check on a chat with posts before or during [T026](../tasks/T026-get-group-chat-tool.md) and update the fixtures | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |
-| Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
