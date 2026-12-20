@@ -47,6 +47,7 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
+from giu_cms_mcp.user_context import UserContext
 
 _SEE_SEASONS = Markdown(
     f"Call {code(tool_call('list_courses', season='all'))} to see every season "
@@ -121,25 +122,32 @@ def register(server: GiuServer) -> None:
         """
         user = user_context(ctx)
         resolved = await resolve_course(user, course, season)
-        found = resolved.course
-        with cms_errors(_course_not_found(resolved)):
-            response = await user.cms_get(
-                course_page_path(found.course_id, resolved.season.season_id)
-            )
-            response.raise_for_status()
-            page = parse_course_page(response.text)
-            if (page.course_id, page.season_id) != (
-                found.course_id,
-                resolved.season.season_id,
-            ):
-                raise LayoutChanged(PAGE)
+        with cms_errors(course_not_found(resolved.course, resolved.season)):
+            page = await read_course_page(user, resolved.course, resolved.season)
         return format_course(resolved, page)
 
 
-def _course_not_found(resolved: ResolvedCourse) -> str:
+async def read_course_page(
+    user: UserContext, course: Course, season: Season
+) -> CoursePage:
+    """Read and parse `course`'s page in `season`.
+
+    Raises what `cms_errors` maps: CMS errors, and `LayoutChanged` also when
+    the CMS answers with another course or season than the one asked for.
+    """
+    response = await user.cms_get(course_page_path(course.course_id, season.season_id))
+    response.raise_for_status()
+    page = parse_course_page(response.text)
+    if (page.course_id, page.season_id) != (course.course_id, season.season_id):
+        raise LayoutChanged(PAGE)
+    return page
+
+
+def course_not_found(course: Course, season: Season) -> str:
+    """The `not_found` sentence for `course`'s page in `season`."""
     return (
-        f"The CMS page of {_course_name(resolved.course)} in "
-        f"{season_title(resolved.season)} was not found. {SEE_COURSES}"
+        f"The CMS page of {course_name(course)} in "
+        f"{season_title(season)} was not found. {SEE_COURSES}"
     )
 
 
@@ -229,19 +237,19 @@ def format_course(resolved: ResolvedCourse, page: CoursePage) -> str:
     return compose(
         heading(
             Markdown(
-                f"{_course_name(resolved.course)} "
+                f"{course_name(resolved.course)} "
                 f"({inline_id('courseId', resolved.course.course_id)}) in "
                 f"{season_title(resolved.season)}"
             )
         ),
         resolved.note or "",
         heading("Announcements", level=3),
-        announcements_markdown(page.announcements_html),
+        announcements_markdown(page.announcements_html, min_level=4),
         *weeks,
     )
 
 
-def _course_name(course: Course) -> Markdown:
+def course_name(course: Course) -> Markdown:
     """`CSEN 401 – Example Programming Lab`, escaped."""
     parts = [part for part in (course.code, course.name) if part.strip()]
     return escape_markdown(" \N{EN DASH} ".join(parts) or "Course")

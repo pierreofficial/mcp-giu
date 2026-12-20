@@ -122,7 +122,12 @@ class FakeCms(BaseAdapter):
                 self.authenticated = True
             else:
                 return Page(status=401, headers={"WWW-Authenticate": "NTLM"})
-        path = (request.path_url or "/").split("?", 1)[0]
+        # A page served at its full path and query wins, so tests can serve one
+        # course page per courseId; else any query gets the page at the path.
+        full = request.path_url or "/"
+        if full in self.pages:
+            return self.pages[full]
+        path = full.split("?", 1)[0]
         return self.pages.get(path, Page(status=404, body="Not found"))
 
     def _challenge_page(self, negotiate: bytes) -> Page:

@@ -1,20 +1,19 @@
 import asyncio
 import re
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
 from mcp.client import Client
 from mcp.server.mcpserver import Context
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult
+from tool_harness import CMS, HTML, call, dev_server, fixture, page_requests, text
 
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
-from giu_cms_mcp.config import Secret, load_settings
-from giu_cms_mcp.dev import create_dev_server
+from giu_cms_mcp.config import Secret
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH, Season
 from giu_cms_mcp.parsers.course_page import (
     COURSE_PAGE_PATH,
@@ -24,7 +23,7 @@ from giu_cms_mcp.parsers.course_page import (
     course_page_path,
 )
 from giu_cms_mcp.parsers.course_table import Course
-from giu_cms_mcp.server import GiuServer, create_server
+from giu_cms_mcp.server import create_server
 from giu_cms_mcp.tools.course_arg import ResolvedCourse
 from giu_cms_mcp.tools.courses import format_course, format_courses
 
@@ -32,47 +31,6 @@ from giu_cms_mcp.tools.courses import format_course, format_courses
 pytestmark = pytest.mark.filterwarnings(
     "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
 )
-
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms"
-HTML = {"Content-Type": "text/html; charset=utf-8"}
-
-
-def fixture(name: str, page: str = "home") -> str:
-    return (FIXTURES / page / f"{name}.html").read_text(encoding="utf-8")
-
-
-def dev_server(fake_cms: FakeCms, password: str = FAKE_PASSWORD) -> GiuServer:
-    settings = load_settings(
-        {
-            "DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu",
-            "GIU_USERNAME": FAKE_USERNAME,
-            "GIU_PASSWORD": password,
-        }
-    )
-
-    def pool_factory(source: CredentialSource) -> SessionPool:
-        def client(credentials: CmsCredentials) -> CmsClient:
-            return CmsClient(
-                credentials.username, credentials.nt_hash, transport=fake_cms
-            )
-
-        return SessionPool(source, client_factory=client)
-
-    return create_dev_server(settings, pool_factory=pool_factory)
-
-
-def call(
-    server: GiuServer, tool: str = "list_courses", **arguments: Any
-) -> CallToolResult:
-    async def run() -> CallToolResult:
-        async with Client(server) as client:
-            return await client.call_tool(tool, arguments)
-
-    return asyncio.run(run())
-
-
-def text(result: CallToolResult) -> str:
-    return "\n".join(c.text for c in result.content if isinstance(c, TextContent))
 
 
 def test_lists_the_current_courses(fake_cms: FakeCms) -> None:
@@ -368,8 +326,6 @@ def test_each_user_sees_only_their_own_courses(fake_cms: FakeCms) -> None:
 
 # get_course ------------------------------------------------------------------
 
-CMS = "https://cms.giu-uni.de"
-
 
 def serve_course(fake_cms: FakeCms, page: str, **ids: int) -> None:
     """Serve the all-courses fixture and a course page (at any courseId and seasonId)."""
@@ -384,10 +340,6 @@ def serve_course(fake_cms: FakeCms, page: str, **ids: int) -> None:
     for name, value in ids.items():
         body = re.sub(rf'(HiddenField{name}" value=")[0-9]+"', rf'\g<1>{value}"', body)
     fake_cms.pages[COURSE_PAGE_PATH] = Page(body=body, headers=HTML)
-
-
-def page_requests(fake_cms: FakeCms) -> list[str]:
-    return [r.url for r in fake_cms.requests if r.ntlm_message_type is None]
 
 
 def test_get_course_returns_announcements_then_weeks_and_items(

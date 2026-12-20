@@ -259,28 +259,39 @@ def cms_errors(not_found: str) -> Iterator[None]:
     """
     try:
         yield
-    except CmsAuthError:
-        raise tool_error(
+    except Exception as error:
+        converted = cms_tool_error(error, not_found)
+        if converted is None:
+            raise
+        raise converted from None
+
+
+def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
+    """The tool error `cms_errors` raises for `error`, or None if it maps nothing.
+
+    For a tool that reports one failure inside a longer result instead of
+    failing the whole call.
+    """
+    if isinstance(error, CmsAuthError):
+        return tool_error(
             "auth_invalid",
             "The CMS rejected your university username or password, so the "
             "server won't send them again. Update the password and reconnect.",
-        ) from None
-    except NotFound:
-        raise tool_error("not_found", not_found) from None
-    except LayoutChanged as error:
+        )
+    if isinstance(error, NotFound):
+        return tool_error("not_found", not_found)
+    if isinstance(error, LayoutChanged):
         logger.error("CMS layout changed: %s page", error.page)
-        raise tool_error(
+        return tool_error(
             "layout_changed",
             "The CMS page changed and can't be read for now. The team has been "
             "alerted.",
-        ) from None
-    except RateLimitedError:
-        raise tool_error(
+        )
+    if isinstance(error, RateLimitedError):
+        return tool_error(
             "rate_limited",
             "Too many CMS requests in the last minute. Try again shortly.",
-        ) from None
-    except requests.RequestException:
-        raise tool_error(
-            "cms_unavailable",
-            "The CMS didn't answer. Try again later.",
-        ) from None
+        )
+    if isinstance(error, requests.RequestException):
+        return tool_error("cms_unavailable", "The CMS didn't answer. Try again later.")
+    return None
