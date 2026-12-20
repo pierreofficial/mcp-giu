@@ -37,11 +37,26 @@ flowchart LR
 
 | Signal | How |
 |---|---|
-| Health | Health endpoint: process up, Postgres reachable, worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
+| Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. Not yet: worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
 | Errors | Error tracking (tool to choose in M7), with the same scrubbing as the [logging rules](security.md#logging-rules) |
 | Metrics | Request counts and latency per tool; CMS requests per second (global and per user); cache hit rate; job queue length and age; login attempts and blocks |
 | Alerts | CMS errors spike; 401s spike; [parser breakage](#parser-breakage); blocked request attempted (always a bug); job queue stuck |
 | Logs | Structured, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)) |
+
+### Health endpoint
+
+`GET /healthz` on the web process (port `WEB_PORT`), for monitoring and the platform's probes (T063):
+
+- `200` with `{"status": "ok"}`: the process is up and Postgres answered `SELECT 1` within 2 seconds.
+- `503` with `{"status": "unavailable"}`: Postgres failed or didn't answer in time. The log line `health_database_down` holds the exception type only.
+- No token needed, no CMS request, no credentials or vault key read. The body holds no version, host name or error text, and the response is `Cache-Control: no-store`. `HEAD` works too.
+- The Host header isn't checked on this path (only `/mcp` checks it), so a probe can call the container's own address.
+- At most one database check runs at a time. While one waits on a database that doesn't answer, other requests get `503` at once.
+
+Probes (Azure Container Apps, set up by the deployment task):
+
+- **Readiness and startup:** HTTP GET `/healthz` on `WEB_PORT`, with a timeout of 3 seconds or more (the check waits up to 2).
+- **Liveness:** a TCP probe on `WEB_PORT`. A database outage makes `/healthz` answer `503`; as a liveness probe it would restart every replica without fixing anything. If `/healthz` is used for liveness, give it a high failure threshold.
 
 ## Parser breakage
 

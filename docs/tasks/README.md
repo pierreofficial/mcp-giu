@@ -159,7 +159,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Ready | One setting pauses all CMS traffic. |
 | [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Ready | Structured logs that never contain secrets, with a scrub test. |
 | [T062](T062-metrics-and-alerts.md) | [#63](https://github.com/pierreofficial/mcp-giu/issues/63) | Metrics, error tracking and alerts | Blocked | Request metrics, error tracking, and alerts on CMS error/401 spikes, parser breakage and blocked requests. |
-| [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Ready | Health check endpoint for web, covering the database. |
+| [T063](T063-health-endpoint.md) | [#64](https://github.com/pierreofficial/mcp-giu/issues/64) | Health endpoint | Done | Health check endpoint for web, covering the database. |
 | [T064](T064-staging-deployment.md) | [#65](https://github.com/pierreofficial/mcp-giu/issues/65) | Staging deployment | Blocked | Deploy the image to staging in Europe on each merge; full flow from Claude web. |
 | [T065](T065-daily-backups.md) | [#66](https://github.com/pierreofficial/mcp-giu/issues/66) | Daily Postgres backups | Blocked | Daily Postgres backup with a tested restore. |
 | [T066](T066-security-review.md) | [#67](https://github.com/pierreofficial/mcp-giu/issues/67) | Security review | Blocked | Security review before the repository goes public. |
