@@ -29,6 +29,7 @@ from uuid import uuid4
 import pytest
 from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
+from fake_portal import FakePortal
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
@@ -42,6 +43,7 @@ from giu_cms_mcp.cms.nt_hash import md4, nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
+from giu_cms_mcp.parsers.attendance_warnings import ATTENDANCE_WARNINGS_PATH
 from giu_cms_mcp.parsers.chat import (
     GET_ALL_POSTS_PATH,
     GET_OLDER_POSTS_PATH,
@@ -51,6 +53,8 @@ from giu_cms_mcp.parsers.course_page import course_page_path
 from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.parsers.notification import notification_path
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
+from giu_cms_mcp.portal import allow_list as portal_allow_list
+from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementHistory
@@ -80,6 +84,7 @@ B_PDF_URL = PDF_URL.replace("120000.pdf", "120001.pdf")
 NOT_ON_PAGE = "**Error `not_found`:** That file link is not on"
 CHANGED = "Changed since you last looked"
 ARCHIVE_WORD = "archiveword"
+PORTAL_FIXTURES = Path(__file__).parents[1] / "fixtures" / "portal"
 
 COVERED: set[str] = set()
 
@@ -106,11 +111,13 @@ class Student:
     username: str = field(init=False)
     password: str = field(init=False)
     cms: FakeCms = field(init=False)
+    portal: FakePortal = field(init=False)
 
     def __post_init__(self) -> None:
         self.username = f"{self.marker.lower()}.student"
         self.password = f"Fake-{secrets.token_hex(8)}!"
         self.cms = FakeCms(md4(self.password.encode("utf-16-le")), self.username)
+        self.portal = FakePortal(md4(self.password.encode("utf-16-le")), self.username)
 
     @property
     def notes(self) -> str:
@@ -149,6 +156,16 @@ class Student:
         message = f"{self.marker} private chat message"
         self.cms.handlers[GET_ALL_POSTS_PATH] = lambda _: answer(post_html(1, message))
         self.cms.handlers[GET_OLDER_POSTS_PATH] = lambda _: answer("End")
+        self.serve_portal()
+
+    def serve_portal(self) -> None:
+        """Serve the portal pages the tools read, with this student's marker."""
+        warnings = (PORTAL_FIXTURES / "attendance" / "levels.html").read_text(
+            encoding="utf-8"
+        )
+        self.portal.pages[ATTENDANCE_WARNINGS_PATH] = html(
+            warnings.replace("Fake Course One", f"{self.marker} Course One")
+        )
 
     def serve_course(
         self,
@@ -246,6 +263,7 @@ class World:
 
     def make_server(self, file_access: AccessStore) -> GiuServer:
         transports = {s.username: s.cms for s in (self.a, self.b)}
+        portals = {s.username: s.portal for s in (self.a, self.b)}
 
         def client(credentials: CmsCredentials) -> CmsClient:
             transport = transports[credentials.username.get_secret_value()]
@@ -253,10 +271,18 @@ class World:
                 credentials.username, credentials.nt_hash, transport=transport
             )
 
+        def portal(credentials: CmsCredentials) -> PortalClient:
+            transport = portals[credentials.username.get_secret_value()]
+            return PortalClient(
+                credentials.username, credentials.nt_hash, transport=transport
+            )
+
         return create_server(
             Students(self.a, self.b),
             lambda _: self.caller[0],
-            pool_factory=lambda source: SessionPool(source, client_factory=client),
+            pool_factory=lambda source: SessionPool(
+                source, client_factory=client, portal_client_factory=portal
+            ),
             file_reader=self.file_reader,
             cache=self.cache,
             file_access=file_access,
@@ -325,6 +351,13 @@ def world(migrated_engine: Engine, tmp_path: Path) -> Iterator[World]:
     for student in (a, b):
         for recorded in student.cms.requests:
             check_request(
+                recorded.method,
+                recorded.url,
+                body=recorded.body,
+                headers=recorded.headers,
+            )
+        for recorded in student.portal.requests:
+            portal_allow_list.check_request(
                 recorded.method,
                 recorded.url,
                 body=recorded.body,
@@ -733,3 +766,14 @@ def test_get_exam_seats_reads_only_the_callers_own_portal(
                 body=recorded.body,
                 headers=recorded.headers,
             )
+
+
+@covers("get_attendance_warnings")
+def test_get_attendance_warnings(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    world.own(first, "get_attendance_warnings")
+
+    world.own(second, "get_attendance_warnings")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(ATTENDANCE_WARNINGS_PATH) == 1
