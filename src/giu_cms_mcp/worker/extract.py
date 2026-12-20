@@ -1,17 +1,21 @@
 """The `extract` job: text per page from a kept original into `file_pages` (D07).
 
 The original stays on the volume afterwards (D12). A PNG or JPG file is its own page
-image, so its page's `image_path` is the original's path (T035). Pages with no text
-layer are queued in one `ocr` job for the file (T031), and the file stays `processing`
-until OCR is done; otherwise it becomes `ready`. Any failure marks the file `failed`
-with a message that is safe to store.
+image, so its page's `image_path` is the original's path (T035). A ZIP's own pages hold
+its listing, and each inner file's pages are stored under its `inner_path`; an inner PNG
+or JPG is written to the volume once (`inner/<sha256>.<ext>`) as its page image (T036).
+Pages with no text layer are queued in one `ocr` job for the file (T031), and the file
+stays `processing` until OCR is done; otherwise it becomes `ready`. Any failure marks
+the file `failed` with a message that is safe to store.
 """
 
+import hashlib
 from collections.abc import Mapping
 
 from sqlalchemy import Engine, delete, func, insert, update
 
 from giu_cms_mcp.extract import ExtractError, Page, extract_file, is_image
+from giu_cms_mcp.extract.zip import extension, is_zip, read_zip
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
@@ -33,11 +37,21 @@ def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
             raise JobError(
                 "The original file is missing from the file store."
             ) from None
+        image_paths: dict[tuple[str, int], str] = {}
         try:
-            pages = extract_file(file.ext, data)
+            if is_zip(file.ext):
+                contents = read_zip(data)
+                pages = contents.pages
+                for inner_path, content in contents.images.items():
+                    image_paths[(inner_path, 1)] = write_inner_image(
+                        store, inner_path, content
+                    )
+            else:
+                pages = extract_file(file.ext, data)
+                if is_image(file.ext):
+                    image_paths[("", 1)] = file.original_path
         except ExtractError as exc:
             raise JobError(str(exc)) from None
-        image_paths = {("", 1): file.original_path} if is_image(file.ext) else {}
         save_pages(engine, job.file_id, pages, image_paths)
     # The file must not stay `processing` whatever went wrong; the job loop records
     # the job's own failure.
@@ -49,6 +63,14 @@ def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
                 .values(status="failed", error=safe_error(exc))
             )
         raise
+
+
+def write_inner_image(store: FileStore, inner_path: str, content: bytes) -> str:
+    """Store a PNG or JPG from inside a ZIP by its content, so the same image is kept
+    once, and return its volume path."""
+    path = f"inner/{hashlib.sha256(content).hexdigest()}.{extension(inner_path)}"
+    store.write(path, content)
+    return path
 
 
 def save_pages(

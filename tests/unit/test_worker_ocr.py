@@ -5,7 +5,6 @@ import time
 
 import pytest
 
-from giu_cms_mcp.worker.errors import JobError
 from giu_cms_mcp.worker.ocr import OcrTimeout, pages_to_read, run_with_timeout
 
 
@@ -25,6 +24,14 @@ def test_child_running_past_the_limit_is_stopped() -> None:
     assert time.monotonic() - started < 30
 
 
-def test_payload_page_inside_a_zip_is_refused() -> None:
-    with pytest.raises(JobError, match="inside a ZIP"):
-        pages_to_read({"pages": [{"inner_path": "lab/scan.pdf", "page_no": 1}]})
+def test_payload_pages_are_grouped_by_inner_path() -> None:
+    payload = {
+        "pages": [
+            {"inner_path": "", "page_no": 2},
+            {"inner_path": "lab/scan.pdf", "page_no": 1},
+            {"inner_path": "", "page_no": 4},
+            {"inner_path": "lab/scan.pdf", "page_no": 3},
+        ]
+    }
+
+    assert pages_to_read(payload) == {"": [2, 4], "lab/scan.pdf": [1, 3]}

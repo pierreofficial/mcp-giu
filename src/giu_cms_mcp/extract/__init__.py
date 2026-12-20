@@ -12,6 +12,7 @@ from giu_cms_mcp.extract.pdf import extract_pdf
 from giu_cms_mcp.extract.pptx import extract_pptx
 from giu_cms_mcp.extract.text import TEXT_EXTENSIONS, extract_text
 from giu_cms_mcp.extract.xlsx import extract_xlsx
+from giu_cms_mcp.extract.zip import extract_zip
 
 __all__ = [
     "EXTRACTORS",
@@ -30,6 +31,7 @@ EXTRACTORS: dict[str, Extractor] = {
     "pdf": extract_pdf,
     "pptx": extract_pptx,
     "xlsx": extract_xlsx,
+    "zip": extract_zip,
     **dict.fromkeys(sorted(TEXT_EXTENSIONS), extract_text),
     **dict.fromkeys(sorted(IMAGE_EXTENSIONS), extract_image),
 }
