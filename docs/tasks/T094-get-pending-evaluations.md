@@ -34,9 +34,11 @@ The portal locks the transcript until all staff evaluations are done, and studen
 
 ## Acceptance criteria
 
-- [ ] The fixtures return the pending staff and courses, "nothing pending", and "not open now" (tests).
-- [ ] No request other than the two GETs is sent, and a submit is blocked (test).
-- [ ] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
+- [x] The fixtures return the pending staff and courses, "nothing pending", and "not open now" (tests). Evidence: `tests/unit/test_pending_evaluations_tool.py` (`test_lists_pending_staff_and_courses`, `test_nothing_pending`, `test_both_pages_closed_is_not_open_now_with_the_reason`, `test_one_page_closed_still_lists_the_other`); fixtures in `tests/fixtures/portal/evaluations/` mirror the live pages (seen 2026-12-21, open), with fake names.
+- [x] No request other than the two GETs is sent, and a submit is blocked (test). Evidence: `test_lists_pending_staff_and_courses` checks the requests are the session bootstrap and the two GETs; `test_opening_or_submitting_an_evaluation_is_blocked`; the `fake_portal` fixture checks every request against the allow-list.
+- [x] A changed layout returns `layout_changed` (test); the isolation suite covers the tool. Evidence: `test_a_changed_staff_page_is_layout_changed`, `test_a_changed_page_is_a_layout_changed_error`; `test_pending_evaluations_are_read_from_the_callers_own_portal` in `tests/integration/test_isolation.py`.
+
+Notes: the dropdowns are assumed to drop an entry once it is evaluated; this was not checked live (it needs a submission) and is an open item in [cms-reference](../engineering/cms-reference.md#open-items). A result with a closed page is not cached ([D16](../tdr/D16-portal-access.md) decision 6).
 
 ## Blockers
 

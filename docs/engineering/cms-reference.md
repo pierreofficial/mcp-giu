@@ -388,6 +388,17 @@ Quirks:
 - **Empty state (not seen live):** a table with only its header row, or no table on a page whose course list has no course, means no results are published yet. No table on any other page is `layout_changed`.
 - **Closed:** the page redirects to the system message page like the other services, which is `service_closed`.
 
+## Student portal: evaluations (`EvaluateStaff_m.aspx`, `EvaluateCourse_m.aspx`)
+
+Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pending_evaluations` reads both ([T094](../tasks/T094-get-pending-evaluations.md)); the parser is [`parsers/portal_evaluations.py`](../../src/giu_cms_mcp/parsers/portal_evaluations.py) and the fixtures are synthetic, in `tests/fixtures/portal/evaluations/`.
+
+- Each page has a title `span#lbl_title` ("Evaluate Staff", "Evaluate Course"), an empty `span#ContentPlaceHolder1_stdNmLbl` and `span#ContentPlaceHolder1_msgLbl`, and one dropdown inside `table#Table2`.
+- Staff: `select#ContentPlaceHolder1_stfIdLst` (name `ctl00$ContentPlaceHolder1$stfIdLst`), labelled "Staff:". Course: `select#ContentPlaceHolder1_crsIdLst`, labelled "Current Course Names:".
+- The first option is a placeholder with an empty value ("Choose Staff Member", "Choose Course"). Every other option is one staff member or course: a numeric value and the name as text. Staff options give the name only, not the course.
+- With nothing pending the dropdown holds only the placeholder. A missing dropdown, a missing placeholder, or an option without a value or a name is `layout_changed`.
+- Choosing an option posts the page back (`onchange` `__doPostBack`) to open the evaluation form. That postback and the form's submit are blocked by the deny list, so the tool only reads the options.
+- Outside the evaluation period the portal redirects to `SystemMessage.aspx`; the tool reports "not open now" with the portal's reason and doesn't cache that result.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
@@ -402,3 +413,4 @@ Quirks:
 | Markup of a group chat **post** (sender, time, text, replies, deleted posts): every chat seen live was empty ([T024](../tasks/T024-chat-protocol-discovery.md)). [T026](../tasks/T026-get-group-chat-tool.md) parses the assumed markup and reports any other markup as `layout_changed` (alerted). Check on a chat with posts and update the fixtures and parser if it differs | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |
+| Portal **evaluation** dropdowns are assumed to list only what is not yet evaluated, so a finished evaluation leaves the list. Not checked live, because that needs a submission. Check after an evaluation is done; [T094](../tasks/T094-get-pending-evaluations.md) | M11 |
