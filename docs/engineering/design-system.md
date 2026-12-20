@@ -90,9 +90,10 @@ Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). Headings in th
 3. The encrypted password form, in plain words.
 4. What goes to your AI provider (including group-chat messages with other students' names).
 5. Shared file cache: lecture files are processed once and reused for students whose course page links them.
-6. How to disconnect and delete your data.
-7. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
-8. Last updated date.
+6. Student archive (M9, [P08](../prd/P08-privacy-and-trust.md) D11): files the owner imports from their own folder (mainly past exams and quizzes) are shared with every student, labelled "student archive, may be outdated". The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents. A file removed from the folder is deleted at the next re-import.
+7. How to disconnect and delete your data.
+8. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
+9. Last updated date.
 
 ### Disconnect pages
 

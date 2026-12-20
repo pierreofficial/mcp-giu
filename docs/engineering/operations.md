@@ -118,10 +118,45 @@ docker compose run --rm app mcp-giu kill-switch off     # resume
 M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)).
 
 - The owner imports the archive folder once and re-imports it at the end of each semester; a re-import processes only new or changed files ([T078](../tasks/T078-archive-incremental-reimport.md)).
-- The operator copies the folder (with its `archive-map.yaml`) onto the server volume and runs `giu-cms-mcp archive import <folder>` inside the server container. There is no web admin page. The exact steps are written here when [T077](../tasks/T077-archive-import.md) is done.
-- Before importing, the owner removes personal data (names, IDs, grades) from the folder.
-- The import refuses a folder above the configurable size limit (for example 10 GB) and reports the total size, skipped files and unmapped folders. Watch disk use after each import.
+- There is no web admin page and no MCP tool: the import is a CLI command the operator runs inside the server container ([T077](../tasks/T077-archive-import.md)). It makes no CMS request and reads no CMS credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- Before importing, the owner removes personal data (names, IDs, grades) from the folder. The importer doesn't scan file contents.
 - Archive files are on the same volume as CMS originals and covered by the same backup rules.
+
+Steps:
+
+1. Write `archive-map.yaml` at the root of the folder (see below).
+2. Copy the folder onto the server, then run the import in a one-off `app` container with the folder mounted read-only. It uses the `app` image, `DATABASE_URL` and the `filestore` volume; never run it in the `worker`, which refuses `GIU_*` variables:
+
+   ```sh
+   docker compose run --rm -v "/srv/archive/2026-12:/archive:ro" app mcp-giu archive import /archive
+   ```
+
+   Add `-e GIU_ARCHIVE_MAX_GB=20` to change the size limit (decimal GB, default `10`).
+3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, or a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`).
+4. Fix any unmapped folders or skipped files, and run the import again. Already-imported files are reported as unchanged and not processed again.
+5. Watch disk use after each import ([monitoring](#monitoring)); the worker processes the queued `extract` jobs.
+
+What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then for each mapped file of an accepted type it stores the original once as `originals/<sha256>.<ext>` on the file store, records its archive entry with the course, kind and year or semester, and queues one `extract` job per new content. Identical files share one stored original and one job.
+
+Accepted types are those of CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Lecture notes and semester content that also exist on the CMS are imported too; [T080](../tasks/T080-archive-duplicate-hiding.md) hides the duplicates.
+
+The report:
+
+```text
+Archive import of /data/archive/2026-12
+Folder size: 1.20 GB (1200000000 bytes) in 410 files (limit 10.00 GB (10000000000 bytes))
+Imported: 398 (390 queued for processing, 8 with content already stored)
+  CSEN 401 Exams/2025/final.pdf (exam, CSEN 401, Spring 2025)
+  ...
+Already imported, unchanged: 0
+Skipped: 6
+  CSEN 401 Exams/recording.mp4: unsupported file type
+  ...
+Unmapped files (folder not in archive-map.yaml, skipped): 6
+  ...
+```
+
+Files with content already stored are imported entries whose bytes were already on the volume (a copy elsewhere in the folder, or the same file from the CMS). Until [T078](../tasks/T078-archive-incremental-reimport.md), a path that was imported before and now has other content is skipped with a reason, not replaced.
 
 ### The mapping file `archive-map.yaml`
 

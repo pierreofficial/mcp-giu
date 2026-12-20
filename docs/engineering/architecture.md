@@ -52,7 +52,7 @@ flowchart LR
 | `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
-| `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`giu-cms-mcp archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
+| `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
 | `worker` | Separate process, same image. Polls the job table, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 
 ## Tool call flow
@@ -225,7 +225,7 @@ The package folders below exist since [T001](../tasks/T001-project-skeleton.md) 
 pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script
 uv.lock         locked dependency versions
 src/giu_cms_mcp/
-  __main__.py   entry point: mcp-giu web | worker | stdio, and mcp-giu kill-switch on | off | status
+  __main__.py   entry point: mcp-giu web | worker | stdio | archive import <folder>, and mcp-giu kill-switch on | off | status
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch

@@ -40,9 +40,9 @@ All students, before connecting and any time after. Also anyone reviewing the pr
 | D8 | Failed-login counters | Per username and per IP | Short-lived (hours) |
 | D9 | Logs and metrics | Service | Never contain passwords, hashes, tokens or message contents |
 | D10 | Sync position, saved when a `sync` stops because the CMS session expired ([P05](P05-search-and-sync.md) R11) | Per user | Until the sync finishes or the user's data is deleted |
-| D11 | Student archive (M9): files the owner imports from their own folder, with their text and page images ([P09](P09-student-archive.md)). Shared, the owner consents to sharing | Shared | Until removed from the folder and re-imported, which deletes its entry, text, images and original ([T075](../tasks/T075-archive-storage.md)) |
+| D11 | Student archive (M9): files the owner imports from their own folder, with their text and page images ([P09](P09-student-archive.md)). Shared, the owner consents to sharing. The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents ([T077](../tasks/T077-archive-import.md)) | Shared | Until removed from the folder and re-imported, which deletes its entry, text, images and original ([T075](../tasks/T075-archive-storage.md)) |
 
-When a student's last connection is removed (disconnect, "disconnect all devices", or 90 days unused), all their per-user data (D1, D3, D4, D5, D7, D10) is deleted. Shared data (D6) is kept ([P07](P07-student-login-and-onboarding.md) R16).
+When a student's last connection is removed (disconnect, "disconnect all devices", or 90 days unused), all their per-user data (D1, D3, D4, D5, D7, D10) is deleted. Shared data (D6, D11) is kept ([P07](P07-student-login-and-onboarding.md) R16).
 
 ### Rules
 
@@ -50,7 +50,7 @@ When a student's last connection is removed (disconnect, "disconnect all devices
 |---|---|
 | R1 | The plain password is never stored, logged or written anywhere. Only the encrypted NT hash is stored ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | R2 | The login page explains, in plain words, that the server stores an encrypted form of the university password; that it could still be used to log in to NTLM services if both the database and the student's token were stolen; and how to disconnect and delete it |
-| R3 | A public **privacy page** covers: what is stored (the table above), for how long, where it is hosted (Europe), that CMS content the student asks about is sent to the student's AI provider (including group-chat messages with other students' names), the read-only guarantee, how to disconnect and delete, and a contact |
+| R3 | A public **privacy page** covers: what is stored (the table above), for how long, where it is hosted (Europe), that CMS content the student asks about is sent to the student's AI provider (including group-chat messages with other students' names), the read-only guarantee, how to disconnect and delete, that the student archive (D11) is shared content the owner imported with personal data removed, and a contact |
 | R4 | A **risk disclosure** says plainly that this is an independent student project, not endorsed by GIU; that the university was not asked; and that the university could block the service at any time |
 | R5 | Per-user data is never visible to another student ([D06](../tdr/D06-shared-file-cache-access-rule.md)) |
 | R6 | The server is read-only toward the CMS and can't post, rate, delete or mark content as seen ([D08](../tdr/D08-read-only-request-allow-list.md)) |

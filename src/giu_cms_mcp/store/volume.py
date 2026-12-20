@@ -6,14 +6,16 @@ images; both mount the same volume at `FILE_STORE_DIR`. Rows in `files` and
 """
 
 import contextlib
+import io
 import os
 import re
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 
 DEFAULT_FILE_STORE_DIR = Path("/data/files")
+_CHUNK_SIZE = 1024 * 1024
 
 # Paths are made by our code (for example `originals/<sha256>.pdf`), so each part is
 # limited to a safe set. A leading dot is refused: no `..`, hidden or temporary files.
@@ -22,6 +24,12 @@ _PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 class InvalidStorePath(ValueError):
     """A relative path that could leave the store root or is not one of ours."""
+
+
+class Readable(Protocol):
+    """A binary source such as an open file: `read(size)` returns `b""` at the end."""
+
+    def read(self, size: int = -1, /) -> bytes: ...
 
 
 class FileStore:
@@ -57,9 +65,17 @@ class FileStore:
         The bytes go to a temporary file in the same folder that is then renamed, so
         a reader never sees a partly written file. Returns the absolute path.
         """
+        return self.write_stream(relative, io.BytesIO(data))
+
+    def write_stream(self, relative: str, source: Readable) -> Path:
+        """Like `write`, with the bytes read from `source` in chunks until it ends.
+
+        Large files (archive imports) are copied without being held in memory.
+        """
         target = self.path(relative)
         with self._create_in(target.parent) as pending:
-            pending.file.write(data)
+            while chunk := source.read(_CHUNK_SIZE):
+                pending.file.write(chunk)
             return pending.commit(relative)
 
     @contextlib.contextmanager
