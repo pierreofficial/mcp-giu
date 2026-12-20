@@ -1,7 +1,7 @@
 ---
 id: T095
 title: get_portal_service_status tool
-status: In Review
+status: Done
 milestone: M11
 related_prds: [P11]
 related_decisions: [D16]

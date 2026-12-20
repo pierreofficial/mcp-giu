@@ -1,6 +1,6 @@
 ---
 name: add-mcp-tool
-description: Use when adding a new MCP tool or changing an existing tool's inputs, output or behaviour (list_courses, get_course, get_announcements, get_notifications, get_notification, get_group_chat, read_file, view_page, search, overview, sync, search_archive). Covers UserContext, caching and refresh, output conventions, chunking, errors, isolation tests and PRD updates.
+description: Use when adding a new MCP tool or changing an existing tool's inputs, output or behaviour (list_courses, get_course, get_announcements, get_notifications, get_notification, get_group_chat, read_file, view_page, search, overview, sync, search_archive, get_my_schedule, get_attendance_warnings, get_exam_seats, get_midterm_results, get_pending_evaluations, get_portal_service_status). Covers UserContext, caching and refresh, output conventions, chunking, errors, isolation tests and PRD updates.
 ---
 
 # Add or change an MCP tool
@@ -21,6 +21,7 @@ Tools are the product. Every tool is read-only, runs as the calling student, and
    - Accept `refresh: bool = False` to bypass the cache.
 3. **Run as the caller.** The tool receives a `UserContext` (user ID, CMS session). Never accept a user ID as an argument. Every store call passes `ctx.user_id`.
 4. **Fetch through `cms/` only.** Never call `requests`/`httpx` directly. The CMS client applies the allow-list, rate limits, the kill switch and the no-retry-on-401 rule. Parsing goes through a parser ([add-cms-parser skill](../add-cms-parser/SKILL.md)).
+   - **Student portal tools** (M11) fetch through `portal/` instead (`PortalClient` via `user.portal_get`, wrapped in `portal_errors()`). Every portal path must pass `portal/allow_list.py` (deny-by-default, GET only); a new page means a new allow-list entry. Grade tools call `grade_access_on` (`tools/grades.py`) first and return `GRADE_ACCESS_OFF` without any portal or cache read when the student hasn't opted in; their cache keys start with `GRADES_KEY_PREFIX` (`store/grade_access.py`).
 5. **Cache** with the TTL for that data ([D05](../../../docs/tdr/D05-postgres-storage-and-search.md#cache-ttls)). Per-user data goes in per-user tables. Shared file content is returned only through the access rule ([D06](../../../docs/tdr/D06-shared-file-cache-access-rule.md)).
 6. **Format the output** per the [design system](../../../docs/engineering/design-system.md#mcp-tool-output-conventions):
    - Markdown, a heading first, tables for rows, inline IDs (`contentId: 1234`).
@@ -41,7 +42,7 @@ Tools are the product. Every tool is read-only, runs as the calling student, and
 ## Checklist
 
 - [ ] Matches its PRD; no extra features
-- [ ] Read-only; all CMS access through `cms/`
+- [ ] Read-only; all CMS access through `cms/`, all portal access through `portal/` (allow-listed)
 - [ ] Uses `UserContext`; no user ID argument; every query filtered by user
 - [ ] Cache TTL and `refresh: true` implemented
 - [ ] Markdown output with inline IDs; chunked with a "Next:" footer where large

@@ -1,7 +1,7 @@
 ---
 id: T089
 title: Portal allow-list and deny list
-status: In Review
+status: Done
 milestone: M11
 related_prds: [P11, P08]
 related_decisions: [D16, D08]
