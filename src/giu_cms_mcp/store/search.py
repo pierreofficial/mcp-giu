@@ -493,7 +493,7 @@ def _rank(
     return func.ts_rank(weights, tsv, tsquery, _NORMALIZATION, type_=REAL)
 
 
-def _headline(
+def headline(
     text: ColumnElement[str], tsquery: ColumnElement[object]
 ) -> ColumnElement[str]:
     """A short extract of `text` around the matches, each match between `HIT_START`
@@ -570,7 +570,7 @@ def _doc_hits(
             search_docs.c.kind,
             search_docs.c.title,
             search_docs.c.ref,
-            _headline(search_docs.c.body, tsquery).label("snippet"),
+            headline(search_docs.c.body, tsquery).label("snippet"),
         ).where(search_docs.c.user_id == row_user, search_docs.c.key.in_(keys))
     ).all()
     return {
@@ -620,7 +620,7 @@ def _file_hits(
             file_pages.c.file_id,
             file_pages.c.inner_path,
             file_pages.c.page_no,
-            _headline(file_pages.c.text, tsquery).label("snippet"),
+            headline(file_pages.c.text, tsquery).label("snippet"),
             files.c.url,
             files.c.ext,
             _seen.c.content_id,

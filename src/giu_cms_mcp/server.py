@@ -36,6 +36,7 @@ from giu_cms_mcp.store.sync import SyncStore
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
+    ArchiveSearchStore,
     CacheStore,
     SearchStore,
     UserContext,
@@ -57,8 +58,8 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
     and, when they are set up, the file reader, the per-user cache, the file
-    access records, the announcement history, the full-text index and the sync
-    positions."""
+    access records, the announcement history, the full-text index, the sync
+    positions and the student archive search."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
@@ -68,6 +69,7 @@ class ServerState:
     history: AnnouncementHistoryStore | None = None
     search_index: SearchStore | None = None
     sync_state: SyncStore | None = None
+    archive_search: ArchiveSearchStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -159,6 +161,7 @@ def create_server(
     history: AnnouncementHistoryStore | None = None,
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
+    archive_search: ArchiveSearchStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -192,6 +195,10 @@ def create_server(
     `sync_state` keeps where each student's sync stopped
     (`store.sync.SyncStateStore`, T049). Without one, `sync` answers that
     syncing isn't set up on this server.
+
+    `archive_search` searches the shared student archive
+    (`store.archive_search.ArchiveSearch`, T081). Without one, `search_archive`
+    answers that the archive isn't available on this server.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -209,6 +216,7 @@ def create_server(
                 history=history,
                 search_index=search_index,
                 sync_state=sync_state,
+                archive_search=archive_search,
             )
         finally:
             pool.close()

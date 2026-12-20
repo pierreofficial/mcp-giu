@@ -7,19 +7,38 @@ page of one archive entry whose file is `ready` and not a hidden duplicate of a 
 file (`store.archive.cms_duplicate`, T080); identical copies are separate entries, so
 each yields its own row.
 
-This module is the base the archive tools build on: visibility, filters, paging and
-snippets (T081) are added by them. It is kept out of
-`store.archive` because `store.search` loads the CMS parsers, which the importer and
-the worker must not load (D09).
+`ArchiveSearch` is what the `search_archive` tool (T081) queries: it adds the
+visibility rule (an `ArchiveScope`, T081 Q1), the `kind` filter, paging and
+`ts_headline` snippets to `archive_page_matches`. It is kept out of `store.archive`
+because `store.search` loads the CMS parsers, which the importer and the worker must
+not load (D09).
 """
 
+import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 
-from sqlalchemy import Connection, Row, Select, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Engine,
+    Row,
+    Select,
+    false,
+    func,
+    or_,
+    select,
+    tuple_,
+)
 
-from giu_cms_mcp.store.archive import ArchiveKind, archive_entries, cms_duplicate
+from giu_cms_mcp.store.archive import (
+    COURSELESS_KINDS,
+    ArchiveKind,
+    archive_entries,
+    cms_duplicate,
+)
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.search import search_query
+from giu_cms_mcp.store.search import HITS_PER_PAGE, headline, search_query
 
 
 @dataclass(frozen=True)
@@ -83,6 +102,159 @@ def search_archive_pages(
     """The best `limit` matches of `archive_page_matches`."""
     rows = connection.execute(archive_page_matches(query).limit(limit))
     return [_match(row) for row in rows]
+
+
+def course_code_key(code: str) -> str:
+    """`code` as compared between the CMS and the archive mapping: only letters and
+    digits count, case-insensitive (`CSEN401`, `csen 401` and `CSEN-401` are the
+    same course), as in `resolve_course` (T019)."""
+    folded = unicodedata.normalize("NFKC", code).casefold()
+    return "".join(c for c in folded if c.isalnum())
+
+
+@dataclass(frozen=True)
+class ArchiveScope:
+    """What one student may find in the archive (T081 Q1): the entries of the
+    courses with these codes (compared with `course_code_key`) and, if
+    `courseless`, the thesis and internship entries."""
+
+    course_codes: frozenset[str]
+    courseless: bool = True
+
+    @property
+    def empty(self) -> bool:
+        return not self.courseless and not any(
+            course_code_key(c) for c in self.course_codes
+        )
+
+
+@dataclass(frozen=True)
+class ArchiveHit:
+    """One matching page of an archive entry."""
+
+    entry_id: int
+    """The `archive_entries` id: the `archiveId` the reading tools take (T082)."""
+    rel_path: str
+    course_code: str | None
+    kind: ArchiveKind
+    semester: str | None
+    inner_path: str
+    """The file's path inside a ZIP, or "" for the file itself."""
+    page_no: int
+    snippet: str
+    """`ts_headline` text, each match between `HIT_START` and `HIT_END`."""
+
+
+@dataclass(frozen=True)
+class ArchiveResults:
+    hits: list[ArchiveHit]
+    """One page of hits, best first."""
+    total: int
+    """How many hits match in all."""
+
+
+class ArchiveSearch:
+    """Searches the shared student archive (T081). The archive is the same for
+    every student; what each one may find is the `ArchiveScope` they pass."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def search(
+        self,
+        query: str,
+        scope: ArchiveScope,
+        *,
+        kind: ArchiveKind | None = None,
+        offset: int = 0,
+        limit: int = HITS_PER_PAGE,
+    ) -> ArchiveResults:
+        """The hits for `query` in `scope`, best first: `limit` of them from
+        `offset`, with the total. With `kind`, only entries of that kind. Ties are
+        broken by entry, then page, so the pages of a result don't overlap."""
+        if scope.empty:
+            return ArchiveResults(hits=[], total=0)
+        with self._engine.connect() as connection:
+            visible = _visible(connection, scope)
+            matches = archive_page_matches(query).where(visible)
+            if kind is not None:
+                matches = matches.where(archive_entries.c.kind == kind)
+            rows = connection.execute(
+                matches.add_columns(func.count().over().label("total"))
+                .offset(offset)
+                .limit(limit)
+            ).all()
+            if rows:
+                total = int(rows[0].total)
+            else:
+                total = connection.execute(
+                    select(func.count()).select_from(matches.subquery())
+                ).scalar_one()
+            snippets = _snippets(
+                connection,
+                query,
+                [(r.file_id, r.inner_path, r.page_no) for r in rows],
+            )
+        hits = [
+            ArchiveHit(
+                entry_id=r.entry_id,
+                rel_path=r.rel_path,
+                course_code=r.course_code,
+                kind=r.kind,
+                semester=r.semester,
+                inner_path=r.inner_path,
+                page_no=r.page_no,
+                snippet=snippets.get((r.file_id, r.inner_path, r.page_no), ""),
+            )
+            for r in rows
+        ]
+        return ArchiveResults(hits=hits, total=total)
+
+    def __repr__(self) -> str:
+        return "ArchiveSearch()"
+
+
+def _visible(connection: Connection, scope: ArchiveScope) -> ColumnElement[bool]:
+    """The `archive_entries` rows `scope` allows. Course codes are matched with
+    `course_code_key` against the codes the mapping actually uses."""
+    wanted = {course_code_key(c) for c in scope.course_codes} - {""}
+    codes: list[str] = []
+    if wanted:
+        stored = connection.execute(
+            select(archive_entries.c.course_code)
+            .where(archive_entries.c.course_code.is_not(None))
+            .distinct()
+        ).scalars()
+        codes = [c for c in stored if course_code_key(c) in wanted]
+    allowed: list[ColumnElement[bool]] = []
+    if codes:
+        allowed.append(archive_entries.c.course_code.in_(codes))
+    if scope.courseless:
+        allowed.append(archive_entries.c.kind.in_(sorted(COURSELESS_KINDS)))
+    return or_(*allowed) if allowed else false()
+
+
+def _snippets(
+    connection: Connection,
+    query: str,
+    pages: Collection[tuple[int, str, int]],
+) -> dict[tuple[int, str, int], str]:
+    if not pages:
+        return {}
+    tsquery = search_query(query)
+    rows = connection.execute(
+        select(
+            file_pages.c.file_id,
+            file_pages.c.inner_path,
+            file_pages.c.page_no,
+            headline(file_pages.c.text, tsquery).label("snippet"),
+        ).where(
+            tuple_(
+                file_pages.c.file_id, file_pages.c.inner_path, file_pages.c.page_no
+            ).in_(list(pages))
+        )
+    ).all()
+    return {(r.file_id, r.inner_path, r.page_no): r.snippet for r in rows}
 
 
 def _match(row: Row[tuple[object, ...]]) -> ArchivePageMatch:

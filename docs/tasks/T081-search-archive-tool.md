@@ -1,12 +1,12 @@
 ---
 id: T081
 title: search_archive tool
-status: Ready
+status: In Review
 milestone: M9
 related_prds: [P09, P05]
 related_decisions: [D13, D05, D06]
 depends_on: [T079, T080, T044, T015, T019]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/175"
 issue: 82
 ---
 
@@ -38,13 +38,13 @@ Students use the archive mainly for past exams and quizzes, without wasting toke
 
 ## Acceptance criteria
 
-- [ ] A phrase in a synthetic archive exam is found, with its course, kind, year or semester, page and snippet (test).
-- [ ] Every hit carries the label "student archive, may be outdated" and its year or semester (test).
-- [ ] The `kind` filter returns only files of that kind, including the thesis and internship categories (test).
-- [ ] The tool description tells the AI to prefer the CMS and to use the archive mainly for past exams and quizzes, or when the CMS has nothing (test on the registered description).
-- [ ] A student only gets hits allowed by Q1 (isolation test).
-- [ ] Results are paged as decided in Q2, with a copy-ready "Next" footer (test).
-- [ ] `search` behaves as decided in Q3 (test).
+- [x] A phrase in a synthetic archive exam is found, with its course, kind, year or semester, page and snippet (test).
+- [x] Every hit carries the label "student archive, may be outdated" and its year or semester (test).
+- [x] The `kind` filter returns only files of that kind, including the thesis and internship categories (test).
+- [x] The tool description tells the AI to prefer the CMS and to use the archive mainly for past exams and quizzes, or when the CMS has nothing (test on the registered description).
+- [x] A student only gets hits allowed by Q1 (isolation test).
+- [x] Results are paged as decided in Q2, with a copy-ready "Next" footer (test).
+- [x] `search` behaves as decided in Q3 (test).
 
 ## Blockers
 

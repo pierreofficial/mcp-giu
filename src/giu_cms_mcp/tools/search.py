@@ -96,8 +96,8 @@ def register(server: GiuServer) -> None:
         10 hits are shown, skipping the first `offset`. When more match, the
         last line gives the exact call for the next ones; copy it as is.
         """
-        text = _query(query)
-        _check_offset(offset)
+        text = query_text(query)
+        check_offset(offset)
         user = user_context(ctx, refresh=refresh)
         resolved = None if course is None else await resolve_course(user, course)
         course_id = None if resolved is None else resolved.course.course_id
@@ -109,7 +109,7 @@ def register(server: GiuServer) -> None:
         return format_results(text, results, course=resolved, offset=offset)
 
 
-def _query(value: str) -> str:
+def query_text(value: str) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     if not text:
         raise tool_error(
@@ -124,7 +124,7 @@ def _query(value: str) -> str:
     return text
 
 
-def _check_offset(offset: int) -> None:
+def check_offset(offset: int) -> None:
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise tool_error(
             "not_found", "offset must be a whole number of hits to skip, 0 or more."
