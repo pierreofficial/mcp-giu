@@ -119,6 +119,7 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "search",
         "sync",
         "search_archive",
+        "get_exam_seats",
     ]
     assert fake_cms.requests == []
 

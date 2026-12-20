@@ -663,3 +663,73 @@ def sync_rows(engine: Engine) -> dict[str, dict[str, Any]]:
     with engine.connect() as connection:
         found = connection.execute(select(sync_state)).all()
     return {str(row.user_id): dict(row._mapping) for row in found}
+
+
+@covers("get_exam_seats")
+def test_get_exam_seats_reads_only_the_callers_own_portal(
+    world: World, pair: tuple[Student, Student]
+) -> None:
+    """Each student's exam seats come from their own portal session (T092), and the
+    shared Postgres cache never hands one student's seats to the other."""
+    # Imported here so this case stays self-contained in this shared file.
+    from fake_portal import FakePortal
+
+    from giu_cms_mcp.cms.kill_switch import KillSwitch
+    from giu_cms_mcp.parsers.exam_seats import EXAM_SEATS_PATH
+    from giu_cms_mcp.portal import allow_list as portal_allow_list
+    from giu_cms_mcp.portal.client import PortalClient
+    from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
+
+    seats = Path(__file__).parents[1] / "fixtures" / "portal" / "exam_seats"
+    body = (seats / "several.html").read_text(encoding="utf-8")
+    portals = {}
+    for student in (world.a, world.b):
+        portal = FakePortal(md4(student.password.encode("utf-16-le")), student.username)
+        portal.pages[EXAM_SEATS_PATH] = html(body.replace("Example", student.marker))
+        portals[student.username] = portal
+
+    def client(credentials: CmsCredentials) -> CmsClient:
+        student = (
+            world.a
+            if credentials.username.get_secret_value() == world.a.username
+            else world.b
+        )
+        return CmsClient(
+            credentials.username, credentials.nt_hash, transport=student.cms
+        )
+
+    def portal_client(credentials: CmsCredentials) -> PortalClient:
+        return PortalClient(
+            credentials.username,
+            credentials.nt_hash,
+            transport=portals[credentials.username.get_secret_value()],
+            kill_switch=KillSwitch(),
+            portal_kill_switch=PortalKillSwitch(),
+        )
+
+    world.server = create_server(
+        Students(world.a, world.b),
+        lambda _: world.caller[0],
+        pool_factory=lambda source: SessionPool(
+            source, client_factory=client, portal_client_factory=portal_client
+        ),
+        cache=world.cache,
+    )
+    first, second = pair
+
+    world.own(first, "get_exam_seats")
+    cached = world.own(second, "get_exam_seats")
+    again = world.own(first, "get_exam_seats")
+
+    assert "_Cached" not in cached
+    assert "_Cached" in again
+    for student in (first, second):
+        portal = portals[student.username]
+        assert portal.paths().count(EXAM_SEATS_PATH) == 1
+        for recorded in portal.requests:
+            portal_allow_list.check_request(
+                recorded.method,
+                recorded.url,
+                body=recorded.body,
+                headers=recorded.headers,
+            )

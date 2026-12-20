@@ -28,6 +28,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `overview` | What's new across all courses, linked to weeks and files |
 | `sync` | Pre-fetches courses and file text so `search` covers everything |
 | `search_archive` | Searches the shared student archive (mainly past exams and quizzes) for the student's own courses; every hit is labelled "student archive, may be outdated" |
+| `get_exam_seats` | The student's exam hall and seat for each published exam, from the student portal |
 
 Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
 
