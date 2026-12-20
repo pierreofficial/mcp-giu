@@ -1,24 +1,36 @@
-"""`read_file` (P04, T039): a course file's text, about 20 pages or slides at a time.
+"""`read_file` (P04, T039) and `view_page` (P04, T040): a course file's text, about
+20 pages or slides at a time, and one page or slide as an image.
 
 The item is found on the student's own course page (D06), so a file is only read for
 a student who can see it there. The file is downloaded once for everyone if it isn't
-stored yet (T029); `read_file` then waits up to 20 seconds for the worker to extract
+stored yet (T029); both tools then wait up to 20 seconds for the worker to extract
 it before answering `still_processing`. Videos are links only and never downloaded.
 
-A `contentId` is only unique within a course page, so `read_file` takes the course
+A `contentId` is only unique within a course page, so both tools take the course
 too (`course`, and `season` as in `get_course`). A file link (`url`) carries its
 course and season in its `/Uploads/{seasonId}/{courseId}/` path, so they are only
 needed when the file was reused from another course.
+
+`view_page` returns a PDF page or PowerPoint slide drawn by the worker (T037, T038;
+a page not drawn yet queues a `render` job for that page only and waits up to 20
+seconds for it, like extraction, before answering `still_processing`), a PNG or JPG
+file as it is, and every picture on a Word page
+in document order (T033), leaving out EMF and WMF pictures with a note.
 """
 
+import base64
 from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import unquote
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ImageContent, TextContent
 
 from giu_cms_mcp.cms.client import CMS_BASE_URL
+from giu_cms_mcp.extract.base import ExtractError
+from giu_cms_mcp.extract.docx import EmbeddedImage
+from giu_cms_mcp.extract.image import JPEG_SIGNATURE
 from giu_cms_mcp.extract.zip import is_zip
 from giu_cms_mcp.parsers.announcements import link_url
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
@@ -27,12 +39,14 @@ from giu_cms_mcp.store.download import (
     UPLOADS_PREFIX,
     VIDEO_EXTENSIONS,
     FileDownloadError,
+    StoredFile,
     file_extension,
     find_item,
     item_file_url,
     upload_ids,
 )
 from giu_cms_mcp.store.reader import FileReader, StoredPage
+from giu_cms_mcp.store.render import render_type
 from giu_cms_mcp.tools.course_arg import SEE_COURSES, ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import course_name, course_not_found, read_course_page
 from giu_cms_mcp.tools.output import (
@@ -55,6 +69,9 @@ from giu_cms_mcp.user_context import UserContext
 CHUNK_PAGES = 20
 """Pages or slides per `read_file` call (design system, chunking)."""
 SLIDE_EXTENSIONS = frozenset({"pptx"})
+WORD_EXTENSIONS = frozenset({"docx"})
+METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
+"""Word picture types an AI can't be shown as an image (T040 Q1)."""
 
 
 def register(server: GiuServer) -> None:
@@ -98,6 +115,40 @@ def register(server: GiuServer) -> None:
         if _is_video(target.item):
             return format_video(target)
         return await _read(reader, user, target, wanted, inner_path)
+
+    @server.tool()
+    async def view_page(
+        ctx: Context[ServerState, Any],
+        page: int,
+        contentId: int | None = None,
+        url: str | None = None,
+        course: str | int | None = None,
+        season: str | int | None = None,
+        inner_path: str | None = None,
+    ) -> list[TextContent | ImageContent]:
+        """See one page of a course file as an image: a PDF page or a PowerPoint
+        slide (`page` is the slide number), or a PNG or JPG file (page 1).
+        For a Word file, returns every picture on that page as a separate image.
+
+        Name the file as in read_file: by `contentId` with its `course` (and,
+        if needed, `season`), or by its CMS file link `url`; add `inner_path` for
+        a file inside a ZIP. Use it for the pages read_file marks as having
+        images, when a diagram, chart or picture matters. A page that takes
+        more than about 20 seconds to draw returns still_processing: call again
+        a few seconds later.
+        """
+        reader = ctx.request_context.lifespan_context.file_reader
+        if reader is None:
+            raise tool_error(
+                "unsupported", "Reading files isn't set up on this server."
+            )
+        if isinstance(page, bool) or page < 1:
+            raise tool_error("not_found", "page must be a page number such as 7.")
+        user = user_context(ctx)
+        target = await _find_target(user, contentId, url, course, season)
+        if _is_video(target.item):
+            return [TextContent(type="text", text=format_video(target))]
+        return await _view(reader, user, target, page, inner_path)
 
 
 @dataclass(frozen=True)
@@ -240,13 +291,12 @@ def _bad_range() -> ToolError:
     )
 
 
-async def _read(
-    reader: FileReader,
-    user: UserContext,
-    target: Target,
-    wanted: tuple[int, int] | None,
-    inner_path: str | None,
-) -> str:
+async def _extracted(
+    reader: FileReader, user: UserContext, target: Target, retry: str
+) -> StoredFile:
+    """The item's stored file, downloaded if needed, once the worker has extracted
+    it. Raises `still_processing` with the `retry` call while it is still being
+    read, and `unsupported` if it can't be read."""
     try:
         stored = await reader.downloader.ensure_file(user, item_file_url(target.item))
     except FileDownloadError as error:
@@ -261,26 +311,44 @@ async def _read(
     if state.status == "failed":
         raise tool_error("unsupported", state.error or "This file can't be read.")
     if state.status != "ready":
-        retry = target.call("read_file", **_retry_arguments(wanted, inner_path))
         raise tool_error(
             "still_processing",
             "The file is still being read; this can take a few minutes for a long "
             f"or scanned file. Try again shortly: {code(retry)}",
         )
+    return stored
 
+
+def _check_inner_path(stored: StoredFile, inner_path: str | None) -> None:
     if inner_path is not None and not is_zip(stored.ext):
         raise tool_error("not_found", "inner_path is only for files inside a ZIP.")
+
+
+def _missing_inner_file(target: Target) -> ToolError:
+    listing = target.call("read_file")
+    return tool_error(
+        "not_found",
+        "No readable file with that inner_path in this ZIP. See its listing "
+        f"for the paths: {code(listing)}",
+    )
+
+
+async def _read(
+    reader: FileReader,
+    user: UserContext,
+    target: Target,
+    wanted: tuple[int, int] | None,
+    inner_path: str | None,
+) -> str:
+    retry = target.call("read_file", **_retry_arguments(wanted, inner_path))
+    stored = await _extracted(reader, user, target, retry)
+    _check_inner_path(stored, inner_path)
     ext = file_extension(inner_path) if inner_path is not None else stored.ext
     slides = ext in SLIDE_EXTENSIONS
     total = await reader.page_count(stored.id, inner_path or "")
     if total == 0:
         if inner_path is not None:
-            listing = target.call("read_file")
-            raise tool_error(
-                "not_found",
-                "No readable file with that inner_path in this ZIP. See its listing "
-                f"for the paths: {code(listing)}",
-            )
+            raise _missing_inner_file(target)
         return compose(_heading(target, None), "_(this file has no text)_")
 
     first, last = wanted if wanted is not None else (1, CHUNK_PAGES)
@@ -317,6 +385,126 @@ async def _read(
         end="End of file.",
     )
     return compose(_heading(target, inner_path), *blocks, footer=footer)
+
+
+async def _view(
+    reader: FileReader,
+    user: UserContext,
+    target: Target,
+    page_no: int,
+    inner_path: str | None,
+) -> list[TextContent | ImageContent]:
+    retry = target.call("view_page", **_inner(inner_path), page=page_no)
+    stored = await _extracted(reader, user, target, retry)
+    _check_inner_path(stored, inner_path)
+    inner = inner_path or ""
+    file_type = render_type(stored.ext, inner)
+    noun = "slide" if file_type in SLIDE_EXTENSIONS else "page"
+    total = await reader.page_count(stored.id, inner)
+    if total == 0 and inner_path is not None:
+        raise _missing_inner_file(target)
+    if inner_path is None and is_zip(stored.ext):
+        listing = target.call("read_file")
+        raise tool_error(
+            "unsupported",
+            "A ZIP has no pages of its own: name a file in it with inner_path, "
+            f"using the paths in its listing: {code(listing)}",
+        )
+    if total == 0:
+        raise tool_error("not_found", f"This file has no {noun}s to show.")
+    if page_no > total:
+        ask = (
+            f"1 {noun}; ask for {noun} 1"
+            if total == 1
+            else f"{total} {noun}s; ask for one of {noun}s 1\N{EN DASH}{total}"
+        )
+        raise tool_error("not_found", f"This file has {ask}.")
+    if file_type in WORD_EXTENSIONS:
+        return await _word_page(reader, target, stored, inner_path, page_no)
+
+    request = await reader.wait_until_rendered(stored.id, inner, page_no)
+    if request.status == "ready":
+        assert request.image_path is not None
+        data = await reader.read_image(request.image_path)
+        return [_image(data, _image_mime_type(data))]
+    if request.status == "queued":
+        raise tool_error(
+            "still_processing",
+            f"This {noun} is being drawn as an image. Try again in a few seconds: "
+            f"{code(retry)}",
+        )
+    if request.status == "failed":
+        raise tool_error(
+            "unsupported",
+            f"This {noun} can't be shown as an image. {request.error or ''}".strip(),
+        )
+    if request.status == "not_found":
+        raise tool_error("not_found", f"This file has no {noun} {page_no}.")
+    read = target.call("read_file", **_inner(inner_path))
+    raise tool_error(
+        "unsupported",
+        "This file has no page images: only PDF pages, PowerPoint slides, Word "
+        f"pictures and PNG or JPG files can be shown. Read its text with {code(read)}.",
+    )
+
+
+async def _word_page(
+    reader: FileReader,
+    target: Target,
+    stored: StoredFile,
+    inner_path: str | None,
+    page_no: int,
+) -> list[TextContent | ImageContent]:
+    """Every picture on a Word page, in document order (T040 Q1). EMF and WMF
+    pictures can't be shown as images, so they are left out with a note."""
+    try:
+        pictures = await reader.word_pictures(stored, inner_path or "", page_no)
+    except ExtractError as error:
+        raise tool_error("unsupported", str(error)) from None
+    shown = [picture for picture in pictures if not _is_metafile(picture)]
+    left_out = len(pictures) - len(shown)
+    content: list[TextContent | ImageContent] = [
+        _image(picture.data, picture.content_type) for picture in shown
+    ]
+    if left_out:
+        what = (
+            "1 EMF or WMF picture"
+            if left_out == 1
+            else f"{left_out} EMF or WMF pictures"
+        )
+        content.append(
+            TextContent(
+                type="text",
+                text=f"_({what} on this page left out: "
+                "this format can't be shown as an image)_",
+            )
+        )
+    if not pictures:
+        read = target.call("read_file", **_inner(inner_path), pages=page_no)
+        content.append(
+            TextContent(
+                type="text",
+                text=f"_(page {page_no} has no pictures; read its text with "
+                f"{code(read)})_",
+            )
+        )
+    return content
+
+
+def _is_metafile(picture: EmbeddedImage) -> bool:
+    return picture.content_type.lower() in METAFILE_TYPES
+
+
+def _image(data: bytes, mime_type: str) -> ImageContent:
+    return ImageContent(
+        type="image", data=base64.b64encode(data).decode(), mime_type=mime_type
+    )
+
+
+def _image_mime_type(data: bytes) -> str:
+    """A page image's type from its bytes: rendered pages are PNG, and a PNG or JPG
+    file is returned as it is, whatever its extension says."""
+    return "image/jpeg" if data.startswith(JPEG_SIGNATURE) else "image/png"
 
 
 def _inner(inner_path: str | None) -> dict[str, Argument]:

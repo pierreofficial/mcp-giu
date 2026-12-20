@@ -176,6 +176,10 @@ class FileDownloader:
     def limits(self) -> DownloadLimits:
         return self._limits
 
+    @property
+    def store(self) -> FileStore:
+        return self._store
+
     async def ensure_course_file(
         self, user: UserContext, page: CoursePage, content_id: int
     ) -> StoredFile:
