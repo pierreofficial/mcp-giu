@@ -1,8 +1,11 @@
-"""The worker's `extract` and `ocr` jobs on generated PDFs, against the Postgres named
+"""The worker's `extract` and `ocr` jobs on generated files, against the Postgres named
 by DATABASE_URL."""
 
+import hashlib
+import zipfile
 from collections.abc import Iterator
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,7 @@ from generated_files import (
 )
 from sqlalchemy import Engine, insert, select, text
 
+from giu_cms_mcp.extract.zip import format_size, read_member
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
@@ -92,7 +96,7 @@ def page_rows(engine: Engine, file_id: int) -> list[tuple[Any, ...]]:
                     file_pages.c.image_path,
                 )
                 .where(file_pages.c.file_id == file_id)
-                .order_by(file_pages.c.page_no)
+                .order_by(file_pages.c.inner_path, file_pages.c.page_no)
             )
         ]
 
@@ -344,6 +348,7 @@ def test_image_file_page_points_at_the_kept_original(
             "The file is not a readable text file: it looks like binary data.",
         ),
         (b"not a png", "png", "The file is not a readable PNG or JPG image."),
+        (b"not a zip", "zip", "The file is not a readable ZIP archive."),
         (b"fake", "fake-ext", "This file type is not supported."),
         (None, "pdf", "The original file is missing from the file store."),
     ],
@@ -424,3 +429,113 @@ def test_ocr_without_the_original_fails(engine: Engine, store: FileStore) -> Non
     ]
     file = file_row(engine, file_id)
     assert (file.status, file.error) == ("failed", error)
+
+
+def make_zip(
+    entries: list[tuple[str, bytes]], compression: int = zipfile.ZIP_DEFLATED
+) -> bytes:
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
+        for name, data in entries:
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_zip_yields_a_listing_and_each_inner_file_by_its_inner_path(
+    engine: Engine, store: FileStore
+) -> None:
+    pdf = make_pdf([FakePage("Fake lecture one"), FakePage("Fake lecture two")])
+    docx = make_docx([FakeHeading("Fake lab"), "Do this."])
+    png = plain_image().tobytes("png")
+    data = make_zip(
+        [
+            ("lab5/manual.pdf", pdf),
+            ("lab5/spec.docx", docx),
+            ("lab5/notes.txt", b"Fake notes"),
+            ("lab5/plot.png", png),
+            ("../../escape.txt", b"Fake escape"),
+        ]
+    )
+    file_id = queue_extract(engine, store, data, ext="zip")
+
+    run_next_job(engine, store)
+
+    listing = (
+        "# ZIP listing: 5 files\n\n"
+        "| Path | Size | Pages | Status |\n| --- | --- | --- | --- |\n"
+        f"| lab5/manual.pdf | {len(pdf) / 1024:.1f} KB | 2 | read |\n"
+        f"| lab5/spec.docx | {len(docx) / 1024:.1f} KB | 1 | read |\n"
+        "| lab5/notes.txt | 10 B | 1 | read |\n"
+        f"| lab5/plot.png | {format_size(len(png))} | 1 | read |\n"
+        "| ../../escape.txt | 11 B |  | not read: unsafe path |"
+    )
+    image_path = f"inner/{hashlib.sha256(png).hexdigest()}.png"
+    assert page_rows(engine, file_id) == [
+        ("", 1, listing, False, False, None),
+        ("lab5/manual.pdf", 1, "Fake lecture one", False, False, None),
+        ("lab5/manual.pdf", 2, "Fake lecture two", False, False, None),
+        ("lab5/notes.txt", 1, "Fake notes", False, False, None),
+        ("lab5/plot.png", 1, "", False, True, image_path),
+        ("lab5/spec.docx", 1, "# Fake lab\n\nDo this.", False, False, None),
+    ]
+    assert store.read(image_path) == png
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    assert job_rows(engine) == [("extract", "done", {"path": ORIGINAL}, None)]
+    # Nothing is unpacked next to the original; inner files are read from it.
+    assert store.read(ORIGINAL) == data
+    assert read_member(store.read(ORIGINAL), "lab5/spec.docx") == docx
+
+
+def test_ocr_job_fills_in_the_scanned_pages_of_a_pdf_inside_a_zip(
+    engine: Engine, store: FileStore
+) -> None:
+    # Stored: the generated scans are raw pixels, which compress too well to be read.
+    data = make_zip(
+        [("exams/scan.pdf", make_pdf(SCANNED_PDF)), ("notes.txt", b"Fake notes")],
+        zipfile.ZIP_STORED,
+    )
+    file_id = queue_extract(engine, store, data, ext="zip")
+    run_next_job(engine, store)
+    assert job_rows(engine)[1][:3] == (
+        "ocr",
+        "queued",
+        {
+            "pages": [
+                {"inner_path": "exams/scan.pdf", "page_no": 2},
+                {"inner_path": "exams/scan.pdf", "page_no": 3},
+            ]
+        },
+    )
+    assert file_row(engine, file_id).status == "processing"
+
+    run_next_job(engine, store)
+
+    assert [row[:4] for row in page_rows(engine, file_id)[1:]] == [
+        ("exams/scan.pdf", 1, "Typed page", False),
+        ("exams/scan.pdf", 2, "Fake scanned exam question one", True),
+        ("exams/scan.pdf", 3, "Second fake page: x = 42", True),
+        ("notes.txt", 1, "Fake notes", False),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.page_count, file.error) == ("ready", 1, None)
+    assert [row[:2] for row in job_rows(engine)] == [
+        ("extract", "done"),
+        ("ocr", "done"),
+    ]
+
+
+def test_ocr_of_a_missing_inner_file_fails(engine: Engine, store: FileStore) -> None:
+    data = make_zip([("exams/scan.pdf", make_pdf(SCANNED_PDF))], zipfile.ZIP_STORED)
+    file_id = queue_extract(engine, store, data, ext="zip")
+    run_next_job(engine, store)
+    store.write(ORIGINAL, make_zip([("other.txt", b"Fake")]))
+
+    run_next_job(engine, store)
+
+    error = "The file is not in the ZIP or can't be read from it."
+    assert [(row[0], row[1], row[3]) for row in job_rows(engine)] == [
+        ("extract", "done", None),
+        ("ocr", "failed", error),
+    ]
+    assert file_row(engine, file_id).error == error

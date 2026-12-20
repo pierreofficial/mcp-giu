@@ -167,12 +167,12 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | Column | Type | Notes |
 |---|---|---|
 | `file_id` | bigint FK → `files` | Deleting a file deletes its pages |
-| `inner_path` | text | `''` (default) for the file itself; path inside a ZIP otherwise |
+| `inner_path` | text | `''` (default) for the file itself; path inside a ZIP otherwise, with `/` separators. A ZIP's own pages (`''`) hold its listing: each inner file's path, size, page count and status ([T036](../tasks/T036-zip-inner-files.md)) |
 | `page_no` | int | Page or slide number |
 | `text` | text | Extracted (or OCR'd) text, including text OCR'd from large embedded images under `[Image text, ...]` markers ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | `ocr` | bool | The whole page's text came from OCR (not set for embedded-image OCR) |
 | `has_images` | bool | For the "page has images" note |
-| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)). For a PNG or JPG file, set at extraction to the kept original itself (`original_path`), which is returned as-is ([T035](../tasks/T035-plain-text-and-image-files.md)) |
+| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)). For a PNG or JPG file, set at extraction to the kept original itself (`original_path`), which is returned as-is ([T035](../tasks/T035-plain-text-and-image-files.md)). For a PNG or JPG inside a ZIP, set at extraction to a copy on the volume, `inner/<sha256>.<ext>` ([T036](../tasks/T036-zip-inner-files.md)) |
 | `tsv` | tsvector | GIN-indexed. Added by [T043](../tasks/T043-full-text-index.md) |
 | PK | (`file_id`, `inner_path`, `page_no`) | |
 
