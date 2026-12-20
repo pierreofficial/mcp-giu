@@ -1,7 +1,7 @@
 ---
 id: T088
 title: Portal client and session
-status: In Progress
+status: In Review
 milestone: M11
 related_prds: [P11, P07]
 related_decisions: [D16, D04, D01, D09]
