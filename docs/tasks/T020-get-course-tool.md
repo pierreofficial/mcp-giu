@@ -1,12 +1,12 @@
 ---
 id: T020
 title: get_course tool
-status: In Progress
+status: Done
 milestone: M2
 related_prds: [P02]
 related_decisions: [D01]
 depends_on: [T015, T017, T018, T019]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/120"
 issue: 21
 ---
 
