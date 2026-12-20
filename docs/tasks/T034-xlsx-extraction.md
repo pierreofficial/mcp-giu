@@ -1,12 +1,12 @@
 ---
 id: T034
 title: Excel extraction
-status: Ready
+status: Done
 milestone: M4
 related_prds: [P04]
 related_decisions: [D07]
 depends_on: [T027, T028]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/122"
 issue: 35
 ---
 
@@ -32,7 +32,7 @@ Grade sheets and schedules are shared as Excel files ([P04](../prd/P04-file-read
 
 ## Acceptance criteria
 
-- [ ] A generated XLSX with two sheets returns two named Markdown tables.
+- [x] A generated XLSX with two sheets returns two named Markdown tables. Evidence: `test_each_sheet_is_a_named_markdown_table` (unit) and `test_xlsx_yields_one_page_row_per_sheet` (integration, `file_pages` rows). Each sheet starts a page under `# Sheet: <name>`; a sheet longer than about 3,000 characters is split between rows, repeating the header row: `test_long_sheets_are_split_between_rows_repeating_the_header`. Empty and hidden sheets, merged cells, dates, numbers and percentages: `test_empty_and_hidden_sheets_are_marked`, `test_merged_cells_repeat_their_value_and_empty_rows_and_columns_are_dropped`, `test_values_are_written_as_excel_shows_them`. Encrypted and old `.xls` files raise a clear error: `test_password_protected_and_old_xls_files_raise_a_clear_error`.
 
 ## Blockers
 

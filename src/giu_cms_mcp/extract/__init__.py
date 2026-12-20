@@ -9,6 +9,7 @@ from giu_cms_mcp.extract.base import ExtractError, Extractor, Page
 from giu_cms_mcp.extract.docx import extract_docx
 from giu_cms_mcp.extract.pdf import extract_pdf
 from giu_cms_mcp.extract.pptx import extract_pptx
+from giu_cms_mcp.extract.xlsx import extract_xlsx
 
 __all__ = [
     "EXTRACTORS",
@@ -25,6 +26,7 @@ EXTRACTORS: dict[str, Extractor] = {
     "docx": extract_docx,
     "pdf": extract_pdf,
     "pptx": extract_pptx,
+    "xlsx": extract_xlsx,
 }
 
 
