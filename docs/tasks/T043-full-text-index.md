@@ -1,12 +1,12 @@
 ---
 id: T043
 title: Full-text index
-status: Ready
+status: In Review
 milestone: M5
 related_prds: [P05]
 related_decisions: [D05]
 depends_on: [T041, T042]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/162"
 issue: 44
 ---
 
@@ -33,9 +33,9 @@ Add `search_docs` and the `tsvector` columns and GIN indexes, and fill them when
 
 ## Acceptance criteria
 
-- [ ] A phrase inside a lecture PDF page is found by a query (M5 milestone check).
-- [ ] Rows are written per user and never shared (test).
-- [ ] No group-chat message is written to the index (test).
+- [x] A phrase inside a lecture PDF page is found by a query (M5 milestone check).
+- [x] Rows are written per user and never shared (test).
+- [x] No group-chat message is written to the index (test).
 
 ## Blockers
 

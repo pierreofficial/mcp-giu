@@ -80,6 +80,7 @@ def test_migration_creates_both_tables(engine: Engine) -> None:
         "ocr",
         "has_images",
         "image_path",
+        "tsv",
     }
     assert schema.get_pk_constraint("file_pages")["constrained_columns"] == [
         "file_id",

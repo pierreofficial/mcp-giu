@@ -22,10 +22,12 @@ from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementChange, SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
 from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.search import SearchDoc
 from giu_cms_mcp.user_context import (
     AccessStore,
     AnnouncementHistoryStore,
     CacheStore,
+    SearchStore,
     UserContext,
 )
 
@@ -45,6 +47,7 @@ def dev_server(
     cache: CacheStore | None = None,
     file_access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
+    search_index: SearchStore | None = None,
 ) -> GiuServer:
     """A dev server on `fake_cms`. With a `file_reader` and no `file_access`, the
     file access records are kept on the reader's database, as `mcp-giu stdio` does."""
@@ -73,6 +76,7 @@ def dev_server(
         cache=cache,
         file_access=file_access,
         history=history,
+        search_index=search_index,
     )
 
 
@@ -109,6 +113,7 @@ def fake_user(
     cache: CacheStore | None = None,
     access: AccessStore | None = None,
     history: AnnouncementHistoryStore | None = None,
+    search: SearchStore | None = None,
     refresh: bool = False,
 ) -> UserContext:
     """A student whose CMS session goes to `fake_cms`."""
@@ -122,6 +127,7 @@ def fake_user(
         cache=cache,
         access=access,
         history=history,
+        search=search,
         refresh=refresh,
     )
 
@@ -204,6 +210,31 @@ class MemoryHistory:
         ]
         versions[-1].shown = True
         return SinceLastLooked(changes, first_look=not shown)
+
+
+class MemorySearch:
+    """`SearchIndex` in memory: each user's documents by key, and how many writes."""
+
+    def __init__(self) -> None:
+        self.docs: dict[str, dict[str, SearchDoc]] = {}
+        self.writes = 0
+
+    def replace(self, user_id: str, scope: str, docs: Sequence[SearchDoc]) -> None:
+        self.writes += 1
+        mine = self.docs.setdefault(user_id, {})
+        for key in [k for k in mine if k.startswith(scope)]:
+            del mine[key]
+        mine.update((doc.key, doc) for doc in docs)
+
+    def add(
+        self, user_id: str, docs: Sequence[SearchDoc], *, overwrite: bool = True
+    ) -> None:
+        self.writes += 1
+        mine = self.docs.setdefault(user_id, {})
+        for doc in docs:
+            old = mine.get(doc.key)
+            if old is None or overwrite:
+                mine[doc.key] = doc
 
 
 def page_requests(fake_cms: FakeCms) -> list[str]:

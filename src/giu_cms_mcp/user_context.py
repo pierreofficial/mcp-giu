@@ -15,6 +15,10 @@ and a shared file is only read for a user with a record of its link.
 
 `record_announcements` and `announcement_changes` keep the caller's announcement
 history (T045): versions are stored only when this user's request fetched the page.
+
+`index_course_page`, `index_notifications` and `index_notification` add what the
+user just read from the CMS to their own full-text index (T043). Group chat is
+never indexed.
 """
 
 import asyncio
@@ -29,9 +33,19 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.cms.session_pool import SessionPool
+from giu_cms_mcp.parsers.course_page import CoursePage
+from giu_cms_mcp.parsers.notification import NotificationDetail
+from giu_cms_mcp.parsers.notifications import Notification
 from giu_cms_mcp.store.access import FileLink
 from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
+from giu_cms_mcp.store.search import (
+    SearchDoc,
+    course_page_docs,
+    course_scope,
+    notification_detail_doc,
+    notification_docs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +81,17 @@ class AnnouncementHistoryStore(Protocol):
     ) -> SinceLastLooked | None: ...
 
 
+class SearchStore(Protocol):
+    """Where the per-user full-text index is kept: `store.search.SearchIndex` on
+    Postgres, or a fake in tests. Synchronous; called in a worker thread."""
+
+    def replace(self, user_id: str, scope: str, docs: Sequence[SearchDoc]) -> None: ...
+
+    def add(
+        self, user_id: str, docs: Sequence[SearchDoc], *, overwrite: bool = True
+    ) -> None: ...
+
+
 @dataclass(frozen=True)
 class Cached[T]:
     """A value from `UserContext.cached`."""
@@ -78,10 +103,18 @@ class Cached[T]:
 
 
 class UserContext:
-    """The calling user, access to their CMS session, their per-user cache and
-    their file access records and their announcement history."""
+    """The calling user, access to their CMS session, their per-user cache, their
+    file access records, their announcement history and their full-text index."""
 
-    __slots__ = ("_access", "_cache", "_history", "_pool", "_refresh", "_user_id")
+    __slots__ = (
+        "_access",
+        "_cache",
+        "_history",
+        "_pool",
+        "_refresh",
+        "_search",
+        "_user_id",
+    )
 
     def __init__(
         self,
@@ -91,6 +124,7 @@ class UserContext:
         cache: CacheStore | None = None,
         access: AccessStore | None = None,
         history: AnnouncementHistoryStore | None = None,
+        search: SearchStore | None = None,
         refresh: bool = False,
     ) -> None:
         self._user_id = user_id
@@ -98,6 +132,7 @@ class UserContext:
         self._cache = cache
         self._access = access
         self._history = history
+        self._search = search
         self._refresh = refresh
 
     @property
@@ -113,6 +148,7 @@ class UserContext:
             cache=self._cache,
             access=self._access,
             history=self._history,
+            search=self._search,
             refresh=True,
         )
 
@@ -229,6 +265,40 @@ class UserContext:
                 extra={"error_type": type(error).__name__},
             )
             return None
+
+    async def index_course_page(self, page: CoursePage) -> None:
+        """Index a course page just read from the CMS for this user: its
+        announcements and items replace what was indexed for that page before."""
+        scope = course_scope(page.course_id, page.season_id)
+        await self._index(
+            lambda s: s.replace(self._user_id, scope, course_page_docs(page))
+        )
+
+    async def index_notifications(self, feed: Sequence[Notification]) -> None:
+        """Index the notifications feed just read from the CMS for this user. A
+        notification whose detail page was indexed keeps its details."""
+        docs = notification_docs(feed)
+        if docs:
+            await self._index(lambda s: s.add(self._user_id, docs, overwrite=False))
+
+    async def index_notification(self, detail: NotificationDetail) -> None:
+        """Index one notification's detail page just read from the CMS for this user."""
+        doc = notification_detail_doc(detail)
+        await self._index(lambda s: s.add(self._user_id, [doc]))
+
+    async def _index(self, write: Callable[[SearchStore], None]) -> None:
+        """Run `write` on the search index in a thread. Without an index this does
+        nothing; one that can't be reached is logged and skipped, so the tool still
+        answers and the page is indexed on a later read."""
+        search = self._search
+        if search is None:
+            return
+        try:
+            await asyncio.to_thread(write, search)
+        except SQLAlchemyError as error:
+            logger.warning(
+                "search_index_unavailable", extra={"error_type": type(error).__name__}
+            )
 
     async def cms_get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False
