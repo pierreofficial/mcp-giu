@@ -32,9 +32,9 @@ Students ask "what did my courses announce?" across all courses ([P03](../prd/P0
 
 ## Acceptance criteria
 
-- [ ] All current courses are returned in one call (test with several fixtures).
-- [ ] Empty sections say "no announcements".
-- [ ] Tables in announcements stay tables.
+- [x] All current courses are returned in one call (test with several fixtures). Evidence: `tests/unit/test_announcements_tool.py::test_returns_every_current_course_in_one_call` serves both current courses (2617 with the `announcements/normal` fixture, 2618 with `announcements/edge`) and checks one call returns both sections, in order, after exactly one all-courses request and one request per course page. `test_empty_section_says_no_announcements_and_dropped_courses_are_skipped` checks a dropped course's page isn't requested, and `test_one_failing_course_is_shown_inline_and_the_others_returned` checks that one unreadable course doesn't hide the others.
+- [x] Empty sections say "no announcements". Evidence: the `announcements/empty` fixture gives `_No announcements._` (the shared `NO_ANNOUNCEMENTS` wording) under its course heading, in `test_empty_section_says_no_announcements_and_dropped_courses_are_skipped` and `test_one_course_in_an_older_season_carries_the_season_note`.
+- [x] Tables in announcements stay tables. Evidence: the TA office-hours table (`| TA | Day | Time | Room |`) and the Arabic fixture's slots table come out as Markdown tables in `test_returns_every_current_course_in_one_call` and `test_one_course_returns_only_that_course`.
 
 ## Blockers
 
