@@ -146,16 +146,24 @@ Rules:
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | bigserial PK | |
-| `user_id` | uuid FK | |
+| `id` | bigint identity PK | Version order |
+| `user_id` | uuid FK | `users.id`, `ON DELETE CASCADE` |
 | `course_id`, `season_id` | int | |
-| `markdown` | text | Announcements block as Markdown |
-| `content_hash` | bytea | To detect changes cheaply |
-| `seen_at` | timestamptz | When this user's request fetched it |
+| `markdown` | text | Announcements block as Markdown; empty when the course has no announcements |
+| `content_hash` | bytea | SHA-256 of `markdown`, to detect changes cheaply |
+| `seen_at` | timestamptz | When this user's request first fetched this version |
 | `diff_from_previous` | text null | Readable diff; null for the first version |
-| `shown_at` | timestamptz null | When it was last returned to the student (for "since last seen") |
+| `shown_at` | timestamptz null | When `get_announcements` last showed the student this version (for "since you last looked") |
 
-Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+Index: `(user_id, course_id, season_id, id)`. Added by migration `0012` ([T045](../tasks/T045-announcement-change-tracking.md)); code in `store/announcements.py`, the diff in `announcement_diff.py`. Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+
+Rules:
+
+- A version is recorded only when a request of that user fetches the course page from the CMS (any tool that reads it, for example `get_announcements` or `get_course`); a page served from the [per-user cache](#cache_entries) records nothing. There is no background polling.
+- A new row is stored only when `content_hash` differs from the user's latest version for the course and season. The first row is the baseline: no diff, and the response says tracking starts now.
+- The diff is a Markdown list, one line per change: `Added:`, `Removed:` and `Changed: old → new` for text lines; table rows are matched by their first cell, so a changed cell shows as one line for its row (`Dr. Ahmed row: Sun 10 → Tue 12`), with `Added row:`, `Removed row:` and `Header row:` for the rest. A change in layout only shows as `Only the formatting changed.`
+- "Changed since you last looked" lists every diff stored after the last version `get_announcements` showed, oldest first, each with its `seen_at`; showing them sets `shown_at` on the latest version. Other tools don't mark versions as shown.
+- Every read and write is keyed by the calling user's internal ID, through `UserContext`. If the database is unavailable, the call still returns the announcements, without change information. In dev mode, rows belong to the same fixed `users` row as the cache.
 
 ## Shared file cache
 
