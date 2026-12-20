@@ -79,11 +79,12 @@ from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.access import FileAccess
+from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
-from giu_cms_mcp.user_context import AccessStore, CacheStore
+from giu_cms_mcp.user_context import AccessStore, AnnouncementHistoryStore, CacheStore
 from giu_cms_mcp.web.client_ip import (
     TRUSTED_PROXIES_VARIABLE,
     ClientIp,
@@ -238,14 +239,15 @@ def create_hosted_server(
     file_reader: FileReader | None = None,
     cache: CacheStore | None = None,
     file_access: AccessStore | None = None,
+    history: AnnouncementHistoryStore | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
     Pass exactly one of `auth_server_provider` (production: this server issues
     the tokens and serves the OAuth endpoints) or `token_verifier` (tests).
     `file_reader` serves `read_file` (T039); `cache` is the per-user cache (T041)
-    and `file_access` keeps the file access rule (T042), both keyed by the token's
-    user.
+    and `file_access` keeps the file access rule (T042) and `history` the
+    announcement history (T045), all keyed by the token's user.
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -259,6 +261,7 @@ def create_hosted_server(
         file_reader=file_reader,
         cache=cache,
         file_access=file_access,
+        history=history,
     )
 
 
@@ -321,6 +324,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         ),
         cache=UserCache(engine),
         file_access=FileAccess(engine),
+        history=AnnouncementHistory(engine),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

@@ -10,7 +10,9 @@ T056), and the CMS session from the pool. Tools take nothing else
 read through the per-user cache (T041), when the server has one, with
 `UserContext.cached`; `user_context(ctx, refresh=refresh)` passes a tool's
 `refresh: true` on. The file tools check the file access rule (T042) in the
-server's `AccessStore`, which course page fetches fill.
+server's `AccessStore`, which course page fetches fill. With an announcement
+history store (T045), a course page fetched from the CMS records the caller's
+announcements version.
 """
 
 import logging
@@ -29,7 +31,12 @@ from mcp.types import CallToolResult, InputRequiredResult
 
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
-from giu_cms_mcp.user_context import AccessStore, CacheStore, UserContext
+from giu_cms_mcp.user_context import (
+    AccessStore,
+    AnnouncementHistoryStore,
+    CacheStore,
+    UserContext,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +53,15 @@ type UserIdResolver = Callable[[Context[Any, Any]], str]
 @dataclass(frozen=True)
 class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
-    and, when they are set up, the file reader, the per-user cache and the file
-    access records."""
+    and, when they are set up, the file reader, the per-user cache, the file
+    access records and the announcement history."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
     file_reader: FileReader | None = None
     cache: CacheStore | None = None
     file_access: AccessStore | None = None
+    history: AnnouncementHistoryStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -119,6 +127,7 @@ def create_server(
     file_reader: FileReader | None = None,
     cache: CacheStore | None = None,
     file_access: AccessStore | None = None,
+    history: AnnouncementHistoryStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -141,6 +150,9 @@ def create_server(
     course page fetches record their file links in it, and `read_file` and
     `view_page` only read a file the caller has a record for. Without one, no
     file is read.
+
+    `history` is the announcement history (`store.announcements.AnnouncementHistory`);
+    without one, `get_announcements` shows no changes.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -155,6 +167,7 @@ def create_server(
                 file_reader=file_reader,
                 cache=cache,
                 file_access=file_access,
+                history=history,
             )
         finally:
             pool.close()
@@ -184,5 +197,6 @@ def user_context(
         state.pool,
         cache=state.cache,
         access=state.file_access,
+        history=state.history,
         refresh=refresh,
     )

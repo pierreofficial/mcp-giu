@@ -15,6 +15,10 @@ CMS again.
 
 Every course page read from the CMS records its file links for the caller (the
 file access rule, T042), so `read_file` and `view_page` can read those files.
+
+A course page read from the CMS (not from the cache) also records the caller's
+announcements version for change tracking (T045, D10): any tool that loads the
+page counts as the student's fetch.
 """
 
 import re
@@ -25,7 +29,11 @@ from mcp.server.mcpserver import Context
 from pydantic import TypeAdapter
 
 from giu_cms_mcp.parsers.all_courses import Season
-from giu_cms_mcp.parsers.announcements import announcements_markdown, link_url
+from giu_cms_mcp.parsers.announcements import (
+    NO_ANNOUNCEMENTS,
+    announcements_markdown,
+    link_url,
+)
 from giu_cms_mcp.parsers.course_page import (
     PAGE,
     ContentItem,
@@ -173,7 +181,8 @@ async def read_course_page(
     `COURSE_PAGE_TTL`, or `PAST_COURSE_PAGE_TTL` for a previous season.
 
     A page read from the CMS (not the cache) records its file links for the user
-    (`UserContext.record_file_access`, T042).
+    (`UserContext.record_file_access`, T042) and their announcements version
+    (`UserContext.record_announcements`, T045).
 
     Raises what `cms_errors` maps: CMS errors, and `LayoutChanged` also when
     the CMS answers with another course or season than the one asked for.
@@ -189,11 +198,21 @@ async def read_course_page(
         if (page.course_id, page.season_id) != (course.course_id, season.season_id):
             raise LayoutChanged(PAGE)
         await user.record_file_access(file_links(page))
+        await user.record_announcements(
+            page.course_id, page.season_id, history_markdown(page.announcements_html)
+        )
         return page
 
     ttl = COURSE_PAGE_TTL if season.current else PAST_COURSE_PAGE_TTL
     key = course_page_key(course.course_id, season.season_id)
     return await user.cached(key, ttl, _COURSE_PAGE, read)
+
+
+def history_markdown(announcements_html: str) -> str:
+    """The announcements block as stored in the history: Markdown with headings from
+    level 1, or empty when the block shows nothing."""
+    markdown = announcements_markdown(announcements_html)
+    return "" if markdown == NO_ANNOUNCEMENTS else markdown
 
 
 def course_not_found(course: Course, season: Season) -> str:
