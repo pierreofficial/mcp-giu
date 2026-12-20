@@ -10,7 +10,7 @@ from mcp.server.mcpserver import Context
 
 from giu_cms_mcp.parsers.home import HOME_PATH, Course, parse_current_courses
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.tools.errors import cms_errors
+from giu_cms_mcp.tools.output import cms_errors, compose, heading, table
 
 
 def register(server: GiuServer) -> None:
@@ -38,22 +38,19 @@ def register(server: GiuServer) -> None:
 def format_courses(courses: list[Course]) -> str:
     """The course list as Markdown: a heading, then a table, or a short note if empty."""
     if not courses:
-        return "## Current courses\n\nNo courses in the current season."
+        return compose(heading("Current courses"), "No courses in the current season.")
     seasons = ", ".join(str(s) for s in dict.fromkeys(c.season_id for c in courses))
-    lines = [
-        f"## Current courses (seasonId: {seasons})",
-        "",
-        "| Code | Name | courseId | seasonId | Active |",
-        "|---|---|---|---|---|",
-    ]
-    for course in courses:
-        active = "yes" if course.active else f"no ({_cell(course.status)})"
-        lines.append(
-            f"| {_cell(course.code)} | {_cell(course.name)} | {course.course_id} "
-            f"| {course.season_id} | {active} |"
+    rows = [
+        (
+            course.code,
+            course.name,
+            course.course_id,
+            course.season_id,
+            "yes" if course.active else f"no ({course.status})",
         )
-    return "\n".join(lines)
-
-
-def _cell(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("|", "\\|")
+        for course in courses
+    ]
+    return compose(
+        heading(f"Current courses (seasonId: {seasons})"),
+        table(["Code", "Name", "courseId", "seasonId", "Active"], rows),
+    )

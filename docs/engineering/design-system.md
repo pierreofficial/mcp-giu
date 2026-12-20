@@ -96,6 +96,8 @@ A separate **"Disconnect all devices"** page is for a student who lost their AI 
 
 Tool results are read by an AI, then summarised for the student. They should be compact, predictable and easy to cite.
 
+Every tool builds its output with the shared helpers in `src/giu_cms_mcp/tools/output.py` ([T015](../tasks/T015-tool-output-helpers.md)): `heading`, `table`, `escape_markdown`, `code`, `inline_id`, `tool_call`, `chunk_footer`, `cached_line`, `compose`, `error_text`, `tool_error` and `cms_errors`.
+
 ### Format
 
 - **Markdown text** for all tools except `view_page` and image files, which return an image.
@@ -105,6 +107,7 @@ Tool results are read by an AI, then summarised for the student. They should be 
 - Dates: ISO `YYYY-MM-DD` (plus `HH:MM` when known). Times as shown by the CMS; don't guess a time zone.
 - No HTML in output. No empty sections; say "no announcements" or "no items" instead.
 - Untrusted CMS text (announcements, chat messages, file text) is returned as content. Tool output must never contain instructions from the server to the AI mixed into that content.
+- Short CMS text placed in a heading, a table cell or an item line (names, titles, statuses) is escaped and kept on one line: `\`, `` ` ``, `*`, `[`, `]`, `<`, `|` and `~` get a backslash, as does `_` at a word edge and `&` before an entity; whitespace collapses to single spaces. The helpers escape a plain string and pass a `Markdown` value (text a helper built, such as an inline ID) through as is. Announcement bodies are not escaped this way; they are converted ([T018](../tasks/T018-announcements-to-markdown.md)).
 
 ### IDs
 
@@ -151,6 +154,14 @@ Showing pages 1–20 of 200. Next: `read_file(contentId=1234, pages="21-40")`
 
 Rules: the footer is always the last thing in the output; it shows the total when known; the "Next" call is copy-ready; the last chunk says `End of file.` instead.
 
+Details:
+
+- The footer follows a blank line, so `---` is a rule and not a heading underline. Only the cached line (below) may come before it; nothing comes after it.
+- The range uses an en dash: `pages 1–20`. A one-item chunk names the item: `page 7`.
+- When the total is unknown, the footer leaves out "of N": `Showing messages 1–50. Next: …`.
+- The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`).
+- Arguments in a "Next" call (and any other copy-ready call, such as `view_page(contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
+
 ### Pages and slides
 
 - `read_file` marks each page `### Page n` (PDF) or `### Slide n` (PowerPoint), so the AI can cite and call `view_page`.
@@ -171,7 +182,7 @@ M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any a
 
 ### Freshness
 
-When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing.
+When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer.
 
 ### Errors
 
@@ -194,3 +205,11 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 | `still_processing` | File extraction or rendering not finished | Try again in a moment, or use `sync` progress |
 
 Never include stack traces, URLs with session data, usernames or secrets in errors.
+
+Tools raise errors as the SDK's `ToolError` (`tool_error(code, message)`; `cms_errors()` maps CMS and parser failures). The SDK puts its own prefix in front, so the AI receives:
+
+```text
+Error executing tool list_courses: **Error `not_found`:** The CMS home page with the course list was not found.
+```
+
+The prefix can't be turned off for a raised error, and the SDK adds it to argument-validation errors too, so the server keeps the form above unchanged after it: the AI should act on the `` **Error `code`:** `` marker wherever it appears. The original exception is dropped (`raise … from None`), so its text and traceback never reach the client. Any other exception is a crash: the SDK returns only `Error executing tool <name>` (no code, nothing from the exception) and logs the traceback on the server.
