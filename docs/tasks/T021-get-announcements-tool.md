@@ -1,12 +1,12 @@
 ---
 id: T021
 title: get_announcements tool
-status: In Progress
+status: Done
 milestone: M2
 related_prds: [P03]
 related_decisions: [D01]
 depends_on: [T018, T019, T015]
-pr: ""
+pr: https://github.com/pierreofficial/mcp-giu/pull/123
 issue: 22
 ---
 
