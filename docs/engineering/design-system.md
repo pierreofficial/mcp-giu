@@ -181,6 +181,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 | `get_notifications` | `limit` rows (default 20), from `offset` (default 0) |
 | `search` | 10 hits per page |
 | `get_group_chat` | `limit` messages (default 50, at most 200), newest first, older than `before` (a `postId`) |
+| `overview` | Not chunked. At most 30 notifications; when the period has more, a line after them names the rest: ``Showing the 30 newest of 42. For the rest: `get_notifications(since="2026-12-13", offset=30)` `` |
 | `search_archive` (M9) | 10 hits per page |
 
 Footer form:
@@ -228,7 +229,7 @@ M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any a
 
 ### Freshness
 
-When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer, and the footer's next call never repeats `refresh: true`. When one result combines several cached reads (`get_announcements` for every course), the line shows the oldest age. `read_file` and `view_page` show no cached line: the cached course page only locates the file, whose content comes from the shared file cache.
+When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer, and the footer's next call never repeats `refresh: true`. When one result combines several cached reads (`get_announcements` for every course, `overview`), the line shows the oldest age. `read_file` and `view_page` show no cached line: the cached course page only locates the file, whose content comes from the shared file cache.
 
 ### Course arguments
 

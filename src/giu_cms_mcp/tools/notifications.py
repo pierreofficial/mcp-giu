@@ -155,12 +155,18 @@ async def read_notifications(user: UserContext) -> Cached[list[Notification]]:
 
     Raises `ToolError` for CMS errors (`cms_errors`).
     """
+    with cms_errors(NOTIFICATIONS_NOT_FOUND):
+        return await cached_notifications(user)
+
+
+async def cached_notifications(user: UserContext) -> Cached[list[Notification]]:
+    """`read_notifications`, raising the CMS's errors as they are, for a caller
+    that shows them inside its result (`cms_tool_error`)."""
 
     async def read() -> list[Notification]:
-        with cms_errors(NOTIFICATIONS_NOT_FOUND):
-            response = await user.cms_get(NOTIFICATIONS_PATH)
-            response.raise_for_status()
-            feed = parse_notifications(response.text)
+        response = await user.cms_get(NOTIFICATIONS_PATH)
+        response.raise_for_status()
+        feed = parse_notifications(response.text)
         await user.index_notifications(feed)
         return feed
 
