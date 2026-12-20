@@ -367,6 +367,16 @@ Quirks:
 - The parser (`parsers/attendance_warnings.py`) finds the columns by their header text. A header-only table means no warnings. A missing table also means no warnings if the page says "no warnings", "no records" or "no data"; otherwise it is `layout_changed`, as is a missing column, a row with a different number of cells, an empty code or a level that isn't a number.
 - Open: the page with **no** warnings was never seen live (the account checked had warnings).
 
+## Student portal: timetable (`GroupSchedule_m.aspx`)
+
+`/GIUb/EXTStudent/GroupSchedule_m.aspx`, read by `get_my_schedule` ([T090](../tasks/T090-get-my-schedule.md)) and parsed by [`parsers/portal_schedule.py`](../../src/giu_cms_mcp/parsers/portal_schedule.py). Checked live on 2026-12-20.
+
+- **One table, `id="Table1"`.** The first row is the header: an empty cell, then one cell per period (7) with the period's name and time in two `div`s ("First Period", `8:15-9:45`).
+- **Day rows:** `ContentPlaceHolder1_rw{n}`, the day's name (Saturday to Thursday) and then one cell per period in header order. A day with no classes at all is `ContentPlaceHolder1_altR{n}`: the name and one cell spanning the periods that says "Free". A last row with an empty name (Friday) has no classes.
+- **Class cells:** each class is a small table with one row of three cells: the course name, the room, and the group with the session type (Lecture, Lab or Tutorial) on its last line. A cell can hold more than one class.
+- **Free cells:** an empty table plus `ContentPlaceHolder1_lblR{r}C{c}` saying "Free". Only free cells carry that label, so periods are read by their position in the row, not by label.
+- A missing table or header, no day rows, an unknown day name, a day row with the wrong number of cells or a class row of another shape is `layout_changed`.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.

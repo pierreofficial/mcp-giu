@@ -31,7 +31,7 @@ import pytest
 from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
 from fake_cms import redirect as redirect_to
-from fake_portal import FakePortal
+from fake_portal import SCHEDULE_PATH, FakePortal
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
@@ -168,6 +168,12 @@ class Student:
         )
         self.portal.pages[ATTENDANCE_WARNINGS_PATH] = html(
             warnings.replace("Fake Course One", f"{self.marker} Course One")
+        )
+        timetable = (PORTAL_FIXTURES / "schedule" / "week.html").read_text(
+            encoding="utf-8"
+        )
+        self.portal.pages[SCHEDULE_PATH] = html(
+            timetable.replace("Fake Programming", f"{self.marker} Programming")
         )
 
     def serve_course(
@@ -799,3 +805,16 @@ def test_get_portal_service_status(world: World, pair: tuple[Student, Student]) 
     assert second.portal.paths().count(change_group.path) == 1
     assert f"{first.marker} switching closed" not in body
     assert f"{second.marker} switching closed" in body
+
+
+@covers("get_my_schedule")
+def test_get_my_schedule(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    world.own(first, "get_my_schedule")
+
+    body = world.own(second, "get_my_schedule")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(SCHEDULE_PATH) == 1
+    assert f"CSEN 000 {first.marker} Programming" not in body
+    assert f"CSEN 000 {second.marker} Programming" in body

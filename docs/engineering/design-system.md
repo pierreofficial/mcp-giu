@@ -260,6 +260,23 @@ CSEN 702 · exam. _Prefer the CMS when it has the same material._
 
 `view_page` returns the text `` _student archive, may be outdated_ — Spring 2025 · **final 2025.pdf** · page 3 (`archiveId: 42`) `` before the image. A file `search_archive` would not show the student (another student's course), a hidden duplicate of a CMS file, or an unknown `archiveId` is `not_found`, with the same message for each.
 
+### Timetable
+
+M11 ([P11](../prd/P11-student-portal.md) R5). `get_my_schedule` shows the timetable from the student portal ([T090](../tasks/T090-get-my-schedule.md)). Without `day`, it returns `## Your weekly timetable` and one `### Day` per day from Saturday to Thursday, each a table of its classes or `_No classes._`. Free periods are left out. With `day`, it returns that day only, under `## Monday` (or `## Today, Tuesday` / `## Tomorrow, Wednesday`):
+
+```markdown
+## Today, Tuesday
+
+| Period | Time | Course | Room | Group | Type |
+|---|---|---|---|---|---|
+| 7 | 19:15-20:45 | DMET 000 Example Media | D0.003 | 9FAKE T001 | Lecture |
+```
+
+- `day` is `today`, `tomorrow`, or a weekday name in English or Arabic, read in Cairo time. Anything else is `not_found`.
+- The Time column is the portal's own time for the period; it is left out when the page shows no time for any class that day.
+- A day with no classes is one line: `No classes on Sunday.` or `No classes tomorrow (Wednesday).` Friday says so without reading the portal.
+- A timetable with no classes at all says `Your timetable is empty: the portal shows no classes this semester.`
+
 ### Freshness
 
 When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer, and the footer's next call never repeats `refresh: true`. When one result combines several cached reads (`get_announcements` for every course, `overview`), the line shows the oldest age. `read_file` and `view_page` show no cached line: the cached course page only locates the file, whose content comes from the shared file cache.
