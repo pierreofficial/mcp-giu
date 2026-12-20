@@ -1,7 +1,7 @@
 ---
 id: T067
 title: Make the repository public
-status: Ready
+status: Done
 milestone: M8
 related_prds: [P08]
 related_decisions: []
@@ -15,6 +15,8 @@ issue: 68
 **Related:** [P08](../prd/P08-privacy-and-trust.md)  
 **Engineering:** [security: before the repository goes public](../engineering/security.md#before-the-repository-goes-public)  
 **Depends on:** [T066](T066-security-review.md)
+
+> **Note (2026-12-20):** The owner made the repository public before the [T066](T066-security-review.md) security review. T066 is still open and should still be completed.
 
 ## What
 
@@ -31,8 +33,8 @@ Planned for launch, after the security review (plan section 10).
 
 ## Acceptance criteria
 
-- [ ] The repository is public.
-- [ ] Secret scanning is on.
+- [x] The repository is public.
+- [x] Secret scanning is on.
 
 ## Blockers
 
