@@ -228,7 +228,7 @@ src/giu_cms_mcp/
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   web/          app factory, routes (/mcp, OAuth, login, privacy, health)
   auth/         token → UserContext, vault crypto
-  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers)
+  tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers) and course_arg (resolves a tool's `course` argument)
   cms/          client, session pool, allow-list, rate limiter, error-page detection
   parsers/      home, all_courses, course_page, notifications, notification, chat
   extract/      pdf, ocr, pptx, docx, xlsx, zip, text
