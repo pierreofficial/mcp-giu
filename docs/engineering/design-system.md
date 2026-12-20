@@ -60,7 +60,7 @@ Reached only through the AI client's OAuth flow ([P07](../prd/P07-student-login-
 
 Content, top to bottom:
 
-1. **Title:** "Connect your GIU CMS to {client name}". Show the registered client name so the student knows which app gets access.
+1. **Title:** "Connect your GIU CMS to {client name} ({redirect host})", for example "Connect your GIU CMS to Claude (claude.ai)". Show the registered client name so the student knows which app gets access, and next to it the host of the redirect URI this authorization request uses, so an app that registers under a real app's name still shows where the browser goes back to (anti-phishing). An internationalized host is shown in its ASCII (`xn--`) form; a redirect URI without a host (an app's own scheme) shows its scheme.
 2. **What it can do:** "Read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen."
 3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
 4. **Form:** username, password, primary button "Connect", and a secondary "Cancel" that sends the student back to the AI app (`access_denied`).

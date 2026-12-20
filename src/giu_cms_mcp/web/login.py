@@ -2,7 +2,9 @@
 
 `/authorize` (T052) sends the browser to `LOGIN_PATH?request=<id>`. This page:
 
-1. Shows which AI app asks for access, what it can do, and what happens to the
+1. Shows which AI app asks for access, with the host the browser goes back to
+   afterwards (the host of the request's redirect URI, so an app that borrows a real
+   app's name still shows its own host), what it can do, and what happens to the
    password (docs/engineering/design-system.md#login-and-consent-page).
 2. Binds the sign-in request to the browser that opened it: the first visit sets a
    random token in a cookie and puts the same token in a hidden form field; only its
@@ -42,7 +44,7 @@ from enum import StrEnum
 from html import escape
 from importlib import resources
 from typing import Protocol
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from requests.adapters import BaseAdapter
@@ -73,6 +75,8 @@ MAX_FORM_BYTES = 8 * 1024
 MAX_FIELD_LENGTH = 256
 """Longer usernames or passwords are refused without a CMS request."""
 MAX_CLIENT_NAME_LENGTH = 80
+MAX_HOST_LENGTH = 253
+"""The longest DNS name."""
 _MAX_REQUEST_ID_LENGTH = 128
 _FORM_FIELDS = 10
 
@@ -667,10 +671,15 @@ class LoginPage(FormPage):
     ) -> Response:
         t = self._text
         client = self._client_name(pending)
-        title_text = t["connect_title"].format(client=client)
-        title_html = escape(t["connect_title"]).format(
-            client=f'<span class="client">{escape(client)}</span>'
+        host = redirect_host(pending.redirect_uri)
+        title_text = t["connect_title"].format(
+            client=t["client_with_host"].format(client=client, host=host)
         )
+        client_html = escape(t["client_with_host"]).format(
+            client=f'<span class="client">{escape(client)}</span>',
+            host=f'<bdi class="client-host" dir="ltr">{escape(host)}</bdi>',
+        )
+        title_html = escape(t["connect_title"]).format(client=client_html)
         errors = {e.target: e for e in state.errors if e.target is not None}
         parts = [f"<h1>{title_html}</h1>"]
         if state.errors:
@@ -723,6 +732,32 @@ class LoginPage(FormPage):
             f'<a href="{PRIVACY_PATH}">{escape(t["privacy_link"])}</a></p>'
         )
         return self._page(title_text, "".join(parts), status, script=True)
+
+
+def redirect_host(redirect_uri: str) -> str:
+    """The host the browser goes back to after this sign-in, as shown to the student.
+
+    The host of the redirect URI this authorization request uses, so a fake app that
+    borrows a real app's name still shows its own host (anti-phishing). An
+    internationalized host is shown in its ASCII (`xn--`) form, so it can't pass for
+    a look-alike. A URI without a host (an app's own scheme, like `cursor:/cb`)
+    shows its scheme.
+    """
+    try:
+        url = urlsplit(redirect_uri)
+        host = url.hostname
+    except ValueError:
+        return redirect_uri[:MAX_HOST_LENGTH]
+    if not host:
+        return f"{url.scheme}:" if url.scheme else redirect_uri[:MAX_HOST_LENGTH]
+    if ":" in host:
+        return f"[{host}]"
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            pass
+    return host[:MAX_HOST_LENGTH]
 
 
 def invalid_attributes(name: str, errors: Mapping[str, FormError]) -> str:

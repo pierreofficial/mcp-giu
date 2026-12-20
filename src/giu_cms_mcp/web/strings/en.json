@@ -3,6 +3,7 @@
   "dir": "ltr",
   "site_name": "GIU CMS connector",
   "connect_title": "Connect your GIU CMS to {client}",
+  "client_with_host": "{client} ({host})",
   "default_client": "your AI app",
   "can_do": "It can read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen.",
   "disclosure": "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access.",
