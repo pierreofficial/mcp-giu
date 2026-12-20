@@ -1,6 +1,9 @@
 """Entry point: `mcp-giu web | worker | stdio` selects the process to run.
 
 `mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic.
+
+`mcp-giu archive import <folder>` is the admin's student archive import (T077). It is
+run by the operator inside the server container; no tool or page reaches it.
 """
 
 import argparse
@@ -17,13 +20,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return kill_switch_main(argv[1:])
     parser = argparse.ArgumentParser(prog="mcp-giu", description=__doc__)
-    parser.add_argument(
-        "process",
-        choices=PROCESSES,
-        help=(
-            "the process to run (web: hosted mode, MCP over Streamable HTTP; "
-            "stdio: dev mode, one account from the environment)"
-        ),
+    commands = parser.add_subparsers(dest="process", required=True, metavar="process")
+    commands.add_parser("web", help="hosted mode, MCP over Streamable HTTP")
+    commands.add_parser("worker", help="the background worker")
+    commands.add_parser("stdio", help="dev mode, one account from the environment")
+    archive = commands.add_parser("archive", help="admin: the student archive")
+    archive_commands = archive.add_subparsers(dest="action", required=True)
+    archive_import = archive_commands.add_parser(
+        "import",
+        help="import the owner's archive folder (docs/engineering/operations.md)",
+    )
+    archive_import.add_argument(
+        "folder", help="the archive folder, with archive-map.yaml"
     )
     args = parser.parse_args(argv)
 
@@ -37,6 +45,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from giu_cms_mcp.dev import main as dev_main
 
         return dev_main()
+
+    if args.process == "archive":
+        from giu_cms_mcp.archive.importer import main as import_main
+
+        return import_main(args.folder)
 
     from giu_cms_mcp.web.app import main as web_main
 

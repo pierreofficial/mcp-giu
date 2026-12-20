@@ -1,12 +1,12 @@
 ---
 id: T077
 title: Admin archive import
-status: Ready
+status: Done
 milestone: M9
 related_prds: [P09, P08]
 related_decisions: [D13, D09, D12]
 depends_on: [T075, T076, T027]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/141"
 issue: 78
 ---
 
@@ -37,12 +37,12 @@ The owner chose to import the folder once into the hosted server for all student
 
 ## Acceptance criteria
 
-- [ ] Only the admin can run the import, through the mechanism decided in Q1; a student connection can't reach it (test).
-- [ ] Importing a synthetic folder stores each accepted file once, records its course, kind and year or semester, and queues one `extract` job per file (test).
-- [ ] Files of types not allowed by Q2 are skipped and listed in the import report (test).
-- [ ] A folder over the limit decided in Q3 is handled as decided in Q3 (test).
-- [ ] CMS-duplicate lecture notes and semester content are handled as decided in Q4 (test).
-- [ ] The import makes no CMS request (test with the CMS client set to fail on any call).
+- [x] Only the admin can run the import, through the mechanism decided in Q1; a student connection can't reach it (test). The import is the `mcp-giu archive import <folder>` command run inside the server container; no MCP tool or web route reaches it: `tests/unit/test_archive_import_cli.py::test_no_mcp_tool_reaches_the_import`, `test_only_the_cli_entry_point_imports_the_importer`, `test_cli_runs_the_import`, `test_cli_rejects_an_incomplete_archive_command`.
+- [x] Importing a synthetic folder stores each accepted file once, records its course, kind and year or semester, and queues one `extract` job per file (test). Identical files share one stored original and one job: `tests/integration/test_archive_import.py::test_import_stores_each_file_once_with_its_mapping_and_one_job`, `test_running_again_queues_nothing_and_reports_unchanged`.
+- [x] Files of types not allowed by Q2 are skipped and listed in the import report (test): `tests/integration/test_archive_import.py::test_unsupported_types_are_skipped_and_listed_in_the_report`, `test_report_lists_imported_and_unmapped_files_with_counts`; `tests/unit/test_archive_import_cli.py::test_scan_accepts_the_p04_types`, `test_scan_skips_other_types_with_the_reason`.
+- [x] A folder over the limit decided in Q3 is handled as decided in Q3 (test). It is refused with the total size, and nothing is stored (`GIU_ARCHIVE_MAX_GB`, default 10): `tests/integration/test_archive_import.py::test_folder_over_the_limit_is_refused_and_nothing_is_stored`; `tests/unit/test_archive_import_cli.py::test_folder_over_the_limit_is_refused_before_anything_is_stored`, `test_settings_default_to_a_10_gb_limit`.
+- [x] CMS-duplicate lecture notes and semester content are handled as decided in Q4 (test). They are imported and queued like other kinds: `tests/integration/test_archive_import.py::test_notes_and_course_material_are_imported_like_other_kinds`.
+- [x] The import makes no CMS request (test with the CMS client set to fail on any call): `tests/integration/test_archive_import.py::test_cli_import_makes_no_cms_request`; `tests/unit/test_archive_import_cli.py::test_import_command_does_not_load_the_cms_client`, `test_import_source_has_no_path_to_the_cms_client_or_credentials`, `test_import_settings_do_not_read_the_cms_credentials`.
 
 ## Blockers
 

@@ -4,12 +4,14 @@ The payload holds volume paths and page ranges, never credentials. A job is clai
 with `SELECT ... FOR UPDATE SKIP LOCKED`, so two workers never get the same job.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
     Column,
+    Connection,
     DateTime,
     Engine,
     Integer,
@@ -17,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     func,
+    insert,
     select,
     update,
 )
@@ -48,6 +51,25 @@ class Job:
     file_id: int
     payload: dict[str, Any]
     attempts: int
+
+
+def queue_job(
+    connection: Connection,
+    *,
+    kind: str,
+    file_id: int,
+    payload: Mapping[str, Any],
+) -> int:
+    """Queue a job for `file_id`, due now, in the caller's transaction; return its ID.
+
+    `payload` holds volume paths and page ranges only, never credentials.
+    """
+    job_id: int = connection.execute(
+        insert(jobs)
+        .values(kind=kind, file_id=file_id, payload=dict(payload))
+        .returning(jobs.c.id)
+    ).scalar_one()
+    return job_id
 
 
 def claim_job(engine: Engine, worker_id: str) -> Job | None:
