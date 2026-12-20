@@ -1,12 +1,12 @@
 ---
 id: T054
 title: NT-hash vault with per-connection key
-status: Ready
+status: Done
 milestone: M6
 related_prds: [P07, P08]
 related_decisions: [D04]
 depends_on: [T052, T053]
-pr: ""
+pr: https://github.com/pierreofficial/mcp-giu/pull/125
 issue: 55
 ---
 
@@ -33,10 +33,10 @@ A stolen database alone must not be decryptable ([D04](../tdr/D04-nt-hash-vault-
 
 ## Acceptance criteria
 
-- [ ] The database holds no plain password, hash or key (test).
-- [ ] No table holds a plain username (test).
-- [ ] A token decrypts its own entry and no other (test).
-- [ ] Two connections for the same student have different keys (test).
+- [x] The database holds no plain password, hash or key (test). `tests/integration/test_vault.py::test_the_database_holds_no_password_nt_hash_key_or_username` dumps every table after two sign-ins and finds no password, NT hash (hex), key (hex, base64, base64url) or plain username; the sign-in through the page in `tests/integration/test_oauth.py` does the same for `oauth_tokens`, `users`, `connections` and `vault_entries`.
+- [x] No table holds a plain username (test). Same dump, every table, any case; `users` has `username_key` (HMAC-SHA256 with `GIU_HMAC_KEY`) only (`tests/unit/test_vault_crypto.py`).
+- [x] A token decrypts its own entry and no other (test). `test_a_token_decrypts_its_own_entry_only` (another connection's key raises `VaultKeyMismatch`) and `test_an_entry_moved_to_another_connection_does_not_open` (the connection and user IDs are the associated data).
+- [x] Two connections for the same student have different keys (test). `test_two_connections_of_a_student_have_one_user_and_different_keys`.
 
 ## Blockers
 

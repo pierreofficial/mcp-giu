@@ -34,6 +34,7 @@ from giu_cms_mcp.web.app import (
     create_hosted_server,
     create_web_app,
     load_web_settings,
+    main,
     token_user_id,
 )
 
@@ -271,6 +272,15 @@ def test_web_settings_reject_invalid_values(name: str, value: str) -> None:
     assert "secret" not in str(exc.value)
 
 
+def test_web_process_needs_the_hmac_key(capsys: pytest.CaptureFixture[str]) -> None:
+    status = main({"DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu"})
+
+    assert status == 1
+    err = capsys.readouterr().err
+    assert err.startswith("mcp-giu web:")
+    assert "GIU_HMAC_KEY" in err
+
+
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -286,6 +296,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
         "WEB_HOST": "127.0.0.1",
         "WEB_PORT": str(port),
         "PUBLIC_URL": f"http://localhost:{port}",
+        "GIU_HMAC_KEY": "fake-hmac-key-" * 3,
     }
     stderr_path = tmp_path / "stderr.txt"
     with stderr_path.open("w", encoding="utf-8") as stderr:

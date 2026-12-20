@@ -227,7 +227,7 @@ src/giu_cms_mcp/
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   web/          app factory, routes (/mcp, OAuth, login, privacy, health)
-  auth/         OAuth provider, token → UserContext, vault crypto
+  auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), token → UserContext
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive), plus output (shared Markdown, ID, chunk-footer and error helpers) and course_arg (resolves a tool's `course` argument)
   cms/          client, session pool, allow-list, rate limiter, error-page detection
   parsers/      home, all_courses, course_page, notifications, notification, chat

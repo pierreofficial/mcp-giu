@@ -40,6 +40,7 @@ from giu_cms_mcp.auth.oauth import (
     GiuOAuthProvider,
     new_connection_key,
 )
+from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import ServerState
@@ -85,10 +86,29 @@ class RevokedConnections:
         self.ids.append(connection_id)
 
 
+TEST_HMAC_KEY = Secret(b"test-hmac-key-" * 3)
+
+
+class Grants:
+    """Creates connections in the vault, as the login page does after a sign-in."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.vault = NtHashVault(engine, KeyedHasher(TEST_HMAC_KEY))
+
+    def __call__(self, client: OAuthClientInformationFull) -> ConnectionGrant:
+        student = SignedInStudent(
+            username=Secret(f"student.{secrets.token_hex(4)}"),
+            nt_hash=Secret(secrets.token_hex(16)),
+            client_id=client.client_id or "",
+        )
+        return asyncio.run(self.vault.create_connection(student, new_connection_key()))
+
+
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
-        connection.execute(text("TRUNCATE oauth_tokens, oauth_clients"))
+        # Connections, vault entries and tokens go with their users and clients.
+        connection.execute(text("TRUNCATE users, oauth_clients CASCADE"))
     yield migrated_engine
 
 
@@ -100,6 +120,11 @@ def clock() -> FakeClock:
 @pytest.fixture
 def revoked() -> RevokedConnections:
     return RevokedConnections()
+
+
+@pytest.fixture
+def grants(engine: Engine) -> Grants:
+    return Grants(engine)
 
 
 @pytest.fixture
@@ -150,10 +175,6 @@ def start(
     return parse_qs(urlsplit(url).query)["request"][0]
 
 
-def new_grant() -> ConnectionGrant:
-    return ConnectionGrant(uuid4(), uuid4(), new_connection_key())
-
-
 def redirect_query(url: str) -> dict[str, str]:
     assert url.startswith(f"{REDIRECT_URI}?")
     return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
@@ -183,11 +204,9 @@ def exchange_code(
 def connect(
     provider: GiuOAuthProvider,
     client: OAuthClientInformationFull,
-    grant: ConnectionGrant | None = None,
+    grant: ConnectionGrant,
 ) -> OAuthToken:
-    return exchange_code(
-        provider, client, sign_in(provider, client, grant or new_grant())
-    )
+    return exchange_code(provider, client, sign_in(provider, client, grant))
 
 
 def refresh(
@@ -225,9 +244,15 @@ def test_migration_creates_the_tables(engine: Engine) -> None:
         "expires_at",
         "revoked_at",
     }
-    [foreign_key] = schema.get_foreign_keys("oauth_tokens")
-    assert foreign_key["referred_table"] == "oauth_clients"
-    assert foreign_key["options"].get("ondelete") == "CASCADE"
+    foreign_keys = {
+        fk["referred_table"]: fk for fk in schema.get_foreign_keys("oauth_tokens")
+    }
+    assert foreign_keys["oauth_clients"]["options"].get("ondelete") == "CASCADE"
+    # A token belongs to a connection of its user (T054).
+    connection_fk = foreign_keys["connections"]
+    assert connection_fk["constrained_columns"] == ["connection_id", "user_id"]
+    assert connection_fk["referred_columns"] == ["id", "user_id"]
+    assert connection_fk["options"].get("ondelete") == "CASCADE"
 
 
 def test_downgrade_removes_the_tables_and_upgrade_restores_them(
@@ -254,10 +279,10 @@ def test_a_registered_client_is_found_again(provider: GiuOAuthProvider) -> None:
 
 
 def test_access_token_lasts_an_hour_and_carries_the_connection(
-    provider: GiuOAuthProvider, clock: FakeClock
+    provider: GiuOAuthProvider, clock: FakeClock, grants: Grants
 ) -> None:
     client = register(provider)
-    grant = new_grant()
+    grant = grants(client)
     tokens = connect(provider, client, grant)
 
     assert tokens.expires_in == ACCESS_TOKEN_LIFETIME == 3600
@@ -280,10 +305,10 @@ def test_access_token_lasts_an_hour_and_carries_the_connection(
 
 
 def test_refresh_issues_a_new_hour_and_another_90_days(
-    provider: GiuOAuthProvider, clock: FakeClock
+    provider: GiuOAuthProvider, clock: FakeClock, grants: Grants
 ) -> None:
     client = register(provider)
-    tokens = connect(provider, client)
+    tokens = connect(provider, client, grants(client))
 
     clock.advance(ACCESS_TOKEN_LIFETIME)
     renewed = refresh(provider, client, tokens.refresh_token or "")
@@ -302,9 +327,11 @@ def test_refresh_issues_a_new_hour_and_another_90_days(
     )
 
 
-def test_refresh_revokes_the_previous_access_token(provider: GiuOAuthProvider) -> None:
+def test_refresh_revokes_the_previous_access_token(
+    provider: GiuOAuthProvider, grants: Grants
+) -> None:
     client = register(provider)
-    tokens = connect(provider, client)
+    tokens = connect(provider, client, grants(client))
 
     renewed = refresh(provider, client, tokens.refresh_token or "")
 
@@ -313,10 +340,10 @@ def test_refresh_revokes_the_previous_access_token(provider: GiuOAuthProvider) -
 
 
 def test_a_code_works_once_and_reusing_it_revokes_the_connection(
-    provider: GiuOAuthProvider, revoked: RevokedConnections
+    provider: GiuOAuthProvider, revoked: RevokedConnections, grants: Grants
 ) -> None:
     client = register(provider)
-    grant = new_grant()
+    grant = grants(client)
     code = sign_in(provider, client, grant)
     tokens = exchange_code(provider, client, code)
 
@@ -330,10 +357,10 @@ def test_a_code_works_once_and_reusing_it_revokes_the_connection(
 
 
 def test_only_one_of_two_concurrent_exchanges_gets_tokens(
-    provider: GiuOAuthProvider,
+    provider: GiuOAuthProvider, grants: Grants
 ) -> None:
     client = register(provider)
-    code = sign_in(provider, client, new_grant())
+    code = sign_in(provider, client, grants(client))
     loaded = asyncio.run(provider.load_authorization_code(client, code))
     assert loaded is not None
 
@@ -344,10 +371,10 @@ def test_only_one_of_two_concurrent_exchanges_gets_tokens(
 
 
 def test_a_code_expires_after_5_minutes(
-    provider: GiuOAuthProvider, clock: FakeClock
+    provider: GiuOAuthProvider, clock: FakeClock, grants: Grants
 ) -> None:
     client = register(provider)
-    code = sign_in(provider, client, new_grant())
+    code = sign_in(provider, client, grants(client))
 
     clock.advance(AUTHORIZATION_CODE_LIFETIME)
 
@@ -355,10 +382,10 @@ def test_a_code_expires_after_5_minutes(
 
 
 def test_a_code_or_refresh_token_of_another_client_is_unknown(
-    provider: GiuOAuthProvider,
+    provider: GiuOAuthProvider, grants: Grants
 ) -> None:
     client, other = register(provider), register(provider)
-    code = sign_in(provider, client, new_grant())
+    code = sign_in(provider, client, grants(client))
     assert asyncio.run(provider.load_authorization_code(other, code)) is None
 
     tokens = exchange_code(provider, client, code)
@@ -370,10 +397,10 @@ def test_a_code_or_refresh_token_of_another_client_is_unknown(
 
 
 def test_reusing_a_rotated_refresh_token_revokes_the_connection(
-    provider: GiuOAuthProvider, revoked: RevokedConnections
+    provider: GiuOAuthProvider, revoked: RevokedConnections, grants: Grants
 ) -> None:
     client = register(provider)
-    grant = new_grant()
+    grant = grants(client)
     tokens = connect(provider, client, grant)
     renewed = refresh(provider, client, tokens.refresh_token or "")
 
@@ -390,12 +417,12 @@ def test_reusing_a_rotated_refresh_token_revokes_the_connection(
 
 
 def test_revoking_a_token_revokes_the_connection_only(
-    provider: GiuOAuthProvider, revoked: RevokedConnections
+    provider: GiuOAuthProvider, revoked: RevokedConnections, grants: Grants
 ) -> None:
     client = register(provider)
-    grant = new_grant()
+    grant = grants(client)
     tokens = connect(provider, client, grant)
-    other = connect(provider, client)
+    other = connect(provider, client, grants(client))
     loaded = asyncio.run(provider.load_access_token(tokens.access_token))
     assert loaded is not None
 
@@ -427,9 +454,11 @@ def test_malformed_or_unknown_tokens_are_rejected(
     assert asyncio.run(provider.load_access_token(token)) is None
 
 
-def test_a_token_with_another_key_is_rejected(provider: GiuOAuthProvider) -> None:
+def test_a_token_with_another_key_is_rejected(
+    provider: GiuOAuthProvider, grants: Grants
+) -> None:
     client = register(provider)
-    tokens = connect(provider, client)
+    tokens = connect(provider, client, grants(client))
     raw = base64.urlsafe_b64decode(tokens.access_token[len("giu_at_") :] + "==")
     forged = raw[:32] + secrets.token_bytes(32)
     token = "giu_at_" + base64.urlsafe_b64encode(forged).rstrip(b"=").decode()
@@ -456,7 +485,9 @@ def test_authorize_defaults_the_resource_and_scope(provider: GiuOAuthProvider) -
     assert pending.client_id == client.client_id
 
 
-def test_denying_redirects_back_with_access_denied(provider: GiuOAuthProvider) -> None:
+def test_denying_redirects_back_with_access_denied(
+    provider: GiuOAuthProvider, grants: Grants
+) -> None:
     client = register(provider)
     request_id = start(provider, client)
 
@@ -465,11 +496,11 @@ def test_denying_redirects_back_with_access_denied(provider: GiuOAuthProvider) -
     assert query == {"error": "access_denied", "state": "state-1"}
     assert provider.pending_authorization(request_id) is None
     with pytest.raises(LookupError):
-        asyncio.run(provider.complete_authorization(request_id, new_grant()))
+        asyncio.run(provider.complete_authorization(request_id, grants(client)))
 
 
 def test_a_sign_in_request_expires_after_10_minutes(
-    provider: GiuOAuthProvider, clock: FakeClock
+    provider: GiuOAuthProvider, clock: FakeClock, grants: Grants
 ) -> None:
     client = register(provider)
     request_id = start(provider, client)
@@ -478,7 +509,7 @@ def test_a_sign_in_request_expires_after_10_minutes(
 
     assert provider.pending_authorization(request_id) is None
     with pytest.raises(LookupError):
-        asyncio.run(provider.complete_authorization(request_id, new_grant()))
+        asyncio.run(provider.complete_authorization(request_id, grants(client)))
     with pytest.raises(LookupError):
         provider.deny_authorization("unknown")
 
@@ -513,10 +544,10 @@ def test_the_connection_key_must_be_32_bytes(provider: GiuOAuthProvider) -> None
 
 
 def test_the_connection_key_is_kept_out_of_reprs_and_dumps(
-    provider: GiuOAuthProvider,
+    provider: GiuOAuthProvider, grants: Grants
 ) -> None:
     client = register(provider)
-    grant = new_grant()
+    grant = grants(client)
     tokens = connect(provider, client, grant)
     loaded = asyncio.run(provider.load_access_token(tokens.access_token))
     assert loaded is not None
@@ -529,13 +560,13 @@ def test_the_connection_key_is_kept_out_of_reprs_and_dumps(
 
 
 def test_expired_codes_and_tokens_are_deleted(
-    engine: Engine, provider: GiuOAuthProvider, clock: FakeClock
+    engine: Engine, provider: GiuOAuthProvider, clock: FakeClock, grants: Grants
 ) -> None:
     client = register(provider)
-    connect(provider, client)
+    connect(provider, client, grants(client))
     clock.advance(REFRESH_TOKEN_LIFETIME)
 
-    connect(provider, client)
+    connect(provider, client, grants(client))
 
     with engine.connect() as connection:
         kinds = connection.execute(select(oauth_tokens.c.kind)).scalars().all()
@@ -550,9 +581,10 @@ def pkce() -> tuple[str, str]:
 
 
 class KnownConnections:
-    """A vault that records the connections the login page creates."""
+    """The vault, recording the connections the login page creates."""
 
-    def __init__(self) -> None:
+    def __init__(self, engine: Engine) -> None:
+        self.vault = NtHashVault(engine, KeyedHasher(TEST_HMAC_KEY))
         self.students: list[SignedInStudent] = []
         self.grants: list[ConnectionGrant] = []
 
@@ -560,7 +592,7 @@ class KnownConnections:
         self, student: SignedInStudent, connection_key: Secret[bytes]
     ) -> ConnectionGrant:
         self.students.append(student)
-        self.grants.append(ConnectionGrant(uuid4(), uuid4(), connection_key))
+        self.grants.append(await self.vault.create_connection(student, connection_key))
         return self.grants[-1]
 
     async def discard_connection(self, grant: ConnectionGrant) -> None:
@@ -592,7 +624,7 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
     async def whoami(ctx: Context[ServerState, Any]) -> str:
         return token_user_id(ctx)
 
-    vault = KnownConnections()
+    vault = KnownConnections(engine)
     add_login_page(
         server,
         LoginPage(
@@ -750,9 +782,18 @@ def test_an_mcp_client_connects_refreshes_and_disconnects_over_http(
         nt_hash.lower(),
     ]
     with engine.connect() as connection:
-        stored = connection.execute(
-            text("SELECT string_agg(row_to_json(t)::text, '') FROM oauth_tokens t")
-        ).scalar_one()
+        stored = "".join(
+            connection.execute(
+                text(
+                    f"SELECT coalesce(string_agg(row_to_json(t)::text, ''), '') FROM {table} t"
+                )
+            ).scalar_one()
+            for table in ("oauth_tokens", "users", "connections", "vault_entries")
+        )
+    # The vault entry holds the student's username and NT hash for this token only.
+    opened = asyncio.run(vault.vault.open(grant.connection_id, grant.connection_key))
+    assert opened.username.get_secret_value() == FAKE_USERNAME
+    assert opened.nt_hash.get_secret_value() == nt_hash
     # The test's own HTTP client logs the redirect to the AI app, with its code.
     logged = "\n".join(
         f"{record.getMessage()} {record.__dict__}"

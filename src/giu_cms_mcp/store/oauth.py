@@ -11,6 +11,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     LargeBinary,
     MetaData,
@@ -22,7 +23,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 metadata = MetaData()
 
-# Mirrors migration 0004; Core only, no ORM.
+# Mirrors migrations 0004 and 0005; Core only, no ORM.
 oauth_clients = Table(
     "oauth_clients",
     metadata,
@@ -54,6 +55,14 @@ oauth_tokens = Table(
     Column("revoked_at", DateTime(timezone=True)),
     CheckConstraint(
         "kind IN ('auth_code', 'access', 'refresh')", name="oauth_tokens_kind_check"
+    ),
+    # Added by migration 0005 with `connections` (store/vault.py): a token belongs to
+    # an existing connection, and its subject is that connection's user.
+    ForeignKeyConstraint(
+        ["connection_id", "user_id"],
+        ["connections.id", "connections.user_id"],
+        name="oauth_tokens_connection_fkey",
+        ondelete="CASCADE",
     ),
     Index("oauth_tokens_connection_id_idx", "connection_id"),
     Index("oauth_tokens_expires_at_idx", "expires_at"),

@@ -26,7 +26,6 @@ from giu_cms_mcp.auth.oauth import (
     LOGIN_PATH,
     ConnectionGrant,
     PendingAuthorization,
-    new_connection_key,
 )
 from giu_cms_mcp.cms.client import CmsAuthError
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
@@ -45,7 +44,6 @@ from giu_cms_mcp.web.login import (
     LoginOutcome,
     LoginPage,
     SignedInStudent,
-    UnsavedConnections,
     add_login_page,
     load_strings,
 )
@@ -537,7 +535,9 @@ def test_the_page_sets_security_headers_and_a_strict_cookie(
 def test_over_https_the_cookie_is_secure_and_host_only() -> None:
     requests_ = FakeRequests()
     requests_.add()
-    page = LoginPage(requests_, public_url="https://mcp.example.com")
+    page = LoginPage(
+        requests_, public_url="https://mcp.example.com", vault=RecordingVault()
+    )
     server = create_hosted_server(
         SETTINGS, token_verifier=NoTokens(), source=NoCredentialVault()
     )
@@ -668,16 +668,3 @@ def test_the_cms_check_treats_an_error_status_as_no_answer(fake_cms: FakeCms) ->
 
     with pytest.raises(CmsUnavailableError):
         asyncio.run(check(Secret(FAKE_USERNAME), Secret(FAKE_PASSWORD)))
-
-
-def test_unsaved_connections_are_new_each_time() -> None:
-    vault = UnsavedConnections()
-    student = SignedInStudent(Secret("u"), Secret(FAKE_NT_HASH), "client-1")
-    key = new_connection_key()
-
-    first = asyncio.run(vault.create_connection(student, key))
-    second = asyncio.run(vault.create_connection(student, key))
-
-    assert first.connection_key is key
-    assert first.connection_id != second.connection_id
-    assert first.user_id != second.user_id
