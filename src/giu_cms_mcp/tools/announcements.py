@@ -20,6 +20,7 @@ The first time, tracking starts now and there is nothing to compare with. Showin
 the changes marks them as seen.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, timedelta
 from typing import Any, Literal
 
@@ -192,9 +193,9 @@ def format_all_announcements(
     blocks: list[str] = [heading(Markdown(f"Announcements in {season_title(season)}"))]
     if not sections:
         blocks.append("No active courses in this season.")
-    blocks.append(_changes_summary(sections))
+    blocks.append(changes_summary([(found, c) for found, _, c in sections]))
     for found, body, changes in sections:
-        blocks += [heading(_course_heading(found), level=3)]
+        blocks += [heading(course_heading(found), level=3)]
         if changes is not None and changes.changes:
             blocks += [changes_since_last_looked(changes), _NOW, body]
         else:
@@ -202,12 +203,12 @@ def format_all_announcements(
     return compose(*blocks, cached_age=cached_age)
 
 
-def _changes_summary(
-    sections: list[tuple[Course, Markdown, SinceLastLooked | None]],
+def changes_summary(
+    courses: Sequence[tuple[Course, SinceLastLooked | None]],
 ) -> Markdown:
     """Which courses changed since the student last looked, or that none did, and
-    the courses whose tracking starts now."""
-    tracked = [(found, c) for found, _, c in sections if c is not None]
+    the courses whose tracking starts now. Empty when no course is tracked."""
+    tracked = [(found, c) for found, c in courses if c is not None]
     changed = [course_name(found) for found, c in tracked if c.changes]
     new = sum(1 for _, c in tracked if c.first_look and not c.changes)
     lines: list[str] = []
@@ -237,7 +238,7 @@ def format_course_announcements(
     """One course's section: its heading with the season, the season note, what
     changed since the student last looked, then the section."""
     title = Markdown(
-        f"Announcements: {_course_heading(resolved.course)} in "
+        f"Announcements: {course_heading(resolved.course)} in "
         f"{season_title(resolved.season)}"
     )
     blocks: list[str] = [heading(title), resolved.note or ""]
@@ -267,7 +268,8 @@ def changes_since_last_looked(changes: SinceLastLooked) -> Markdown:
     return Markdown("\n\n".join(blocks))
 
 
-def _course_heading(course: Course) -> Markdown:
+def course_heading(course: Course) -> Markdown:
+    """`CSEN 401 – Example Programming Lab (`courseId: 2617`)`."""
     return Markdown(
         f"{course_name(course)} ({inline_id('courseId', course.course_id)})"
     )
