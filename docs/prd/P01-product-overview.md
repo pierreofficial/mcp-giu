@@ -41,7 +41,7 @@ Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-produ
 - **Writing to the CMS.** No posting in chat, rating, submitting, marking content as seen, or "Report an Issue".
 - **An official university service.** This is an independent student project. University IT is not contacted (accepted risk, see [operations](../engineering/operations.md#known-risks)).
 - **A separate app or website for browsing the CMS.** The only UI is the login, consent and privacy pages. The AI client is the interface.
-- **Video transcription.** Videos are returned as Dacast links only.
+- **Video transcription.** Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV); they are returned as links only and never downloaded.
 - **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 - **Supporting other universities or CMSs.**
 

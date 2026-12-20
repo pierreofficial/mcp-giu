@@ -23,7 +23,7 @@ All students. Previous-season access matters most for students revising for exam
 3. As a student, I say "Open the Lab 5 manual for Networks" and the assistant finds the right item by partial name and gets its `contentId` to read it ([P04](P04-file-reading.md)).
 4. As a student retaking a course, I ask "Show me last season's lecture list for Digital Logic" and the assistant lists the previous season's weeks.
 5. As a student, I ask about a course by code (`CSEN 401`), by part of its name ("networks") or by its ID (`2617`), and all three work.
-6. As a student, I ask "Is the project spec a PDF or a ZIP?" and the item shows its file name and type. A video item shows its Dacast link.
+6. As a student, I ask "Is the project spec a PDF or a ZIP?" and the item shows its file name and type. A video item shows its link (an MP4, MKV or WMV file under `/Uploads/`).
 
 ## Requirements
 
@@ -32,7 +32,7 @@ All students. Previous-season access matters most for students revising for exam
 | R1 | `list_courses(season?)` returns courses with code, name, `courseId`, `seasonId` and whether the course is active. `season` is `current` (default), `all`, or a season ID |
 | R2 | Previous seasons come from the CMS "all courses" table. Their course pages are opened directly by `courseId` and `seasonId` |
 | R3 | `get_course(course, season?)` returns the course's announcements as Markdown ([P03](P03-announcements-notifications.md)), then each week (date heading, week announcement and description if present) with its items |
-| R4 | Each item has: number, title, type (Lecture slides, Lab manual, Assignment, Project, Other, or as shown), description, file name and file type if there is a file, `contentId`, and the external URL or Dacast link if the item is a link or a video |
+| R4 | Each item has: number, title, type (Lecture slides, Lab manual, Assignment, Project, Other, or as shown), description, file name and file type if there is a file, `contentId`, and the external URL if the item is a link, or the video file's link (MP4, MKV or WMV under `/Uploads/`, never downloaded) if it is a video |
 | R5 | The `course` argument accepts a course code (`CSEN 401`), a partial name, or a course ID. An ambiguous match returns the candidates instead of guessing |
 | R6 | If the season isn't given, the current season is used. Previous-season courses are reached with `season` (a season ID or `all`); see the open question for courses that are only in previous seasons |
 | R7 | A page that doesn't exist (the CMS returns HTTP 200 with a "does not exist" body) is reported as "not found", not as an empty course |

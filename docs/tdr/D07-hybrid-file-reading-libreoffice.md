@@ -28,17 +28,21 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 |---|---|---|
 | PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
 | PowerPoint | `python-pptx` per slide: title, text boxes, tables, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
-| Word | `python-docx`: headings, paragraphs and tables in order; OCR of large embedded images | Embedded images |
+| Word | `python-docx`: headings, paragraphs and tables in order; OCR of large embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
 | Excel | `openpyxl`: each sheet as a Markdown table | None |
 | ZIP | `zipfile`: listing; each inner file read by its own type through `inner_path` | Through `inner_path` |
 | Code, txt, csv | As-is | None |
-| PNG/JPG | None | Returned as an image |
-| Video | Dacast link only | None |
+| PNG/JPG | OCR of the whole image, with the same limits as embedded images (amended 2026-12-20, below) | Returned as an image |
+| Video | None: MP4, MKV or WMV files under `/Uploads/`, returned as links only and never downloaded | None |
 
 - Slide **text** never depends on LibreOffice.
 - LibreOffice is installed in the single Docker image used by `web` and `worker`. It only runs in the worker.
 - No Microsoft PowerPoint anywhere.
 - **Amended 2026-12-19 (owner decision):** OCR also runs on **large embedded images** (for example screenshots of code or tables) in PDF pages that have a text layer, in PPTX slides and in DOCX files, so their text is readable in `read_file` and searchable. It shares the 5-minute per-file OCR budget and is English only ([T074](../tasks/T074-embedded-image-ocr.md)).
+- **Amended 2026-12-20 (owner decision): standalone images.** Standalone PNG and JPG files are OCR'd too, so their text is readable in `read_file` and searchable. The same limits as embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md)) apply: an image over 50 megapixels is not decoded or read (no text and no note, as for embedded images), OCR shares the 5-minute per-file budget, and it is English only. The text is stored as the page's text under `[Image text]`, and `ocr` stays false; if the budget runs out first, the page says the image was not read. `view_page` still returns the file itself.
+- **Amended 2026-12-20 (owner decision): videos.** CMS videos are not Dacast links. They are MP4, MKV or WMV files under `/Uploads/` ([cms-reference](../engineering/cms-reference.md)). They are returned as links only and never downloaded, extracted or transcribed.
+- **Amended 2026-12-20 (owner decision): Word pictures in `view_page`.** A Word page returns every picture on it as a separate image. EMF and WMF pictures, which PyMuPDF can't decode, are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)).
+- **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered
 
@@ -49,12 +53,12 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 | C: Text only | Cheapest | Diagrams and equations lost | Rejected |
 | D: Microsoft PowerPoint / Office for rendering | Best fidelity | Windows-only, licensing, can't run in a Linux container | Rejected |
 | E: Embedded slide images only (no LibreOffice) | No extra dependency | Misses shapes, SmartArt, layout and text drawn on slides | Kept as fallback only |
-| F: OCR every PDF page | Uniform | Slow and noisy on pages that already have text | Rejected; OCR on pages without text, plus large embedded images only |
+| F: OCR every PDF page | Uniform | Slow and noisy on pages that already have text | Rejected; OCR on pages without text, plus large embedded images and standalone PNG/JPG files only |
 
 ## Consequences
 
 - **Positive:** Most questions are answered from text at low token cost; the AI looks at a diagram only when it matters. Text from all files feeds full-text search ([P05](../prd/P05-search-and-sync.md)).
-- **Negative / trade-offs:** The Docker image grows by several hundred MB. LibreOffice conversion and OCR are CPU-heavy, so they run only in the worker, never in a tool call's request path ([D09](D09-web-owns-cms-worker-has-no-credentials.md)). Rendering fidelity for unusual decks may be imperfect.
+- **Negative / trade-offs:** The Docker image grows by several hundred MB. LibreOffice conversion and OCR are CPU-heavy, so they run only in the worker, never in a tool call's request path ([D09](D09-web-owns-cms-worker-has-no-credentials.md)). Rendering fidelity for unusual decks may be imperfect. Because of PyMuPDF, the whole project is AGPL-3.0: anyone running a modified copy as a network service must offer its source to its users.
 - **Follow-up work:** Extractor and renderer tests with small generated files inside the Docker image (M4).
 
 ## Evidence
