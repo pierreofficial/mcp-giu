@@ -57,7 +57,7 @@ All students, every week of the semester.
 | # | Requirement |
 |---|---|
 | R11 | `get_notifications(course?, since?, type?, limit?, offset?)` returns feed rows: title, type (Content, Week, Announcement, ...), date, poster, course, `notificationId`. The default `limit` is 20; `offset` skips matching rows and is what the chunk footer's "Next" call sets ([T022](../tasks/T022-notifications-feed.md)) |
-| R12 | `get_notification(id)` returns the full notification: title, summary and details. Details are cached per user for 24 hours |
+| R12 | `get_notification(id)` returns the full notification: title, summary (the type), flag and details. Details are cached per user for 24 hours (the cache comes with T041; [T023](../tasks/T023-notification-detail.md)) |
 | R13 | The feed and the home page's unseen list are cached per user for 10 minutes |
 | R14 | Reading notifications never marks anything as seen in the CMS |
 

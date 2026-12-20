@@ -154,8 +154,23 @@ Checked live (read-only, counts only) on 2026-12-20 for [T022](../tasks/T022-not
 
 ### Notification detail (`NotificationStn.aspx?id=`)
 
-- Fields: Title, Flag, Summary, Details.
+Checked live (read-only, counts only) on 2026-12-20 for [T023](../tasks/T023-notification-detail.md); parsed by `src/giu_cms_mcp/parsers/notification.py`.
+
 - The feed's "View" button is a postback that simply 302-redirects here. **Use the direct GET; never post back.**
+- A direct GET returns 200 HTML with no redirect: the usual page with the `ul.vertical-nav-menu` sidebar and one card of labelled fields. It has no `senddata1`, `Goajax2`, PageMethods or SignalR calls, so reading it marks nothing seen. The only `__doPostBack` is the page template's own.
+- The fields are found by element ID suffix (the IDs start `ContentPlaceHolderright_ContentPlaceHoldercontent_`):
+
+  | Suffix | Element | Holds |
+  |---|---|---|
+  | `HiddenFieldid` | hidden `input` | `value` = the notificationId |
+  | `LabelTitle` | `span` | the Title, same as the feed's Title |
+  | `LabelFlagged` | `span` | the Flag, `Normal` in every sample |
+  | `LabelAnnoData` | `span` | the Summary, which is the feed's type (Content, Announcement, ...) |
+  | `desc` | `div` | the Details, the feed's Details text (plain text in every sample) |
+
+  `Label2`, `Label3`, `Labelannco` and `Label1` are the bold captions ("Title:", "Flagged :", "Summary:", "Details:"); `Labelstatus` is an empty status line.
+- The page has no date, course or poster: those are only in the feed.
+- An unknown ID returns the generic error page (HTTP 200 with `#lasterror2`, see [Error-page detection](#error-page-detection)), so it is `NotFound`.
 
 ### Group chat (`Chat/StnGroupChat.aspx`)
 
@@ -222,4 +237,5 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 | Videos are `/Uploads/` files, not Dacast links: P01, P02, P04, D07, design-system and T039 still say Dacast (T020 returns video links only) | M2 / M4 |
 | Group chat page path, PageMethod URLs, request and response format | M3 |
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
+| Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |
 | Whether the chat page path is covered by `/apps/student/*.aspx` | M3 |
