@@ -74,6 +74,7 @@ class FakeRequests:
         request_id: str = REQUEST_ID,
         *,
         client_name: str | None = "Claude",
+        redirect_uri: str = CALLBACK,
         lifetime: float = 600,
     ) -> None:
         self.pending[request_id] = PendingAuthorization(
@@ -83,7 +84,7 @@ class FakeRequests:
             scopes=["cms.read"],
             resource=SETTINGS.resource_url,
             code_challenge="challenge",
-            redirect_uri=CALLBACK,
+            redirect_uri=redirect_uri,
             redirect_uri_provided_explicitly=True,
             state="s",
             expires_at=time.time() + lifetime,
@@ -602,6 +603,52 @@ def test_a_client_without_a_name_is_your_ai_app(fake_cms: FakeCms) -> None:
 
     assert "Connect your GIU CMS to" in response.text
     assert '<span class="client">your AI app</span>' in response.text
+
+
+def test_the_client_is_shown_with_the_host_it_returns_to(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    assert (
+        '<h1>Connect your GIU CMS to <span class="client">Claude</span> '
+        '(<bdi class="client-host" dir="ltr">client.example</bdi>)</h1>'
+    ) in response.text
+    assert "<title>Connect your GIU CMS to Claude (client.example) –" in response.text
+
+
+def test_a_client_borrowing_a_name_shows_its_own_host(fake_cms: FakeCms) -> None:
+    # A client can register any name; the host comes from this request's redirect URI.
+    evil = 'https://claude.ai.ev"<b>il.example/callback'
+    with site(fake_cms, redirect_uri=evil) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    shown = re.search(
+        r'<bdi class="client-host" dir="ltr">([^<]*)</bdi>', response.text
+    )
+    assert shown
+    assert unescape(shown.group(1)) == 'claude.ai.ev"<b>il.example'
+    assert "<b>il" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("redirect_uri", "host"),
+    [
+        ("https://claude.ai/api/mcp/auth_callback", "claude.ai"),
+        ("HTTPS://Claude.AI/cb", "claude.ai"),
+        ("http://127.0.0.1:33418/callback", "127.0.0.1"),
+        ("http://localhost:6274/oauth/callback", "localhost"),
+        ("http://[::1]:8080/cb", "[::1]"),
+        ("https://user@client.example/cb", "client.example"),
+        ("https://bücher.example/cb", "xn--bcher-kva.example"),
+        (
+            "cursor://anysphere.cursor-retrieval/oauth/callback",
+            "anysphere.cursor-retrieval",
+        ),
+        ("com.example.app:/oauth/callback", "com.example.app:"),
+    ],
+)
+def test_the_redirect_host(redirect_uri: str, host: str) -> None:
+    assert login.redirect_host(redirect_uri) == host
 
 
 def test_the_page_sets_security_headers_and_a_strict_cookie(
