@@ -86,7 +86,9 @@ def register(server: GiuServer) -> None:
         are searched, plus thesis and internship material. Each hit shows the
         file, course, kind, year or semester, page or slide, a snippet with
         the matching words in bold, its archiveId, and the label "student
-        archive, may be outdated": tell the student it may be outdated.
+        archive, may be outdated": tell the student it may be outdated. To
+        read more of a hit's file, call read_file or view_page with its
+        archiveId.
 
         10 hits are shown, skipping the first `offset`. When more match, the
         last line gives the exact call for the next ones; copy it as is.

@@ -1,7 +1,7 @@
 ---
 id: T082
 title: Reading and viewing archive files
-status: Ready
+status: In Review
 milestone: M9
 related_prds: [P09, P04]
 related_decisions: [D13, D12]
@@ -34,9 +34,9 @@ A hit is a short snippet. To use a past exam, the AI may need the whole question
 
 ## Acceptance criteria
 
-- [ ] After a hit, the AI reads the archive file's pages in chunks, and the output starts with the archive label and year or semester (test).
-- [ ] Viewing a page of an archive PDF returns a PNG rendered on demand (test).
-- [ ] A file the student may not see ([T081](T081-search-archive-tool.md) Q1), or a hidden duplicate, returns `not_found` (test).
+- [x] After a hit, the AI reads the archive file's pages in chunks, and the output starts with the archive label and year or semester (test).
+- [x] Viewing a page of an archive PDF returns a PNG rendered on demand (test).
+- [x] A file the student may not see ([T081](T081-search-archive-tool.md) Q1), or a hidden duplicate, returns `not_found` (test, and an isolation test).
 
 ## Blockers
 

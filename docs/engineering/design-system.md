@@ -245,6 +245,21 @@ M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any a
 
 The result starts with `` ## Student archive results for `query` ``, a line naming the `course` and `kind` filters when given, and a line saying what was searched (the student's CMS courses in any season, plus thesis and internship material, or one course) and to prefer the CMS. The file name is the last part of its archive path. A page inside a ZIP adds `` `inner_path: "…"` `` after the name, as in `search`, and a PPTX hit says `slide` instead of `page`. Thesis and internship hits have no course. The footer is the usual [chunking](#chunking) footer for `hits`.
 
+`read_file(archiveId=42)` and `view_page(archiveId=42, page=3)` read and view the file of a hit, with the same chunking, page markers and on-demand rendering as a CMS file. `archiveId` replaces `contentId` (or `url`) and takes no `course` or `season`; naming the file in more than one way is `not_found`. `read_file` starts with the label line, then the file heading and its course and kind ([T082](../tasks/T082-archive-file-reading.md)):
+
+```markdown
+_student archive, may be outdated_ — Spring 2025
+
+## final 2025.pdf (`archiveId: 42`)
+
+CSEN 702 · exam. _Prefer the CMS when it has the same material._
+
+### Page 1
+…
+```
+
+`view_page` returns the text `` _student archive, may be outdated_ — Spring 2025 · **final 2025.pdf** · page 3 (`archiveId: 42`) `` before the image. A file `search_archive` would not show the student (another student's course), a hidden duplicate of a CMS file, or an unknown `archiveId` is `not_found`, with the same message for each.
+
 ### Freshness
 
 When a result comes from the cache, end with `_Cached 12 min ago. Use refresh: true for a fresh copy._` Fresh results say nothing. The age is in whole minutes (at least 1) under an hour, then in hours under two days (`_Cached 5 h ago…_`), then in days (`_Cached 6 days ago…_`), since previous-season course pages are cached for 7 days ([P02](../prd/P02-courses-and-content.md) R8). In a chunked result, the cached line comes just before the footer, and the footer's next call never repeats `refresh: true`. When one result combines several cached reads (`get_announcements` for every course, `overview`), the line shows the oldest age. `read_file` and `view_page` show no cached line: the cached course page only locates the file, whose content comes from the shared file cache.
