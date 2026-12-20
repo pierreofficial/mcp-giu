@@ -132,7 +132,6 @@ class UserCache:
         with self._engine.connect() as connection:
             row = connection.execute(
                 select(cache_entries.c.payload, cache_entries.c.fetched_at).where(
-                    cache_entries.c.user_id == self._row_user(user_id),
                     cache_entries.c.key == key,
                     cache_entries.c.expires_at > now,
                 )
