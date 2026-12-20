@@ -313,10 +313,9 @@ class FakeConverter:
         self.error = error
         self.delay = delay
         self.calls: list[float] = []
-
-    def pdf(self, slides: int) -> bytes:
-        return make_pdf(
-            [FakePage(f"Fake slide {n}", size=(720, 540)) for n in range(slides)]
+        # Built once: each PDF MuPDF writes gets a new random document ID.
+        self.pdf = make_pdf(
+            [FakePage(f"Fake slide {n}", size=(720, 540)) for n in range(len(DECK))]
         )
 
     def __call__(self, deck: bytes, timeout: float) -> bytes:
@@ -324,7 +323,7 @@ class FakeConverter:
         time.sleep(self.delay)
         if self.error is not None:
             raise self.error
-        return self.pdf(len(DECK))
+        return self.pdf
 
 
 def use_converter(monkeypatch: pytest.MonkeyPatch, converter: FakeConverter) -> None:
@@ -354,7 +353,7 @@ def test_pptx_slides_are_rendered_from_the_deck_converted_once(
         ("", 2): first,
         ("", 3): second,
     }
-    pdf = converter.pdf(len(DECK))
+    pdf = converter.pdf
     assert store.read(first) == render_slide(pdf, 2)
     assert pymupdf.Pixmap(store.read(first)).width == MAX_LONG_SIDE
     # Converted once, within the 2-minute limit per file; the PDF is kept.
@@ -403,7 +402,7 @@ def test_pptx_slide_inside_a_zip_is_rendered(
     digest = hashlib.sha256(inner_deck.encode()).hexdigest()[:16]
     path = f"pages/{file_id}/{digest}-1.png"
     assert image_paths(engine, file_id)[(inner_deck, 1)] == path
-    assert store.read(path) == render_slide(converter.pdf(len(DECK)), 1)
+    assert store.read(path) == render_slide(converter.pdf, 1)
 
 
 def test_conversion_failure_falls_back_to_embedded_images(
