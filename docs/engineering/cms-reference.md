@@ -300,6 +300,30 @@ The check is `check_request` in [`src/giu_cms_mcp/cms/allow_list.py`](../../src/
 - These are blocked before any allow rule is checked, so a wider rule added later can't let them through: `Goajax2`, `senddata1` and `DeleteaPost` anywhere in the decoded path or query; a `signalr` path segment; any query key starting with `__` and ASP.NET postback fields (`__VIEWSTATE`, `__EVENTTARGET`, `__EVENTARGUMENT`, `__EVENTVALIDATION`, `__CALLBACKID`, `__CALLBACKPARAM`) in the body; a body that is not text or bytes (a stream can't be inspected); an `Upgrade` or `Connection: upgrade` header; method-override headers (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`).
 - A blocked request raises `BlockedRequestError`, whose message names only the method and the path (no query, no body).
 
+## Student portal: allowed and blocked requests
+
+The student portal (`portal.giu-uni.de`, M11) has its own gate, decided in [D16](../tdr/D16-portal-access.md) (decisions 4 and 5): `check_request` in [`src/giu_cms_mcp/portal/allow_list.py`](../../src/giu_cms_mcp/portal/allow_list.py) ([T089](../tasks/T089-portal-allow-list.md)). The portal client calls it on every request, redirect hop and NTLM leg.
+
+| Allowed (GET only, exact paths) | Blocked |
+|---|---|
+| `/`, `/GIUb/Default.aspx`, `/GIUb/EXTStudent/Home.aspx` (session bootstrap, no query) | `BusReservation.aspx`, `GermanPlacementReservation.aspx` anywhere |
+| `/GIUb/EXTStudent/GroupSchedule_m.aspx` | `AccountAccess.aspx`, anything under `/WWW/AdmissionApplication/` |
+| `/GIUb/EXTStudent/ClassAttendance_ViewStudentAttendance_b.aspx` | `Integration/AssessmentIntegration.aspx` |
+| `/GIUb/EXTStudent/CheckGrade_m.aspx`, `ViewExamSeat_m.aspx` | A query or body field naming a button or submit (`btnSubmit`, `Buttonremove`, `btnUpload`, `Commit`, `Register`, `Pay Now`, `Print`) |
+| `/GIUb/EXTStudent/EvaluateStaff_m.aspx`, `EvaluateCourse_m.aspx` | Any postback (`__VIEWSTATE`, `__EVENTTARGET` and the other CMS postback fields), any `__` or `$` field |
+| Service pages for [T095](../tasks/T095-get-portal-service-status.md), all under `/GIUb/EXTStudent/`: `ChangeGroupRequest_m.aspx`, `SummerLanguageCoursesRegistration_m.aspx`, `Electives/StudentElevtivesSelection.aspx`, `MajorDeclarationV2.aspx`, `UploadThesisTopicFile_m.aspx`, `Summer/Registration_m.aspx`, `ExamExcuseFinal.aspx`, `ExamExcuse_m.aspx`, `StudentRemarkingRequest.aspx` | Any multipart body or `multipart/*` content type |
+| | `/WWW/SystemMessage.aspx` (the reason is read from the redirect's `Location`) and every other page |
+| | Every method but GET; a GET with a body |
+| | Any host other than `portal.giu-uni.de`, including `assessment.giu-uni.de` |
+
+How it matches:
+
+- Only `https://portal.giu-uni.de` (port 443), no user info in the URL.
+- The **deny list is checked first** and wins over every allow rule, so a wider rule added later can't let it through. Page names are matched anywhere in the path and query after decoding until stable, without case. Button names are matched in query and body field names and values, decoded, lowercased and without spaces (so `Pay Now` is `paynow`); the broader tokens `submit`, `button` and `btn` are blocked too. They are not matched in the path, because allowed service pages are named `...Registration_m.aspx`. Method-override (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`), `Upgrade` and `Connection: upgrade` headers are blocked, as on the CMS.
+- **Path normalisation:** percent-decode once, lowercase (IIS ignores case), drop one trailing `/`. A path with `..`, a `;` path parameter, a backslash, a control character, an empty or `.` segment, or a `%` left after decoding (a double-encoded character) is blocked.
+- A query is allowed on the tool and service pages only, never on the three bootstrap pages.
+- A blocked request raises `BlockedPortalRequestError` (a `BlockedRequestError` whose message is `Blocked portal request: METHOD /path`), increments the portal's blocked count, logs `portal_request_blocked` with the method and path only, and fires the `portal_request_blocked` alert ([operations](operations.md#alerts)). `check_request` records the block itself, so the client must not record it again.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.

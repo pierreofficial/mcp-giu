@@ -33,7 +33,7 @@ How the server protects students' credentials, data and university accounts, and
 | S13 | Heavy traffic gets the service blocked | Per-user and global rate limits, shared file cache, session reuse, kill switch |
 | S14 | Prompt injection in CMS content (an announcement or chat message tells the AI to do something) | Tools are read-only and only return the caller's own data, so an injected instruction can't make the server write or leak other students' data. Proposed: return content clearly delimited as data |
 | S15 | Student archive (M9): imported files contain personal data (names, IDs, grades), or someone other than the owner adds content | Import is admin-only; students can't upload; the owner removes personal data before import and the importer doesn't scan contents ([T077](../tasks/T077-archive-import.md)); the privacy page lists the archive ([P08](../prd/P08-privacy-and-trust.md) D11) |
-| S16 | Student portal (planned, M11): a stolen hash or a bug exposes grades, or the server opens a page that shows credentials for another system or changes state | Proposed in [D16](../tdr/D16-portal-access.md): a separate deny-by-default portal allow-list with a hard deny list (the bus and German placement reservation pages, account access, admission pages, the assessment hand-off, every button and upload); GET only in M11; grades opt-in and cached per user only |
+| S16 | Student portal (planned, M11): a stolen hash or a bug exposes grades, or the server opens a page that shows credentials for another system or changes state | Decided in [D16](../tdr/D16-portal-access.md): a separate deny-by-default portal allow-list with a hard deny list (the bus and German placement reservation pages, account access, admission pages, the assessment hand-off, every button and upload); GET only in M11; grades opt-in and cached per user only |
 
 ## Password vault
 
@@ -94,7 +94,10 @@ How the server protects students' credentials, data and university accounts, and
 - Explicit blocks with tests: `Goajax2`, `senddata1`, `DeleteaPost`, SignalR, any postback, any other method or host. Any other POST, including `GetaPost` and any other path on the chat page, is blocked.
 - A blocked request raises, increments a counter, logs the method and path (no query secrets, no body), and fires an alert. It is always a bug.
 - External links in course content are returned, never fetched.
-- **Student portal (planned, M11):** its own allow-list with the same shape, proposed in [D16](../tdr/D16-portal-access.md). GET only on the exact pages the tools need, and a hard deny list checked before any allow rule. Portal requests share the per-user and global limits and the kill switch with the CMS.
+- **Student portal (M11):** its own deny-by-default allow-list with the same shape, decided in [D16](../tdr/D16-portal-access.md) and built in [T089](../tasks/T089-portal-allow-list.md): `check_request` in `portal/allow_list.py`; matching rules in [cms-reference](cms-reference.md#student-portal-allowed-and-blocked-requests).
+  - A hard deny list is checked first and wins over every allow rule: `BusReservation.aspx`, `GermanPlacementReservation.aspx`, `AccountAccess.aspx`, `/WWW/AdmissionApplication/`, `Integration/AssessmentIntegration.aspx`; any query or body field that names a button or submit; any postback field; any multipart body; any host other than `portal.giu-uni.de` (including `assessment.giu-uni.de`).
+  - Then GET only, on exact pages: the session bootstrap (`/`, `/GIUb/Default.aspx`, `/GIUb/EXTStudent/Home.aspx`) and the pages the M11 tools read. No patterns, because the student folder also holds the reservation, upload and payment pages. `/WWW/SystemMessage.aspx` is not allowed: its reason is read from the redirect's `Location`.
+  - A blocked portal request raises, is counted, logs `portal_request_blocked` with the method and path only, and fires its own alert. Portal requests share the per-user and global limits and the kill switch with the CMS.
 
 ## Isolation
 

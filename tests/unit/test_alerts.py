@@ -27,6 +27,8 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, Sessi
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.logs import APP_LOGGER, configure_logging
+from giu_cms_mcp.portal.allow_list import BlockedPortalRequestError
+from giu_cms_mcp.portal.allow_list import check_request as check_portal_request
 from giu_cms_mcp.server import GiuServer
 
 pytestmark = pytest.mark.filterwarnings(
@@ -265,6 +267,26 @@ def test_a_blocked_request_alerts_with_the_blocked_total(
     [alert] = alerts(log_stream)
     assert alert["rule"] == "cms_request_blocked"
     assert alert["path"] == "/signalr/negotiate"
+    assert alert["blocked_total"] >= 1
+    assert "fake-query-token" not in log_stream.getvalue()
+
+
+def test_a_blocked_portal_request_alerts_with_its_own_rule(
+    log_stream: io.StringIO,
+) -> None:
+    with pytest.raises(BlockedPortalRequestError):
+        check_portal_request(
+            "GET",
+            "https://portal.giu-uni.de/GIUb/EXTStudent/BusReservation.aspx"
+            "?token=fake-query-token",
+        )
+
+    [alert] = alerts(log_stream)
+    assert alert["rule"] == "portal_request_blocked"
+    assert (alert["method"], alert["path"]) == (
+        "GET",
+        "/GIUb/EXTStudent/BusReservation.aspx",
+    )
     assert alert["blocked_total"] >= 1
     assert "fake-query-token" not in log_stream.getvalue()
 
