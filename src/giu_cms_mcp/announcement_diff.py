@@ -129,7 +129,10 @@ def _added_table(table: _Table) -> list[str]:
 
 
 def _table_diff(old: _Table, new: _Table) -> list[str]:
-    """Row by row: the header first, then body rows matched by their first cell."""
+    """Row by row: the header first, then body rows matched by their first cell.
+
+    A row whose first cell changed shows as removed and added.
+    """
     old_header, *old_body = old.rows
     new_header, *new_body = new.rows
     lines: list[str] = []
@@ -140,7 +143,7 @@ def _table_diff(old: _Table, new: _Table) -> list[str]:
     )
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         before, after = old_body[i1:i2], new_body[j1:j2]
-        if tag == "equal" or (tag == "replace" and len(before) == len(after)):
+        if tag == "equal":
             lines += [
                 _row_change(a, b) for a, b in zip(before, after, strict=True) if a != b
             ]
@@ -151,9 +154,10 @@ def _table_diff(old: _Table, new: _Table) -> list[str]:
 
 
 def _row_change(old: tuple[str, ...], new: tuple[str, ...]) -> str:
-    """`<first cell> row: <old cells> → <new cells>`, with only the cells that changed."""
-    if _key(old) != _key(new):
-        return f"Row: {_row(old)} → {_row(new)}"
+    """`<first cell> row: <old cells> → <new cells>`, with only the cells that changed.
+
+    Both rows have the same first cell.
+    """
     width = max(len(old), len(new))
     padded_old = old + ("",) * (width - len(old))
     padded_new = new + ("",) * (width - len(new))
