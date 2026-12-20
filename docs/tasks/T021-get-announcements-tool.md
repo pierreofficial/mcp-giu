@@ -1,7 +1,7 @@
 ---
 id: T021
 title: get_announcements tool
-status: Ready
+status: In Progress
 milestone: M2
 related_prds: [P03]
 related_decisions: [D01]
