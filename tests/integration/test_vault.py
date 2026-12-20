@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import dataclasses
 import secrets
 import time
 from collections.abc import Iterator
@@ -34,6 +35,13 @@ from giu_cms_mcp.auth.vault import (
 )
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.store.cache import UserCache
+from giu_cms_mcp.store.grade_access import (
+    GRADES_TTL,
+    MIDTERM_RESULTS_KEY,
+    GradeAccess,
+    LocalGradeAccess,
+)
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
@@ -182,6 +190,7 @@ def test_migration_creates_the_identity_and_vault_tables(engine: Engine) -> None
         "username_key",
         "created_at",
         "last_seen_at",
+        "grade_access_at",
     }
     assert {c["name"] for c in schema.get_columns("connections")} == {
         "id",
@@ -497,3 +506,53 @@ def test_opening_records_use_at_most_hourly(
     clock.advance(LAST_USED_RESOLUTION / 2)
     open_entry(vault, grant)
     assert last_used() == pytest.approx(clock.now)
+
+
+def test_each_sign_in_sets_grade_access_and_turning_it_off_deletes_cached_grades(
+    engine: Engine, vault: NtHashVault, client: OAuthClientInformationFull
+) -> None:
+    def sign_in(username: str = USERNAME, *, grade_access: bool) -> str:
+        signed_in = dataclasses.replace(
+            student(client, username), grade_access=grade_access
+        )
+        grant = asyncio.run(vault.create_connection(signed_in, new_connection_key()))
+        return str(grant.user_id)
+
+    access = GradeAccess(engine)
+    cache = UserCache(engine)
+    user = sign_in(grade_access=False)
+    assert not access.has_grade_access(user)
+
+    assert sign_in(grade_access=True) == user
+    assert access.has_grade_access(user)
+    other = sign_in("other.student", grade_access=True)
+    for user_id in (user, other):
+        cache.put(user_id, MIDTERM_RESULTS_KEY, [], GRADES_TTL)
+        cache.put(user_id, "courses", [], GRADES_TTL)
+
+    # The latest sign-in decides, for every connection of the student.
+    assert sign_in(grade_access=False) == user
+    assert not access.has_grade_access(user)
+    assert cache.get(user, MIDTERM_RESULTS_KEY) is None
+    assert cache.get(user, "courses") is not None
+    assert access.has_grade_access(other)
+    assert cache.get(other, MIDTERM_RESULTS_KEY) is not None
+    assert not access.has_grade_access(str(uuid4()))
+
+
+def test_dev_mode_grade_access_off_deletes_the_local_users_cached_grades(
+    engine: Engine,
+) -> None:
+    local = uuid4()
+    cache = UserCache(engine, local_user=local)
+    cache.put("dev", MIDTERM_RESULTS_KEY, [], GRADES_TTL)
+    cache.put("dev", "courses", [], GRADES_TTL)
+
+    assert LocalGradeAccess(engine, local_user=local, on=True).has_grade_access("dev")
+    assert cache.get("dev", MIDTERM_RESULTS_KEY) is not None
+
+    assert not LocalGradeAccess(engine, local_user=local, on=False).has_grade_access(
+        "dev"
+    )
+    assert cache.get("dev", MIDTERM_RESULTS_KEY) is None
+    assert cache.get("dev", "courses") is not None

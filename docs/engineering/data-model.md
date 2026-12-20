@@ -40,6 +40,7 @@ One row per CMS account.
 | `id` | uuid PK | Internal ID |
 | `username_key` | bytea unique | Keyed hash, HMAC-SHA256 with the server's `GIU_HMAC_KEY`, of the normalised CMS username (NFKC, trimmed, case-folded, since Active Directory usernames are case-insensitive). Used for lookups and login-attempt limits ([T054](../tasks/T054-nt-hash-vault.md)) |
 | `created_at`, `last_seen_at` | timestamptz | |
+| `grade_access_at` | timestamptz null | When the student turned grade access on; null (the default) means off. Every sign-in sets or clears it from the consent page's grades box, and clearing it deletes the user's `grades:` cache entries. Grade tools check it before any portal request (migration `0016`, [T093](../tasks/T093-get-midterm-results.md)). In dev mode `GIU_GRADE_ACCESS` decides instead |
 
 The plain username is **not** stored here. It is needed for NTLM, so it lives only inside the encrypted vault entry, and the database alone doesn't list who uses the service (decided 2026-12-19, [P08](../prd/P08-privacy-and-trust.md) D1). `users`, `connections` and `vault_entries` are created by migration `0005` ([T054](../tasks/T054-nt-hash-vault.md)); per-user tables of later tasks reference `users` with `ON DELETE CASCADE`.
 
@@ -123,7 +124,7 @@ Limit windows: 5 failed attempts per `username_key` per 15 minutes since its las
 | Column | Type | Notes |
 |---|---|---|
 | `user_id` | uuid FK | `users.id`, `ON DELETE CASCADE` |
-| `key` | text | `courses:current`, `courses:all`, `course:<courseId>:<seasonId>`, `notifications`, `notification:<id>`, `chat:<courseId>:<seasonId>:newest:<limit>` or `chat:<courseId>:<seasonId>:before:<postId>:<limit>`, `unseen` (reserved for [T048](../tasks/T048-overview-tool.md)) |
+| `key` | text | `courses:current`, `courses:all`, `course:<courseId>:<seasonId>`, `notifications`, `notification:<id>`, `chat:<courseId>:<seasonId>:newest:<limit>` or `chat:<courseId>:<seasonId>:before:<postId>:<limit>`, `unseen` (reserved for [T048](../tasks/T048-overview-tool.md)), `grades:midterm` (30 minutes, only while grade access is on, [T093](../tasks/T093-get-midterm-results.md)) |
 | `payload` | jsonb | Parsed result (the parser's dataclasses, serialized with pydantic) |
 | `fetched_at`, `expires_at` | timestamptz | TTLs from [D05](../tdr/D05-postgres-storage-and-search.md#cache-ttls) |
 | PK | (`user_id`, `key`) | |

@@ -174,6 +174,8 @@ class SignedInStudent:
     nt_hash: Secret[str]
     client_id: str
     """The AI app the connection is for."""
+    grade_access: bool = False
+    """Whether the "Let my assistant read my grades" box was ticked (T093)."""
 
 
 class ConnectionVault(Protocol):
@@ -274,6 +276,8 @@ class FormError:
 class FormState:
     username: str = ""
     errors: list[FormError] = field(default_factory=list)
+    grade_access: bool = False
+    """The grades box (T093): unticked unless the student ticked it."""
 
 
 @dataclass(frozen=True)
@@ -608,13 +612,17 @@ class LoginPage(FormPage):
         if form.get("action") == "cancel":
             return self._cancel(request_id, pending)
         if binding.checking:
-            state = FormState(form.get("username", "").strip())
+            state = FormState(
+                form.get("username", "").strip(),
+                grade_access=form.get("grade_access") == "on",
+            )
             state.errors.append(FormError(self._text["already_checking"]))
             return self._form(pending, cookie, state, status=409)
 
         username = form.get("username", "").strip()
         password = Secret(form.get("password", ""))
-        state = FormState(username)
+        grade_access = form.get("grade_access") == "on"
+        state = FormState(username, grade_access=grade_access)
         if not username:
             state.errors.append(FormError(self._text["enter_username"], "username"))
         if not password.get_secret_value():
@@ -632,7 +640,9 @@ class LoginPage(FormPage):
         attempt = LoginAttempt(Secret(username), self._client_ip(request))
         binding.checking = True
         try:
-            return await self._sign_in(request_id, pending, cookie, attempt, password)
+            return await self._sign_in(
+                request_id, pending, cookie, attempt, password, grade_access
+            )
         finally:
             binding.checking = False
 
@@ -643,17 +653,22 @@ class LoginPage(FormPage):
         cookie: str,
         attempt: LoginAttempt,
         password: Secret[str],
+        grade_access: bool = False,
     ) -> Response:
         extra = {"client_id": pending.client_id}
         result = await self._checked(attempt, password, extra)
         if isinstance(result, Refused):
-            state = FormState(attempt.username.get_secret_value())
+            state = FormState(
+                attempt.username.get_secret_value(), grade_access=grade_access
+            )
             state.errors.append(FormError(result.message))
             response = self._form(pending, cookie, state, status=result.status)
             if result.retry_after is not None:
                 response.headers["Retry-After"] = str(result.retry_after)
             return response
-        student = SignedInStudent(attempt.username, result, pending.client_id)
+        student = SignedInStudent(
+            attempt.username, result, pending.client_id, grade_access=grade_access
+        )
         return await self._connect(request_id, student)
 
     async def _connect(self, request_id: str, student: SignedInStudent) -> Response:
@@ -822,7 +837,12 @@ class LoginPage(FormPage):
                 "</div>",
                 errors,
             )
-            + '<div class="actions">'
+            + '<div class="field checkbox-field">'
+            '<input id="grade_access" name="grade_access" type="checkbox" value="on" '
+            f'aria-describedby="grade_access-hint"{" checked" if state.grade_access else ""}>'
+            f'<label for="grade_access">{escape(t["grade_access_label"])}</label>'
+            f'<p class="field-hint" id="grade_access-hint">{escape(t["grade_access_hint"])}</p>'
+            "</div>" + '<div class="actions">'
             '<button type="submit" name="action" value="connect" class="primary" '
             f'data-label="{escape(t["connect"])}" '
             f'data-checking="{escape(t["checking"])}">{escape(t["connect"])}</button>'

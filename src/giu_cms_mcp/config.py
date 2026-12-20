@@ -178,6 +178,16 @@ def load_portal_user_agent(environ: Mapping[str, str] | None = None) -> str:
     return env.get("PORTAL_USER_AGENT", "").strip() or DEFAULT_PORTAL_USER_AGENT
 
 
+def load_grade_access(environ: Mapping[str, str] | None = None) -> bool:
+    """Dev mode's grades box, `GIU_GRADE_ACCESS` (T093): off unless set to 1,
+    true, yes or on. Hosted mode reads it from each student's sign-in instead.
+
+    Raises `ConfigError` for any other value.
+    """
+    env = os.environ if environ is None else environ
+    return _read_flag(env, "GIU_GRADE_ACCESS")
+
+
 def _read_positive[N: (int, float)](
     env: Mapping[str, str], name: str, kind: type[N]
 ) -> N | None:

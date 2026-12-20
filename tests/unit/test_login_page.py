@@ -215,17 +215,18 @@ def submit(
     password: str = FAKE_PASSWORD,
     action: str = "connect",
     request_id: str = REQUEST_ID,
+    grade_access: bool = False,
 ) -> httpx2.Response:
-    return browser.post(
-        LOGIN_PATH,
-        data={
-            "request": request_id,
-            "csrf": csrf,
-            "username": username,
-            "password": password,
-            "action": action,
-        },
-    )
+    data = {
+        "request": request_id,
+        "csrf": csrf,
+        "username": username,
+        "password": password,
+        "action": action,
+    }
+    if grade_access:
+        data["grade_access"] = "on"
+    return browser.post(LOGIN_PATH, data=data)
 
 
 def error_messages(html: str) -> list[str]:
@@ -259,6 +260,33 @@ def test_signs_in_with_one_cms_login_and_returns_to_the_ai_app(
     cookie = response.headers["set-cookie"]
     assert cookie.startswith("giu_login_") and "Max-Age=0" in cookie
     assert s.page._bindings == {}
+
+
+def test_grade_access_is_off_unless_the_box_is_ticked(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        page = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
+        submit(browser, open_form(browser))
+
+    box = re.search(r'<input id="grade_access"[^>]*>', page)
+    assert box and 'type="checkbox"' in box.group(0)
+    assert "checked" not in box.group(0)
+    [student] = s.vault.students
+    assert student.grade_access is False
+
+
+def test_ticking_the_grades_box_turns_grade_access_on(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        wrong = submit(
+            browser, open_form(browser), password="Wrong-Passw0rd!", grade_access=True
+        )
+        right = submit(browser, open_form(browser), grade_access=True)
+
+    # A refused attempt keeps the box ticked for the next try.
+    box = re.search(r'<input id="grade_access"[^>]*>', wrong.text)
+    assert box and "checked" in box.group(0)
+    assert right.status_code == 303
+    [student] = s.vault.students
+    assert student.grade_access is True
 
 
 def test_a_wrong_password_is_one_cms_login_and_is_not_retried(
@@ -312,6 +340,7 @@ def test_the_password_is_never_logged_or_stored(
         "username",
         "nt_hash",
         "client_id",
+        "grade_access",
     }
 
 
@@ -753,7 +782,11 @@ def test_the_page_is_accessible_by_construction(fake_cms: FakeCms) -> None:
     } in page.metas
     assert page.headings[0] == "h1"
     # Every input has a visible label and the autocomplete password managers use.
-    assert page.labels == {"username": "GIU username", "password": "Password"}
+    assert page.labels == {
+        "username": "GIU username",
+        "password": "Password",
+        "grade_access": "Let my assistant read my grades",
+    }
     assert page.inputs["username"]["autocomplete"] == "username"
     assert page.inputs["username"]["autocapitalize"] == "none"
     assert page.inputs["password"]["autocomplete"] == "current-password"
@@ -810,6 +843,7 @@ def test_an_arabic_browser_gets_the_arabic_page_right_to_left(
     assert page.labels == {
         "username": AR["username_label"],
         "password": AR["password_label"],
+        "grade_access": AR["grade_access_label"],
     }
     # Usernames and passwords are Latin: they stay left to right.
     assert page.inputs["username"]["dir"] == page.inputs["password"]["dir"] == "ltr"

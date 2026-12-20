@@ -123,6 +123,7 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "get_attendance_warnings",
         "get_portal_service_status",
         "get_my_schedule",
+        "get_midterm_results",
     ]
     assert fake_cms.requests == []
 

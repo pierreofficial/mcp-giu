@@ -87,6 +87,7 @@ from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
+from giu_cms_mcp.store.grade_access import GradeAccess
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.sync import SyncStateStore, SyncStore
@@ -96,6 +97,7 @@ from giu_cms_mcp.user_context import (
     AnnouncementHistoryStore,
     ArchiveSearchStore,
     CacheStore,
+    GradeAccessStore,
     SearchStore,
 )
 from giu_cms_mcp.web.client_ip import (
@@ -256,6 +258,7 @@ def create_hosted_server(
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
     archive_search: ArchiveSearchStore | None = None,
+    grade_access: GradeAccessStore | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -265,7 +268,8 @@ def create_hosted_server(
     `file_access` keeps the file access rule (T042), `history` the announcement
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
     keeps where a sync stopped (T049), all keyed by the token's user;
-    `archive_search` searches the shared student archive (T081).
+    `archive_search` searches the shared student archive (T081);
+    `grade_access` says which students turned grade access on (T093).
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -283,6 +287,7 @@ def create_hosted_server(
         search_index=search_index,
         sync_state=sync_state,
         archive_search=archive_search,
+        grade_access=grade_access,
     )
 
 
@@ -350,6 +355,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         search_index=SearchIndex(engine),
         sync_state=SyncStateStore(engine),
         archive_search=ArchiveSearch(engine),
+        grade_access=GradeAccess(engine),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

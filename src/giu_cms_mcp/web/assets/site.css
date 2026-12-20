@@ -208,6 +208,31 @@ input[aria-invalid="true"] {
   font-weight: 700;
 }
 
+/* The grades opt-in (T093): the box beside its label, the hint under the label. */
+.checkbox-field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-2);
+  align-items: start;
+}
+
+.checkbox-field input[type="checkbox"] {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.checkbox-field label {
+  margin-block-end: 0;
+}
+
+.field-hint {
+  grid-column: 2;
+  margin-block: var(--space-1) 0;
+  color: var(--color-muted);
+}
+
 .password-row {
   display: flex;
   gap: var(--space-2);

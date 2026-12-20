@@ -45,6 +45,9 @@ users = Table(
     Column("username_key", LargeBinary, nullable=False, unique=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    # Migration 0016 (T093): when the student's latest sign-in turned grade
+    # access on; NULL means off.
+    Column("grade_access_at", DateTime(timezone=True), nullable=True),
 )
 
 connections = Table(

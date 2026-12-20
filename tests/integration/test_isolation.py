@@ -35,7 +35,7 @@ from fake_portal import SCHEDULE_PATH, FakePortal
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
-from sqlalchemy import Engine, insert, select, text
+from sqlalchemy import Engine, insert, select, text, update
 from tool_harness import CMS, HTML, FakeCredentialSource, call, fixture, page_requests
 from tool_harness import text as result_text
 
@@ -53,6 +53,7 @@ from giu_cms_mcp.parsers.chat import (
 )
 from giu_cms_mcp.parsers.course_page import course_page_path
 from giu_cms_mcp.parsers.home import HOME_PATH
+from giu_cms_mcp.parsers.midterm_results import MIDTERM_RESULTS_PATH
 from giu_cms_mcp.parsers.notification import notification_path
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
 from giu_cms_mcp.portal import allow_list as portal_allow_list
@@ -62,6 +63,7 @@ from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
+from giu_cms_mcp.store.grade_access import MIDTERM_RESULTS_KEY, GradeAccess
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.sync import SyncStateStore, sync_state
@@ -174,6 +176,12 @@ class Student:
         )
         self.portal.pages[SCHEDULE_PATH] = html(
             timetable.replace("Fake Programming", f"{self.marker} Programming")
+        )
+        results = (PORTAL_FIXTURES / "midterm_results" / "results.html").read_text(
+            encoding="utf-8"
+        )
+        self.portal.pages[MIDTERM_RESULTS_PATH] = html(
+            results.replace("Fake Studies", f"{self.marker} Studies")
         )
 
     def serve_course(
@@ -299,6 +307,7 @@ class World:
             search_index=self.search_index,
             sync_state=self.sync_state,
             archive_search=ArchiveSearch(self.engine),
+            grade_access=GradeAccess(self.engine),
         )
 
     def call(self, student: Student, tool: str, **arguments: Any) -> CallToolResult:
@@ -818,3 +827,38 @@ def test_get_my_schedule(world: World, pair: tuple[Student, Student]) -> None:
     assert second.portal.paths().count(SCHEDULE_PATH) == 1
     assert f"CSEN 000 {first.marker} Programming" not in body
     assert f"CSEN 000 {second.marker} Programming" in body
+
+
+@covers("get_midterm_results")
+def test_get_midterm_results(world: World, pair: tuple[Student, Student]) -> None:
+    """Grades are never shared (T093): each student's results come from their own
+    portal session, and a student without grade access reads nothing, even with
+    the other student's results cached."""
+    first, second = pair
+    with world.engine.begin() as connection:
+        connection.execute(update(users).values(grade_access_at=T0))
+    world.own(first, "get_midterm_results")
+
+    body = world.own(second, "get_midterm_results")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(MIDTERM_RESULTS_PATH) == 1
+    assert f"{second.marker} Studies" in body
+    assert world.cache.get(second.user_id, MIDTERM_RESULTS_KEY) is not None
+
+    with world.engine.begin() as connection:
+        connection.execute(
+            update(users)
+            .where(users.c.id == second.user_id)
+            .values(grade_access_at=None)
+        )
+    requests = len(second.portal.requests)
+
+    off = world.call(second, "get_midterm_results")
+
+    body = result_text(off)
+    assert not off.is_error, body
+    assert "Grade access is off" in body
+    assert first.marker not in body and second.marker not in body, body
+    assert len(second.portal.requests) == requests
+    assert f"{first.marker} Studies" in world.own(first, "get_midterm_results")

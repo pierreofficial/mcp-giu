@@ -86,6 +86,7 @@ Content, top to bottom:
 2. **What it can do:** "Read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen."
 3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
 4. **Form:** username, password, primary button "Connect", and a secondary "Cancel" that sends the student back to the AI app (`access_denied`).
+   - Below the password, an **unticked** checkbox "Let my assistant read my grades" with the hint "Your AI app can then read your grades from the student portal; to turn this off, connect again without ticking it." It sets grade access for the student, so the latest sign-in decides; it stays ticked when the form is shown again after an error ([T093](../tasks/T093-get-midterm-results.md)).
 5. **Privacy line:** "Content you ask about is sent to your AI provider." Link to the privacy page.
 6. **Footer.**
 
@@ -114,6 +115,7 @@ Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). Headings in th
 5. Shared file cache: lecture files are processed once and reused for students whose course page links them.
 6. Student archive (M9, [P08](../prd/P08-privacy-and-trust.md) D11): files the owner imports from their own folder (mainly past exams and quizzes) are shared with every student, labelled "student archive, may be outdated". The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents. A file removed from the folder is deleted at the next re-import.
 7. How to disconnect and delete your data.
+   - Grades (M11, [P08](../prd/P08-privacy-and-trust.md) D12): read from the student portal and cached for 30 minutes, only for the student and only with grade access, the "Let my assistant read my grades" box at sign-in. Signing in again without it turns access off and deletes the cached grades ([T093](../tasks/T093-get-midterm-results.md)).
 8. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
 9. Last updated date.
 

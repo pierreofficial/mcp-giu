@@ -38,6 +38,7 @@ from giu_cms_mcp.user_context import (
     AnnouncementHistoryStore,
     ArchiveSearchStore,
     CacheStore,
+    GradeAccessStore,
     SearchStore,
     UserContext,
 )
@@ -59,7 +60,7 @@ class ServerState:
     """What the server keeps while it runs: the session pool, the user resolver
     and, when they are set up, the file reader, the per-user cache, the file
     access records, the announcement history, the full-text index, the sync
-    positions and the student archive search."""
+    positions, the student archive search and grade access."""
 
     pool: SessionPool
     resolve_user_id: UserIdResolver
@@ -70,6 +71,7 @@ class ServerState:
     search_index: SearchStore | None = None
     sync_state: SyncStore | None = None
     archive_search: ArchiveSearchStore | None = None
+    grade_access: GradeAccessStore | None = None
 
 
 type GiuServer = MCPServer[ServerState]
@@ -162,6 +164,7 @@ def create_server(
     search_index: SearchStore | None = None,
     sync_state: SyncStore | None = None,
     archive_search: ArchiveSearchStore | None = None,
+    grade_access: GradeAccessStore | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool.
 
@@ -199,6 +202,10 @@ def create_server(
     `archive_search` searches the shared student archive
     (`store.archive_search.ArchiveSearch`, T081). Without one, `search_archive`
     answers that the archive isn't available on this server.
+
+    `grade_access` says which students turned grade access on
+    (`store.grade_access.GradeAccess`, T093). Without one, grade tools answer
+    that grade access is off and send nothing.
     """
     # The tool modules import this module, so they are imported here.
     from giu_cms_mcp.tools import register_tools
@@ -217,6 +224,7 @@ def create_server(
                 search_index=search_index,
                 sync_state=sync_state,
                 archive_search=archive_search,
+                grade_access=grade_access,
             )
         finally:
             pool.close()
