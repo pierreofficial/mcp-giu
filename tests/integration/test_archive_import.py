@@ -14,7 +14,6 @@ from sqlalchemy import Engine, select, text
 import giu_cms_mcp.cms.client
 from giu_cms_mcp.__main__ import main as cli
 from giu_cms_mcp.archive.importer import (
-    CONTENT_CHANGED,
     MAX_SIZE_VARIABLE,
     UNSUPPORTED_TYPE,
     ImportRefused,
@@ -22,7 +21,6 @@ from giu_cms_mcp.archive.importer import (
     run_import,
 )
 from giu_cms_mcp.store.archive import archive_entries, archive_key
-from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
 
@@ -190,9 +188,8 @@ def test_report_lists_imported_and_unmapped_files_with_counts(
 ) -> None:
     lines = run_import(folder, engine=engine, store=store, max_bytes=LIMIT).lines()
 
-    assert "Imported: 6 (5 queued for processing, 1 with content already stored)" in (
-        lines
-    )
+    assert "New: 6 (5 queued for processing, 1 with content already stored)" in lines
+    assert "Queued for processing: 5" in lines
     # Paths are imported in sorted order, so the copy in `2025/` comes first.
     assert "  CSEN 401 Exams/2025/copy of final.pdf (exam, CSEN 401, Spring 2025)" in (
         lines
@@ -256,33 +253,9 @@ def test_running_again_queues_nothing_and_reports_unchanged(
 
     assert (table(engine, "files"), table(engine, "jobs")) == before
     assert report.imported == ()
+    assert report.queued == 0
     assert {item.rel_path for item in report.unchanged} == set(ACCEPTED)
-
-
-def test_changed_content_at_an_imported_path_is_skipped_and_not_stored(
-    engine: Engine, store: FileStore, folder: Path
-) -> None:
-    run_import(folder, engine=engine, store=store, max_bytes=LIMIT)
-    changed = b"%PDF-1.4 synthetic final exam, corrected"
-    (folder / "CSEN 401 Exams/final.pdf").write_bytes(changed)
-
-    report = run_import(folder, engine=engine, store=store, max_bytes=LIMIT)
-
-    assert SkippedFile("CSEN 401 Exams/final.pdf", CONTENT_CHANGED) in report.skipped
-    with engine.connect() as connection:
-        entry_sha = connection.execute(
-            select(archive_entries.c.sha256).where(
-                archive_entries.c.rel_path == "CSEN 401 Exams/final.pdf"
-            )
-        ).scalar_one()
-        assert entry_sha == sha(FINAL)
-        assert (
-            connection.execute(
-                select(files.c.id).where(files.c.sha256 == sha(changed))
-            ).all()
-            == []
-        )
-    assert not store.path(f"originals/{sha(changed)}.pdf").exists()
+    assert (report.moved, report.removed) == ((), ())
 
 
 def test_cli_import_makes_no_cms_request(
@@ -302,7 +275,7 @@ def test_cli_import_makes_no_cms_request(
 
     out = capsys.readouterr().out
     assert f"Archive import of {folder}" in out
-    assert "Imported: 6" in out
+    assert "New: 6" in out
     assert "fake-cms-password" not in out
     assert len(table(engine, "archive_entries")) == len(ACCEPTED)
     assert len(table(engine, "jobs")) == 5

@@ -132,11 +132,21 @@ Steps:
    ```
 
    Add `-e GIU_ARCHIVE_MAX_GB=20` to change the size limit (decimal GB, default `10`).
-3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, or a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`).
+3. Read the report. Exit code 0 means the import ran; 1 means it was refused and nothing was stored or removed, with the reason on stderr: an invalid or missing `archive-map.yaml` (the map errors), a path that isn't a folder, or a folder over the limit (`The folder holds 12.34 GB (12340000000 bytes) in 812 files, over the import limit of 10.00 GB ...`).
 4. Fix any unmapped folders or skipped files, and run the import again. Already-imported files are reported as unchanged and not processed again.
 5. Watch disk use after each import ([monitoring](#monitoring)); the worker processes the queued `extract` jobs.
 
-What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then for each mapped file of an accepted type it stores the original once as `originals/<sha256>.<ext>` on the file store, records its archive entry with the course, kind and year or semester, and queues one `extract` job per new content. Identical files share one stored original and one job.
+To re-import at the end of a semester ([T078](../tasks/T078-archive-incremental-reimport.md)), update the folder on the server (add, replace, move or delete files, and update `archive-map.yaml` for new top-level folders) and run the same command on it. Copy the **whole** folder: a file missing from it is deleted from the service, with its text, page images and original. Then read the report as above.
+
+What the import does, in order: it checks the map, walks the folder (links are skipped, not followed), adds up the size of every file and refuses the folder if it is over the limit, then hashes each mapped file of an accepted type (SHA-256) and compares it with the archive entries already imported:
+
+- **Unchanged** (same path, same content): nothing is stored or queued. If the map now gives its folder another course, kind or semester, the entry gets the new labels.
+- **Moved** (content already imported at a path no longer in the folder): the entry keeps its id, file and processed pages; only its path and labels change. Nothing is processed again.
+- **New** (content not seen at a path that is gone): the original is stored once as `originals/<sha256>.<ext>` on the file store, the archive entry is recorded with the course, kind and year or semester, and one `extract` job is queued per new content. Identical files share one stored original and one job.
+- **Changed** (same path, other content): the old version is removed (as below), then the file is imported as new.
+- **Removed** (an imported path no longer in the folder): its entry is deleted and, when no other path or CMS file has the same content, its file row, jobs, page text, page images and original ([T075](../tasks/T075-archive-storage.md) Q2).
+
+New files are imported before old versions are removed, so content that is still in the folder under another path is kept and not processed again. Entries are never removed for a file that is still in the folder but could not be read, or whose top-level folder was dropped from `archive-map.yaml`: the report lists the latter under "Kept"; delete the files from the folder to remove them. A file the store could not delete (a volume error) is listed under "Could not be deleted from the file store"; its rows are gone, so delete the listed paths from the `filestore` volume by hand.
 
 Accepted types are those of CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Lecture notes and semester content that also exist on the CMS are imported too; [T080](../tasks/T080-archive-duplicate-hiding.md) hides the duplicates.
 
@@ -145,18 +155,36 @@ The report:
 ```text
 Archive import of /data/archive/2026-12
 Folder size: 1.20 GB (1200000000 bytes) in 410 files (limit 10.00 GB (10000000000 bytes))
-Imported: 398 (390 queued for processing, 8 with content already stored)
-  CSEN 401 Exams/2025/final.pdf (exam, CSEN 401, Spring 2025)
+Queued for processing: 14
+New: 12 (11 queued for processing, 1 with content already stored)
+  CSEN 401 Exams/2026/final.pdf (exam, CSEN 401, Fall 2026)
   ...
-Already imported, unchanged: 0
+Changed, old version removed: 3 (3 queued for processing, 0 with content already stored)
+  CSEN 401 Exams/2025/makeup.pdf (exam, CSEN 401, Spring 2025)
+  ...
+Moved, not processed again: 2
+  CSEN 401 Exams/final 2025.pdf -> CSEN 401 Exams/2025/final.pdf (exam, CSEN 401, Spring 2025)
+  ...
+Unchanged, not processed again: 381
+  CSEN 401 Exams/2025/midterm.pdf
+  CSEN 402 Quizzes/quiz1.pdf [labels updated: quiz, CSEN 402, Fall 2024]
+  ...
+Removed, no longer in the folder: 4
+  CSEN 401 Exams/2024/draft.pdf
+  CSEN 401 Exams/copy of final.pdf [content kept: another path has it]
+  ...
+Kept, folder no longer in archive-map.yaml: 1
+  Old Notes/week1.pdf
+Could not be deleted from the file store: 1
+  pages/812/3.png
 Skipped: 6
   CSEN 401 Exams/recording.mp4: unsupported file type
   ...
-Unmapped files (folder not in archive-map.yaml, skipped): 6
+Unmapped files (folder not in archive-map.yaml, skipped): 7
   ...
 ```
 
-Files with content already stored are imported entries whose bytes were already on the volume (a copy elsewhere in the folder, or the same file from the CMS). Until [T078](../tasks/T078-archive-incremental-reimport.md), a path that was imported before and now has other content is skipped with a reason, not replaced.
+The first import lists every file as new. Files with content already stored are new or changed entries whose bytes were already on the volume (a copy elsewhere in the folder, or the same file from the CMS); they queue no job. The "Kept" and "Could not be deleted" sections appear only when they have paths.
 
 ### The mapping file `archive-map.yaml`
 
