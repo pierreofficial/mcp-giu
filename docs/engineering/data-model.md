@@ -172,7 +172,7 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 | `text` | text | Extracted (or OCR'd) text, including text OCR'd from large embedded images under `[Image text, ...]` markers ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | `ocr` | bool | The whole page's text came from OCR (not set for embedded-image OCR) |
 | `has_images` | bool | For the "page has images" note |
-| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)). For a PNG or JPG file, set at extraction to the kept original itself (`original_path`), which is returned as-is ([T035](../tasks/T035-plain-text-and-image-files.md)). For a PNG or JPG inside a ZIP, set at extraction to a copy on the volume, `inner/<sha256>.<ext>` ([T036](../tasks/T036-zip-inner-files.md)) |
+| `image_path` | text null | Rendered PNG on the volume (about 150 DPI, long side about 1600 px). Null until `view_page` first asks for the page (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)). For a PNG or JPG file, set at extraction to the kept original itself (`original_path`), which is returned as-is ([T035](../tasks/T035-plain-text-and-image-files.md)). For a PNG or JPG inside a ZIP, set at extraction to a copy on the volume, `inner/<sha256>.<ext>` ([T036](../tasks/T036-zip-inner-files.md)). A rendered PDF page is `pages/<file_id>/<page_no>.png`, or `pages/<file_id>/<sha256(inner_path)[:16]>-<page_no>.png` for a PDF inside a ZIP ([T037](../tasks/T037-pdf-page-rendering.md)) |
 | `tsv` | tsvector | GIN-indexed. Added by [T043](../tasks/T043-full-text-index.md) |
 | PK | (`file_id`, `inner_path`, `page_no`) | |
 
@@ -220,7 +220,7 @@ A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` 
 | `id` | bigserial PK | |
 | `kind` | text | `extract`, `ocr`, `render` (check constraint) |
 | `file_id` | bigint FK → `files` | The FK (`jobs_file_id_fkey`) is added with `files` by [T028](../tasks/T028-file-store-tables.md) |
-| `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials**. An `extract` job reads the file's `original_path`, not the payload. An `ocr` job (one per file, queued by `extract`) lists the pages with no text layer: `{"pages": [{"inner_path": "", "page_no": 2}, ...]}` |
+| `payload` | jsonb | Default `{}`. Volume path of the downloaded bytes, page ranges. **Never credentials**. An `extract` job reads the file's `original_path`, not the payload. An `ocr` job (one per file, queued by `extract`) lists the pages with no text layer: `{"pages": [{"inner_path": "", "page_no": 2}, ...]}`. A `render` job (one per page, queued by `request_render` for `view_page`) names its page: `{"inner_path": "", "page_no": 2}`. `request_render` takes a transaction advisory lock on the page, so concurrent requests queue at most one job while one is queued or running ([T037](../tasks/T037-pdf-page-rendering.md)) |
 | `status` | text | `queued` (default), `running`, `done`, `failed` (check constraint) |
 | `attempts` | int | Default 0. Times the job was claimed |
 | `run_after` | timestamptz | Default `now()`. The job is not claimed before this time |

@@ -4,6 +4,7 @@ Text is fake; nothing here comes from the CMS.
 """
 
 import datetime
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -30,17 +31,22 @@ BLANK_LAYOUT = 6
 class FakePage:
     """`text` goes in the text layer, unless `scanned`: then it is only drawn inside
     an image of the page, like a scan, and the page has no text layer.
-    `image` adds a small plain picture."""
+    `image` adds a small plain picture. `size` is the page's width and height in
+    points; A4 portrait if not given."""
 
     text: str = ""
     image: bool = False
     scanned: bool = False
+    size: tuple[float, float] | None = None
 
 
 def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
     with pymupdf.open() as document:
         for spec in pages:
-            page = document.new_page()
+            if spec.size is None:
+                page = document.new_page()
+            else:
+                page = document.new_page(width=spec.size[0], height=spec.size[1])
             if spec.scanned:
                 page.insert_image(page.rect, pixmap=text_image(spec.text))
             elif spec.text:
@@ -227,3 +233,14 @@ def make_xlsx(sheets: Sequence[FakeSheet]) -> bytes:
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def make_zip(
+    entries: Sequence[tuple[str, bytes]], compression: int = zipfile.ZIP_DEFLATED
+) -> bytes:
+    """A ZIP holding each `(name, data)` entry."""
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
+        for name, data in entries:
+            archive.writestr(name, data)
+    return buffer.getvalue()
