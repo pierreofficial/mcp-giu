@@ -37,6 +37,17 @@ import (T077 Q5, P08).
 Only a path that is gone from the folder is removed. An imported file whose folder is
 no longer in the map, or that can't be read, keeps its entry and is reported, so a
 mistake in the map or a read error never deletes content.
+
+Steps 1 to 5 are `prepare_import`, which only reads; step 6 is `apply_import`. The
+CLI (`main`) runs them separately so that:
+
+- `--dry-run` prints the plan and stops: nothing is stored, removed or queued;
+- a plan that deletes many entries (`PlannedImport.deletions`: the removed entries and
+  the old versions of changed files) needs confirmation (`DeletionLimits`): more than
+  20% of the existing entries or more than 50 files by default. On a terminal the
+  operator answers y/N; otherwise the import is refused unless `--yes` is given.
+  A refused or declined import changes nothing, so an empty or partial copy of the
+  folder can't silently delete the archive.
 """
 
 import contextlib
@@ -44,10 +55,10 @@ import hashlib
 import math
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, TextIO
 
 from sqlalchemy import Connection, Engine, select
 
@@ -81,6 +92,13 @@ from giu_cms_mcp.store.volume import FileStore
 MAX_SIZE_VARIABLE = "GIU_ARCHIVE_MAX_GB"
 DEFAULT_MAX_GB = 10.0
 GB = 10**9
+
+MAX_DELETE_PERCENT_VARIABLE = "GIU_ARCHIVE_MAX_DELETE_PERCENT"
+MAX_DELETE_FILES_VARIABLE = "GIU_ARCHIVE_MAX_DELETE_FILES"
+MAX_DELETE_PERCENT_FLAG = "--max-delete-percent"
+MAX_DELETE_FILES_FLAG = "--max-delete-files"
+DEFAULT_MAX_DELETE_PERCENT = 20.0
+DEFAULT_MAX_DELETE_FILES = 50
 
 # The types CMS file reading handles (P04 R2, T035), by lowercase extension.
 DOCUMENT_TYPES = frozenset({"pdf", "pptx", "docx", "xlsx"})
@@ -118,11 +136,24 @@ class ImportRefused(Exception):
 
 
 @dataclass(frozen=True)
+class DeletionLimits:
+    """How many entries an import may delete without confirmation.
+
+    Confirmation is needed when the deletions are more than `max_percent` percent of
+    the existing entries, or more than `max_files` entries.
+    """
+
+    max_percent: float = DEFAULT_MAX_DELETE_PERCENT
+    max_files: int = DEFAULT_MAX_DELETE_FILES
+
+
+@dataclass(frozen=True)
 class ImportSettings:
     """What the import reads from the environment: no CMS credentials (D09)."""
 
     database_url: Secret[str]
     max_bytes: int
+    deletion_limits: DeletionLimits = DeletionLimits()
 
 
 @dataclass(frozen=True)
@@ -304,8 +335,8 @@ class ImportReport:
             ),
             f"Queued for processing: {self.queued}",
         ]
-        lines += _imported_lines("New", self.new)
-        lines += _imported_lines("Changed, old version removed", self.changed)
+        lines += _imported_lines("New", _rows(self.new))
+        lines += _imported_lines("Changed, old version removed", _rows(self.changed))
         lines.append(f"Moved, not processed again: {len(self.moved)}")
         lines += [
             f"  {item.old_path} -> {item.rel_path} ({describe(item.mapping)})"
@@ -341,24 +372,147 @@ class ImportReport:
         return lines + self.mapping.report_lines()
 
 
-def _imported_lines(title: str, items: tuple[ImportedFile, ...]) -> list[str]:
-    queued = sum(1 for item in items if item.queued)
+@dataclass(frozen=True)
+class PlannedImport:
+    """What an import of `folder` would do, worked out by `prepare_import`.
+
+    Nothing was stored, removed or queued to make it. `existing` is the number of
+    archive entries before the import; `stored` holds the contents of new and changed
+    files that already have a `files` row, so they would queue no job.
+    """
+
+    folder: Path
+    total_bytes: int
+    file_count: int
+    max_bytes: int
+    plan: ReimportPlan
+    skipped: tuple[SkippedFile, ...]
+    mapping: MappingResult
+    existing: int
+    stored: frozenset[str]
+
+    @property
+    def deletions(self) -> int:
+        """Entries the import would delete: removed, and old versions of changed files.
+
+        Both lose their page text, page images and original (T075 Q2), so a folder
+        copy with damaged or emptied files counts as much as a missing one.
+        """
+        return len(self.plan.removed) + len(self.plan.changed)
+
+    def over_limits(self, limits: DeletionLimits) -> bool:
+        """True when the deletions are over either limit and need confirmation."""
+        if self.deletions == 0:
+            return False
+        return (
+            self.deletions > limits.max_files
+            or self.deletions * 100 > limits.max_percent * self.existing
+        )
+
+    def deletion_summary(self) -> str:
+        percent = 100 * self.deletions / self.existing if self.existing else 0.0
+        return (
+            f"The import would delete {self.deletions} of {self.existing} archive "
+            f"entries ({percent:.1f}%): {len(self.plan.removed)} no longer in the "
+            f"folder and {len(self.plan.changed)} old versions of changed files."
+        )
+
+    def queued_paths(self) -> dict[str, bool]:
+        """For each new and changed path, whether importing it would queue a job.
+
+        The first path with content that isn't stored yet queues one; the others with
+        the same content find it stored, as `apply_import` does (new, then changed).
+        """
+        seen = set(self.stored)
+        queued: dict[str, bool] = {}
+        items = [*self.plan.new, *(item for item, _ in self.plan.changed)]
+        for item in items:
+            queued[item.rel_path] = item.sha256 not in seen
+            seen.add(item.sha256)
+        return queued
+
+    def lines(self) -> list[str]:
+        """The dry-run report: what `apply_import` would do, by path."""
+        queued = self.queued_paths()
+        plan = self.plan
+        lines = [
+            f"Dry run of the archive import of {self.folder}: nothing was changed",
+            (
+                f"Folder size: {format_size(self.total_bytes)} in "
+                f"{self.file_count} files (limit {format_size(self.max_bytes)})"
+            ),
+            f"Would queue for processing: {sum(queued.values())}",
+        ]
+        label = "to be queued for processing"
+        lines += _imported_lines(
+            "New",
+            [(item.rel_path, item.mapping, queued[item.rel_path]) for item in plan.new],
+            label,
+        )
+        lines += _imported_lines(
+            "Changed, old version would be removed",
+            [
+                (item.rel_path, item.mapping, queued[item.rel_path])
+                for item, _ in plan.changed
+            ],
+            label,
+        )
+        lines.append(f"Moved, would not be processed again: {len(plan.moved)}")
+        lines += [
+            f"  {entry.rel_path} -> {item.rel_path} ({describe(item.mapping)})"
+            for item, entry in plan.moved
+        ]
+        lines.append(f"Unchanged, not processed again: {len(plan.unchanged)}")
+        for item, entry in plan.unchanged:
+            note = (
+                f" [labels would be updated: {describe(item.mapping)}]"
+                if _labels(entry) != _labels_of(item.mapping)
+                else ""
+            )
+            lines.append(f"  {item.rel_path}{note}")
+        lines.append(f"Would be removed, no longer in the folder: {len(plan.removed)}")
+        lines += [f"  {entry.rel_path}" for entry in plan.removed]
+        if plan.kept_unmapped:
+            lines.append(
+                f"Kept, folder no longer in {ARCHIVE_MAP_FILENAME}: "
+                f"{len(plan.kept_unmapped)}"
+            )
+            lines += [f"  {entry.rel_path}" for entry in plan.kept_unmapped]
+        lines.append(f"Skipped: {len(self.skipped)}")
+        lines += [f"  {item.rel_path}: {item.reason}" for item in self.skipped]
+        lines += self.mapping.report_lines()
+        return [*lines, self.deletion_summary()]
+
+
+def _rows(items: Sequence[ImportedFile]) -> list[tuple[str, FolderMapping, bool]]:
+    return [(item.rel_path, item.mapping, item.queued) for item in items]
+
+
+def _imported_lines(
+    title: str,
+    items: Sequence[tuple[str, FolderMapping, bool]],
+    queued_label: str = "queued for processing",
+) -> list[str]:
+    queued = sum(1 for _, _, is_queued in items if is_queued)
     lines = [
         (
-            f"{title}: {len(items)} ({queued} queued for processing, "
+            f"{title}: {len(items)} ({queued} {queued_label}, "
             f"{len(items) - queued} with content already stored)"
         )
     ]
-    for item in items:
-        note = "" if item.queued else " [content already stored]"
-        lines.append(f"  {item.rel_path} ({describe(item.mapping)}){note}")
+    for rel_path, mapping, is_queued in items:
+        note = "" if is_queued else " [content already stored]"
+        lines.append(f"  {rel_path} ({describe(mapping)}){note}")
     return lines
 
 
 def load_import_settings(environ: Mapping[str, str] | None = None) -> ImportSettings:
-    """`DATABASE_URL` and the size limit `GIU_ARCHIVE_MAX_GB` (decimal GB, default 10).
+    """`DATABASE_URL`, the size limit and the deletion limits.
 
-    The CMS credentials are never read. Raises `ConfigError` naming the variable.
+    The size limit is `GIU_ARCHIVE_MAX_GB` (decimal GB, default 10); the deletion
+    limits are `GIU_ARCHIVE_MAX_DELETE_PERCENT` (default 20) and
+    `GIU_ARCHIVE_MAX_DELETE_FILES` (default 50). The CMS credentials are never read.
+    Raises `ConfigError` naming the variable.
     """
     env = os.environ if environ is None else environ
     if not env.get("DATABASE_URL"):
@@ -378,8 +532,48 @@ def load_import_settings(environ: Mapping[str, str] | None = None) -> ImportSett
                 f"{MAX_SIZE_VARIABLE} must be a positive number of gigabytes."
             )
     return ImportSettings(
-        database_url=Secret(env["DATABASE_URL"]), max_bytes=int(max_gb * GB)
+        database_url=Secret(env["DATABASE_URL"]),
+        max_bytes=int(max_gb * GB),
+        deletion_limits=deletion_limits(
+            env.get(MAX_DELETE_PERCENT_VARIABLE),
+            env.get(MAX_DELETE_FILES_VARIABLE),
+            percent_name=MAX_DELETE_PERCENT_VARIABLE,
+            files_name=MAX_DELETE_FILES_VARIABLE,
+        ),
     )
+
+
+def deletion_limits(
+    max_percent: str | None,
+    max_files: str | None,
+    *,
+    percent_name: str = MAX_DELETE_PERCENT_FLAG,
+    files_name: str = MAX_DELETE_FILES_FLAG,
+    defaults: DeletionLimits = DeletionLimits(),
+) -> DeletionLimits:
+    """Parse the deletion limits; an empty or missing value keeps the default.
+
+    The percentage is a number from 0 to 100 and the file count a whole number from
+    0 (0 asks for confirmation before any deletion). Raises `ConfigError` naming the
+    variable or flag.
+    """
+    percent = defaults.max_percent
+    if max_percent:
+        try:
+            percent = float(max_percent)
+        except ValueError:
+            percent = math.nan
+        if not (math.isfinite(percent) and 0 <= percent <= 100):
+            raise ConfigError(f"{percent_name} must be a number from 0 to 100.")
+    count = defaults.max_files
+    if max_files:
+        try:
+            count = int(max_files)
+        except ValueError:
+            count = -1
+        if count < 0:
+            raise ConfigError(f"{files_name} must be a whole number from 0.")
+    return DeletionLimits(max_percent=percent, max_files=count)
 
 
 def scan_folder(folder: Path) -> FolderScan:
@@ -451,6 +645,16 @@ def run_import(
     before anything is stored or removed. Running it again on the same folder
     changes nothing and queues nothing: every file is reported as unchanged.
     """
+    planned = prepare_import(folder, engine=engine, max_bytes=max_bytes)
+    return apply_import(planned, engine=engine, store=store)
+
+
+def prepare_import(folder: Path, *, engine: Engine, max_bytes: int) -> PlannedImport:
+    """Steps 1 to 5: read the map, the folder and the archive entries, and plan.
+
+    Only reads: nothing is stored, removed or queued, and the file store isn't used.
+    Raises `ImportRefused` (not a folder, over the limit) or `ArchiveMapError`.
+    """
     if not folder.is_dir():
         raise ImportRefused(f"{folder} is not a folder.")
     archive_map = load_archive_map(folder)
@@ -469,7 +673,29 @@ def run_import(
             hashed.append(result)
     with engine.connect() as connection:
         entries = list_archive_entries(connection)
-    plan = plan_reimport(hashed, entries, scan=scan, mapping=mapping)
+        plan = plan_reimport(hashed, entries, scan=scan, mapping=mapping)
+        to_store = {item.sha256 for item in plan.new}
+        to_store |= {item.sha256 for item, _ in plan.changed}
+        stored = _stored_contents(connection, to_store)
+    return PlannedImport(
+        folder=folder,
+        total_bytes=scan.total_bytes,
+        file_count=scan.file_count,
+        max_bytes=max_bytes,
+        plan=plan,
+        skipped=tuple(skipped),
+        mapping=mapping,
+        existing=len(entries),
+        stored=stored,
+    )
+
+
+def apply_import(
+    planned: PlannedImport, *, engine: Engine, store: FileStore
+) -> ImportReport:
+    """Step 6: carry out the plan from `prepare_import` and report what was done."""
+    plan = planned.plan
+    skipped = list(planned.skipped)
 
     moved: list[MovedFile] = []
     new: list[ImportedFile] = []
@@ -524,10 +750,10 @@ def run_import(
         for entry in plan.removed
     ]
     return ImportReport(
-        folder=folder,
-        total_bytes=scan.total_bytes,
-        file_count=scan.file_count,
-        max_bytes=max_bytes,
+        folder=planned.folder,
+        total_bytes=planned.total_bytes,
+        file_count=planned.file_count,
+        max_bytes=planned.max_bytes,
         new=tuple(new),
         changed=tuple(changed),
         moved=tuple(moved),
@@ -536,7 +762,7 @@ def run_import(
         replaced=tuple(replaced),
         kept_unmapped=tuple(entry.rel_path for entry in plan.kept_unmapped),
         skipped=tuple(skipped),
-        mapping=mapping,
+        mapping=planned.mapping,
     )
 
 
@@ -745,27 +971,73 @@ def main(
     folder: str,
     environ: Mapping[str, str] | None = None,
     *,
+    dry_run: bool = False,
+    yes: bool = False,
+    max_delete_percent: str | None = None,
+    max_delete_files: str | None = None,
     engine_factory: Callable[[Settings], Engine] = create_engine,
+    stdin: TextIO | None = None,
 ) -> int:
-    """`mcp-giu archive import <folder>`: print the report; 1 if the import was refused."""
+    """`mcp-giu archive import [--dry-run] [--yes] <folder>`: print the report.
+
+    Returns 1 if the import was refused or not confirmed; nothing was changed then.
+    The `--max-delete-*` flags override the `GIU_ARCHIVE_MAX_DELETE_*` variables.
+    """
     try:
         settings = load_import_settings(environ)
+        limits = deletion_limits(
+            max_delete_percent, max_delete_files, defaults=settings.deletion_limits
+        )
         engine = engine_factory(Settings(database_url=settings.database_url))
     except ConfigError as error:
         print(f"mcp-giu archive import: {error}", file=sys.stderr)
         return 1
-    store = FileStore.from_environ(environ)
     try:
-        report = run_import(
-            Path(folder), engine=engine, store=store, max_bytes=settings.max_bytes
+        try:
+            planned = prepare_import(
+                Path(folder), engine=engine, max_bytes=settings.max_bytes
+            )
+        except (ArchiveMapError, ImportRefused) as error:
+            print(f"mcp-giu archive import: {error}", file=sys.stderr)
+            return 1
+        if dry_run:
+            print("\n".join(planned.lines()))
+            return 0
+        if planned.over_limits(limits) and not yes:
+            print("\n".join(planned.lines()))
+            if not _confirm(planned, limits, sys.stdin if stdin is None else stdin):
+                return 1
+        report = apply_import(
+            planned, engine=engine, store=FileStore.from_environ(environ)
         )
-    except (ArchiveMapError, ImportRefused) as error:
-        print(f"mcp-giu archive import: {error}", file=sys.stderr)
-        return 1
     finally:
         engine.dispose()
     print("\n".join(report.lines()))
     return 0
+
+
+def _confirm(planned: PlannedImport, limits: DeletionLimits, stdin: TextIO) -> bool:
+    """Ask on a terminal whether to go on; refuse when nobody can answer."""
+    limit = (
+        f"The limit without confirmation is {limits.max_percent:g}% of the entries "
+        f"or {limits.max_files} files ({MAX_DELETE_PERCENT_FLAG}, "
+        f"{MAX_DELETE_FILES_FLAG})."
+    )
+    prefix = "mcp-giu archive import:"
+    if not stdin.isatty():
+        print(
+            f"{prefix} {planned.deletion_summary()} {limit} Nothing was changed. "
+            "Check that the folder is complete, then run again with --yes to "
+            "import it anyway.",
+            file=sys.stderr,
+        )
+        return False
+    print(f"{planned.deletion_summary()} {limit}", file=sys.stderr)
+    print("Delete them and import? [y/N] ", end="", file=sys.stderr, flush=True)
+    if stdin.readline().strip().lower() in ("y", "yes"):
+        return True
+    print(f"{prefix} not confirmed. Nothing was changed.", file=sys.stderr)
+    return False
 
 
 class _HashingReader:
@@ -788,6 +1060,15 @@ class _HashingReader:
 
 def _hash_of(item: HashedFile) -> tuple[str, int]:
     return item.sha256, item.size_bytes
+
+
+def _stored_contents(connection: Connection, digests: set[str]) -> frozenset[str]:
+    """The `digests` that already have an archive `files` row (no job to queue)."""
+    if not digests:
+        return frozenset()
+    keys = [archive_key(digest) for digest in digests]
+    rows = connection.execute(select(files.c.sha256).where(files.c.url.in_(keys)))
+    return frozenset(str(digest) for digest in rows.scalars())
 
 
 def _labels(entry: ArchiveEntry) -> tuple[str, str | None, str | None]:

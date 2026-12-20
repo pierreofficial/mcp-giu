@@ -18,10 +18,14 @@ from giu_cms_mcp.__main__ import main as cli
 from giu_cms_mcp.archive import importer
 from giu_cms_mcp.archive.importer import (
     ACCEPTED_TYPES,
+    MAX_DELETE_FILES_VARIABLE,
+    MAX_DELETE_PERCENT_VARIABLE,
     MAX_SIZE_VARIABLE,
     SYMLINK,
     UNSUPPORTED_TYPE,
+    DeletionLimits,
     SkippedFile,
+    deletion_limits,
     load_import_settings,
     scan_folder,
 )
@@ -200,15 +204,86 @@ def test_a_path_that_is_not_a_folder_is_refused(
 
 
 def test_cli_runs_the_import(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    calls: list[str] = []
+    calls: list[tuple[str, dict[str, object]]] = []
 
-    def fake_import(folder: str) -> int:
-        calls.append(folder)
+    def fake_import(folder: str, **options: object) -> int:
+        calls.append((folder, options))
         return 0
 
     monkeypatch.setattr(importer, "main", fake_import)
     assert cli(["archive", "import", str(tmp_path)]) == 0
-    assert calls == [str(tmp_path)]
+    argv = ["archive", "import", "--dry-run", "--yes", str(tmp_path)]
+    argv += ["--max-delete-percent", "5", "--max-delete-files", "7"]
+    assert cli(argv) == 0
+    assert calls == [
+        (
+            str(tmp_path),
+            {
+                "dry_run": False,
+                "yes": False,
+                "max_delete_percent": None,
+                "max_delete_files": None,
+            },
+        ),
+        (
+            str(tmp_path),
+            {
+                "dry_run": True,
+                "yes": True,
+                "max_delete_percent": "5",
+                "max_delete_files": "7",
+            },
+        ),
+    ]
+
+
+# Q22: the deletion limits.
+
+
+def test_deletion_limits_default_to_20_percent_or_50_files() -> None:
+    limits = load_import_settings({"DATABASE_URL": DATABASE_URL}).deletion_limits
+    assert limits == DeletionLimits(max_percent=20.0, max_files=50)
+
+
+def test_deletion_limits_are_read_from_the_environment_and_flags_win() -> None:
+    environ = {
+        "DATABASE_URL": DATABASE_URL,
+        MAX_DELETE_PERCENT_VARIABLE: "12.5",
+        MAX_DELETE_FILES_VARIABLE: "0",
+    }
+    settings = load_import_settings(environ).deletion_limits
+    assert settings == DeletionLimits(max_percent=12.5, max_files=0)
+    assert deletion_limits("40", None, defaults=settings) == DeletionLimits(40.0, 0)
+    assert deletion_limits(None, "9", defaults=settings) == DeletionLimits(12.5, 9)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        (MAX_DELETE_PERCENT_VARIABLE, "-1"),
+        (MAX_DELETE_PERCENT_VARIABLE, "101"),
+        (MAX_DELETE_PERCENT_VARIABLE, "nan"),
+        (MAX_DELETE_PERCENT_VARIABLE, "some"),
+        (MAX_DELETE_FILES_VARIABLE, "-1"),
+        (MAX_DELETE_FILES_VARIABLE, "2.5"),
+        (MAX_DELETE_FILES_VARIABLE, "many"),
+    ],
+)
+def test_settings_refuse_a_bad_deletion_limit(variable: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=variable):
+        load_import_settings({"DATABASE_URL": DATABASE_URL, variable: value})
+
+
+def test_a_bad_deletion_limit_flag_is_refused_before_any_database_work(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = make_folder(tmp_path, {"Exams/a.pdf": b"exam"})
+    environ = {"DATABASE_URL": DATABASE_URL, "FILE_STORE_DIR": str(tmp_path / "f")}
+    code = importer.main(
+        str(folder), environ, max_delete_files="-3", engine_factory=unused_engine
+    )
+    assert code == 1
+    assert "--max-delete-files must be a whole number" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
