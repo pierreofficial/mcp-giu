@@ -1,7 +1,7 @@
 ---
 id: T045
 title: Announcement change tracking
-status: Ready
+status: In Progress
 milestone: M5
 related_prds: [P03]
 related_decisions: [D10]
