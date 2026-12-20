@@ -1,7 +1,7 @@
 ---
 id: T089
 title: Portal allow-list and deny list
-status: Blocked
+status: In Progress
 milestone: M11
 related_prds: [P11, P08]
 related_decisions: [D16, D08]
@@ -50,12 +50,12 @@ The portal has pages that show credentials for another GIU system in plain text 
 
 ## Blockers
 
-[D16](../tdr/D16-portal-access.md) is Proposed and must be accepted. The open questions below.
+None. [D16](../tdr/D16-portal-access.md) was accepted for M11 on 2026-12-20, when the owner started M11, and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Is `/WWW/SystemMessage.aspx` allowed? Suggested: no. The client reads the reason from the redirect's `Location` header and never follows it. | Open | |
-| Q2 | Exact page paths, or a pattern like the CMS's `GET /apps/student/*.aspx`? Suggested: exact paths, because the student folder also holds the reservation, upload and payment pages. | Open | |
-| Q3 | How are paths normalised? Suggested: percent-decode once, lowercase (IIS ignores case), drop a trailing `/`; reject any path with `..`, `;`, a backslash or a double-encoded character. | Open | |
+| Q1 | Is `/WWW/SystemMessage.aspx` allowed? Suggested: no. The client reads the reason from the redirect's `Location` header and never follows it. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Not allowed: the client reads the reason from the redirect's `Location` header and never follows it. |
+| Q2 | Exact page paths, or a pattern like the CMS's `GET /apps/student/*.aspx`? Suggested: exact paths, because the student folder also holds the reservation, upload and payment pages. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Exact paths only. |
+| Q3 | How are paths normalised? Suggested: percent-decode once, lowercase (IIS ignores case), drop a trailing `/`; reject any path with `..`, `;`, a backslash or a double-encoded character. | Answered | Suggested answer accepted, owner started M11 on 2026-12-20. Percent-decode once, lowercase, drop a trailing `/`; reject any path with `..`, `;`, a backslash or a double-encoded character. |

@@ -15,7 +15,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M7 | Production hardening | Not started |
 | M8 | Production launch | Not started |
 | M9 | Student archive | Not started (can start any time after M5) |
-| M11 | Student portal | Not started (can start any time after M6; needs D16 accepted) |
+| M11 | Student portal | In progress (D16 accepted 2026-12-20) |
 | M12 | Student portal details | Blocked (needs the D16 postback decision and M11) |
 
 ```mermaid

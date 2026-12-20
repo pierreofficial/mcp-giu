@@ -17,6 +17,8 @@ Rules (`rule`, and the fields it adds besides `count`):
 - `cms_request_blocked`: the allow-list blocked a request, so the blocked-request
   count is above zero; always a bug (T008, T062 Q3). `method`, `path`,
   `blocked_total`.
+- `portal_request_blocked`: the same for the student portal's allow-list and deny
+  list (T089, D16). `method`, `path`, `blocked_total`.
 - `cms_layout_changed`: a parser didn't find the elements it expects. `page`, one
   alert key per page type.
 - `kill_switch_on`: the process saw the kill switch turn on. `source`.
@@ -63,6 +65,7 @@ CMS_ERRORS_SPIKE = Spike(threshold=10, window_seconds=5 * 60.0)
 # Events that alert every time (within the cooldown), and the fields the alert copies.
 _IMMEDIATE: dict[str, tuple[str, ...]] = {
     "cms_request_blocked": ("method", "path", "blocked_total"),
+    "portal_request_blocked": ("method", "path", "blocked_total"),
     "cms_layout_changed": ("page",),
     "kill_switch_on": ("source",),
 }

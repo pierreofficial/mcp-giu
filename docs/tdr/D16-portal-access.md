@@ -1,7 +1,7 @@
 ---
 id: D16
 title: Portal access
-status: Proposed
+status: Accepted
 date: 2026-12-20
 deciders: pierreofficial
 related_prds: [P11, P08, P07]
@@ -32,6 +32,8 @@ A leaked NT hash is therefore worth more than [D04](D04-nt-hash-vault-per-connec
 ## Decision
 
 We read the portal **as the student, with the credentials already in the vault**, through a separate portal client with its own deny-by-default allow-list. The first milestone (M11) sends **GET requests only**. Read-only postbacks are an open decision, recommended below and needed before M12.
+
+Accepted on 2026-12-20 for M11, when the owner started the student portal milestone. Decisions 1–9 apply; the read-only postback question and the other open points below stay open.
 
 1. **Credentials and session.** There is no new login and no new stored secret. The portal client uses the same vault entry ([D04](D04-nt-hash-vault-per-connection-key.md)) and the same `UserContext` as the CMS. Each student has one reused portal session in the session pool, next to their CMS session. On a new session the client sends `GET /` once and follows the redirect to `Home.aspx` before reading any page.
 2. **Client quirks are part of the client.** Every portal request sends a fixed, current browser `User-Agent`. A redirect to `/WWW/SystemMessage.aspx` is turned into a "service closed" result carrying the portal's reason, not an error page to parse. These rules live in the portal client, not in each tool.

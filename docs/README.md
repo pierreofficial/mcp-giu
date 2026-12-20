@@ -44,7 +44,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D12](tdr/D12-keep-originals-render-on-demand.md) | Keep original downloads and render pages on demand | Accepted |
 | [D13](tdr/D13-student-archive-import.md) | Student archive imported once into the shared pipeline | Accepted |
 | [D15](tdr/D15-azure-container-apps-hosting.md) | Azure Container Apps and Postgres Flexible Server hosting | Accepted |
-| [D16](tdr/D16-portal-access.md) | Portal access: vault credentials, GET-only first, read-only postbacks open | Proposed |
+| [D16](tdr/D16-portal-access.md) | Portal access: vault credentials, GET-only first, read-only postbacks open | Accepted |
 
 ## Engineering docs
 
