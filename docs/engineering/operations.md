@@ -123,6 +123,26 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 - The import refuses a folder above the configurable size limit (for example 10 GB) and reports the total size, skipped files and unmapped folders. Watch disk use after each import.
 - Archive files are on the same volume as CMS originals and covered by the same backup rules.
 
+### The mapping file `archive-map.yaml`
+
+The owner writes it at the root of the archive folder ([T076](../tasks/T076-archive-manifest.md)). Each key is the exact name of a top-level folder; every file inside that folder, at any depth, gets that folder's labels:
+
+```yaml
+CSEN 401 Exams:
+  course: CSEN 401        # course code as shown by list_courses, not a courseId
+  kind: exam              # exam, quiz, notes, course_material, thesis or internship
+  semester: Spring 2025   # optional; files without one are "semester unknown"
+CSEN 401 Quizzes:
+  course: CSEN 401
+  kind: quiz
+Bachelor Thesis:
+  kind: thesis            # thesis and internship have no course
+```
+
+- Folder names match exactly, case included. A folder that isn't in the file, and a file directly at the root, is skipped and listed in the import report as unmapped; nothing is guessed from names. Map entries that match no folder are listed too, since they are usually a misspelt name.
+- An invalid file stops the import before anything is stored, with one line per bad entry naming its folder (unknown kind or field, missing or extra `course`, a key given twice, and so on). Quote a folder name that YAML would read as a number, for example `"2025":`.
+- Code: `giu_cms_mcp.archive.mapping` (`load_archive_map`, `ArchiveMap.lookup`, `ArchiveMap.map_paths`).
+
 ## Incident basics
 
 | Situation | First action |
