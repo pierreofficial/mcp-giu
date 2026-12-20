@@ -24,6 +24,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import Context
 
 from giu_cms_mcp.auth.oauth import SCOPE
+from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import ConfigError, Secret
@@ -291,6 +292,41 @@ def test_web_process_needs_the_hmac_key(capsys: pytest.CaptureFixture[str]) -> N
     err = capsys.readouterr().err
     assert err.startswith("mcp-giu web:")
     assert "GIU_HMAC_KEY" in err
+
+
+def test_web_process_sets_up_logging_and_the_kill_switch_before_serving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        "giu_cms_mcp.web.app.configure_logging",
+        lambda process: calls.append(("logging", process)),
+    )
+    monkeypatch.setattr(
+        "giu_cms_mcp.web.app.configure_kill_switch",
+        lambda switch: calls.append(("kill_switch", switch)),
+    )
+    monkeypatch.setattr(
+        "giu_cms_mcp.web.app.uvicorn.run",
+        lambda app, **options: calls.append(("serve", options)),
+    )
+
+    status = main(
+        {
+            "DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu",
+            "GIU_HMAC_KEY": "fake-hmac-key-" * 3,
+            "CMS_PAUSED": "true",
+        }
+    )
+
+    assert status == 0
+    assert [name for name, _ in calls] == ["logging", "kill_switch", "serve"]
+    assert calls[0][1] == "web"
+    switch = calls[1][1]
+    assert isinstance(switch, KillSwitch)
+    assert switch.forced
+    # uvicorn logs through the JSON handler, not its own.
+    assert cast(dict[str, object], calls[2][1])["log_config"] is None
 
 
 def free_port() -> int:

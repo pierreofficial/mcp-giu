@@ -70,8 +70,10 @@ from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
+from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
+from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.server import GiuServer, create_server
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.web.client_ip import (
@@ -266,6 +268,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         config = load_settings(environ)
         settings = load_web_settings(environ)
         hasher = KeyedHasher(config.hmac_key())
+        kill_switch = KillSwitch.from_settings(config)
     except ConfigError as exc:
         print(f"mcp-giu web: {exc}", file=sys.stderr)
         return 1
@@ -314,6 +317,9 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     )
     add_health_check(server, DatabaseCheck(engine))
     app = create_web_app(settings, server)
+    # Replaces the handler the SDK installs when the server is created.
+    configure_logging("web")
+    configure_kill_switch(kill_switch)
     print(
         f"mcp-giu web: hosted mode, MCP over Streamable HTTP at "
         f"{settings.resource_url}, listening on {settings.host}:{settings.port}. "
@@ -331,12 +337,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     )
     # No access log: it would hold client IPs (docs/engineering/security.md#logging-rules).
     # No uvicorn proxy headers: only `ClientIp` reads X-Forwarded-For, and only from
-    # GIU_TRUSTED_PROXIES.
+    # GIU_TRUSTED_PROXIES. No uvicorn log config: its lines go through the JSON
+    # handler above like every other library's.
     uvicorn.run(
         app,
         host=settings.host,
         port=settings.port,
         access_log=False,
         proxy_headers=False,
+        log_config=None,
     )
     return 0

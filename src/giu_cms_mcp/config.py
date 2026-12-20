@@ -7,6 +7,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from giu_cms_mcp.limits import MAX_FILE_BYTES
+
 REDACTED = "***"
 
 REQUIRED_VARIABLES = ("DATABASE_URL",)
@@ -19,7 +21,7 @@ MIN_HMAC_KEY_LENGTH = 32
 # variable set (D09), and these are not credentials.
 MAX_DOWNLOAD_BYTES_VARIABLE = "MAX_DOWNLOAD_BYTES"
 DOWNLOAD_TIMEOUT_VARIABLE = "DOWNLOAD_TIMEOUT_SECONDS"
-DEFAULT_MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+DEFAULT_MAX_DOWNLOAD_BYTES = MAX_FILE_BYTES
 DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 120.0
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
