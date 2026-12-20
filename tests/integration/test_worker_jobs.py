@@ -21,7 +21,9 @@ FILE_URL = "/Uploads/2617/70/1/fake.pdf"
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs, file_pages, files RESTART IDENTITY"))
+        connection.execute(
+            text("TRUNCATE archive_entries, jobs, file_pages, files RESTART IDENTITY")
+        )
         # Every job points at a file (jobs_file_id_fkey).
         connection.execute(
             insert(files).values(

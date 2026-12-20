@@ -90,6 +90,30 @@ def test_reading_a_missing_file_fails(store: FileStore) -> None:
         store.read("originals/missing.pdf")
 
 
+def test_delete_removes_a_file_and_reports_whether_it_existed(
+    store: FileStore,
+) -> None:
+    store.write("pages/1/1.png", b"png")
+
+    assert store.delete("pages/1/1.png") is True
+    assert not store.path("pages/1/1.png").exists()
+    assert store.delete("pages/1/1.png") is False
+
+
+def test_delete_refuses_folders_and_paths_outside_the_root(
+    store: FileStore, tmp_path: Path
+) -> None:
+    store.write("pages/1/1.png", b"png")
+    (tmp_path / "outside.png").write_bytes(b"keep")
+
+    with pytest.raises(IsADirectoryError):
+        store.delete("pages/1")
+    with pytest.raises(InvalidStorePath):
+        store.delete("../outside.png")
+    assert store.read("pages/1/1.png") == b"png"
+    assert (tmp_path / "outside.png").read_bytes() == b"keep"
+
+
 @pytest.mark.parametrize(
     "relative",
     [

@@ -3,6 +3,9 @@
 Shared by file URL, with no personal data. The bytes themselves (originals and
 rendered page images) are on the volume (`store.volume`); these rows hold their
 volume paths. Who may read a file is decided by `file_access` (T042).
+
+`files.source` is `cms` (the default) or `archive` (student archive, D13). An archive
+file's `url` is the key `archive:<sha256>`; its metadata is in `store.archive`.
 """
 
 from sqlalchemy import (
@@ -19,7 +22,8 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migration 0003; Core only, no ORM.
+# Mirrors migrations 0003 and 0008; Core only, no ORM. `source` has only a server
+# default, so inserts that leave it out get `cms`.
 files = Table(
     "files",
     metadata,
@@ -36,6 +40,7 @@ files = Table(
     Column("error", Text),
     Column("original_path", Text, nullable=False),
     Column("extracted_at", DateTime(timezone=True)),
+    Column("source", Text, nullable=False),
 )
 
 file_pages = Table(
