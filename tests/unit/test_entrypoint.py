@@ -3,9 +3,15 @@ import pytest
 from giu_cms_mcp.__main__ import main
 
 
-def test_selects_web(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["web"]) == 0
-    assert "mcp-giu web:" in capsys.readouterr().err
+def test_selects_web(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without DATABASE_URL the web process stops at its settings, before listening.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert main(["web"]) == 1
+    err = capsys.readouterr().err
+    assert "mcp-giu web:" in err
+    assert "DATABASE_URL" in err
 
 
 def test_selects_worker(

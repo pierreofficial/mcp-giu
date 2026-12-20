@@ -37,6 +37,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       GIU_USERNAME: ${GIU_USERNAME:-}
       GIU_PASSWORD: ${GIU_PASSWORD:-}
+    # MCP over Streamable HTTP at http://localhost:8000/mcp, reachable from this machine only (T051).
+    ports:
+      - "127.0.0.1:8000:8000"
     # The shared file store (FILE_STORE_DIR defaults to /data/files); the worker mounts the same volume.
     volumes:
       - filestore:/data/files
