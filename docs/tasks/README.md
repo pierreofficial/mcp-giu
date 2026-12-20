@@ -154,7 +154,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T055](T055-login-attempt-limiter.md) | [#56](https://github.com/pierreofficial/mcp-giu/issues/56) | Login attempt limiter | Done | Limit failed attempts per username and per IP with an increasing delay. |
 | [T056](T056-hosted-user-context.md) | [#57](https://github.com/pierreofficial/mcp-giu/issues/57) | Hosted UserContext and re-authentication | Done | Build UserContext from the token and vault; re-authenticate; first 401 invalidates. |
 | [T057](T057-disconnect-and-delete.md) | [#58](https://github.com/pierreofficial/mcp-giu/issues/58) | Disconnect and data deletion | Done | Disconnect deletes the vault entry and revokes tokens; define full data deletion. |
-| [T058](T058-vault-expiry-cleanup.md) | [#59](https://github.com/pierreofficial/mcp-giu/issues/59) | 90-day vault expiry | Ready | Delete vault entries unused for 90 days. |
+| [T058](T058-vault-expiry-cleanup.md) | [#59](https://github.com/pierreofficial/mcp-giu/issues/59) | 90-day vault expiry | Done | Delete vault entries unused for 90 days. |
 | [T059](T059-global-cms-cap.md) | [#60](https://github.com/pierreofficial/mcp-giu/issues/60) | Global CMS request cap | Blocked | Cap total requests per second toward the CMS across all users. |
 | [T060](T060-kill-switch.md) | [#61](https://github.com/pierreofficial/mcp-giu/issues/61) | Kill switch | Ready | One setting pauses all CMS traffic. |
 | [T061](T061-structured-logging.md) | [#62](https://github.com/pierreofficial/mcp-giu/issues/62) | Structured logs without secrets | Ready | Structured logs that never contain secrets, with a scrub test. |
