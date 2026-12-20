@@ -108,11 +108,12 @@ def text_png(text: str, size: tuple[int, int] = LARGE_PICTURE_PX) -> BytesIO:
 def text_image_file(text: str, ext: str) -> bytes:
     """A PNG or JPG file of `text_picture`; JPG at full quality so OCR keeps spaces."""
     picture = text_picture(text)
-    return (
+    data: bytes = (
         picture.tobytes("jpg", jpg_quality=100)
         if ext == "jpg"
         else picture.tobytes(ext)
     )
+    return data
 
 
 @dataclass(frozen=True)
