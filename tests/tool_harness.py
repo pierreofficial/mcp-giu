@@ -1,6 +1,7 @@
 """Shared helpers for tests that call tools on a dev server backed by `FakeCms`."""
 
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,11 +14,12 @@ from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import Secret, load_settings
-from giu_cms_mcp.dev import create_dev_server
+from giu_cms_mcp.dev import DEV_CACHE_USER_ID, create_dev_server
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.cache import CacheEntry, Json
 from giu_cms_mcp.store.reader import FileReader
-from giu_cms_mcp.user_context import CacheStore, UserContext
+from giu_cms_mcp.user_context import AccessStore, CacheStore, UserContext
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cms"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
@@ -33,7 +35,12 @@ def dev_server(
     password: str = FAKE_PASSWORD,
     file_reader: FileReader | None = None,
     cache: CacheStore | None = None,
+    file_access: AccessStore | None = None,
 ) -> GiuServer:
+    """A dev server on `fake_cms`. With a `file_reader` and no `file_access`, the
+    file access records are kept on the reader's database, as `mcp-giu stdio` does."""
+    if file_access is None and file_reader is not None:
+        file_access = FileAccess(file_reader.engine, local_user=DEV_CACHE_USER_ID)
     settings = load_settings(
         {
             "DATABASE_URL": "postgresql+psycopg://giu:giu@localhost:5432/giu",
@@ -51,7 +58,11 @@ def dev_server(
         return SessionPool(source, client_factory=client)
 
     return create_dev_server(
-        settings, pool_factory=pool_factory, file_reader=file_reader, cache=cache
+        settings,
+        pool_factory=pool_factory,
+        file_reader=file_reader,
+        cache=cache,
+        file_access=file_access,
     )
 
 
@@ -86,6 +97,7 @@ def fake_user(
     user_id: str = "user-1",
     *,
     cache: CacheStore | None = None,
+    access: AccessStore | None = None,
     refresh: bool = False,
 ) -> UserContext:
     """A student whose CMS session goes to `fake_cms`."""
@@ -97,6 +109,7 @@ def fake_user(
         user_id,
         SessionPool(FakeCredentialSource(), client_factory=client),
         cache=cache,
+        access=access,
         refresh=refresh,
     )
 
@@ -120,6 +133,19 @@ class MemoryCache:
 
     def put(self, user_id: str, key: str, payload: Json, ttl: timedelta) -> None:
         self.entries[user_id, key] = (payload, self.now, self.now + ttl)
+
+
+class MemoryAccess:
+    """`FileAccess` in memory: the links recorded for each user."""
+
+    def __init__(self) -> None:
+        self.links: dict[str, dict[str, FileLink]] = {}
+
+    def record(self, user_id: str, links: Sequence[FileLink]) -> None:
+        self.links.setdefault(user_id, {}).update((link.url, link) for link in links)
+
+    def has_access(self, user_id: str, url: str) -> bool:
+        return url in self.links.get(user_id, {})
 
 
 def page_requests(fake_cms: FakeCms) -> list[str]:
