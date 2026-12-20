@@ -146,14 +146,15 @@ Kept until the user's data is deleted ([D10](../tdr/D10-on-demand-announcement-t
 
 ## Shared file cache
 
-`files` and `file_pages` are created by migration `0003` ([T028](../tasks/T028-file-store-tables.md)), which also adds the foreign key from `jobs.file_id` to `files`. `file_pages.tsv` and its index are added by [T043](../tasks/T043-full-text-index.md). Paths in these tables are relative to the shared volume's root (`FILE_STORE_DIR`, see [dev setup](dev-setup.md#environment-variables)).
+`files` and `file_pages` are created by migration `0003` ([T028](../tasks/T028-file-store-tables.md)), which also adds the foreign key from `jobs.file_id` to `files`. Migration `0004` adds `files.source` for the [student archive](#student-archive) ([T075](../tasks/T075-archive-storage.md)). `file_pages.tsv` and its index are added by [T043](../tasks/T043-full-text-index.md). Paths in these tables are relative to the shared volume's root (`FILE_STORE_DIR`, see [dev setup](dev-setup.md#environment-variables)).
 
 ### `files`
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigserial PK | |
-| `url` | text unique (`files_url_key`) | `/Uploads/...` path. Carries the upload timestamp. A URL is stored only once |
+| `url` | text unique (`files_url_key`) | `/Uploads/...` path. Carries the upload timestamp. A URL is stored only once. For a student-archive file, the key `archive:<sha256>` instead |
+| `source` | text | `cms` (default) or `archive` (check `files_source_check`). `archive` exactly when `url` starts with `archive:` (check `files_source_url_check`). Added by `0004`; inserts that leave it out are CMS files |
 | `course_id`, `season_id`, `week_id` | int null | Parsed from the URL |
 | `ext`, `size_bytes`, `sha256` | text, bigint, text | |
 | `status` | text | `queued` (default), `processing`, `ready`, `failed` (check `files_status_check`). The `extract` job ([T030](../tasks/T030-pdf-text-extraction.md)) sets `processing` while it runs, then `ready`; if it queued an `ocr` job the file stays `processing` until the `ocr` job ([T031](../tasks/T031-pdf-ocr.md)) has stored the OCR'd text of those pages (`ocr = true`) and of the pages' large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)), and set `ready`. On failure, including pages with no text layer still unread after 5 minutes of OCR for the file, either job sets `failed` and `error`. Large images not reached within the 5 minutes are skipped and noted in the page text; the file still becomes `ready` |
@@ -245,10 +246,10 @@ Where a `sync` stopped because the student's CMS session expired ([P05](../prd/P
 
 ## Student archive
 
-M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). Decided on 2026-12-19 ([T075](../tasks/T075-archive-storage.md) Q1). Archive files reuse the shared file tables, so extraction, OCR, rendering and the full-text index work unchanged. Archive rows have no `user_id` and are never linked to a student.
+M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-import.md)). Created by migration `0004` ([T075](../tasks/T075-archive-storage.md), shape decided in its Q1 on 2026-12-19). Archive files reuse the shared file tables, so extraction, OCR, rendering and the full-text index work unchanged. Archive rows have no `user_id` and are never linked to a student. Store helpers are in `giu_cms_mcp.store.archive`.
 
-- `files` gets a `source` column: `cms` or `archive`. For archive files, `url` holds the key `archive:<sha256>` instead of an `/Uploads/...` path, and the CMS course, season and week columns are null.
-- `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+- `files.source` is `archive` for archive files, and `url` holds the key `archive:<sha256>` (lowercase hex SHA-256 of the content) instead of an `/Uploads/...` path. The CMS course, season and week columns are null. Identical content in several folder paths is one `files` row with several entries, so it is processed once.
+- `file_pages` and `jobs` are used as for CMS files. The original is kept once on the volume ([D12](../tdr/D12-keep-originals-render-on-demand.md)). Its volume path may also be used by a CMS file with the same content (for example a content-addressed `originals/<sha256>.<ext>`); removal never deletes a path that another row still uses.
 
 ### `archive_entries`
 
@@ -257,13 +258,17 @@ One row per file in the owner's folder.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigserial PK | Shown to the AI as `archiveId` ([T082](../tasks/T082-archive-file-reading.md)) |
-| `file_id` | bigint FK → `files` | Processed text and pages |
-| `rel_path` | text unique | Path inside the folder |
-| `sha256` | text | Change detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md)) |
-| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`); null for `thesis` and `internship` ([T076](../tasks/T076-archive-manifest.md)) |
-| `kind` | text | `exam`, `quiz`, `notes`, `course_material`, `thesis`, `internship` |
+| `file_id` | bigint FK → `files` (`archive_entries_file_id_fkey`) | Processed text and pages. Indexed (`archive_entries_file_id_idx`). No cascade: an archive file is removed through its entries (below) |
+| `rel_path` | text unique (`archive_entries_rel_path_key`) | Path inside the folder; not empty and not starting with `/` (check `archive_entries_rel_path_check`) |
+| `sha256` | text | Lowercase hex SHA-256 of the content, equal to the file's `files.sha256` (check `archive_entries_sha256_check`). Indexed (`archive_entries_sha256_idx`) for change and move detection on re-import ([T078](../tasks/T078-archive-incremental-reimport.md)) |
+| `course_code` | text null | From `archive-map.yaml` (for example `CSEN 401`). Null exactly for `thesis` and `internship` (check `archive_entries_course_check`, [T076](../tasks/T076-archive-manifest.md)) |
+| `kind` | text | `exam`, `quiz`, `notes`, `course_material`, `thesis`, `internship` (check `archive_entries_kind_check`) |
 | `semester` | text null | From the mapping file; null is shown as "semester unknown" |
-| `imported_at`, `updated_at` | timestamptz | |
+| `imported_at`, `updated_at` | timestamptz | Default `now()`. `updated_at` changes when the mapping or path is updated |
+
+A path whose content changed is not updated in place: the old entry is removed (below) and a new one is created ([T078](../tasks/T078-archive-incremental-reimport.md) Q1). A moved file with unchanged content keeps its entry, `id` and file; only the path and mapping change.
+
+**Removal** ([T075](../tasks/T075-archive-storage.md) Q2). Removing an entry deletes it and, unless another entry still points to the same file, the file's `jobs`, its `files` row and its page text (`file_pages` cascade), so it disappears from search. After the commit, its page images and kept original are deleted from the volume, except a path that another `files` or `file_pages` row still uses (for example a CMS file with the same content sharing the original).
 
 Duplicates of CMS files are not stored as a flag: they are detected at search time by matching `files.sha256`, or normalised page text, against CMS files in the shared cache ([T080](../tasks/T080-archive-duplicate-hiding.md)).
 
@@ -293,7 +298,7 @@ One row per server-wide setting ([T060](../tasks/T060-kill-switch.md)).
 | `cache_entries` | Expire by TTL; deleted with the user |
 | `announcement_versions` | Kept; deleted with the user |
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
-| `files`, `file_pages`, images | Permanent (shared, no personal data) |
+| `files`, `file_pages`, images | Permanent (shared, no personal data), except student-archive files removed as below |
 | `login_attempts` | 1 hour |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
-| Student archive files, text and images (M9) | Shared; until removed from the owner's folder and re-imported, which deletes the entry, page text, page images and original ([T075](../tasks/T075-archive-storage.md)) |
+| Student archive: `archive_entries` and the archive's `files` and `file_pages` rows, page images and originals (M9) | Shared; kept until the file is removed from the owner's folder and the folder is re-imported. That deletes the entry and, when no other entry has the same content, the file's row, jobs, page text, page images and original (an original also used by a CMS file is kept) ([T075](../tasks/T075-archive-storage.md) Q2) |

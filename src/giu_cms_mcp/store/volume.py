@@ -89,6 +89,21 @@ class FileStore:
     def read(self, relative: str) -> bytes:
         return self.path(relative).read_bytes()
 
+    def delete(self, relative: str) -> bool:
+        """Delete the file at `relative`. Returns whether it existed.
+
+        The path is checked like `path()`, so nothing outside the root can be
+        deleted. A folder is never deleted (`IsADirectoryError` or `PermissionError`).
+        """
+        target = self.path(relative)
+        if target.is_dir():
+            raise IsADirectoryError("File store path is a folder.")
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
 
 class PendingFile:
     """A temporary file being written in the store; see `FileStore.create`."""

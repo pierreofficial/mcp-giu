@@ -18,7 +18,9 @@ URL = "/Uploads/2617/70/1/fake-lecture-1.pdf"
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs, file_pages, files RESTART IDENTITY"))
+        connection.execute(
+            text("TRUNCATE archive_entries, jobs, file_pages, files RESTART IDENTITY")
+        )
     yield migrated_engine
 
 
@@ -68,6 +70,7 @@ def test_migration_creates_both_tables(engine: Engine) -> None:
         "error",
         "original_path",
         "extracted_at",
+        "source",
     }
     assert {c["name"] for c in schema.get_columns("file_pages")} == {
         "file_id",
