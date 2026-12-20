@@ -428,11 +428,14 @@ def format_progress(
         totals += f" {counts['searchable']} of {len(found)} files searchable."
     else:
         totals += (
-            f" {len(found)} files found; call "
+            f" {_files(len(found))} found; call "
             f"{code(_with_files(again))} to make their text searchable too."
         )
     if position.skipped:
-        totals += f" {position.skipped} skipped (not on the CMS or too large)."
+        totals += (
+            f" {position.skipped} skipped (not on the CMS, too large or not "
+            "downloadable)."
+        )
     return compose(
         heading("Sync: done" if done else "Sync: paused"),
         table(headers, rows),
@@ -478,13 +481,20 @@ def _status_line(state: SyncState, found: Sequence[FileStatus], again: str) -> M
             f"_Paused because {_PAUSED_BECAUSE[reason]}. It continues on your next "
             f"tool call; call {code(again)} again to see progress._"
         )
+    if not state.scope.include_files:
+        return Markdown("_Done: search now covers these course pages._")
     reading = sum(1 for s in found if _file_state(s) == "being read")
-    if state.scope.include_files and reading:
+    if reading:
+        files = "1 file is" if reading == 1 else f"{reading} files are"
         return Markdown(
-            f"_Done fetching. {reading} files are still being read and become "
-            f"searchable shortly; call {code(again)} again to see progress._"
+            f"_Done fetching. {files} still being read and become searchable "
+            f"shortly; call {code(again)} again to see progress._"
         )
-    return Markdown("_Done: search now covers these courses._")
+    return Markdown("_Done: search now covers these courses and their files._")
+
+
+def _files(count: int) -> str:
+    return "1 file" if count == 1 else f"{count} files"
 
 
 def _with_files(again: str) -> str:

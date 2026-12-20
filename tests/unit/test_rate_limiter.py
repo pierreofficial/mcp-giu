@@ -152,3 +152,25 @@ def test_one_user_at_the_limit_does_not_affect_another(fake_cms: FakeCms) -> Non
         check_request(
             recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
         )
+
+
+def test_available_counts_what_acquire_would_allow_without_using_it() -> None:
+    clock = FakeClock()
+    limiter = RateLimiter(clock=clock)
+    assert limiter.available(USER_A) == 10
+
+    for _ in range(7):
+        limiter.acquire(USER_A)
+    assert limiter.available(USER_A) == 3
+    assert limiter.available(USER_A) == 3
+    assert limiter.available(USER_B) == 10
+
+    for _ in range(3):
+        limiter.acquire(USER_A)
+    assert limiter.available(USER_A) == 0
+    clock.now += 4  # 2 tokens back at 30 per minute
+    assert limiter.available(USER_A) == 2
+    for _ in range(2):
+        limiter.acquire(USER_A)
+    with pytest.raises(RateLimitedError):
+        limiter.acquire(USER_A)
