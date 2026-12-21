@@ -1,0 +1,108 @@
+---
+// The tools reference (T105): every MCP tool, from src/data/tools.json (exported from the server
+// by scripts/export_tools.py), grouped by src/data/tool-groups.ts.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Badge } from '@astrojs/starlight/components';
+import { getCollection } from 'astro:content';
+import AnchorHeading from '../components/AnchorHeading.astro';
+import { groupTools } from '../data/tool-groups';
+import type { ToolData, ToolProperty } from '../data/tools-loader';
+
+// The loader's schema validated entry.data; the cast only restores its exact type.
+const tools = (await getCollection('tools')).map((entry) => ({
+	...(entry.data as ToolData),
+	html: entry.rendered?.html ?? '',
+}));
+const sections = groupTools(tools);
+const allReadOnly = tools.every((tool) => tool.annotations.readOnlyHint === true);
+
+const typeOf = (property: ToolProperty) => {
+	const types = property.anyOf ? property.anyOf.map((option) => option.type) : [property.type];
+	return types.filter((type) => type && type !== 'null').join(' or ') || 'any';
+};
+const defaultOf = (property: ToolProperty) =>
+	property.default === undefined || property.default === null ? '' : JSON.stringify(property.default);
+
+const headings = sections.flatMap(({ group, tools }) => [
+	{ depth: 2, slug: group.id, text: group.title },
+	...tools.map((tool) => ({ depth: 3, slug: tool.name, text: tool.name })),
+]);
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'Tools',
+		description: `The ${tools.length} tools GIU MCP gives your AI assistant: what each reads, its parameters and whether it needs grade access.`,
+	}}
+	headings={headings}
+>
+	<p>
+		GIU MCP gives your AI assistant these {tools.length} tools. Your assistant picks the tool and its
+		parameters from what you ask; you don't call them yourself.
+		{allReadOnly && ' Every tool is read-only: it never submits, posts or changes anything.'}
+	</p>
+	<p>
+		This page is generated from the server's tool definitions, so each description below is the one
+		your assistant reads.
+	</p>
+
+	{
+		sections.map(({ group, tools }) => (
+			<section>
+				<AnchorHeading level={2} id={group.id} label={group.title}>
+					{group.title}
+				</AnchorHeading>
+				<p>{group.summary}</p>
+				{tools.map((tool) => {
+					const parameters = Object.entries(tool.inputSchema.properties);
+					return (
+						<section>
+							<AnchorHeading level={3} id={tool.name} label={tool.name}>
+								<code>{tool.name}</code>
+							</AnchorHeading>
+							<p class="tool-badges">
+								{tool.annotations.readOnlyHint === true && <Badge text="Read-only" variant="success" />}
+								{tool.needsGradeAccess && <Badge text="Needs grade access" variant="caution" />}
+							</p>
+							<Fragment set:html={tool.html} />
+							{parameters.length > 0 ? (
+								<table>
+									<thead>
+										<tr>
+											<th scope="col">Parameter</th>
+											<th scope="col">Type</th>
+											<th scope="col">Required</th>
+											<th scope="col">Default</th>
+										</tr>
+									</thead>
+									<tbody>
+										{parameters.map(([name, property]) => (
+											<tr>
+												<td>
+													<code>{name}</code>
+												</td>
+												<td>{typeOf(property)}</td>
+												<td>{tool.inputSchema.required.includes(name) ? 'Yes' : 'No'}</td>
+												<td>{defaultOf(property) && <code>{defaultOf(property)}</code>}</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							) : (
+								<p>No parameters.</p>
+							)}
+						</section>
+					);
+				})}
+			</section>
+		))
+	}
+</StarlightPage>
+
+<style>
+	.tool-badges {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+</style>
