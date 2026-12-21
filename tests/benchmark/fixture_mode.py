@@ -32,6 +32,7 @@ from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker import ocr
 
 SINGLE = "F1-F7"
 UNLIMITED = 1_000_000
@@ -105,11 +106,28 @@ async def run_fixtures(
 ) -> list[FileResult]:
     """Read every fixture fully on an in-process dev server on `engine` and `store`
     (whose `files` and `file_pages` should hold none of them yet). `only` limits
-    the run to the fixtures with those names."""
-    clock = FakeClock(engine, store)
+    the run to the fixtures with those names. A file's OCR batches share one
+    child, as in the worker; code before T101 has one OCR job per file."""
+    process = ocr.OcrProcess() if hasattr(ocr, "OcrProcess") else None
+    clock = FakeClock(engine, store, ocr_process=process)
     server, placed = fixture_server(
         engine, store, cms if cms is not None else fake_cms(), clock
     )
+    try:
+        return await _read_fixtures(server, placed, engine, tokenizer, clock, only)
+    finally:
+        if process is not None:
+            process.close()
+
+
+async def _read_fixtures(
+    server: GiuServer,
+    placed: list[tuple[str, list[CourseItem]]],
+    engine: Engine,
+    tokenizer: Tokenizer,
+    clock: FakeClock,
+    only: Sequence[str],
+) -> list[FileResult]:
     results = []
     async with Client(server) as client:
         for group, items in placed:

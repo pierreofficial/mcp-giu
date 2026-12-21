@@ -77,23 +77,28 @@ More worker containers or a bigger worker were rejected: there is 1 vCPU and ext
 - [x] After the last batch, the file is `ready`, `text_sha256` equals the value the old single-job OCR gives for the same file, and [T080](T080-archive-duplicate-hiding.md) duplicate hiding and search tests pass unchanged (test). `test_ocr_runs_in_batches_whose_pages_can_be_read_when_each_is_done` checks the fingerprint of the whole text; the duplicate and search tests are unchanged and pass.
 - [x] The per-file OCR time limit still holds across batches, and a timed-out batch gives today's notes and statuses (test). `test_a_batch_with_no_time_left_fails_its_pages_and_the_file`, `test_images_of_a_batch_with_no_time_left_are_skipped_and_the_file_is_ready`, `test_ocr_child_with_no_time_left_starts_no_process`; the existing timeout tests pass unchanged. A file's batches share one OCR child, which a timed-out or failed batch stops: `test_a_file_s_batches_share_the_worker_s_ocr_child`, `test_ocr_process_keeps_one_child_per_file_across_its_batches`, `test_ocr_process_closes_the_child_of_a_batch_that_timed_out`, `test_ocr_process_sends_a_kept_child_only_the_documents_it_lacks` and `test_run_calls_on_idle_only_when_no_job_is_due`.
 - [x] Still one worker; no new container or size change (review). No deployment file changes.
-- [ ] The PR has the before/after table from [T102](T102-concurrency-load-test.md) and [T083](T083-reading-benchmark.md) against the baseline, and the recorded results are updated. Coverage stays 100%. The [T083](T083-reading-benchmark.md) part is done (see Results); the [T102](T102-concurrency-load-test.md) part waits for T102.
+- [x] The PR has the before/after table from [T102](T102-concurrency-load-test.md) and [T083](T083-reading-benchmark.md) against the baseline, and the recorded results are updated. Coverage stays 100%. See Results.
 
 ## Results
 
-The reading benchmark ([T083](T083-reading-benchmark.md), fixture mode) on `main` (a362b41) and on this branch, run on the same machine. The benchmark's reader now follows the "Not complete yet" footer and reads the pending pages again, so a partial read still counts as one complete read. Coverage stays 100% for every file, with no errors. The recorded results are in [reading-benchmark.md](../engineering/reading-benchmark.md).
+Measured against `main` at `ba3f6c8` (T084, T085 and T086 merged), before and after back to back on the same machine, two runs each. The tables are in [reading-benchmark.md](../engineering/reading-benchmark.md#worker-priority-and-chunked-ocr-t101-before-and-after); both benchmarks follow the "still being read" footer, so a partial read still ends with the whole text.
 
-| File | First call (s), main / branch | Time to the full text (s), main / branch | Calls, main / branch |
-|---|---|---|---|
-| `lecture_scanned.pdf` | 18.2 to 28.9 / 3.4 to 6.7 | 18.2 to 28.9 / 19.0 to 35.7 | 1 / 3 |
-| `c_lecture11.pdf` | 9.8 to 19.3 / 1.5 to 3.0 | 9.8 to 19.3 / 9.0 to 20.1 | 1 / 2 |
-| `lecture_builds.pdf` | 12.4 to 15.7 / 1.1 to 1.4 | 13.1 to 16.6 / 9.4 to 14.7 | 2 / 3 |
+| Load test ([T102](T102-concurrency-load-test.md), seed 102, 1 worker) | main | T101 |
+|---|---|---|
+| First-time read calls, p50 / p95 (s) | 1.48 / 20.4 | 0.22 to 0.23 / 6.0 to 6.1 |
+| First call until readable, p50 / p95 (s) | 1.48 / 27.9 to 28.7 | 1.46 to 1.50 / 6.8 to 9.4 |
+| First call until the full text, p50 / p95 (s) | 1.48 / 27.9 to 28.7 | 1.48 to 1.50 / 32.5 to 38.9 |
+| `extract` queue wait, p50 / p95 (s) | 1.0 / 10.0 to 10.5 | 1.0 to 1.1 / 6.3 to 8.9 |
+| `ocr` queue wait, p50 / p95 (s) | 0.03 / 7.7 to 7.9 | 11.9 to 12.5 / 26.5 to 28.9 |
+| `still_processing` answers | 4 | 0 |
+| Time until every file is `ready` (s) | 228.3 to 228.7 | 228.1 to 228.4 |
+| Worker memory peak (MB) | 910 to 978 | 960 to 972 |
 
-Ranges are over three runs each; the machine was shared, so times vary by up to 2 times between runs. The first read of a file with OCR is 5 to 10 times faster because it no longer waits for OCR. The time until the whole text is read is about the same: each batch starts a new OCR process, and the reader makes one more call per pending batch. That call reads the pending pages' chunk again, so lecture PDFs with embedded images cost more tokens: 2,068 instead of 1,454 for the 40-page `lecture_builds.pdf`. Files without OCR are unchanged.
+On the reading benchmark ([T083](T083-reading-benchmark.md)), the first call on a file with OCR is 3.5 to 10 times faster (`lecture_scanned.pdf` 13.7 s to 4.0 s, `lecture_builds.pdf` 6.8 s to 0.7 s), and the full text takes about as long as before (+0.5 s). Each pending batch costs one more call: course C takes 31 calls and 17,135 tokens, against 24 and 15,084. Coverage stays 100% for every file, with no errors.
 
 ## Blockers
 
-The baseline report ([T102](T102-concurrency-load-test.md)).
+None.
 
 ## Open questions
 
