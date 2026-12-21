@@ -48,6 +48,7 @@ Both modes run the **same core code**. Dev mode skips OAuth and builds the user 
 
 - 2026-12-19: cloud IPs from AWS, Google, Azure, Hetzner and DigitalOcean reach the CMS; NT-hash login works; 10 repeated logins from one IP were not throttled; a fresh login takes about 2.3 s.
 - 2026-12-21 ([T072](../tasks/T072-client-compatibility-check.md)): the owner confirmed the hosted server works end-to-end from Claude mobile, web and desktop, ChatGPT, VS Code, Cursor and Claude Code (production ran image `3043842` when this was recorded). Gemini (app and CLI) supports remote MCP with OAuth and Dynamic Client Registration; the Gemini app is limited by Google to US personal accounts. Dynamic Client Registration plus `/authorize` with each app's callback address reached the GIU login page. Plans, steps and approval options per app are in [P01](../prd/P01-product-overview.md#supported-apps).
+- 2026-12-21 ([T072](../tasks/T072-client-compatibility-check.md) follow-up): the owner added the server from the ChatGPT desktop app on a **Free** ChatGPT account; it worked there and then also appeared and worked in ChatGPT web and mobile. Free ChatGPT users therefore have a route: add it once in the desktop app.
 
 ## Open points
 

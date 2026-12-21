@@ -21,7 +21,7 @@ issue: 72
 Write the student guides on the website's `/get-started/` section: how to add the server in each supported app, sign in, check it works, and disconnect.
 
 - Claude: web, desktop and mobile (custom connector).
-- ChatGPT (connector / developer mode, as available on the student's plan).
+- ChatGPT (connector / developer mode, as available on the student's plan). For Free ChatGPT users, recommend the desktop route: install the ChatGPT desktop app, add the server once there, then use it in ChatGPT web, mobile and desktop ([P01 supported apps](../prd/P01-product-overview.md#supported-apps), owner-confirmed in T072).
 - VS Code and Cursor, with one-click install buttons (deep links that add the server).
 - Claude Code, with the one-line `claude mcp add` command and a copy button.
 - Signing in: the login and consent page, the grade-access box, and what "Connect" does.

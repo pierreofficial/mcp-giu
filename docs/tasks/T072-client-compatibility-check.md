@@ -1,7 +1,7 @@
 ---
 id: T072
 title: Client compatibility check
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P01, P12]
 related_decisions: [D02]
@@ -45,3 +45,4 @@ None.
 |---|---|---|---|
 | Q1 | Should Gemini be checked too? | Answered | Yes, the Gemini app (web and mobile) and Gemini CLI. Gemini Code Assist in VS Code reads the Gemini CLI settings, so it is noted with the CLI. (Owner, 2026-12-21) |
 | Q2 | Does the owner need a new test round on every app? | Answered | No. The owner had already tested the apps and confirmed that all of them work. "Works" in P01 is that confirmation; plans, menu names and approval options come from each app's official docs and are marked as such. The approval rows are re-checked after T109 ([#243](https://github.com/pierreofficial/mcp-giu/pull/243)) is deployed. (Owner, 2026-12-21) |
+| Q3 | Can Free ChatGPT users connect? | Answered | Yes. The owner added the server from the ChatGPT desktop app on a Free account; it worked there and then also appeared and worked in ChatGPT web and mobile. Recorded in [P01](../prd/P01-product-overview.md#supported-apps) and [D02](../tdr/D02-hosted-remote-mcp-as-production.md#evidence); the guides recommend this route ([T071](T071-student-guide.md)). (Owner, 2026-12-21) |
