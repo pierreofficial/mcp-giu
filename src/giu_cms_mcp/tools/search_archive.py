@@ -29,6 +29,7 @@ from giu_cms_mcp.archive.mapping import SEMESTER_UNKNOWN
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.archive import ARCHIVE_KINDS, COURSELESS_KINDS, ArchiveKind
 from giu_cms_mcp.store.archive_search import ArchiveHit, ArchiveResults, ArchiveScope
+from giu_cms_mcp.tools.annotations import READ_ONLY_LOCAL
 from giu_cms_mcp.tools.course_arg import (
     ResolvedCourse,
     read_all_courses,
@@ -58,7 +59,7 @@ _DASH = " \N{EM DASH} "
 def register(server: GiuServer) -> None:
     """Add the search_archive tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY_LOCAL)
     async def search_archive(
         ctx: Context[ServerState, Any],
         query: str,

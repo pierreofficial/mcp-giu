@@ -11,7 +11,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 - The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
 - **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([D02](docs/tdr/D02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
 - The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
-- The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)).
+- The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)), and every tool is marked read-only with MCP tool annotations, so AI apps can offer to "Always allow" them once ([T109](docs/tasks/T109-tool-annotations-grades-default.md)). The approval stays with the student in their AI app.
 
 ## Planned MCP tools
 

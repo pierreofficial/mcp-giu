@@ -172,8 +172,8 @@ The skills are **not vendored** into this repository. A build session fetches ea
   - Tasks [T103](../tasks/T103-website-scaffold-and-deploy.md) to [T108](../tasks/T108-website-custom-domain.md), with [T070](../tasks/T070-privacy-and-risk-page.md) and [T071](../tasks/T071-student-guide.md) rewritten for the website.
   - T068 serves the server on `mcp.<domain>` and the site on the bare domain.
   - Backlog, not part of M13:
-    - MCP tool annotations (`readOnlyHint`) so clients can "Always allow" read-only tools once;
-    - the grade-access box ticked by default at sign-in;
+    - MCP tool annotations (`readOnlyHint`) so clients can "Always allow" read-only tools once (done in [T109](../tasks/T109-tool-annotations-grades-default.md));
+    - the grade-access box ticked by default at sign-in (done in [T109](../tasks/T109-tool-annotations-grades-default.md));
     - app directory submissions;
     - a status page.
   - Revisit if the site needs a backend (forms, accounts) or more than 2 custom domains: the Standard plan, about 9 USD a month.

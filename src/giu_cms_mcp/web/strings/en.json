@@ -16,7 +16,7 @@
   "show_password": "Show password",
   "hide_password": "Hide password",
   "grade_access_label": "Let my assistant read my grades",
-  "grade_access_hint": "Your AI app can then read your grades from the student portal; to turn this off, connect again without ticking it.",
+  "grade_access_hint": "Your AI app can then read your grades from the student portal. Untick it to keep your grades private; to turn this off later, connect again without ticking it.",
   "connect": "Connect",
   "checking": "Checking…",
   "cancel": "Cancel",

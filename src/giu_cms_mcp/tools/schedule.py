@@ -24,6 +24,7 @@ from giu_cms_mcp.parsers.portal_schedule import (
     parse_schedule,
 )
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import (
     Markdown,
     compose,
@@ -68,7 +69,7 @@ def _now() -> datetime:
 def register(server: GiuServer) -> None:
     """Add the timetable tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_my_schedule(
         ctx: Context[ServerState, Any],
         day: str | None = None,

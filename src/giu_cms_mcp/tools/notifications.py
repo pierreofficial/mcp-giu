@@ -47,6 +47,7 @@ from giu_cms_mcp.store.cache import (
     NOTIFICATIONS_TTL,
     notification_key,
 )
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import course_name
 from giu_cms_mcp.tools.output import (
@@ -75,7 +76,7 @@ _DETAIL = TypeAdapter(NotificationDetail)
 def register(server: GiuServer) -> None:
     """Add the notifications tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_notifications(
         ctx: Context[ServerState, Any],
         course: str | int | None = None,
@@ -122,7 +123,7 @@ def register(server: GiuServer) -> None:
             cached_age=feed.age,
         )
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_notification(
         ctx: Context[ServerState, Any], id: int, refresh: bool = False
     ) -> str:

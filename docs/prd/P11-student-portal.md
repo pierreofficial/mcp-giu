@@ -49,11 +49,11 @@ All students. Most of all, students in exam periods (seats, halls, results) and 
 | R6 | `get_attendance_warnings` returns each course with an attendance warning and its level (1, 2 or 3 = course dropped) ([T091](../tasks/T091-get-attendance-warnings.md)) |
 | R7 | `get_exam_seats` returns each published exam with day, date, start, end, hall, seat and exam type ([T092](../tasks/T092-get-exam-seats.md)) |
 | R8 | `get_midterm_results` returns the midterm percentage per course, only when the student turned on grade access ([T093](../tasks/T093-get-midterm-results.md)) |
-| R9 | Grades are **opt-in**: off by default, turned on by the student, and turning them off deletes cached grades. Grade pages are never requested for a student who hasn't turned them on ([T093](../tasks/T093-get-midterm-results.md)) |
+| R9 | Grades need the student's **consent at sign-in**: the grades box is ticked when the page opens and the student can untick it (opt-out, [T109](../tasks/T109-tool-annotations-grades-default.md)); grade access is on only when the box is sent ticked, and turning it off deletes cached grades. Grade pages are never requested for a student who hasn't turned them on ([T093](../tasks/T093-get-midterm-results.md)) |
 | R10 | `get_pending_evaluations` returns the staff and course evaluations the student still has to do, and says the transcript stays locked until they are done ([T094](../tasks/T094-get-pending-evaluations.md)) |
 | R11 | `get_portal_service_status` returns whether each seasonal service is open and, when closed, the portal's own reason ([T095](../tasks/T095-get-portal-service-status.md)). The remarking page's "Session expired" banner doesn't make it closed: T095 Q2 revised: banner is a hidden JS template (live check 2026-12-21). A loaded page with the banner hidden is open; a visible banner is "unknown" |
 | R12 | Portal data is cached per user only, never shared between students, with short TTLs and `refresh: true`, like CMS pages ([D16](../tdr/D16-portal-access.md)) |
-| R13 | The privacy page lists the portal data the server reads and caches, and the grade opt-in ([P08](P08-privacy-and-trust.md)) |
+| R13 | The privacy page lists the portal data the server reads and caches, and the grades box, ticked by default with opt-out ([P08](P08-privacy-and-trust.md)) |
 | R14 | Postback-based tools (per-course grades, per-session attendance, transcript and GPA, previous-semester grades) are built only if [D16](../tdr/D16-portal-access.md) accepts read-only postbacks, after a supervised check of their page layouts (milestone M12, [T096](../tasks/T096-portal-postback-rule.md) to [T100](../tasks/T100-get-previous-semester-grades.md)) |
 
 ## Non-goals
@@ -73,14 +73,14 @@ All students. Most of all, students in exam periods (seats, halls, results) and 
 - [ ] A student without grade access gets no grade data, and no grade page is requested for them (test).
 - [ ] The isolation suite covers every portal tool ([T050](../tasks/T050-isolation-test-suite.md)).
 - [ ] The opt-in live smoke test reads each M11 page with the owner's account and stores nothing.
-- [ ] The privacy page lists the portal data and the grade opt-in.
+- [ ] The privacy page lists the portal data and the grades box (ticked by default, opt-out).
 
 ## Open questions
 
 | # | Question | Suggested answer |
 |---|---|---|
 | Q1 | Does GIU's acceptable-use policy cover reading the portal (and the assessment host) the way the server reads the CMS? | The owner checks before M11 is released to students. Same stance as the CMS: an independent, read-only student project, disclosed on the privacy page ([P08](P08-privacy-and-trust.md) R4) |
-| Q2 | Should grades be a separate opt-in, and how does it fit [P08](P08-privacy-and-trust.md)? | Yes: an unchecked "Let my assistant read my grades" box on the consent page, stored per user; to change it, reconnect. Add it to P08's stored-data table ([T093](../tasks/T093-get-midterm-results.md) Q1) |
+| Q2 | Should grades be a separate opt-in, and how does it fit [P08](P08-privacy-and-trust.md)? | Yes: a "Let my assistant read my grades" box on the consent page, stored per user; to change it, reconnect. Since [T109](../tasks/T109-tool-annotations-grades-default.md) (owner decision, 2026-12-21) the box is ticked when the page opens and the student can untick it. Add it to P08's stored-data table ([T093](../tasks/T093-get-midterm-results.md) Q1) |
 | Q3 | Should the plain-text credentials on the reservation pages be reported to GIU IT? | Yes, a short private report from the owner, without any real values. It doesn't block this PRD: the pages are on the deny list either way ([D16](../tdr/D16-portal-access.md) open point 4) |
 | Q4 | Are the full exam timetable and announcements only on the CMS or the intranet? | Treat them as out of scope for the portal. `get_exam_seats` says the full timetable is on the CMS when no seats are published |
 | Q5 | Is the online assessment host worth adding later, given its token is probably bound to the client IP? | Not now. Revisit after M12 with its own decision |

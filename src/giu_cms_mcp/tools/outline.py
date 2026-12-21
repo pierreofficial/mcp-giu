@@ -30,6 +30,7 @@ from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.download import StoredFile, file_extension, is_video
 from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.compact import (
     CompactPage,
     build_groups,
@@ -82,7 +83,7 @@ _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 def register(server: GiuServer) -> None:
     """Add `outline` to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def outline(
         ctx: Context[ServerState, Any],
         course: str | int | None = None,

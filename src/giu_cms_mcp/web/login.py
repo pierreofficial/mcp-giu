@@ -277,7 +277,7 @@ class FormState:
     username: str = ""
     errors: list[FormError] = field(default_factory=list)
     grade_access: bool = False
-    """The grades box (T093): unticked unless the student ticked it."""
+    """The grades box (T093): ticked on a new form (T109); after a submit, as sent."""
 
 
 @dataclass(frozen=True)
@@ -569,12 +569,12 @@ class LoginPage(FormPage):
             self._prune()
             token = secrets.token_urlsafe(32)
             self._bindings[request_id] = _Binding(_token_hash(token))
-            response = self._form(pending, token, FormState())
+            response = self._form(pending, token, FormState(grade_access=True))
             self._set_cookie(response, request_id, token, pending.expires_at)
         elif cookie is not None and hmac.compare_digest(
             _token_hash(cookie), binding.token_hash
         ):
-            response = self._form(pending, cookie, FormState())
+            response = self._form(pending, cookie, FormState(grade_access=True))
         else:
             logger.warning(
                 "login_other_browser", extra={"client_id": pending.client_id}

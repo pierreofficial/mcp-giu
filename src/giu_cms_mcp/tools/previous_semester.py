@@ -45,6 +45,7 @@ from giu_cms_mcp.parsers.previous_semester import (
 from giu_cms_mcp.portal.forms import Option
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.grade_access import GRADES_KEY_PREFIX, GRADES_TTL
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.grades import GRADE_ACCESS_OFF, grade_access_on
 from giu_cms_mcp.tools.output import (
     Markdown,
@@ -108,7 +109,7 @@ class _Unmatched(Exception):
 def register(server: GiuServer) -> None:
     """Add `get_previous_semester_grades` to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_previous_semester_grades(
         ctx: Context[ServerState, Any],
         season: str,

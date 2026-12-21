@@ -1,7 +1,8 @@
 """Grade tools (T093, P11 R8, R9): `get_midterm_results`, and the grade access
 guard every grade tool runs first.
 
-Grade access is the student's opt-in (`store.grade_access`), off by default.
+Grade access is the student's choice at sign-in (`store.grade_access`): off
+unless the grades box was submitted ticked.
 `grade_access_on` runs before anything else in a grade tool: with access off,
 the tool returns `GRADE_ACCESS_OFF` as a normal result (not an error) and reads
 neither the portal nor the cache (T093 Q3). No tool changes grade access.
@@ -28,6 +29,7 @@ from giu_cms_mcp.parsers.midterm_results import (
 )
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.grade_access import GRADES_TTL, MIDTERM_RESULTS_KEY
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import compose, escape_markdown, heading, portal_errors
 from giu_cms_mcp.user_context import Cached, UserContext
 
@@ -42,7 +44,7 @@ _RESULTS = TypeAdapter(list[MidtermResult])
 def register(server: GiuServer) -> None:
     """Add the grade tools to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_midterm_results(
         ctx: Context[ServerState, Any], refresh: bool = False
     ) -> str:

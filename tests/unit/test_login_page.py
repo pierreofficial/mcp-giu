@@ -262,14 +262,27 @@ def test_signs_in_with_one_cms_login_and_returns_to_the_ai_app(
     assert s.page._bindings == {}
 
 
-def test_grade_access_is_off_unless_the_box_is_ticked(fake_cms: FakeCms) -> None:
+def test_the_grades_box_is_ticked_on_a_new_form(fake_cms: FakeCms) -> None:
     with site(fake_cms) as s, s.browser() as browser:
         page = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
-        submit(browser, open_form(browser))
 
     box = re.search(r'<input id="grade_access"[^>]*>', page)
     assert box and 'type="checkbox"' in box.group(0)
-    assert "checked" not in box.group(0)
+    assert "checked" in box.group(0)
+    assert s.vault.students == []
+
+
+def test_grade_access_is_off_when_the_student_unticks_the_box(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        wrong = submit(browser, open_form(browser), password="Wrong-Passw0rd!")
+        right = submit(browser, open_form(browser))
+
+    # A refused attempt keeps the box unticked, as the student left it.
+    box = re.search(r'<input id="grade_access"[^>]*>', wrong.text)
+    assert box and "checked" not in box.group(0)
+    assert right.status_code == 303
     [student] = s.vault.students
     assert student.grade_access is False
 

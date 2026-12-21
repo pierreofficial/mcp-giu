@@ -177,7 +177,7 @@ It works the same on a local or the production server: compaction happens at rea
 - a portal client with one reused session per student, the first-request bootstrap, a browser `User-Agent`, closed-service detection, and the CMS rate limits and kill switch;
 - a deny-by-default portal allow-list with a hard deny list (pages that show credentials for another system, account and admission pages, the assessment hand-off, every button and upload);
 - `get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_pending_evaluations` and `get_portal_service_status`;
-- a grade access opt-in, off by default, and `get_midterm_results`.
+- a grade access setting the student chooses at sign-in, and `get_midterm_results` (the grades box is ticked by default with opt-out since [T109](../tasks/T109-tool-annotations-grades-default.md)).
 
 Tasks [T088](../tasks/T088-portal-client.md) to [T095](../tasks/T095-get-portal-service-status.md).
 
@@ -187,7 +187,7 @@ Tasks [T088](../tasks/T088-portal-client.md) to [T095](../tasks/T095-get-portal-
 - Tests prove that no request outside the portal allow-list is sent and that every deny-list page is blocked.
 - A student without grade access gets no grades, and no grade page is requested for them.
 - The live smoke test reads the M11 pages with the owner's account (NT-hash login included) and stores nothing.
-- The privacy page lists the portal data and the grade opt-in.
+- The privacy page lists the portal data and the grades box.
 
 Can start any time after M6 (vault and consent page); the tools also work in dev mode. Needs [D16](../tdr/D16-portal-access.md) accepted, and the NT-hash login on the portal confirmed first (confirmed on 2026-12-20, [T088](../tasks/T088-portal-client.md) Q5). Email is out of scope ([P11](../prd/P11-student-portal.md#non-goals)). PRD: [P11](../prd/P11-student-portal.md). Decision: [D16](../tdr/D16-portal-access.md).
 

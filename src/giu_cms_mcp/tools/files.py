@@ -65,6 +65,7 @@ from giu_cms_mcp.store.download import (
 )
 from giu_cms_mcp.store.reader import FileReader, PendingOcr, StoredPage
 from giu_cms_mcp.store.render import render_type
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.compact import (
     CompactFile,
     chunk_units,
@@ -112,7 +113,7 @@ _DASH = " \N{EM DASH} "
 def register(server: GiuServer) -> None:
     """Add the file tools to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def read_file(
         ctx: Context[ServerState, Any],
         contentId: int | None = None,
@@ -171,7 +172,7 @@ def register(server: GiuServer) -> None:
             return format_video(target)
         return await _read(reader, user, target, wanted, inner_path)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def view_page(
         ctx: Context[ServerState, Any],
         page: int,

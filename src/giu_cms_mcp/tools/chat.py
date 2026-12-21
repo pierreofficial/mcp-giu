@@ -46,6 +46,7 @@ from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.cache import CHAT_TTL, chat_key
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
     ResolvedCourse,
@@ -93,7 +94,7 @@ _GROUP_CHAT = TypeAdapter(GroupChat)
 def register(server: GiuServer) -> None:
     """Add the group chat tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_group_chat(
         ctx: Context[ServerState, Any],
         course: str | int,
