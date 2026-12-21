@@ -1,7 +1,7 @@
 ---
 id: T102
 title: Concurrency load test
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04, P08]
 related_decisions: [D14, D15, D06, D09]
@@ -83,13 +83,13 @@ After it lands, it and [T083](T083-reading-benchmark.md) are run on current `mai
 
 ## Blockers
 
-[T083](T083-reading-benchmark.md) (its fixtures and results file), and the open questions below.
+[T083](T083-reading-benchmark.md) (its fixtures and results file).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Scenario size? Suggested: 20 students, 4 courses of 18 files each, every student reading 3 files (half already cached, half first-time, including 2 scanned PDFs per course), over about 5 minutes. | Open | |
-| Q2 | Fake CMS delays? Suggested: 0.3 s per CMS response and 2.3 s per fresh NTLM login, the measured values in [D11](../tdr/D11-hosting-region-and-provider.md). | Open | |
-| Q3 | Where does the script live? Suggested: `tests/benchmark/load.py`, next to the T083 script, run with `uv run python tests/benchmark/load.py`. | Open | |
-| Q4 | Should the full 20-student run be in CI? Suggested: no. CI runs the 3-student check; the full run is manual for each optimisation PR, because CI machine times vary. | Open | |
+| Q1 | Scenario size? | Answered | 20 students, 4 courses of 18 files each, every student reading 3 files (half already cached, half first-time, including 2 scanned PDFs per course), over about 5 minutes (owner). (2026-12-21) |
+| Q2 | Fake CMS delays? | Answered | 0.3 s per CMS response and 2.3 s per fresh NTLM login, the measured values in [D11](../tdr/D11-hosting-region-and-provider.md) (owner). (2026-12-21) |
+| Q3 | Where does the script live? | Answered | `tests/benchmark/load.py`, next to the T083 script, run with `uv run python tests/benchmark/load.py` (owner). (2026-12-21) |
+| Q4 | Should the full 20-student run be in CI? | Answered | No. CI runs the 3-student check; the full run is manual for each optimisation PR, because CI machine times vary (owner). (2026-12-21) |

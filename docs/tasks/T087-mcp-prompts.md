@@ -1,7 +1,7 @@
 ---
 id: T087
 title: MCP prompts and server reading guidance
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04, P03]
 related_decisions: [D14]
@@ -100,12 +100,12 @@ Without these, the production "full ML revision" answered from the files that ha
 
 ## Blockers
 
-[T086](T086-outline-tool.md), [T101](T101-worker-priority-chunked-ocr.md), and the open questions below.
+[T086](T086-outline-tool.md) and [T101](T101-worker-priority-chunked-ocr.md).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | How does a student name a file or a range? Suggested: by number or title as listed by `outline` (`lecture 4`, `lab 3`, `lectures 1-4`), which the assistant matches through `outline`. Ranges default to all the course's materials. | Open | |
-| Q2 | Default `count` for `quiz_me`? Suggested: 5. | Open | |
-| Q3 | What does `language: ar` do? Suggested: answer in Arabic, keeping technical terms and formulas in English as in the course files; with no `language`, answer in the student's language. | Open | |
+| Q1 | How does a student name a file or a range? | Answered | By number or title as listed by `outline` (`lecture 4`, `lab 3`, `lectures 1-4`), which the assistant matches through `outline`. Ranges default to all the course's materials (owner). (2026-12-21) |
+| Q2 | Default `count` for `quiz_me`? | Answered | 5 (owner). (2026-12-21) |
+| Q3 | What does `language: ar` do? | Answered | Answer in Arabic, keeping technical terms and formulas in English as in the course files; with no `language`, answer in the student's language (owner). (2026-12-21) |

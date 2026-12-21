@@ -1,7 +1,7 @@
 ---
 id: T086
 title: outline tool and incomplete-search notice
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04, P02, P05]
 related_decisions: [D14, D06]
@@ -69,7 +69,7 @@ A search that says "No results" while half the course's files are unread mislead
 
 ## Blockers
 
-[T085](T085-token-budgeted-chunks.md), and the open question below.
+[T085](T085-token-budgeted-chunks.md).
 
 ## Open questions
 
@@ -77,4 +77,4 @@ A search that says "No results" while half the course's files are unread mislead
 |---|---|---|---|
 | Q1 | Does a course outline download and extract files not read yet ([D14](../tdr/D14-compact-complete-file-reading.md) Q5)? | Answered | No. It shows each file's state (ready, processing, not downloaded) and size, and suggests the exact `sync(course=…, include_files=true)` call (owner). (2026-12-21) |
 | Q2 | Which course items are listed? | Answered | Every file item of every type, with its CMS item type (lecture, lab, tutorial, assignment, sheet, exam, …), so the assistant can choose (owner). Videos are left out because they can't be read ([P04](../prd/P04-file-reading.md)). (2026-12-21) |
-| Q3 | Where does a page, slide or sheet title come from? Suggested: the slide title for PowerPoint; the sheet name and row range for Excel; the file name for text, code and images; otherwise the first line left after removing header and footer lines, up to 80 characters. | Open | |
+| Q3 | Where does a page, slide or sheet title come from? | Answered | The slide title for PowerPoint; the sheet name and row range for Excel; the file name for text, code and images; otherwise the first line left after removing header and footer lines, up to 80 characters (owner). (2026-12-21) |

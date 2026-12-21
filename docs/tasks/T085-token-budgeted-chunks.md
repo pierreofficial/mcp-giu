@@ -1,7 +1,7 @@
 ---
 id: T085
 title: Token-budgeted chunks and a clear progress footer
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14]
@@ -65,7 +65,7 @@ See [P10](../prd/P10-file-reading-quality.md) R5 and [D14](../tdr/D14-compact-co
 
 ## Blockers
 
-[T084](T084-compact-page-text.md), and the open question below.
+[T084](T084-compact-page-text.md).
 
 ## Open questions
 
@@ -73,4 +73,4 @@ See [P10](../prd/P10-file-reading-quality.md) R5 and [D14](../tdr/D14-compact-co
 |---|---|---|---|
 | Q1 | Token budget per call ([D14](../tdr/D14-compact-complete-file-reading.md) Q2)? | Answered | About 10,000 tokens (owner). (2026-12-21) |
 | Q2 | Token estimate in the server ([D14](../tdr/D14-compact-complete-file-reading.md) Q3)? | Answered | Characters ÷ 4, checked against the tokenizer count of [T083](T083-reading-benchmark.md) (owner). (2026-12-21) |
-| Q3 | Does the first chunk start with the file's size? Suggested: yes, one line under the heading: `_60 pages, about 18,000 tokens: about 2 calls to read it all._` | Open | |
+| Q3 | Does the first chunk start with the file's size? | Answered | Yes, one line under the heading: `_60 pages, about 18,000 tokens: about 2 calls to read it all._` (owner). (2026-12-21) |
