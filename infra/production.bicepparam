@@ -13,6 +13,11 @@ param location = 'switzerlandnorth'
 // one, 2026-12-21; D15 "Region").
 param postgresAvailabilityZone = '1'
 
+// The server is psql-unimcp-prod-<suffix>-r2: after a failed create, Azure kept
+// refusing the name without -r2 (SkuNotAvailable), 2026-12-21; D15 "Region". Change
+// it only when no Postgres server exists in the resource group.
+param postgresServerNameRevision = 'r2'
+
 // The deploy workflow and the bootstrap script pass the image tag (commit SHA).
 param imageTag = readEnvironmentVariable('IMAGE_TAG', '')
 
