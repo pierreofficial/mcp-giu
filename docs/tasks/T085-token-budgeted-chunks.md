@@ -1,7 +1,7 @@
 ---
 id: T085
 title: Token-budgeted chunks and a clear progress footer
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14]
