@@ -180,3 +180,67 @@ Before (`main` at `47e43cd`) and after (this branch) ran back to back on the sam
 
 Compaction runs in `web` on each multi-page read. The differences (0.01 s on a cached read, 2 MB of `web` memory) are within run-to-run noise. The worker and the stored data are unchanged.
 <!-- T084:end -->
+
+<!-- T085:begin -->
+## Token-budgeted chunks (T085): before and after
+
+The same fixture-mode run (`python tests/benchmark/reading.py`) on the T085 branch, compared with T084's results above and the T083 baseline. `read_file` chunks now fill a budget of about 10,000 tokens (characters ÷ 4) instead of 20 pages. The first chunk adds the file's size line, and the footer names the pages not read yet. Coverage is checked by the same lossless checker.
+
+- **Before:** T084 ([#229](https://github.com/pierreofficial/mcp-giu/pull/229)) at `e64fa72`, rerun on the same machine (it reproduced T084's numbers exactly)
+- **After:** T085 ([#238](https://github.com/pierreofficial/mcp-giu/pull/238))
+- **Date:** 2026-12-21
+- **Tokens:** characters ÷ 4 / tiktoken o200k_base
+
+### Per type
+
+| Type | Files | Calls before → after | Before (tokens) | After (tokens) | Change | Final line / marker coverage |
+|---|---|---|---|---|---|---|
+| lecture PDF | 7 | 14 → 7 | 5,094 / 6,996 | 4,569 / 6,240 | −10.3% / −10.8% | 100% / 100% |
+| lecture PPTX | 5 | 9 → 5 | 2,646 / 3,737 | 2,389 / 3,352 | −9.7% / −10.3% | 100% / 100% |
+| scanned lecture PDF | 2 | 2 → 2 | 566 / 762 | 600 / 808 | +6.0% / +6.0% | 100% / 100% |
+| lab sheet PDF | 4 | 4 → 4 | 929 / 1,141 | 997 / 1,233 | +7.3% / +8.1% | 100% / 100% |
+| Word assignment | 2 | 2 → 2 | 10,697 / 9,140 | 10,732 / 9,190 | +0.3% / +0.5% | 100% / 100% |
+| Excel sheet | 2 | 2 → 2 | 4,124 / 7,710 | 4,160 / 7,760 | +0.9% / +0.6% | 100% / 100% |
+| ZIP | 3 | 12 → 12 | 1,437 / 1,962 | 1,638 / 2,238 | +14.0% / +14.1% | 100% / 100% |
+| **course C (18 files)** | 18 | 33 → 24 | 15,484 / 19,487 | 15,084 / 18,882 | −2.6% / −3.1% | 100% / 100% |
+
+- Every lecture now reads to "End of file" in one call. A second call used to repeat the file heading and the shown-once block.
+- Files that already fit in one call gain about 17 tokens: the size line and the longer footer. A ZIP pays this on each file read inside it, so its 12 calls gain about 200 tokens in all.
+- First-call coverage is 100% / 100% for every file except ZIP archives, whose first call is the listing. It was 78–95% for the two-call lectures.
+- The largest call is 5,366 tokens (chars ÷ 4, the Word assignment), well under the budget.
+
+### Build-step lectures
+
+| File | T083 baseline | T084 | T085 | Change vs T084 | Change vs T083 |
+|---|---|---|---|---|---|
+| `lecture_builds.pdf` (F1) | 1,454 / 2,043 in 2 calls | 849 / 1,163 in 2 calls | 774 / 1,055 in 1 call | −8.8% / −9.3% | −46.8% / −48.4% |
+| `lecture_builds.pptx` (F2) | 862 / 1,287 in 2 calls | 633 / 896 in 2 calls | 564 / 794 in 1 call | −10.9% / −11.4% | −34.6% / −38.3% |
+
+F2 lands close to the −36% that T084 expected once the second-call overhead was gone.
+
+### Load test (T102), no regression
+
+`python tests/benchmark/load.py --seed 102`, with the T102 defaults (as in T084's run above). Before (T084 at `e64fa72`) and after (this branch) ran back to back on the same machine (AMD EPYC 7763, 16 logical CPUs, Windows 11, Python 3.12.10) on 2026-12-21, while other sessions shared the host. Host CPU was sampled every 5 s during each run. Times are in seconds, p50 / p95 / max.
+
+| | Before (T084) | After (T085) |
+|---|---|---|
+| Host CPU %, average / max | 44 / 99 | 31 / 78 |
+| `read_file` calls (planned + `Next:` + retry) | 60 + 20 + 4 | 60 + 0 + 3 |
+| Cached read calls | 0.08 / 0.10 / 0.11 (48) | 0.08 / 0.09 / 0.09 (30) |
+| First-time read calls | 1.42 / 20.41 / 20.50 (36) | 1.44 / 20.39 / 20.42 (33) |
+| Other calls (60) | 0.73 / 2.36 / 2.39 | 0.73 / 2.34 / 2.36 |
+| First-time file: first call until readable (30) | 1.42 / 36.00 / 41.42 | 1.44 / 30.19 / 35.14 |
+| `extract` job: run (30) | 0.23 / 0.31 / 0.33 | 0.20 / 0.31 / 0.33 |
+| `ocr` job: run (8) | 12.51 / 15.22 / 15.69 | 11.79 / 13.65 / 14.17 |
+| Time until every file read is `ready` | 228.6 | 228.0 |
+| `still_processing` answers | 4 | 3 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `web` CPU %, average / peak | 3.5 / 15.1 | 3.5 / 19.7 |
+| `web` memory MB, average / peak | 202 / 205 | 202 / 205 |
+| Connections that would have left the machine | 0 | 0 |
+
+- The 20 `Next:` calls are gone, because every planned read fits in one chunk.
+- Cached reads, `web` CPU and `web` memory are unchanged. Planning a chunk takes a few milliseconds.
+- Two earlier pairs, run without the host CPU sampler, had T085 at 8–9 `still_processing` answers against 3–4, with `ocr` runs of 15.9–16.1 s against 12.0–13.6 s. The worker and OCR code is the same on both branches, and this pair, with the busier host on the T084 run, reversed the gap. So these differences follow host load, not T085.
+<!-- T085:end -->
