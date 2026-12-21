@@ -149,6 +149,7 @@ def test_dev_server_starts_without_contacting_the_cms(fake_cms: FakeCms) -> None
         "get_my_schedule",
         "get_midterm_results",
         "get_pending_evaluations",
+        "get_course_grades",
     ]
     assert fake_cms.requests == []
 

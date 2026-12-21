@@ -55,6 +55,7 @@ Dev mode runs the same Postgres in Docker, so caching behaves the same everywher
 | Portal service status, open or closed, per service | Per user | 15 min ([T095](../tasks/T095-get-portal-service-status.md) Q3) |
 | Portal timetable | Per user | 6 h ([T090](../tasks/T090-get-my-schedule.md) Q3) |
 | Portal pending evaluations, staff and course | Per user | 15 min, not cached while closed ([T094](../tasks/T094-get-pending-evaluations.md) Q2) |
+| Portal course grades (quizzes and assignments), per course | Per user, only with grade access | 30 min ([T097](../tasks/T097-get-course-grades.md), [T093](../tasks/T093-get-midterm-results.md) Q4) |
 
 Every tool accepts `refresh: true` to bypass the cache.
 

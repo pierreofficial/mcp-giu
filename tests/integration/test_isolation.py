@@ -31,7 +31,14 @@ import pytest
 from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
 from fake_cms import redirect as redirect_to
-from fake_portal import SCHEDULE_PATH, FakePortal
+from fake_portal import (
+    COURSE_GRADES_PATH,
+    SCHEDULE_PATH,
+    FakeDetailData,
+    FakeGradeCourse,
+    FakeGradeRow,
+    FakePortal,
+)
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
@@ -384,12 +391,13 @@ def world(migrated_engine: Engine, tmp_path: Path) -> Iterator[World]:
                 body=recorded.body,
                 headers=recorded.headers,
             )
-        for recorded in student.portal.requests:
+        for index, recorded in enumerate(student.portal.requests):
             portal_allow_list.check_request(
                 recorded.method,
                 recorded.url,
                 body=recorded.body,
                 headers=recorded.headers,
+                postback=student.portal.grant_for(index),
             )
 
 
@@ -872,6 +880,42 @@ def test_get_midterm_results(world: World, pair: tuple[Student, Student]) -> Non
     assert first.marker not in body and second.marker not in body, body
     assert len(second.portal.requests) == requests
     assert f"{first.marker} Studies" in world.own(first, "get_midterm_results")
+
+
+@covers("get_course_grades")
+def test_get_course_grades(world: World, pair: tuple[Student, Student]) -> None:
+    """One course's grades come from each student's own portal session (T097),
+    behind their own grade access, like `get_midterm_results`."""
+    first, second = pair
+    with world.engine.begin() as connection:
+        connection.execute(update(users).values(grade_access_at=T0))
+    for student in pair:
+        student.portal.serve_detail_pages(
+            FakeDetailData(
+                grade_courses=[
+                    FakeGradeCourse(
+                        "9001",
+                        f"FAK-FAKE1.{student.marker} Studies",
+                        None,
+                        [
+                            FakeGradeRow(
+                                "Quiz", "Quiz 1", f"{student.marker} / 10", "TA"
+                            )
+                        ],
+                    )
+                ]
+            )
+        )
+    world.own(first, "get_course_grades", course="fake1")
+
+    body = world.own(second, "get_course_grades", course="fake1")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.methods().count(("POST", COURSE_GRADES_PATH)) == 1
+    assert f"{second.marker} / 10" in body
+    assert f"{first.marker} Studies" in world.own(
+        first, "get_course_grades", course="fake1"
+    )
 
 
 @covers("get_pending_evaluations")
