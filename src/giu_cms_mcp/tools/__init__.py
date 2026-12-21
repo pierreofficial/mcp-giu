@@ -19,6 +19,7 @@ def register_tools(server: GiuServer) -> None:
         files,
         grades,
         notifications,
+        outline,
         overview,
         portal_service_status,
         previous_semester,
@@ -35,6 +36,7 @@ def register_tools(server: GiuServer) -> None:
     overview.register(server)
     chat.register(server)
     files.register(server)
+    outline.register(server)
     search.register(server)
     sync.register(server)
     search_archive.register(server)

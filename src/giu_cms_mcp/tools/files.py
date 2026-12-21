@@ -322,7 +322,7 @@ async def _find_target(
         cached = await read_course_page(user, resolved.course, resolved.season)
     page = cached.value
     item = _find_item(page, content_id, path)
-    if cached.age is not None and (item is None or not await _may_read(user, item)):
+    if cached.age is not None and (item is None or not await may_read(user, item)):
         # Not on the cached copy, or its link not recorded for this user (a page
         # cached before T042): the item may be newer, and a fresh read records it.
         with cms_errors(course_not_found(resolved.course, resolved.season)):
@@ -338,7 +338,7 @@ async def _find_target(
     )
     see_items = f"Call {code(get_course)} to see its items and their contentIds."
     where = f"{course_name(resolved.course)} in this season"
-    if item is not None and not await _may_read(user, item):
+    if item is not None and not await may_read(user, item):
         # The same answer as for a file that isn't there (D06).
         item = None
     if item is None and path is None:
@@ -355,7 +355,7 @@ async def _find_target(
     return Target(resolved, page, item)
 
 
-async def _may_read(user: UserContext, item: ContentItem) -> bool:
+async def may_read(user: UserContext, item: ContentItem) -> bool:
     """Whether the user has an access record for the item's file (T042). Videos
     and items without a file are never downloaded, so they need none."""
     if is_video(item) or item.file_url is None:
@@ -676,13 +676,18 @@ def _read_footer(
 def size_line(total: int, tokens: int, calls: int, slides: bool) -> str:
     """The first chunk's size line (T085 Q3): `_60 pages, about 18,000 tokens:
     about 2 calls to read it all._`"""
+    size, calls_text = size_parts(total, tokens, calls, slides)
+    return Markdown(f"_{size}: {calls_text} to read it all._")
+
+
+def size_parts(total: int, tokens: int, calls: int, slides: bool) -> tuple[str, str]:
+    """`("60 pages, about 18,000 tokens", "about 2 calls")`, rounded as `read_file`
+    shows them (`outline` uses the same words, T086)."""
     noun = ("slide" if slides else "page") + ("" if total == 1 else "s")
     step = 1000 if tokens >= 1000 else 100
     rounded = max(step, round(tokens / step) * step)
     calls_text = "1 call" if calls == 1 else f"about {calls} calls"
-    return Markdown(
-        f"_{total} {noun}, about {rounded:,} tokens: {calls_text} to read it all._"
-    )
+    return f"{total} {noun}, about {rounded:,} tokens", calls_text
 
 
 async def _view(

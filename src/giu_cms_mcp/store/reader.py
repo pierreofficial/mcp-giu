@@ -15,7 +15,7 @@ one by its `archiveId` instead of downloading it, then the same waits and reads 
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from functools import partial
 
@@ -112,6 +112,32 @@ class FileReader:
         if row is None:
             return None
         return ArchiveFile(entry, StoredFile(**row._asdict(), downloaded=False))
+
+    async def stored_files(self, urls: Collection[str]) -> dict[str, StoredFile]:
+        """The stored files among the CMS file `urls`, by URL, without downloading
+        any (`outline`, T086)."""
+        if not urls:
+            return {}
+        return await asyncio.to_thread(self._stored_files, list(urls))
+
+    def _stored_files(self, urls: list[str]) -> dict[str, StoredFile]:
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(
+                    files.c.id,
+                    files.c.url,
+                    files.c.ext,
+                    files.c.size_bytes,
+                    files.c.sha256,
+                    files.c.original_path,
+                    files.c.status,
+                ).where(files.c.url.in_(urls))
+            ).all()
+        return {row.url: StoredFile(**row._asdict(), downloaded=False) for row in rows}
+
+    async def state(self, file_id: int) -> FileState:
+        """The file's extraction state now, without waiting."""
+        return await asyncio.to_thread(self._state, file_id)
 
     async def page_count(self, file_id: int, inner_path: str = "") -> int:
         """The number of pages stored for the file (`""`) or one of its inner files."""
