@@ -18,8 +18,11 @@
 #                      the apps, with the role assignments Contributor can't make.
 #                      Creates Postgres with a generated admin password and stores it
 #                      in Key Vault.
-#   secrets            Put database-url and hmac-key in Key Vault (never overwrites
-#                      an existing secret).
+#   secrets            Put hmac-key, database-url-admin (the Postgres admin, for the
+#                      migrate job), app-db-password and database-url-app (the
+#                      DML-only role unimcp_app, for web and worker) in Key Vault (never
+#                      overwrites an existing secret), then give each app's identity
+#                      read access to its own secrets.
 #   apps <image-tag>   Full deployment with the web and worker apps and the migrate
 #                      job at that image tag (a commit SHA already on GHCR), then run
 #                      the migrate job.
@@ -30,7 +33,8 @@
 #   all <image-tag>    providers, identity, foundation, secrets, apps, github.
 #
 # Environment:
-#   ALERT_EMAIL        Required for foundation, apps and budget: the alert address.
+#   ALERT_EMAIL        Required for foundation, secrets, apps and budget: the alert
+#                      address.
 #   RESOURCE_GROUP     Default rg-unimcp-prod.
 #   LOCATION           Default switzerlandnorth. Must match `location` in PARAM_FILE.
 #   GITHUB_ENVIRONMENT Default production.
@@ -332,7 +336,7 @@ foundation_output() {
 }
 
 cmd_secrets() {
-  local vault login fqdn db
+  local vault login fqdn db tls
   vault="$(vault_name)"
   [[ -n "$vault" ]] || die "no Key Vault in $RESOURCE_GROUP; run foundation first"
 
@@ -343,22 +347,51 @@ cmd_secrets() {
     set_secret_from_file "$vault" hmac-key "$SECRET_DIR/hmac-key"
   fi
 
-  if secret_exists "$vault" database-url; then
-    log "database-url exists; keeping it"
-    return 0
-  fi
-  secret_exists "$vault" postgres-admin-password || die "postgres-admin-password is not in $vault. \
-Reset the server's password (az postgres flexible-server update --admin-password), store it as \
-postgres-admin-password, then rerun"
   login="$(foundation_output postgresAdminLogin)"
   fqdn="$(foundation_output postgresFqdn)"
   db="$(foundation_output databaseName)"
   [[ -n "$login" && -n "$fqdn" && -n "$db" ]] || die "the foundation deployment has no Postgres outputs; run foundation"
-  az_tsv keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value \
-    >"$SECRET_DIR/postgres-admin-password"
-  printf 'postgresql://%s:%s@%s:5432/%s?sslmode=require' \
-    "$login" "$(cat "$SECRET_DIR/postgres-admin-password")" "$fqdn" "$db" >"$SECRET_DIR/database-url"
-  set_secret_from_file "$vault" database-url "$SECRET_DIR/database-url"
+  # The server's certificate is checked against the Azure roots the image bundles
+  # (Dockerfile, T066 F9).
+  tls="sslmode=verify-full&sslrootcert=/etc/ssl/azure-postgres-roots.pem"
+
+  # The admin login, for the migrate job only (T066 F3).
+  if secret_exists "$vault" database-url-admin; then
+    log "database-url-admin exists; keeping it"
+  else
+    secret_exists "$vault" postgres-admin-password || die "postgres-admin-password is not in $vault. \
+Reset the server's password (az postgres flexible-server update --admin-password), store it as \
+postgres-admin-password, then rerun"
+    az_tsv keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value \
+      >"$SECRET_DIR/postgres-admin-password"
+    printf 'postgresql://%s:%s@%s:5432/%s?%s' \
+      "$login" "$(cat "$SECRET_DIR/postgres-admin-password")" "$fqdn" "$db" "$tls" \
+      >"$SECRET_DIR/database-url-admin"
+    set_secret_from_file "$vault" database-url-admin "$SECRET_DIR/database-url-admin"
+  fi
+
+  # The DML-only role unimcp_app that web and worker use. The migrate job creates it
+  # with this password (mcp-giu migrate, APP_DB_PASSWORD).
+  if secret_exists "$vault" app-db-password; then
+    log "app-db-password exists; keeping it"
+  else
+    random_alnum >"$SECRET_DIR/app-db-password"
+    set_secret_from_file "$vault" app-db-password "$SECRET_DIR/app-db-password"
+  fi
+  if secret_exists "$vault" database-url-app; then
+    log "database-url-app exists; keeping it"
+  else
+    az_tsv keyvault secret show --vault-name "$vault" --name app-db-password --query value \
+      >"$SECRET_DIR/app-db-password"
+    printf 'postgresql://unimcp_app:%s@%s:5432/%s?%s' \
+      "$(cat "$SECRET_DIR/app-db-password")" "$fqdn" "$db" "$tls" >"$SECRET_DIR/database-url-app"
+    set_secret_from_file "$vault" database-url-app "$SECRET_DIR/database-url-app"
+  fi
+
+  # Each app's identity gets read access to its own secrets, now that they exist
+  # (T066 F2).
+  log "granting the apps' identities their secrets"
+  deploy secret-access deployApps=false grantSecretAccess=true
 }
 
 run_migrations() {
@@ -458,7 +491,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,40p' "${BASH_SOURCE[0]}"
+      sed -n '2,44p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

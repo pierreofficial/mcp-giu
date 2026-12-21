@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 CMS_BASE_URL = f"https://{CMS_HOST}"
 NTLM_DOMAIN = "GIUAS"
+# The UPN suffix `canonical_username` maps (`jane@giu-uni.de` is `jane`; owner
+# decision on T066 Q4). Other suffixes are passed as typed.
+UPN_SUFFIX = "giu-uni.de"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 
@@ -44,11 +47,12 @@ _blocked_count = 0
 def canonical_username(username: str) -> str | None:
     """The CMS account name in one form, or None when it can't be a GIU account.
 
-    `jane` and `GIUAS\\jane` sign in to the same account (`_ntlm_auth` adds the
-    domain), so the login limiter, the vault and "disconnect all" must see them as
-    one username. Strips spaces and a leading `GIUAS\\` (any case). Another domain,
-    a second backslash, a slash or a control character gives None, without a CMS
-    request.
+    `jane`, `GIUAS\\jane` and `jane@giu-uni.de` sign in to the same account
+    (`_ntlm_auth` adds the domain), so the login limiter, the vault and "disconnect
+    all" must see them as one username. Strips spaces, a leading `GIUAS\\` and a
+    trailing `@giu-uni.de` (any case). Another domain, a second backslash, a slash,
+    a control character, or an `@` left before `@giu-uni.de` gives None, without a
+    CMS request. A name with another `@` suffix is passed as typed.
     """
     name = username.strip()
     domain, backslash, rest = name.partition("\\")
@@ -56,6 +60,11 @@ def canonical_username(username: str) -> str | None:
         if domain.casefold() != NTLM_DOMAIN.casefold():
             return None
         name = rest.strip()
+    local, at, suffix = name.rpartition("@")
+    if at and suffix.strip().casefold() == UPN_SUFFIX:
+        if "@" in local:
+            return None
+        name = local.strip()
     if not name or any(c in "\\/" or ord(c) < 32 or ord(c) == 127 for c in name):
         return None
     return name

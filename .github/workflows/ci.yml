@@ -78,6 +78,12 @@ jobs:
           persist-credentials: false
       - run: docker build -t mcp-giu:ci .
       - run: docker run --rm mcp-giu:ci soffice --headless --version
+      # The CA bundle that DATABASE_URL names with sslmode=verify-full (T066 F9): the
+      # three roots Azure Database for PostgreSQL chains to, all loadable.
+      - run: >-
+          docker run --rm mcp-giu:ci python -c "import ssl;
+          c = ssl.create_default_context(cafile='/etc/ssl/azure-postgres-roots.pem');
+          n = len(c.get_ca_certs()); print(n, 'roots'); assert n == 3, n"
       # Tests that need LibreOffice run here: no network, as the image's non-root user.
       - run: docker run --rm --network none -e REQUIRE_LIBREOFFICE=1 mcp-giu:ci uv run pytest -ra
 

@@ -233,7 +233,7 @@ The package folders below exist since [T001](../tasks/T001-project-skeleton.md) 
 pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script
 uv.lock         locked dependency versions
 src/giu_cms_mcp/
-  __main__.py   entry point: mcp-giu web | worker | stdio | archive import <folder>, and mcp-giu kill-switch [--portal] on | off | status
+  __main__.py   entry point: mcp-giu web | worker | stdio | migrate | archive import <folder>, and mcp-giu kill-switch [--portal] on | off | status
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch
@@ -246,7 +246,7 @@ src/giu_cms_mcp/
   extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, xlsx, zip, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
-  store/        db, migrations, cache, files, volume, download, search, announcements, jobs, settings
+  store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings
   worker/       job loop and handlers (extract, ocr), errors, settings (DATABASE_URL only, refuses GIU_* variables)
   config.py     settings (env vars, including the CMS_PAUSED and PORTAL_PAUSED kill switch overrides and PORTAL_USER_AGENT)
   logs.py       JSON log lines (configure_logging), secrets scrubbed

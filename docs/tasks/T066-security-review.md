@@ -67,7 +67,7 @@ Every finding is fixed or recorded.
 
 - [x] The AI review covered the code, the full git history and the production infrastructure, and its report is in the repository or the PR: [security review T066](../engineering/security-review-T066.md).
 - [x] No secret or personal data is in the history, or any found was rotated and recorded: gitleaks and trufflehog found only public Azure role IDs and fake test values; the owner's own e-mail in early commit authors is recorded as accepted (report F12).
-- [x] Every finding is fixed or recorded as accepted with a reason, before [T069](T069-production-deployment.md): F1, F4 and F5 are fixed; every other finding is recorded with its evidence, a proposed fix and a reason, and waits for the owner's answer to Q2 to Q5.
+- [x] Every finding is fixed or recorded as accepted with a reason, before [T069](T069-production-deployment.md): F1, F4 and F5 are fixed; the owner answered Q2 to Q5 on 2026-12-21, and F2, F3, F6 (in part), F7 (Key Vault), F9 and F10 are fixed, F8 and the rest of F7 accepted ([report: owner decisions](../engineering/security-review-T066.md#owner-decisions-2026-12-21)). The apps switch to the new identities and role when the owner runs Infra after the merge.
 - [x] Every item of [security: before the repository goes public](../engineering/security.md#before-the-repository-goes-public) is done and recorded: history scanned, fixtures confirmed synthetic, allow-list and vault code reviewed (report, "Verified as expected").
 
 ## Blockers
@@ -79,7 +79,7 @@ None.
 | # | Question | Status | Answer |
 |---|---|---|---|
 | Q1 | Who performs the security review? | Answered | An AI security-review agent, before production. (owner, 2026-12-20) |
-| Q2 | Postgres roles (step 5, report F3): split into an admin role for `migrate` and a DML-only role for `web` and the worker, in a follow-up task? | Open | Proposed: yes, with `verify-full` TLS (F9) in the same task. |
-| Q3 | Worker outbound access (step 5, report F5): keep outbound internet now that LibreOffice gets no external links, or add a NAT gateway or firewall to deny it? | Open | Proposed: keep it for now (the deck fix removes the known path; a NAT gateway or firewall costs money), revisit with T069 Q1. |
-| Q4 | Map the UPN form (`jane@giu-uni.de`) to `jane` like `GIUAS\jane` (report F1)? | Open | Proposed: yes, once the CMS is confirmed to accept the UPN form; until then it is passed as typed. |
-| Q5 | Accept or schedule the owner-only findings F2 (separate identities), F6 (GitHub settings), F7 (diagnostic logs), F8 (Key Vault public network), F10 (digest-pinned images)? | Open | Proposed: fix F2 and F6 before T069; F7 Key Vault audit logs only; accept F8; F10 with Dependabot. |
+| Q2 | Postgres roles (step 5, report F3): split into an admin role for `migrate` and a DML-only role for `web` and the worker, in a follow-up task? | Answered | Yes, with `verify-full` TLS (F9) and no downtime; done in the follow-up PR (owner, 2026-12-21). |
+| Q3 | Worker outbound access (step 5, report F5): keep outbound internet now that LibreOffice gets no external links, or add a NAT gateway or firewall to deny it? | Answered | Keep it: the worker needs to reach the CMS (owner, 2026-12-21). |
+| Q4 | Map the UPN form (`jane@giu-uni.de`) to `jane` like `GIUAS\jane` (report F1)? | Answered | Yes, for `giu-uni.de` only; done (owner, 2026-12-21). |
+| Q5 | Accept or schedule the owner-only findings F2 (separate identities), F6 (GitHub settings), F7 (diagnostic logs), F8 (Key Vault public network), F10 (digest-pinned images)? | Answered | Fix F2, F6 (required CI, Dependabot alerts, SHA pinning), F7 (Key Vault audit logs only) and F10; accept F8 (owner, 2026-12-21). Done, see the [report](../engineering/security-review-T066.md#owner-decisions-2026-12-21). |

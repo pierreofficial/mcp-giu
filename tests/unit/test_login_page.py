@@ -434,12 +434,22 @@ def test_overlong_input_is_refused_without_a_cms_request(fake_cms: FakeCms) -> N
     assert fake_cms.requests == [] and s.limiter.asked == []
 
 
-@pytest.mark.parametrize("prefix", ["GIUAS\\", "giuas\\", " GiUaS\\ "])
+@pytest.mark.parametrize(
+    "typed",
+    [
+        f"GIUAS\\{FAKE_USERNAME}",
+        f"giuas\\{FAKE_USERNAME}",
+        f" GiUaS\\ {FAKE_USERNAME}",
+        f"{FAKE_USERNAME}@giu-uni.de",
+        f" {FAKE_USERNAME}@GIU-Uni.DE ",
+        f"GIUAS\\{FAKE_USERNAME}@giu-uni.de",
+    ],
+)
 def test_the_domain_prefix_names_the_same_student(
-    fake_cms: FakeCms, prefix: str
+    fake_cms: FakeCms, typed: str
 ) -> None:
     with site(fake_cms) as s, s.browser() as browser:
-        response = submit(browser, open_form(browser), username=prefix + FAKE_USERNAME)
+        response = submit(browser, open_form(browser), username=typed)
 
     assert response.status_code == 303
     # The limiter and the vault see one username, however it was typed (T066).
@@ -451,7 +461,16 @@ def test_the_domain_prefix_names_the_same_student(
 
 @pytest.mark.parametrize(
     "username",
-    ["OTHER\\student", "GIUAS\\", "GIUAS\\a\\b", "a/b", "stu\x00dent", "\\student"],
+    [
+        "OTHER\\student",
+        "GIUAS\\",
+        "GIUAS\\a\\b",
+        "a/b",
+        "stu\x00dent",
+        "\\student",
+        "@giu-uni.de",
+        "a@b@giu-uni.de",
+    ],
 )
 def test_a_username_that_cant_be_a_giu_account_is_refused_without_a_cms_request(
     fake_cms: FakeCms, username: str, caplog: pytest.LogCaptureFixture
@@ -464,6 +483,17 @@ def test_a_username_that_cant_be_a_giu_account_is_refused_without_a_cms_request(
     assert error_messages(response.text) == [TEXT["wrong_credentials"]]
     assert fake_cms.requests == [] and s.limiter.asked == []
     assert "login_username_rejected" in [r.getMessage() for r in caplog.records]
+
+
+def test_another_upn_suffix_is_passed_as_typed(fake_cms: FakeCms) -> None:
+    # Only giu-uni.de is mapped (T066 Q4); another suffix may name another account.
+    typed = f"{FAKE_USERNAME}@student.giu-uni.de"
+    with site(fake_cms) as s, s.browser() as browser:
+        submit(browser, open_form(browser), username=typed)
+
+    [attempt] = s.limiter.asked
+    assert attempt.username.get_secret_value() == typed
+    assert s.vault.students == []
 
 
 def test_a_blocked_attempt_never_reaches_the_cms(fake_cms: FakeCms) -> None:
