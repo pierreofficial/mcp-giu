@@ -6,7 +6,11 @@ from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms
 from giu_cms_mcp.cms.allow_list import check_request
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
-from giu_cms_mcp.cms.rate_limiter import RateLimitedError, RateLimiter
+from giu_cms_mcp.cms.rate_limiter import (
+    GlobalRateLimiter,
+    RateLimitedError,
+    RateLimiter,
+)
 from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.user_context import UserContext
@@ -42,8 +46,37 @@ class FakeCredentialSource:
         raise AssertionError("no 401 expected")
 
 
+class FakeSleep:
+    """Records each wait; with `advance`, also moves the fake clock past it."""
+
+    def __init__(self, clock: FakeClock, *, advance: bool = True) -> None:
+        self.clock = clock
+        self.advance = advance
+        self.waits: list[float] = []
+
+    def __call__(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        if self.advance:
+            self.clock.now += seconds
+
+    async def wait(self, seconds: float) -> None:
+        self(seconds)
+
+
+def global_limiter(
+    clock: FakeClock, sleep: FakeSleep, per_second: float = 5
+) -> GlobalRateLimiter:
+    return GlobalRateLimiter(
+        per_second=per_second, clock=clock, sleep=sleep, async_sleep=sleep.wait
+    )
+
+
 def make_pool(
-    clock: FakeClock, cms_a: FakeCms, cms_b: FakeCms | None = None
+    clock: FakeClock,
+    cms_a: FakeCms,
+    cms_b: FakeCms | None = None,
+    *,
+    global_cap: GlobalRateLimiter | None = None,
 ) -> SessionPool:
     source = FakeCredentialSource(
         {
@@ -58,7 +91,11 @@ def make_pool(
         return CmsClient(credentials.username, credentials.nt_hash, transport=transport)
 
     return SessionPool(
-        source, client_factory=factory, rate_limiter=RateLimiter(clock=clock)
+        source,
+        client_factory=factory,
+        rate_limiter=RateLimiter(clock=clock),
+        # The per-user tests run with a cap too high to matter.
+        global_limiter=global_cap or GlobalRateLimiter(per_second=1000, clock=clock),
     )
 
 
@@ -127,12 +164,9 @@ def test_at_most_10_at_once_and_30_in_a_minute() -> None:
 
 
 def test_one_user_at_the_limit_does_not_affect_another(fake_cms: FakeCms) -> None:
-    other_cms = FakeCms(
-        bytes.fromhex(nt_hash_from_password(Secret(OTHER_PASSWORD)).get_secret_value()),
-        username=OTHER_USERNAME,
-    )
+    cms_b = other_cms()
     clock = FakeClock()
-    pool = make_pool(clock, fake_cms, other_cms)
+    pool = make_pool(clock, fake_cms, cms_b)
 
     async def run() -> None:
         for _ in range(10):
@@ -147,8 +181,8 @@ def test_one_user_at_the_limit_does_not_affect_another(fake_cms: FakeCms) -> Non
 
     asyncio.run(run())
 
-    assert len(other_cms.requests) > 0
-    for recorded in other_cms.requests:
+    assert len(cms_b.requests) > 0
+    for recorded in cms_b.requests:
         check_request(
             recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
         )
@@ -174,3 +208,143 @@ def test_available_counts_what_acquire_would_allow_without_using_it() -> None:
         limiter.acquire(USER_A)
     with pytest.raises(RateLimitedError):
         limiter.acquire(USER_A)
+
+
+def other_cms() -> FakeCms:
+    return FakeCms(
+        bytes.fromhex(nt_hash_from_password(Secret(OTHER_PASSWORD)).get_secret_value()),
+        username=OTHER_USERNAME,
+    )
+
+
+def test_global_cap_lets_5_through_at_once_then_waits_for_the_next_slot() -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock)
+    limiter = global_limiter(clock, sleep)
+
+    for _ in range(5):
+        limiter.acquire()
+    assert sleep.waits == []
+    start = clock.now
+    limiter.acquire()
+    assert sleep.waits == [1.0]
+    assert clock.now == start + 1.0
+
+
+def test_global_cap_never_lets_more_than_5_out_in_any_second() -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock)
+    limiter = global_limiter(clock, sleep)
+
+    # Three arrivals every 0.3 s for ten seconds, each waiting its turn.
+    sent: list[float] = []
+    for step in range(34):
+        clock.now = max(clock.now, 1000.0 + step * 0.3)
+        for _ in range(3):
+            limiter.acquire()
+            sent.append(clock.now)
+
+    for first in sent:
+        assert len([t for t in sent if first <= t < first + 1.0]) <= 5
+    assert len([t for t in sent if t < 1010.0]) == 50
+
+
+def test_global_cap_refuses_at_once_what_it_cannot_send_within_2_seconds() -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock, advance=False)
+    limiter = global_limiter(clock, sleep)
+
+    # Arriving together: 5 now, 5 in 1 s, 5 in 2 s; the 16th would wait 3 s.
+    for _ in range(15):
+        limiter.acquire()
+    assert sleep.waits == [1.0] * 5 + [2.0] * 5
+    for _ in range(2):
+        with pytest.raises(RateLimitedError) as raised:
+            limiter.acquire()
+        assert raised.value.code == "rate_limited"
+    assert len(sleep.waits) == 10
+
+    # A refusal takes no slot: half a second later the wait is still 2.5 s,
+    # too long; at 1 s, the 16th gets the slot 3 s after the start.
+    clock.now += 0.5
+    with pytest.raises(RateLimitedError):
+        limiter.acquire()
+    clock.now += 0.5
+    limiter.acquire()
+    assert sleep.waits[-1] == 2.0
+
+
+def test_global_cap_follows_the_configured_rate() -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock)
+
+    slow = global_limiter(clock, sleep, per_second=2)
+    for _ in range(3):
+        slow.acquire()
+    assert sleep.waits == [1.0]
+
+    sleep.waits.clear()
+    half = global_limiter(clock, sleep, per_second=0.5)
+    half.acquire()
+    half.acquire()
+    assert sleep.waits == [2.0]
+
+    with pytest.raises(ValueError):
+        GlobalRateLimiter(per_second=0)
+
+
+def test_requests_of_different_users_share_the_global_cap(fake_cms: FakeCms) -> None:
+    cms_b = other_cms()
+    clock = FakeClock()
+    sleep = FakeSleep(clock, advance=False)
+    pool = make_pool(clock, fake_cms, cms_b, global_cap=global_limiter(clock, sleep))
+
+    async def run() -> None:
+        for _ in range(3):
+            await pool.get(USER_A, HOME_PATH)
+        for _ in range(2):
+            await pool.get(USER_B, HOME_PATH)
+        assert sleep.waits == []
+
+        # The server's 6th request waits for a slot, whoever sends it.
+        await pool.get(USER_A, HOME_PATH)
+        assert sleep.waits == [1.0]
+        for user in [USER_A, USER_B] * 4 + [USER_B]:
+            await pool.get(user, HOME_PATH)
+        assert sleep.waits == [1.0] * 5 + [2.0] * 5
+
+        # Both users are under their own limit, but the server is over its cap.
+        sent = len(fake_cms.requests), len(cms_b.requests)
+        with pytest.raises(RateLimitedError):
+            await pool.get(USER_A, HOME_PATH)
+        with pytest.raises(RateLimitedError):
+            await pool.post(USER_B, HOME_PATH, {})
+        assert (len(fake_cms.requests), len(cms_b.requests)) == sent
+
+    asyncio.run(run())
+
+
+def test_the_per_user_limit_applies_first_and_uses_no_global_slot(
+    fake_cms: FakeCms,
+) -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock, advance=False)
+    # 11 slots at once: one more than a user's burst.
+    pool = make_pool(
+        clock,
+        fake_cms,
+        other_cms(),
+        global_cap=global_limiter(clock, sleep, per_second=11),
+    )
+
+    async def run() -> None:
+        for _ in range(10):
+            await pool.get(USER_A, HOME_PATH)
+        for _ in range(3):
+            with pytest.raises(RateLimitedError):
+                await pool.get(USER_A, HOME_PATH)
+        # The refusals took no global slot: the 11th goes out without a wait.
+        await pool.get(USER_B, HOME_PATH)
+        assert sleep.waits == []
+
+    asyncio.run(run())

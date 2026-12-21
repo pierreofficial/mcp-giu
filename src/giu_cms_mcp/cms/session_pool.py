@@ -18,12 +18,15 @@ sends nothing more for that user, from any connection, so a changed password
 can't lock the student's account. `reset` lifts the refusal after the student
 reconnects with new credentials.
 
-Every request first passes the per-user rate limiter (`rate_limiter.py`).
+Every request first passes the per-user rate limiter, then the server-wide
+cap of its upstream host (`rate_limiter.py`, T059): a request refused by the
+per-user limit uses no global slot.
 
 The pool also keeps one portal session per user (`PortalClient`, T088), next to
 the CMS session and built from the same credentials. Portal requests, each
 redirect hop and the session's `GET /` bootstrap included, count against the
-same per-user rate limit. A portal 401 is handled differently from a CMS 401
+same per-user rate limit, and each also passes the portal's own global cap.
+A portal 401 is handled differently from a CMS 401
 (T088 Q2): it is never retried and the vault is **not** invalidated, since the
 same hash may still work on the CMS; instead no portal request is sent for that
 user for `PORTAL_AUTH_PAUSE_SECONDS` (one hour).
@@ -40,7 +43,7 @@ from typing import Protocol
 import requests
 
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
-from giu_cms_mcp.cms.rate_limiter import RateLimiter
+from giu_cms_mcp.cms.rate_limiter import GlobalRateLimiter, RateLimiter
 from giu_cms_mcp.config import Secret, load_portal_user_agent
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient
 
@@ -136,12 +139,18 @@ class SessionPool:
             [CmsCredentials], PortalClient
         ] = _default_portal_client,
         rate_limiter: RateLimiter | None = None,
+        global_limiter: GlobalRateLimiter | None = None,
+        portal_global_limiter: GlobalRateLimiter | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
         self._client_factory = client_factory
         self._portal_client_factory = portal_client_factory
         self._rate_limiter = rate_limiter or RateLimiter()
+        self._global_limiter = global_limiter or GlobalRateLimiter(upstream="cms")
+        self._portal_global_limiter = portal_global_limiter or GlobalRateLimiter(
+            upstream="portal"
+        )
         self._clock = clock
         self._sessions: dict[str, _Session] = {}
         self._portal_sessions: dict[str, _PortalSession] = {}
@@ -195,11 +204,12 @@ class SessionPool:
         Raises `CmsAuthError` on a 401, and for every later call of the user
         without sending anything until `reset`. Raises `RateLimitedError`
         without sending anything when the user is over the per-user rate limit,
-        and `NotFound` when the CMS answers with its error page. With `stream`, the caller reads the body
-        and closes the response (`CmsClient.get`).
+        or when the server-wide CMS cap has no slot within 2 seconds, and
+        `NotFound` when the CMS answers with its error page. With `stream`, the
+        caller reads the body and closes the response (`CmsClient.get`).
         """
         client = await self.session(user_id)
-        self._rate_limiter.acquire(user_id)
+        await self._acquire_cms(user_id)
         try:
             return await client.aget(
                 path, allow_redirects=allow_redirects, stream=stream
@@ -217,7 +227,7 @@ class SessionPool:
         rate limit, 401 handling and errors are those of `get`.
         """
         client = await self.session(user_id)
-        self._rate_limiter.acquire(user_id)
+        await self._acquire_cms(user_id)
         try:
             return await client.apost(path, json_body)
         except CmsAuthError:
@@ -255,8 +265,9 @@ class SessionPool:
         """GET `path` on the student portal with the user's portal session.
 
         A new session first sends `GET /` and follows it to the home page. Each
-        request and redirect hop takes one request from the user's rate limit;
-        `RateLimitedError` stops the request before it is sent. On a 401 the
+        request and redirect hop takes one request from the user's rate limit,
+        then a slot of the portal's global cap; `RateLimitedError` stops the
+        request before it is sent. On a 401 the
         user's portal requests pause for an hour (`PortalAuthError`, nothing
         sent); the vault is not touched. Raises like `PortalClient.get`
         otherwise.
@@ -264,11 +275,21 @@ class SessionPool:
         client = await self.portal_session(user_id)
         try:
             return await client.aget(
-                path, on_request=lambda: self._rate_limiter.acquire(user_id)
+                path, on_request=lambda: self._acquire_portal(user_id)
             )
         except PortalAuthError:
             await self._pause_portal(user_id, client)
             raise
+
+    async def _acquire_cms(self, user_id: str) -> None:
+        self._rate_limiter.acquire(user_id)
+        await self._global_limiter.aacquire()
+
+    def _acquire_portal(self, user_id: str) -> None:
+        # Called by the portal client before each hop, in its worker thread, so
+        # waiting for a global slot here doesn't block the event loop.
+        self._rate_limiter.acquire(user_id)
+        self._portal_global_limiter.acquire()
 
     def available_requests(self, user_id: str) -> int:
         """How many CMS requests the user's rate limit allows now (none used up)."""

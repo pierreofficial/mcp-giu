@@ -21,7 +21,11 @@ from requests.adapters import BaseAdapter
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.kill_switch import CmsPausedError, KillSwitch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
-from giu_cms_mcp.cms.rate_limiter import RateLimitedError, RateLimiter
+from giu_cms_mcp.cms.rate_limiter import (
+    GlobalRateLimiter,
+    RateLimitedError,
+    RateLimiter,
+)
 from giu_cms_mcp.cms.session_pool import (
     PORTAL_AUTH_PAUSE_SECONDS,
     CmsCredentials,
@@ -118,6 +122,8 @@ def pool(
     *,
     clock: Clock | None = None,
     rate_limiter: RateLimiter | None = None,
+    global_limiter: GlobalRateLimiter | None = None,
+    portal_global_limiter: GlobalRateLimiter | None = None,
 ) -> tuple[SessionPool, Source]:
     source = Source()
 
@@ -143,6 +149,8 @@ def pool(
             client_factory=cms_factory,
             portal_client_factory=portal_factory,
             rate_limiter=rate_limiter,
+            global_limiter=global_limiter,
+            portal_global_limiter=portal_global_limiter,
             clock=clock or Clock(),
         ),
         source,
@@ -452,7 +460,12 @@ def test_portal_and_cms_requests_share_one_rate_limit(
 ) -> None:
     clock = Clock()
     sessions, _ = pool(
-        fake_portal, fake_cms, rate_limiter=RateLimiter(clock=clock), clock=clock
+        fake_portal,
+        fake_cms,
+        rate_limiter=RateLimiter(clock=clock),
+        global_limiter=GlobalRateLimiter(per_second=1000, clock=clock),
+        portal_global_limiter=GlobalRateLimiter(per_second=1000, clock=clock),
+        clock=clock,
     )
     ctx = UserContext(USER, sessions)
     start = clock.now
@@ -486,6 +499,58 @@ def test_portal_and_cms_requests_share_one_rate_limit(
     asyncio.run(run())
 
     assert fake_cms.requests[-1].url.endswith(HOME_PATH)
+
+
+def test_portal_requests_pass_their_own_global_cap_one_per_hop(
+    fake_portal: FakePortal, fake_cms: FakeCms
+) -> None:
+    clock = Clock()
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock.now += seconds
+
+    # A wait of more than 1 s is refused, to see a refusal without 15 requests.
+    portal_cap = GlobalRateLimiter(clock=clock, sleep=sleep, max_wait=1.0)
+    cms_cap = GlobalRateLimiter(clock=clock, sleep=sleep)
+    sessions, _ = pool(
+        fake_portal,
+        fake_cms,
+        clock=clock,
+        rate_limiter=RateLimiter(clock=clock),
+        global_limiter=cms_cap,
+        portal_global_limiter=portal_cap,
+    )
+    ctx = UserContext(USER, sessions)
+
+    async def run() -> None:
+        # The bootstrap's three hops and the page take 4 slots, the next page 1.
+        (await ctx.portal_get(SCHEDULE_PATH)).close()
+        (await ctx.portal_get(SCHEDULE_PATH)).close()
+        assert waits == []
+        # The CMS has its own cap: the portal's full second doesn't slow it.
+        (await ctx.cms_get(HOME_PATH)).close()
+        assert waits == []
+        # The 6th portal request waits for the next second, in the client's thread.
+        (await ctx.portal_get(SCHEDULE_PATH)).close()
+        assert waits == [1.0]
+
+    asyncio.run(run())
+
+    assert fake_portal.paths() == [*BOOTSTRAP, *[SCHEDULE_PATH] * 3]
+    sent = len(fake_portal.requests)
+    for _ in range(4):
+        assert portal_cap.reserve() == 0.0
+    for _ in range(5):
+        portal_cap.reserve()
+
+    async def over_the_cap() -> None:
+        with pytest.raises(RateLimitedError):
+            await ctx.portal_get(SCHEDULE_PATH)
+
+    asyncio.run(over_the_cap())
+    assert len(fake_portal.requests) == sent
 
 
 def test_a_portal_401_pauses_that_student_for_an_hour_only(

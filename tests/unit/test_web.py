@@ -280,12 +280,31 @@ def test_web_settings_read_the_environment(public_url: str, expected: str) -> No
         ("PUBLIC_URL", "https://mcp.example.com:port"),
         ("GIU_TRUSTED_PROXIES", "10.0.0.0/8,proxy.example.com"),
         ("GIU_TRUSTED_PROXIES", "10.0.0.0/33"),
+        ("GIU_CMS_GLOBAL_RPS", "0"),
+        ("GIU_CMS_GLOBAL_RPS", "-5"),
+        ("GIU_CMS_GLOBAL_RPS", "fast"),
+        ("GIU_CMS_GLOBAL_RPS", "nan"),
+        ("GIU_CMS_GLOBAL_RPS", "inf"),
+        ("GIU_PORTAL_GLOBAL_RPS", "0"),
+        ("GIU_PORTAL_GLOBAL_RPS", "five"),
     ],
 )
 def test_web_settings_reject_invalid_values(name: str, value: str) -> None:
     with pytest.raises(ConfigError, match=name) as exc:
         load_web_settings({name: value})
     assert "secret" not in str(exc.value)
+
+
+def test_web_settings_read_the_global_request_caps() -> None:
+    assert load_web_settings({}).cms_global_rps == 5
+    assert load_web_settings({}).portal_global_rps == 5
+
+    settings = load_web_settings(
+        {"GIU_CMS_GLOBAL_RPS": " 2.5 ", "GIU_PORTAL_GLOBAL_RPS": "3"}
+    )
+
+    assert (settings.cms_global_rps, settings.portal_global_rps) == (2.5, 3)
+    assert load_web_settings({"GIU_CMS_GLOBAL_RPS": ""}).cms_global_rps == 5
 
 
 def test_web_settings_read_the_trusted_proxies() -> None:
