@@ -114,6 +114,8 @@ class FakeStudyYear:
     value: str
     label: str
     rows: list[tuple[str, str, str]] = field(default_factory=list)
+    gpa: str | None = None
+    """Shown as `Cumulative GPA: {gpa}` under the table (also a placeholder)."""
 
 
 @dataclass
@@ -477,6 +479,11 @@ class FakePortal(FakeCms):
                 + rows
                 + "</table>"
             )
+            if chosen.gpa is not None:
+                result += (
+                    "<span id='ContentPlaceHolder1_gpaLbl'>"
+                    f"Cumulative GPA: {escape(chosen.gpa)}</span>"
+                )
         message = escape(TRANSCRIPT_LOCKED_MESSAGE) if locked else ""
         body = (
             "<input type='hidden' name='ctl00$ContentPlaceHolder1$hdnStdAppSsnId' "
