@@ -116,3 +116,67 @@ Scenario: 20 students, 4 courses of 18 files, 3 reads each (30 cached, 30 first-
 | Connections that would have left the machine | 0 |
 
 <!-- T102:end -->
+
+<!-- T084:begin -->
+## Compact page text (T084): before and after
+
+The same fixture-mode run (`python tests/benchmark/reading.py`) on the T084 branch, compared with the T083 baseline above. Compaction happens at read time, so stored text is unchanged. Coverage is checked by the same lossless checker (`tests/benchmark/lossless.py`).
+
+- **Before:** T083 baseline, `src/` at `cd444ea`
+- **After:** T084 ([#229](https://github.com/pierreofficial/mcp-giu/pull/229)), `src/` as merged
+- **Date:** 2026-12-21
+- **Tokens:** characters ÷ 4 / tiktoken o200k_base
+
+### Per type
+
+| Type | Files | Before (tokens) | After (tokens) | Change | Line / marker coverage after |
+|---|---|---|---|---|---|
+| lecture PDF | 7 | 8,654 / 12,206 | 5,094 / 6,996 | −41.1% / −42.7% | 100% / 100% |
+| lecture PPTX | 5 | 3,680 / 5,499 | 2,646 / 3,737 | −28.1% / −32.0% | 100% / 100% |
+| scanned lecture PDF | 2 | 575 / 794 | 566 / 762 | −1.6% / −4.0% | 100% / 100% |
+| lab sheet PDF | 4 | 1,010 / 1,337 | 929 / 1,141 | −8.0% / −14.7% | 100% / 100% |
+| Word assignment | 2 | 10,697 / 9,140 | 10,697 / 9,140 | 0% / 0% | 100% / 100% |
+| Excel sheet | 2 | 4,284 / 8,004 | 4,124 / 7,710 | −3.7% / −3.7% | 100% / 100% |
+| ZIP | 3 | 1,437 / 1,965 | 1,437 / 1,962 | 0% / −0.2% | 100% / 100% |
+| **course C (18 files)** | 18 | 19,377 / 25,477 | 15,484 / 19,487 | −20.1% / −23.5% | 100% / 100% |
+
+### Build-step lectures (T084 criterion: ≥ 40% fewer tokens)
+
+| File | Before (tokens) | After (tokens) | Change |
+|---|---|---|---|
+| `lecture_builds.pdf` (F1) | 1,454 / 2,043 | 849 / 1,163 | −41.6% / −43.1% |
+| `lecture_builds.pptx` (F2) | 862 / 1,287 | 633 / 896 | −26.6% / −30.4% |
+
+F1 meets the target. F2 doesn't, and the owner accepted that: lossless reading comes first. What's left in F2 is:
+- per-slide headings;
+- the footer lines that the lossless checker counts as content on slides with speaker notes and on the closing slide;
+- the file heading and shown-once block repeated in the second `read_file` call.
+
+T085's token-budgeted chunks should remove most of the second-call overhead, for about −36%. Word is unchanged because Word headers and footers aren't extracted yet.
+
+### Load test (T102), no regression
+
+`python tests/benchmark/load.py --seed 102`, with the T102 defaults:
+- 20 students, 4 courses of 18 files, 3 reads each, arrivals over 240 s;
+- scanned PDFs of 6 pages, long PDFs of 45 pages;
+- CMS delay 0.3 s, login 2.3 s; 1 worker.
+
+Before (`main` at `47e43cd`) and after (this branch) ran back to back on the same machine (AMD EPYC 7763, 16 logical CPUs, Windows 11, Python 3.12.10) on 2026-12-21, while other sessions shared the host. The T102 run recorded above was on a busier host, so compare these two with each other rather than with it. Times are in seconds, p50 / p95 / max.
+
+| | Before (`main`) | After (T084) |
+|---|---|---|
+| Cached read calls (48) | 0.08 / 0.11 / 0.12 | 0.09 / 0.12 / 0.14 |
+| First-time read calls (36) | 1.48 / 20.41 / 20.44 | 1.47 / 20.39 / 20.50 |
+| Other calls (60) | 0.75 / 2.36 / 2.38 | 0.75 / 2.36 / 2.42 |
+| First-time file: first call until readable (30) | 1.48 / 32.14 / 37.47 | 1.47 / 34.34 / 39.58 |
+| `extract` job: run (30) | 0.21 / 0.32 / 0.36 | 0.18 / 0.30 / 0.31 |
+| `ocr` job: run (8) | 12.91 / 13.66 / 13.68 | 13.31 / 14.46 / 14.57 |
+| Time until every file read is `ready` | 228.7 | 228.0 |
+| `still_processing` answers | 4 | 4 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `web` CPU %, average / peak | 3.3 / 17.9 | 3.5 / 23.5 |
+| `web` memory MB, average / peak | 201 / 203 | 203 / 206 |
+
+Compaction runs in `web` on each multi-page read. The differences (0.01 s on a cached read, 2 MB of `web` memory) are within run-to-run noise. The worker and the stored data are unchanged.
+<!-- T084:end -->

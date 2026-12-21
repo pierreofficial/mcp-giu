@@ -33,6 +33,7 @@ semester (P09 R7).
 """
 
 import base64
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import unquote
@@ -63,6 +64,7 @@ from giu_cms_mcp.store.download import (
 )
 from giu_cms_mcp.store.reader import FileReader, StoredPage
 from giu_cms_mcp.store.render import render_type
+from giu_cms_mcp.tools.compact import compact, kind_of, page_block, render_chunk
 from giu_cms_mcp.tools.course_arg import SEE_COURSES, ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import course_name, course_not_found, read_course_page
 from giu_cms_mcp.tools.output import (
@@ -129,6 +131,10 @@ def register(server: GiuServer) -> None:
         call for the next pages. `pages` (or `slides`) picks a range such as
         "21-40" or a single page such as 7; the default is the first 20.
         A page with images says so: call view_page to see it.
+        Nothing is left out, but lines repeated at the top or bottom of most
+        pages are shown once at the start, animation build steps are folded
+        into their fullest page, and empty pages share one line; read a single
+        page to see it exactly as stored.
         A ZIP returns its listing; read a file inside it with `inner_path`
         (its path from the listing). A video item returns its link only;
         videos are never downloaded or transcribed. A file still being read
@@ -491,8 +497,18 @@ async def _read(
             f"ask for {noun} 1\N{EN DASH}{total} or fewer.",
         )
     last = min(last, first + CHUNK_PAGES - 1, total)
-    rows = await reader.pages(stored.id, inner_path or "", first, last)
-    blocks = [_page(target, row, slides, inner_path) for row in rows]
+
+    def view_call(page_no: int) -> str:
+        return target.call("view_page", **_inner(inner_path), page=page_no)
+
+    if last > first:
+        # Compaction needs the whole file: headers repeat across it (T084).
+        rows = await reader.pages(stored.id, inner_path or "", 1, total)
+        compacted = compact(rows, kind_of(ext))
+        blocks = render_chunk(compacted, first, last, view_call, slides)
+    else:
+        rows = await reader.pages(stored.id, inner_path or "", first, last)
+        blocks = [_page(row, slides, view_call) for row in rows]
     if inner_path is None and is_zip(stored.ext):
         example = target.call("read_file", inner_path="folder/file.pdf")
         blocks.append(
@@ -729,21 +745,9 @@ def _archive_view_label(
     )
 
 
-def _page(
-    target: AnyTarget, row: StoredPage, slides: bool, inner_path: str | None
-) -> str:
-    marker = heading(f"{'Slide' if slides else 'Page'} {row.page_no}", level=3)
-    notes = []
-    if row.ocr:
-        notes.append("_(text from OCR)_")
-    if row.has_images:
-        view = target.call("view_page", **_inner(inner_path), page=row.page_no)
-        notes.append(
-            f"_(this {'slide' if slides else 'page'} has images: use {code(view)} "
-            "to see them)_"
-        )
-    text = row.text.strip("\n") if row.text.strip() else "_(no text on this page)_"
-    return compose(marker, text, *notes)
+def _page(row: StoredPage, slides: bool, view_call: Callable[[int], str]) -> str:
+    """One page as stored: a read of a single page is never compacted (T084)."""
+    return page_block(row.page_no, row.text, row.ocr, row.has_images, view_call, slides)
 
 
 def format_video(target: Target) -> str:

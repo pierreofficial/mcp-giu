@@ -269,6 +269,21 @@ Details:
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
 - `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, it says so with a short retry hint rather than blocking longer.
 
+#### Compact text
+
+A `read_file` call covering more than one page drops only true noise, with a rule per type ([T084](../tasks/T084-compact-page-text.md), [D14](../tdr/D14-compact-complete-file-reading.md)). It is lossless: every non-empty line of the stored text still reaches the reader, and a coverage test enforces it. It happens at read time, so the stored text, its fingerprint and search are unchanged. A single-page read is never compacted, so a search hit's open call and a folded build step show the page as stored.
+
+- **PDF and PowerPoint:**
+  - A line among the first or last 2 non-empty lines of the whole page (counted with speaker notes and image text, as the lossless check counts them; a line in both is a first line) that is in that position on at least 60% of the file's pages and at least 3 pages is removed. Speaker notes, image text and table rows are never removed, so a footer just above the notes stays. Lines are compared with whitespace collapsed and digits masked; a digit run must be the same on every page or be the page number, so nothing is lost. The removed lines are shown once at the top of each chunk as stored, the page number as `#` (the lossless check matches them with digits masked as `#`): `_On every page (shown once, # = page number):_ CSEN 401 Data Structures · Page # of 60`. A page whose only text is such a line keeps it.
+  - Animation build steps fold into their fullest page when every line of a page is on the next one and no image is lost (a page with images doesn't fold into one without): `### Pages 5–8 (build steps, fullest shown)` (`Slides` for PowerPoint), with the `view_page` note pointing at the page shown.
+  - Pages with no text left and no images, and pages whose only text is a closing phrase ("Questions?", "Any questions?", "Thank you", "Thanks"), are listed on one line after the pages, the phrase quoted: `_Pages 12, 30: no text. Page 31: "Any questions?" only._` A page with images but no text keeps its heading and `view_page` note.
+  - A PDF page that looks like broken math (at least 20 tokens, at least 30% of them single characters or math symbols) gets ``_Formula — use `view_page(…)` for the exact form._`` under its heading; its text is kept.
+  - PowerPoint keeps speaker notes and tables.
+- **Word:** runs of spaces inside a line and of blank lines collapse, and empty pages are listed on one line. Body text is never removed.
+- **Excel:** consecutive pages of one sheet with the same header row are joined under `### Pages a–b`, so the `# Sheet:` heading and header row appear once per chunk, and trailing empty cells of a row are dropped. The joined pages' own heading is named once after the table: `_Pages 2, 3 joined above:_ # Sheet: Grades (continued)`. Every non-empty cell is kept.
+- **Text and code:** trailing spaces and runs of blank lines only; indentation and every other character are kept.
+- **Images and ZIP listings:** unchanged. A file inside a ZIP, and an archive file, follow their own type.
+
 ### Search hits
 
 [T044](../tasks/T044-search-tool.md). `search` opens with what it covered (the course pages, notifications and files read so far, [P05](../prd/P05-search-and-sync.md) R5), then lists hits best first. Each hit is a numbered heading with its title, a line saying where it is (joined with ` · `), a snippet quoted on one line with the matching words in bold, and the copy-ready call that opens it. The last chunk ends `End of results.` Example:
@@ -329,21 +344,8 @@ M11 ([P11](../prd/P11-student-portal.md) R5). `get_my_schedule` shows the timeta
 - A timetable with no classes at all says `Your timetable is empty: the portal shows no classes this semester.`
 ### File reading quality (planned, M10)
 
-Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)); not built yet. Until each task lands, [Chunking](#chunking), [Pages and slides](#pages-and-slides) and [Errors](#errors) describe the current output. It applies to every course file (lectures, labs, tutorials, assignments, sheets, exams) and every supported type. Thresholds and wording are decided in the tasks' Open questions (owner, 2026-12-21).
+Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)); not built yet. Until each task lands, [Chunking](#chunking), [Pages and slides](#pages-and-slides) and [Errors](#errors) describe the current output. It applies to every course file (lectures, labs, tutorials, assignments, sheets, exams) and every supported type. Thresholds and wording are decided in the tasks' Open questions (owner, 2026-12-21). Compact, lossless text ([T084](../tasks/T084-compact-page-text.md)) is built: see [Compact text](#compact-text).
 
-- **Compact, lossless text** ([T084](../tasks/T084-compact-page-text.md)): a multi-page `read_file` drops only true noise, with a rule per type. Every non-empty line of the stored text still appears, and a coverage test enforces it.
-  - **PDF and PowerPoint:**
-    - header and footer lines (in the first or last 2 lines of a page, on at least 60% and at least 3 pages) are shown once;
-    - animation build steps are folded into their fullest page (`### Pages 5–8 (build steps, fullest shown)`), only when no image is lost;
-    - empty and closing pages are listed on one line (`_Pages 12, 30: no text._`);
-    - a PDF page with broken math gets `_Formula — use view_page for the exact form._`;
-    - PowerPoint keeps speaker notes and tables.
-  - **Word:** whitespace and empty pages collapsed; body text is never removed.
-  - **Excel:** fully empty rows and columns and trailing empty cells are dropped, and a sheet's header row is repeated once per chunk. Every non-empty cell is kept.
-  - **Text and code:** whitespace only, with indentation kept.
-  - **ZIP inner files and archive files:** follow their own type.
-
-  A single-page read is never compacted. This happens at read time, so stored text, fingerprints and search are unchanged.
 - **Token budget** ([T085](../tasks/T085-token-budgeted-chunks.md)): each `read_file` call holds about 10,000 tokens (characters ÷ 4) of compact text instead of 20 pages, ending at a page boundary. The footer says how much was read and whether the file is finished:
 
   ```markdown
