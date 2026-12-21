@@ -141,6 +141,7 @@ Still for the owner:
 - **Cleanup (deletions):** the vault-wide *Key Vault Secrets User* role of `id-unimcp-apps-prod`, the identity itself, and the secret `database-url`.
 - **Dependabot security updates** (pull requests for vulnerable dependencies) and a `.github/dependabot.yml` for version updates of `docker` (the digests) and `github-actions` (the SHA pins). Not turned on: not part of the decision.
 - **The rest of F6:** `can_admins_bypass: false` on the `production` environment, and allowing only GitHub-owned and verified actions.
+- **First Dependabot alerts (for T103, `site/`):** turning alerts on raised three medium advisories for `css-what` 7.0.0 in `site/package-lock.json` (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff; fixed in 8.1.0). It comes in through `svgo` → `css-select`, which Astro runs at build time on our own SVGs; the site is static, so no untrusted selector reaches it. Low. Fix: an `overrides` entry `"css-what": "^8.1.0"` in `site/package.json` (if `css-select` 6 accepts it) or a `svgo` update, checked with the site build. Dependabot raised no alert for the server's Python dependencies (the dependency graph reads 89 PyPI packages from `uv.lock`) or the workflows' actions.
 
 ## Verified as expected
 
