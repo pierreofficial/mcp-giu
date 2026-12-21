@@ -23,7 +23,7 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
   - Bicep for the infrastructure, deployed by GitHub Actions with OIDC.
 - **Domain:** production starts on the free `*.azurecontainerapps.io` HTTPS address. It gets its own domain before the student launch, with ACA's free managed certificate ([T068](../tasks/T068-domain-and-https.md)).
 - **Scale:** one `web` and one `worker` replica, both always on (the worker's minimum is a Bicep parameter). OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
-- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A 60 USD monthly budget alert on the resource group warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
+- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
 
 ## Deployment
 
