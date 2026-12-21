@@ -9,7 +9,7 @@ Prints host names only, never the URL or the password.
 import os
 import subprocess
 import sys
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import psycopg
 from psycopg import sql
@@ -50,7 +50,12 @@ def alembic(command: str, url: str) -> str:
         ["alembic", command], env=env, capture_output=True, text=True, check=False
     )
     if done.returncode != 0:
-        print(f"restore-check: alembic {command} failed: {done.stderr.strip()[-500:]}")
+        error = done.stderr.strip()[-500:]
+        password = urlsplit(url).password
+        if password:
+            for form in {password, unquote(password)}:
+                error = error.replace(form, "***")
+        print(f"restore-check: alembic {command} failed: {error}")
         return ""
     return done.stdout.strip()
 
