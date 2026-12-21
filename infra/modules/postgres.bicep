@@ -1,6 +1,6 @@
 // Azure Database for PostgreSQL Flexible Server (D15 component mapping): Burstable
 // B1ms, PostgreSQL 18, 32 GiB, private access only, 7-day locally redundant backups
-// (T065 step 1), no high availability.
+// (T065 step 1), no high availability, in a pinned availability zone.
 
 param location string
 param serverName string
@@ -10,6 +10,9 @@ param delegatedSubnetId string
 param privateDnsZoneId string
 param tags object
 
+@description('Availability zone (1, 2 or 3). Always set: without a zone, Azure refused B1ms in switzerlandnorth for the owner\'s subscription (SkuNotAvailable).')
+param availabilityZone string
+
 @secure()
 @description('Only needed when the server is created. Empty on later deploys, which leave the password as it is.')
 param administratorLoginPassword string = ''
@@ -17,6 +20,7 @@ param administratorLoginPassword string = ''
 var baseProperties = {
   version: '18'
   administratorLogin: administratorLogin
+  availabilityZone: availabilityZone
   storage: {
     storageSizeGB: 32
     autoGrow: 'Disabled'

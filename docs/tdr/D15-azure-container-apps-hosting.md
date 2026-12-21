@@ -96,6 +96,12 @@ So `list-skus` is not reliable on this offer: it can list a SKU that creation th
   - It catches regions that are plainly restricted, like Germany West Central.
   - It can't catch `SkuNotAvailable` or `RegionalAllocationFailed`, so it prints a warning when it passes.
   - When choosing a new region, try creating a throwaway B1ms server there first.
+- **The availability zone must be pinned.** `foundation` then failed in Switzerland North with `SkuNotAvailable` as well. Throwaway `az postgres flexible-server create` runs (Burstable B1ms, 32 GiB, `--public-access None`, owner, 2026-12-21) showed why:
+  - Without `--zone`, all 4 runs were refused, for PostgreSQL 18, 17 and 16.
+  - With `--zone 1`, `2` or `3`, all 3 succeeded.
+  - Without a zone, Standard_B2s in Switzerland North and B1ms in North Europe and UK South were accepted.
+
+  On this subscription, a B1ms request without a zone is refused in Switzerland North, and a pinned zone works. The template therefore always sets the server's zone: `postgresAvailabilityZone`, `'1'` in `production.bicepparam`. High availability stays off. A server's zone can't be changed after creation.
 
 ### Naming
 
@@ -111,7 +117,7 @@ Azure resource names use the generic short prefix **`unimcp`** (for example `rg-
 | `app` (web) | ACA **container app** `unimcp-web`, external HTTPS ingress, target port 8000 | Command `mcp-giu web`. 0.5 vCPU and 1 GiB to start. **min 1, max 1 replica** (see [Scale](#scale-and-sizing)). Env: `DATABASE_URL`, `GIU_HMAC_KEY` (secrets); `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`, `FILE_STORE_DIR` (plain). Probes as in [operations](../engineering/operations.md#health-endpoint): readiness and startup on `GET /healthz` (timeout 3 s or more), liveness TCP on 8000 |
 | `worker` | ACA **container app** `unimcp-worker`, **no ingress** | Command `mcp-giu worker`. 1 vCPU and 2 GiB to start (OCR and LibreOffice). min 1, max 1 replica. Env: `DATABASE_URL` (secret) and `FILE_STORE_DIR` only. It gets **no `GIU_*` variable and no reference to the `GIU_HMAC_KEY` secret**; the worker refuses to start otherwise (D09) |
 | `migrate` | ACA **job** `unimcp-migrate`, manual trigger | Same image, command `alembic upgrade head`, env `DATABASE_URL` only. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
-| `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required: `DATABASE_URL` ends in `?sslmode=require`. Automatic backups ([T065](../tasks/T065-daily-backups.md)). No high availability at launch |
+| `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required: `DATABASE_URL` ends in `?sslmode=require`. Automatic backups ([T065](../tasks/T065-daily-backups.md)). Pinned to availability zone 1 ([Region](#region)). No high availability at launch |
 | `filestore` volume | **Azure Files** SMB share in a StorageV2 account (Standard, LRS), mounted at `/data/files` in `web` and `worker` | Environment storage definition with read-write access. Mount options set the owner to uid/gid `10001`. Details under [Azure Files](#azure-files-for-the-file-store) |
 | `.env` secrets | **Key Vault** (Standard), read by the apps through a user-assigned managed identity | ACA secrets are Key Vault references ([Secrets](#secrets)) |
 | (none) | **Log Analytics** workspace for the environment's console logs, plus the alert rule and action group from [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time) | Daily cap and 30-day retention ([Logs](#logs-and-monitoring)) |

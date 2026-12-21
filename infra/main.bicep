@@ -39,6 +39,14 @@ param postgresAdminPassword string = ''
 param postgresAdminLogin string = 'unimcp'
 param databaseName string = 'unimcp'
 
+@description('Availability zone of the Postgres server. Pinned, because on the owner\'s subscription Azure refused B1ms in switzerlandnorth (SkuNotAvailable) whenever no zone was given (D15 "Region"). Changing it later doesn\'t move an existing server.')
+@allowed([
+  '1'
+  '2'
+  '3'
+])
+param postgresAvailabilityZone string = '1'
+
 param vnetAddressPrefix string = '10.40.0.0/24'
 @description('ACA infrastructure subnet, at least /27. Also GIU_TRUSTED_PROXIES: the ingress connects from it.')
 param acaSubnetPrefix string = '10.40.0.0/27'
@@ -110,6 +118,7 @@ module postgres 'modules/postgres.bicep' = {
     databaseName: databaseName
     administratorLogin: postgresAdminLogin
     administratorLoginPassword: postgresAdminPassword
+    availabilityZone: postgresAvailabilityZone
     delegatedSubnetId: network.outputs.postgresSubnetId
     privateDnsZoneId: network.outputs.postgresDnsZoneId
     tags: tags
