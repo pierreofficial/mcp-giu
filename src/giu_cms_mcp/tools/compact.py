@@ -105,7 +105,7 @@ class CompactPage:
     """The page's tidied text before its headers and footers were removed: Q5
     counts a formula page's tokens on the whole page."""
 
-    # Lazy: a read renders 20 pages, so the other pages of the file never need them.
+    # Lazy: computed only for the pages a read renders.
     @cached_property
     def formula(self) -> bool:
         return self.kind == "pdf" and looks_like_formula(self.whole or self.text)
@@ -575,12 +575,102 @@ def empty_pages_line(pages: Sequence[CompactPage], slides: bool) -> str:
     return Markdown(f"_{' '.join(parts)}_") if parts else ""
 
 
+# Token budget ------------------------------------------------------------------
+
+TOKEN_BUDGET = 10_000
+"""About how many tokens one `read_file` call returns (D14 decision 5, T085 Q1)."""
+CHARS_PER_TOKEN = 4
+"""The server's token estimate is characters ÷ 4 (T085 Q2)."""
+
+
+def estimate_tokens(text: str) -> int:
+    return -(-len(text) // CHARS_PER_TOKEN)
+
+
+def fits_budget(text: str) -> bool:
+    return estimate_tokens(text) <= TOKEN_BUDGET
+
+
+def chunk_units(file: CompactFile, first: int, last: int) -> list[tuple[int, int]]:
+    """Pages `first` to `last` in the runs a chunk never splits: each folded build
+    group, and every other page alone."""
+    starts = set(range(first, last + 1))
+    if file.kind in ("pdf", "slides"):
+        pages = [
+            file.pages[number]
+            for number in range(first, last + 1)
+            if number in file.pages and not file.pages[number].empty
+        ]
+        for group in build_groups(pages):
+            starts.difference_update(page.page_no for page in group[1:])
+    ordered = sorted(starts)
+    return [
+        (start, end - 1)
+        for start, end in zip(ordered, [*ordered[1:], last + 1], strict=True)
+    ]
+
+
+def plan_chunk(
+    units: Sequence[tuple[int, int]], fits: Callable[[int, int], bool]
+) -> int:
+    """The last page of the longest run of `units`, from the first, whose output
+    `fits(first, last)`. At least the first unit, even when it doesn't fit."""
+    start = units[0][0]
+
+    def fit(count: int) -> bool:
+        return fits(start, units[count - 1][1])
+
+    # Gallop then halve, so only outputs about the size of a chunk are rendered.
+    good, bad = 1, len(units) + 1
+    probe = 2
+    while probe <= len(units):
+        if not fit(probe):
+            bad = probe
+            break
+        good = probe
+        probe *= 2
+    else:
+        if good < len(units):
+            if fit(len(units)):
+                good = len(units)
+            else:
+                bad = len(units)
+    while bad - good > 1:
+        middle = (good + bad) // 2
+        if fit(middle):
+            good = middle
+        else:
+            bad = middle
+    return units[good - 1][1]
+
+
+def plan_chunks(
+    file: CompactFile, first: int, last: int, fits: Callable[[int, int], bool]
+) -> list[tuple[int, int]]:
+    """Pages `first` to `last` cut into the chunks a reader following the next
+    calls gets, each the longest run of units that `fits`."""
+    units = chunk_units(file, first, last)
+    chunks = []
+    while units:
+        end = plan_chunk(units, fits)
+        chunks.append((units[0][0], end))
+        units = [unit for unit in units if unit[0] > end]
+    return chunks
+
+
 __all__ = [
+    "CHARS_PER_TOKEN",
+    "TOKEN_BUDGET",
     "CompactFile",
     "CompactPage",
     "Kind",
+    "chunk_units",
     "compact",
+    "estimate_tokens",
+    "fits_budget",
     "kind_of",
     "page_block",
+    "plan_chunk",
+    "plan_chunks",
     "render_chunk",
 ]

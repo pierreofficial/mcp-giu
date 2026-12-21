@@ -50,14 +50,15 @@ def outputs(engine: Engine, tmp_path: Path) -> dict[str, str]:
 def test_lectures_slides_and_sheets_drop_only_noise(outputs: dict[str, str]) -> None:
     pdf, slides, sheet = (outputs[name] for name in FIXTURES)
 
-    # F1: the header and footer once per chunk, not on each of the 40 pages.
-    assert pdf.count("CSEN 000") == 2
+    # F1 fits in one chunk (T085): the header and footer once, not on each of the 40
+    # pages.
+    assert pdf.count("CSEN 000") == 1
     assert (
         pdf.count(
             "_On every page (shown once, # = page number):_ CSEN 000 \N{MIDDLE DOT} "
             "Example Course \N{MIDDLE DOT} Dr. Example \N{MIDDLE DOT} Page # of 40"
         )
-        == 2
+        == 1
     )
     assert pdf.count("Example:\n") == 8
     assert "### Pages 2\N{EN DASH}5 (build steps, fullest shown)" in pdf
@@ -66,7 +67,7 @@ def test_lectures_slides_and_sheets_drop_only_noise(outputs: dict[str, str]) -> 
     assert re.findall(r"view_page\([^)]*page=(\d+)\)` for the exact form", pdf) == [
         "11"
     ]
-    assert '_Page 40: "Questions?" only._' in pdf
+    assert '_Pages 7, 19: no text. Page 40: "Questions?" only._' in pdf
 
     # F2: footers above speaker notes stay; build steps fold; notes and tables stay.
     assert "### Slides 2\N{EN DASH}5 (build steps, fullest shown)" in slides

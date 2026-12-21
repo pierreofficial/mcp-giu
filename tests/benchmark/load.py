@@ -88,7 +88,7 @@ first; how to run it and read the numbers:
 machine."""
 STATS_PATH = "/load/stats"
 WARMUP = 0
-# `still_processing` says "Try again shortly" without a number; a student waits this.
+# `still_processing` gives no wait time; a student waits this before calling again.
 RETRY_SECONDS = 5.0
 MAX_RETRIES = 60
 MAX_CHUNKS = 50
@@ -100,7 +100,8 @@ STARTUP_TIMEOUT_SECONDS = 120.0
 
 ERROR = re.compile(r"\*\*Error `(\w+)`:\*\*")
 NEXT = re.compile(r"Next: `(read_file\(.*?\))`")
-RETRY = re.compile(r"Try again shortly: `(read_file\(.*?\))`")
+# `Try again shortly: `read_file(…)`` before T085, `then call `read_file(…)` again` since.
+RETRY = re.compile(r"(?:Try again shortly:|then call) `(read_file\(.*?\))`")
 ARGUMENT = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|[^,)]+)')
 
 ReadLabel = Literal["cached", "first", "other"]

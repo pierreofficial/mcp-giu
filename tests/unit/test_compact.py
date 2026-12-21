@@ -1,11 +1,23 @@
 """Compact page text for `read_file` (T084): only noise is removed, and every stored
 line still reaches the reader."""
 
+import itertools
 import re
 from collections.abc import Sequence
 
 from giu_cms_mcp.store.reader import StoredPage
-from giu_cms_mcp.tools.compact import Kind, compact, render_chunk, tidy
+from giu_cms_mcp.tools.compact import (
+    TOKEN_BUDGET,
+    Kind,
+    chunk_units,
+    compact,
+    estimate_tokens,
+    fits_budget,
+    plan_chunk,
+    plan_chunks,
+    render_chunk,
+    tidy,
+)
 from giu_cms_mcp.tools.output import compose
 
 SHOWN_ONCE = re.compile(r"^_On every page \(shown once[^)]*\):_ ")
@@ -275,3 +287,59 @@ def test_a_long_lecture_stays_lossless() -> None:
         chunk = pages[first - 1 : first + 19]
         output = read(pages, "pdf", first, first + 19)
         assert uncovered(chunk, output) == []
+
+
+# Token budget (T085) ----------------------------------------------------------
+
+
+def test_tokens_are_estimated_as_characters_over_four() -> None:
+    assert estimate_tokens("") == 0
+    assert estimate_tokens("abcd") == 1
+    assert estimate_tokens("abcde") == 2
+    assert fits_budget("x" * TOKEN_BUDGET * 4)
+    assert not fits_budget("x" * (TOKEN_BUDGET * 4 + 1))
+
+
+def test_a_chunk_never_splits_a_build_group() -> None:
+    pages = pdf("Stack\n- push", "Stack\n- push\n- pop", "Queue", "", "Heap")
+    file = compact(pages, "slides")
+    assert chunk_units(file, 1, 5) == [(1, 2), (3, 3), (4, 4), (5, 5)]
+    # Starting inside a group groups only the asked pages, as `render_chunk` does.
+    assert chunk_units(file, 2, 3) == [(2, 2), (3, 3)]
+    # Word, Excel and text pages are never grouped.
+    assert chunk_units(compact(pages, "text"), 1, 3) == [(1, 1), (2, 2), (3, 3)]
+
+
+def test_plan_chunk_takes_the_longest_run_that_fits() -> None:
+    units = [(number, number) for number in range(1, 101)]
+    for limit in (1, 2, 3, 7, 64, 99, 100):
+
+        def up_to(first: int, last: int, limit: int = limit) -> bool:
+            return last <= limit
+
+        assert plan_chunk(units, up_to) == limit
+    assert plan_chunk(units[40:], lambda first, last: last - first < 10) == 50
+
+
+def test_plan_chunk_returns_an_oversize_first_unit_alone() -> None:
+    assert plan_chunk([(1, 3), (4, 4)], lambda first, last: False) == 3
+
+
+def test_plan_chunks_cover_every_page_once_within_the_budget() -> None:
+    pages = pdf(*(f"Topic {n}\n" + f"word{n} " * 100 for n in range(1, 301)))
+    file = compact(pages, "pdf")
+
+    def output(first: int, last: int) -> str:
+        return compose(*render_chunk(file, first, last, view_call, False))
+
+    chunks = plan_chunks(file, 1, 300, lambda f, la: fits_budget(output(f, la)))
+    assert len(chunks) > 1
+    assert chunks[0][0] == 1
+    assert chunks[-1][1] == 300
+    for (_, end), (start, _) in itertools.pairwise(chunks):
+        assert start == end + 1
+    for first, last in chunks:
+        assert fits_budget(output(first, last))
+    # Each chunk is as long as fits: one more page would not.
+    for first, last in chunks[:-1]:
+        assert not fits_budget(output(first, last + 1))

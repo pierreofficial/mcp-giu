@@ -1,7 +1,12 @@
 """The reading benchmark's lossless check and output parsing (T083)."""
 
+import asyncio
+from typing import Any
+
+import pytest
 from benchmark.lossless import coverage, header_footer_lines
-from benchmark.measure import parse_call, zip_listing_paths
+from benchmark.measure import Tokenizer, parse_call, read_fully, zip_listing_paths
+from mcp.types import CallToolResult, TextContent
 
 HEADER = "CSEN 000 – Example Course"
 TOPICS = ("Arrays", "Loops", "Recursion", "Sorting", "Graphs")
@@ -81,3 +86,44 @@ def test_next_call_and_zip_listing_are_parsed() -> None:
         "| lab/sheet.pdf | 9 KB | 2 | read |"
     )
     assert zip_listing_paths(listing) == ["lab/a|b.py", "lab/sheet.pdf"]
+
+
+CALL = 'read_file(contentId=1, pages="{}")'
+
+
+@pytest.mark.parametrize(
+    "footers",
+    [
+        # Before T085.
+        {
+            None: "Showing pages 1–2 of 5. Next: `" + CALL.format("3-4") + "`",
+            "3-4": "Showing pages 3–4 of 5. Next: `" + CALL.format("5") + "`",
+            "5": "Showing page 5 of 5. End of file.",
+        },
+        # Since T085, with a finished range naming the pages after it.
+        {
+            None: "Read pages 1–2 of 5 (40%). Not the end of the file. Next: `"
+            + CALL.format("3-4")
+            + "`",
+            "3-4": "Read pages 3–4 of 5 (80%). Not the end of the file. "
+            "Page 5 not read yet: `" + CALL.format("5") + "`",
+            "5": "Read page 5 of 5. End of file: all 5 pages read.",
+        },
+    ],
+)
+def test_the_reader_follows_either_footer_to_the_end(
+    footers: dict[str | None, str],
+) -> None:
+    asked: list[str | None] = []
+
+    async def call_tool(name: str, arguments: dict[str, Any]) -> CallToolResult:
+        asked.append(arguments.get("pages"))
+        text = f"### Page\n\nfact\n\n---\n{footers[arguments.get('pages')]}"
+        return CallToolResult(content=[TextContent(type="text", text=text)])
+
+    read = asyncio.run(
+        read_fully(call_tool, {"contentId": 1}, Tokenizer(enabled=False))
+    )
+
+    assert asked == [None, "3-4", "5"]
+    assert (read.pages_read, read.pages_total, read.error) == (5, 5, None)

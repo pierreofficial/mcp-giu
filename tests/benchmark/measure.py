@@ -24,9 +24,15 @@ MAX_RETRIES = 60
 RETRY_SECONDS = 5.0
 ENCODING = "o200k_base"
 
+# The `read_file` footer: `Showing pages 1–20 of 60. Next: …` before T085, `Read pages
+# 1–23 of 60 (38%). Not the end of the file. Next: …` and `… End of file: all 60
+# pages read.` since.
 _FOOTER = re.compile(
-    r"^Showing (?:pages|slides|page|slide) (\d+)(?:\N{EN DASH}(\d+))? of (\d+)\. "
-    r"(?:Next: (`+)(.+?)\4|End of file\.)$",
+    r"^(?:Showing|Read) (?:pages|slides|page|slide) (\d+)(?:\N{EN DASH}(\d+))? "
+    r"of (\d+)(?: \(\d+%\))?\. "
+    r"(?:(?:Not the end of the file\. )?"
+    r"(?:Next|(?:Pages?|Slides?) [^:`]+ not read yet): (`+)(.+?)\4"
+    r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\.))$",
     re.MULTILINE,
 )
 _ERROR = re.compile(r"\*\*Error `([a-z_]+)`:\*\*")
