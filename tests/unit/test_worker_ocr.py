@@ -1,4 +1,4 @@
-"""The `ocr` job's payload and time limit, without a database."""
+"""The `ocr` job's payload, batches and time limit, without a database."""
 
 import operator
 import time
@@ -7,7 +7,10 @@ from typing import Any, cast
 
 import pytest
 
+from giu_cms_mcp.extract.base import Page
+from giu_cms_mcp.worker.extract import ocr_batches
 from giu_cms_mcp.worker.ocr import (
+    OCR_TIMEOUT_SECONDS,
     ImageRequest,
     OcrChild,
     OcrTimeout,
@@ -114,3 +117,57 @@ def test_images_are_read_in_page_order_until_the_limit() -> None:
         ("", 3): [":3:0", None],
         ("", 6): [None],
     }
+
+
+def test_ocr_child_with_no_time_left_starts_no_process() -> None:
+    with OcrChild({}, timeout=0) as child:
+        assert child.pool is None
+        with pytest.raises(OcrTimeout):
+            child.call(operator.add, 2, 3)
+    assert child.seconds_used < 30
+
+
+def test_ocr_child_records_the_time_it_used() -> None:
+    with OcrChild({}, timeout=60) as child:
+        child.call(time.sleep, 0.2)
+    assert 0.2 <= child.seconds_used < 30
+
+
+def test_ocr_batches_hold_five_pages_or_images_each() -> None:
+    pages = [Page(n, "", needs_ocr=True) for n in range(1, 13)]
+
+    batches = ocr_batches(pages)
+
+    assert [[page["page_no"] for page in batch["pages"]] for batch in batches] == [
+        [1, 2, 3, 4, 5],
+        [6, 7, 8, 9, 10],
+        [11, 12],
+    ]
+    # Every batch starts with the file's whole time limit (T101 Q2).
+    assert {batch["ocr_seconds_left"] for batch in batches} == {OCR_TIMEOUT_SECONDS}
+
+
+def test_ocr_batches_read_pages_first_and_keep_a_page_s_images_together() -> None:
+    pages = [
+        Page(1, "Typed", large_images=2),
+        Page(2, "", needs_ocr=True),
+        Page(3, "Typed", large_images=3),
+        Page(4, "Typed", large_images=7),
+        Page(5, "Typed", large_images=1, inner_path="lab/slides.pptx"),
+    ]
+
+    batches = ocr_batches(pages)
+
+    def image(page_no: int, count: int, inner_path: str = "") -> dict[str, Any]:
+        return {"inner_path": inner_path, "page_no": page_no, "count": count}
+
+    left = {"ocr_seconds_left": OCR_TIMEOUT_SECONDS}
+    assert batches == [
+        {**left, "pages": [{"inner_path": "", "page_no": 2}], "images": [image(1, 2)]},
+        # Page 3's images would make six, so they start the next batch.
+        {**left, "images": [image(3, 3)]},
+        # More than a batch on one page: its images get a batch of their own.
+        {**left, "images": [image(4, 7)]},
+        {**left, "images": [image(5, 1, "lab/slides.pptx")]},
+    ]
+    assert ocr_batches([Page(1, "Typed")]) == []

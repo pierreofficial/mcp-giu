@@ -2,6 +2,8 @@
 
 `FileReader` downloads a course file if needed (`FileDownloader`, T029), waits a
 bounded time for the worker to extract it, then reads its pages from `file_pages`.
+It doesn't wait for OCR batches (T101): once extraction is done, the pages already
+stored are read, and the pages still in OCR are found from the file's `ocr` jobs.
 The clock and sleep are injectable so the wait can be tested without waiting.
 
 For `view_page` it asks for a page image (`request_render`, which queues a `render`
@@ -27,6 +29,7 @@ from giu_cms_mcp.extract.zip import read_member
 from giu_cms_mcp.store.archive import ArchiveEntry, get_visible_archive_entry
 from giu_cms_mcp.store.download import FileDownloader, StoredFile
 from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.volume import FileStore
 
@@ -35,6 +38,7 @@ EXTRACTION_WAIT_SECONDS = 20.0
 (T039 Q1; `view_page` waits as long again for a page image, T040)."""
 POLL_SECONDS = 0.5
 FINISHED = frozenset({"ready", "failed"})
+ACTIVE_JOB = ("queued", "running")
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,22 @@ class FileState:
     status: str
     error: str | None
     """Why extraction failed (safe to show), when `status` is `failed`."""
+    ocr_pending: bool = False
+    """The file is `processing` only because OCR batches are still to run: its
+    extraction is done and its pages are stored, so it can be read in part (T101)."""
+
+    @property
+    def readable(self) -> bool:
+        return self.status == "ready" or self.ocr_pending
+
+
+@dataclass(frozen=True)
+class PendingOcr:
+    """The pages of one file (or inner file) still waiting in an OCR batch (T101 Q3):
+    `pages` wait for their own text, `images` for the text of their images."""
+
+    pages: frozenset[int] = frozenset()
+    images: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -81,11 +101,18 @@ class FileReader:
         return cls(FileDownloader(engine, store, limits), engine)
 
     async def wait_until_extracted(self, file_id: int) -> FileState:
-        """The file's state once it is `ready` or `failed`, or its state when
-        `wait_seconds` have passed, whichever comes first."""
+        """The file's state once it is `ready` or `failed` or only OCR is left
+        (`ocr_pending`, not waited for: T101), or its state when `wait_seconds`
+        have passed, whichever comes first."""
         return await self._wait(
-            partial(self._state, file_id), lambda state: state.status in FINISHED
+            partial(self._state, file_id),
+            lambda state: state.status in FINISHED or state.ocr_pending,
         )
+
+    async def pending_ocr(self, file_id: int) -> dict[str, PendingOcr]:
+        """The file's pages still waiting for OCR, by inner path (`""` for the file
+        itself), from its queued and running `ocr` jobs (T101 Q3)."""
+        return await asyncio.to_thread(self._pending_ocr, file_id)
 
     async def archive_file(self, entry_id: int) -> ArchiveFile | None:
         """The archive entry `entry_id` and its file, or `None` if there is no such
@@ -197,7 +224,45 @@ class FileReader:
             row = connection.execute(
                 select(files.c.status, files.c.error).where(files.c.id == file_id)
             ).one()
-        return FileState(status=row.status, error=row.error)
+            ocr_pending = False
+            if row.status == "processing":
+                kinds = set(
+                    connection.execute(
+                        select(jobs.c.kind)
+                        .distinct()
+                        .where(
+                            jobs.c.file_id == file_id,
+                            jobs.c.status.in_(ACTIVE_JOB),
+                        )
+                    ).scalars()
+                )
+                ocr_pending = kinds == {"ocr"}
+        return FileState(status=row.status, error=row.error, ocr_pending=ocr_pending)
+
+    def _pending_ocr(self, file_id: int) -> dict[str, PendingOcr]:
+        with self.engine.connect() as connection:
+            payloads = connection.execute(
+                select(jobs.c.payload).where(
+                    jobs.c.file_id == file_id,
+                    jobs.c.kind == "ocr",
+                    jobs.c.status.in_(ACTIVE_JOB),
+                )
+            ).scalars()
+            pages: dict[str, set[int]] = {}
+            images: dict[str, set[int]] = {}
+            for payload in payloads:
+                for key, found in (("pages", pages), ("images", images)):
+                    for entry in payload.get(key, ()):
+                        found.setdefault(entry["inner_path"], set()).add(
+                            entry["page_no"]
+                        )
+        return {
+            inner_path: PendingOcr(
+                frozenset(pages.get(inner_path, ())),
+                frozenset(images.get(inner_path, ())),
+            )
+            for inner_path in pages.keys() | images.keys()
+        }
 
     def _page_count(self, file_id: int, inner_path: str) -> int:
         with self.engine.connect() as connection:

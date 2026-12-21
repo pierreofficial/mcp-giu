@@ -4,6 +4,7 @@ jobs, run while `read_file` waits on a fake clock."""
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from zipfile import ZIP_STORED
 
 import pytest
 from fake_cms import FakeCms
@@ -14,6 +15,7 @@ from file_reading import (
     ZIP_URL,
     FakeClock,
     reader,
+    run_remaining_jobs,
     serve,
 )
 from generated_files import (
@@ -249,19 +251,93 @@ def test_a_page_past_the_end_is_not_found(
     assert "**Error `not_found`:** This file has 1 page;" in result_text(result)
 
 
-def test_a_scanned_pdf_returns_its_ocr_text(
+def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
     pdf = make_pdf(
-        [FakePage("Typed page"), FakePage("Fake scanned exam question", scanned=True)]
+        [
+            FakePage("Typed page"),
+            FakePage("Fake scanned exam question", scanned=True),
+            FakePage("Typed answer"),
+            FakePage("Fake scanned answer", scanned=True),
+        ]
     )
     serve(fake_cms, {PDF_URL: pdf})
 
-    result, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    # Extraction is done, so the typed pages come back without waiting for OCR.
+    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    run_remaining_jobs(engine, store)
+    complete, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 
-    output = ok(result)
-    assert "### Page 1\n\nTyped page" in output
+    again = 'read_file(course=2617, season=70, contentId=5001, pages="2-4")'
+    output = ok(partial_read)
+    # Pages waiting for OCR are listed, never shown as pages with no text (T085).
+    assert "### Page 2" not in output
+    assert "no text" not in output
+    assert output.endswith(
+        "### Page 1\n\nTyped page\n\n### Page 3\n\nTyped answer\n\n"
+        "_Pages 2, 4: OCR still running \N{EM DASH} read this file again later "
+        "for their text._\n\n"
+        "---\nRead pages 1\N{EN DASH}4 of 4. End of file, but pages 2, 4 are still "
+        f"being read: read them again later with `{again}`."
+    )
+    output = ok(complete)
     assert "### Page 2\n\nFake scanned exam question\n\n_(text from OCR)_" in output
+    assert "still being read" not in output
+    assert output.endswith(
+        "Read pages 1\N{EN DASH}4 of 4. End of file: all 4 pages read."
+    )
+
+
+def test_a_pending_embedded_image_is_named_by_its_page(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pdf = make_pdf(
+        [FakePage("Fake lecture one", picture="Quarterly lab marks"), FakePage("Two")]
+    )
+    serve(fake_cms, {PDF_URL: pdf})
+
+    result, _ = read(fake_cms, engine, store, contentId=5001, pages=2, **COURSE)
+    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+
+    again = "read_file(course=2617, season=70, contentId=5001, pages=1)"
+    # The pending page is outside the chunk, so only the footer mentions it.
+    assert "image text" not in ok(result)
+    assert ok(result).endswith(f"read it again later with `{again}`.")
+    output = ok(partial_read)
+    assert "### Page 1\n\nFake lecture one\n\n" in output
+    assert "_Page 1: image text still being read._" in output
+    assert output.endswith(
+        "Read pages 1\N{EN DASH}2 of 2. End of file, but page 1 is still being "
+        f"read: read it again later with `{again}`."
+    )
+
+
+def test_a_zip_with_ocr_pending_names_its_files_to_read_again(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    inner = make_pdf([FakePage("Fake scanned solution", scanned=True)])
+    # Stored: the generated scans are raw pixels, which compress too well to be read.
+    serve(fake_cms, {ZIP_URL: make_zip([("lab5/scan.pdf", inner)], ZIP_STORED)})
+
+    listing, _ = read(fake_cms, engine, store, contentId=5002, **COURSE)
+    inner_file, _ = read(
+        fake_cms, engine, store, contentId=5002, inner_path="lab5/scan.pdf", **COURSE
+    )
+
+    again = (
+        'read_file(course=2617, season=70, contentId=5002, inner_path="lab5/scan.pdf"'
+    )
+    assert ok(listing).endswith(
+        "End of file, but 1 file in this ZIP is still being read: read it again "
+        f"later with `{again})`."
+    )
+    output = ok(inner_file)
+    assert (
+        "_Page 1: OCR still running \N{EM DASH} read this file again later for its text._"
+        in output
+    )
+    assert output.endswith(f"read it again later with `{again}, pages=1)`.")
 
 
 def test_a_pptx_returns_slides(
@@ -335,6 +411,9 @@ def test_a_text_file_and_an_image_are_read_whole(
 
     png_url = PDF_URL.replace(".pdf", ".png")
     serve(fake_cms, {png_url: text_image_file("FAKE IMAGE TEXT", "png")}, swap=png_url)
+    # The first read only gets the image extracted; its OCR batch runs after (T101).
+    read(fake_cms, engine, store, contentId=5001, **COURSE)
+    run_remaining_jobs(engine, store)
     png = walk(fake_cms, engine, store, contentId=5001, **COURSE)
     assert_read_whole(png, 1)
 

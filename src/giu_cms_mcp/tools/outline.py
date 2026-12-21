@@ -52,6 +52,7 @@ from giu_cms_mcp.tools.files import (
     inner_arguments,
     may_read,
     missing_inner_file,
+    numbers_text,
     size_line,
     size_parts,
     text_extension,
@@ -229,7 +230,7 @@ async def _item_state(
     if stored is None:
         return _MISSING, _MISSING
     if stored.status in ("queued", "processing"):
-        return _PROCESSING, "processing (still being read)"
+        return _PROCESSING, await _processing(reader, stored)
     if stored.status == "failed":
         state = await reader.state(stored.id)
         reason = f": {escape_markdown(state.error)}" if state.error else ""
@@ -243,6 +244,17 @@ async def _item_state(
     if is_zip(stored.ext):
         return _READY, f"ready, ZIP (its listing: {size}, {calls_text})"
     return _READY, f"ready, {size}, {calls_text}"
+
+
+async def _processing(reader: FileReader, stored: StoredFile) -> str:
+    """`processing`, with the pages still waiting for OCR once only OCR is left
+    (T101)."""
+    pending = await reader.pending_ocr(stored.id)
+    count = sum(len(found.pages | found.images) for found in pending.values())
+    if not count:
+        return "processing (still being read)"
+    noun = "slide" if stored.ext in SLIDE_EXTENSIONS else "page"
+    return f"processing ({_plural(count, noun)} still waiting for OCR)"
 
 
 def _item_line(item: ContentItem, details: str) -> str:
@@ -331,7 +343,11 @@ async def _file_outline(
             f"_Not downloaded yet: {code(read)} downloads and reads it, and "
             f"{code(sync)} downloads every file of the course._",
         )
-    if stored.status in ("queued", "processing"):
+    # A file with only OCR left is outlined in part, as read_file reads it (T101).
+    if (
+        stored.status in ("queued", "processing")
+        and not (await reader.state(stored.id)).readable
+    ):
         again = target.call("outline", **inner_arguments(inner_path))
         return compose(
             title,
@@ -356,6 +372,7 @@ async def _file_outline(
         title,
         size_line(total, tokens, calls, text.slides),
         "\n".join(_unit_lines(text, _file_label(target, inner_path))),
+        _pending_note(text),
         f"Read it with {code(read)}, then the call each footer gives.",
     )
 
@@ -382,20 +399,47 @@ def _unit_lines(text: FileText, label: str) -> list[str]:
     pages = [text.compacted.pages[number] for number in sorted(text.compacted.pages)]
     noun = "Slide" if text.slides else "Page"
     ext = text_extension(text.stored, text.inner_path)
+    pending = text.pending.pages | text.pending.images
     if kind == "text" or ext in IMAGE_EXTENSIONS:
-        span = _span(noun, pages[0].page_no, pages[-1].page_no)
-        return [f"- {span}: {code(label)}{_markers(pages)}"]
+        numbers = sorted({page.page_no for page in pages} | text.waiting)
+        span = _span(noun, numbers[0], numbers[-1])
+        return [f"- {span}: {code(label)}{_markers(pages, bool(pending))}"]
     if kind == "sheet":
         return _sheet_lines(pages)
     if kind == "plain":
         return [_page_line(noun, [page], _title(page.text)) for page in pages]
     shown = [page for page in pages if not page.empty]
     groups = build_groups(shown) if kind in ("pdf", "slides") else [[p] for p in shown]
-    lines = [_page_line(noun, group, _group_title(text, group)) for group in groups]
+    lines = [
+        _page_line(
+            noun,
+            group,
+            _group_title(text, group),
+            any(page.page_no in pending for page in group),
+        )
+        for group in groups
+    ]
     empty = empty_pages_line([page for page in pages if page.empty], text.slides)
     if empty:
         lines.append(f"- {empty}")
+    if text.waiting:
+        lines.append(f"- {numbers_text(noun, sorted(text.waiting))}: _(OCR pending)_")
     return lines
+
+
+def _pending_note(text: FileText) -> str:
+    """While OCR batches still run (T101), which pages wait and the call that
+    outlines the file again."""
+    numbers = sorted(text.pending.pages | text.pending.images)
+    if not numbers:
+        return ""
+    again = text.target.call("outline", **inner_arguments(text.inner_path))
+    listed = numbers_text("slides" if text.slides else "pages", numbers)
+    verb, their = ("is", "its") if len(numbers) == 1 else ("are", "their")
+    return Markdown(
+        f"_Still being read: {listed} {verb} waiting for OCR. Call {code(again)} "
+        f"again later for {their} titles._"
+    )
 
 
 def _group_title(text: FileText, group: Sequence[CompactPage]) -> str:
@@ -408,12 +452,14 @@ def _group_title(text: FileText, group: Sequence[CompactPage]) -> str:
     return _title(shown.text)
 
 
-def _page_line(noun: str, group: Sequence[CompactPage], title: str) -> str:
+def _page_line(
+    noun: str, group: Sequence[CompactPage], title: str, pending: bool = False
+) -> str:
     span = _span(noun, group[0].page_no, group[-1].page_no)
     if len(group) > 1:
         span = f"{span} (build steps)"
     shown = escape_markdown(title) if title else "_(no text)_"
-    return f"- {span}: {shown}{_markers(group)}"
+    return f"- {span}: {shown}{_markers(group, pending)}"
 
 
 def _span(noun: str, first: int, last: int) -> str:
@@ -422,7 +468,7 @@ def _span(noun: str, first: int, last: int) -> str:
     return f"{noun}s {first}{_EN_DASH}{last}"
 
 
-def _markers(group: Sequence[CompactPage]) -> str:
+def _markers(group: Sequence[CompactPage], pending: bool = False) -> str:
     marks = []
     if any(page.has_images for page in group):
         marks.append("images")
@@ -430,6 +476,8 @@ def _markers(group: Sequence[CompactPage]) -> str:
         marks.append("OCR")
     if any(page.formula for page in group):
         marks.append("formula")
+    if pending:
+        marks.append("OCR pending")
     return f" _({', '.join(marks)})_" if marks else ""
 
 
@@ -512,6 +560,8 @@ def _zip_lines(text: FileText) -> list[str]:
         if status == "read":
             noun = "slide" if file_extension(path) in SLIDE_EXTENSIONS else "page"
             state = f"{pages} {noun}{'' if pages == '1' else 's'}"
+            if path in text.pending_ocr:
+                state += ", OCR pending"
         else:
             state = escape_markdown(status)
         lines.append(

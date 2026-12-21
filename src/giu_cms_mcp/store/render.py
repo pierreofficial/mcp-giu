@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
 
-from sqlalchemy import Engine, func, insert, select
+from sqlalchemy import Engine, func, select
 
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.jobs import jobs, queue_job
 
 # File types whose pages the `render` job can draw: PDF pages (T037) and PPTX slides
 # (T038). PNG and JPG pages already have their image from extraction (T035, T036).
@@ -89,7 +89,5 @@ def request_render(
             return RenderRequest("failed", error=last.error)
         # No job yet, or a finished one whose image has since been replaced by a
         # new extraction.
-        connection.execute(
-            insert(jobs).values(kind="render", file_id=file_id, payload=target)
-        )
+        queue_job(connection, kind="render", file_id=file_id, payload=target)
     return RenderRequest("queued")

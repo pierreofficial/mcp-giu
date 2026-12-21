@@ -60,7 +60,7 @@ A search that says "No results" while half the course's files are unread mislead
 
 - [x] A course outline for course C lists all 18 files, of every type, by week, with `contentId`, item type, file type and state. Ready files show pages, estimated tokens and calls. No request is sent to the fake CMS beyond the course page, and no job is queued (test).
 - [x] With some files not downloaded, the outline names them as `not downloaded` and ends with the exact `sync(course=…, include_files=true)` call; a file still in OCR shows `processing` with its pending pages count (test).
-  - The pending pages count needs per-page OCR state, which comes with [T101](T101-worker-priority-chunked-ocr.md). Until then a file still being read shows `processing (still being read)` with no count.
+  - Added by [T101](T101-worker-priority-chunked-ocr.md): a file with only OCR left shows `processing (2 pages still waiting for OCR)`, and its file outline lists the readable pages, the pending ones on one line and the `outline` call to run again. Evidence: `test_a_file_with_ocr_pending_is_outlined_in_part` and `test_a_zip_listing_names_its_files_with_ocr_pending`.
 - [x] A file outline works for every T083 fixture type (PDF, PowerPoint, Word, Excel, text, image, ZIP and an inner file) and an archive file (`archiveId`). It lists pages, slides, sheet parts or inner files with numbers and titles, build groups as one line, markers and totals (test).
 - [x] A file the student may not see returns `not_found`, and the isolation suite covers `outline` (`test_every_registered_tool_has_an_isolation_case` passes).
 - [x] The token and call numbers in an outline match what `read_file` then returns for the same file (test).

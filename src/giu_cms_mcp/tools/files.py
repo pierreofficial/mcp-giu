@@ -33,8 +33,8 @@ semester (P09 R7).
 """
 
 import base64
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, cast
 from urllib.parse import unquote
@@ -63,7 +63,7 @@ from giu_cms_mcp.store.download import (
     item_file_url,
     upload_ids,
 )
-from giu_cms_mcp.store.reader import FileReader, StoredPage
+from giu_cms_mcp.store.reader import FileReader, PendingOcr, StoredPage
 from giu_cms_mcp.store.render import render_type
 from giu_cms_mcp.tools.compact import (
     CompactFile,
@@ -432,9 +432,9 @@ async def _extracted(
     reader: FileReader, user: UserContext, target: AnyTarget, retry: str
 ) -> StoredFile:
     """The item's stored file, downloaded if needed, once the worker has extracted
-    it. Raises `still_processing` with the `retry` call while it is still being
-    read, and `unsupported` if it can't be read. An archive file is already
-    stored."""
+    it (OCR batches may still be running, T101). Raises `still_processing` with the
+    `retry` call while it is still being extracted, and `unsupported` if it can't be
+    read. An archive file is already stored."""
     if isinstance(target, ArchiveTarget):
         stored = target.stored
     else:
@@ -443,7 +443,7 @@ async def _extracted(
     state = await reader.wait_until_extracted(stored.id)
     if state.status == "failed":
         raise tool_error("unsupported", state.error or "This file can't be read.")
-    if state.status != "ready":
+    if not state.readable:
         raise tool_error(
             "still_processing",
             "This file is still being read (a long or scanned file can take a few "
@@ -526,7 +526,11 @@ async def _read(
 @dataclass(frozen=True)
 class FileText:
     """A stored file's (or inner file's) compacted text and how `read_file` shows
-    it. `outline` sizes files with it too, so its numbers match `read_file`'s."""
+    it. `outline` sizes files with it too, so its numbers match `read_file`'s.
+
+    While OCR batches still run (T101), `pending_ocr` holds the file's pages still
+    waiting, by inner path. Pending pages without text are left out of `compacted`
+    (they aren't "no text" pages) and listed on their own line instead."""
 
     target: AnyTarget
     stored: StoredFile
@@ -534,6 +538,7 @@ class FileText:
     total: int
     rows: list[StoredPage]
     compacted: CompactFile
+    pending_ocr: Mapping[str, PendingOcr] = field(default_factory=dict)
 
     @classmethod
     async def load(
@@ -554,12 +559,27 @@ class FileText:
         else:
             # Compaction needs the whole file: headers repeat across it (T084).
             rows = await reader.pages(stored.id, inner, 1, total)
+        pending_ocr = await reader.pending_ocr(stored.id)
+        waiting = _waiting(rows, pending_ocr.get(inner, PendingOcr()))
         kind = kind_of(text_extension(stored, inner_path))
-        return cls(target, stored, inner_path, total, rows, compact(rows, kind))
+        shown = [row for row in rows if row.page_no not in waiting]
+        return cls(
+            target, stored, inner_path, total, rows, compact(shown, kind), pending_ocr
+        )
 
     @cached_property
     def slides(self) -> bool:
         return text_extension(self.stored, self.inner_path) in SLIDE_EXTENSIONS
+
+    @cached_property
+    def pending(self) -> PendingOcr:
+        """This file's (or inner file's) pages still waiting for OCR (T101)."""
+        return self.pending_ocr.get(self.inner_path or "", PendingOcr())
+
+    @cached_property
+    def waiting(self) -> frozenset[int]:
+        """The pending pages left out of `compacted`: those without text yet."""
+        return _waiting(self.rows, self.pending)
 
     @cached_property
     def title(self) -> str:
@@ -592,11 +612,23 @@ class FileText:
         slides = self.slides
         if alone:
             row = self.by_number.get(start)
-            blocks = [] if row is None else [_page(row, slides, self.view_call)]
+            blocks = (
+                []
+                if row is None or start in self.waiting
+                else [_page(row, slides, self.view_call)]
+            )
         else:
             blocks = render_chunk(self.compacted, start, end, self.view_call, slides)
+        blocks.extend(_pending_lines(self.pending, start, end, slides))
         footer = _read_footer(
-            self.target, self.inner_path, slides, start, end, until, self.total
+            self.target,
+            self.inner_path,
+            slides,
+            start,
+            end,
+            until,
+            self.total,
+            self.pending_end(),
         )
         return compose(
             self.title,
@@ -627,6 +659,52 @@ class FileText:
         tokens, calls = self.size()
         return size_line(self.total, tokens, calls, self.slides)
 
+    def pending_end(self) -> str | None:
+        """The last chunk's end while OCR batches still run (T101), with the call
+        that reads the pending pages again; `None` when nothing is pending. A ZIP's
+        listing gives the call for each of its files still in OCR."""
+        if self.inner_path is None and is_zip(self.stored.ext):
+            paths = sorted(path for path in self.pending_ocr if path)
+            if not paths:
+                return None
+            calls = ", ".join(
+                code(self.target.call("read_file", inner_path=path)) for path in paths
+            )
+            files = (
+                "1 file in this ZIP is"
+                if len(paths) == 1
+                else f"{len(paths)} files in this ZIP are"
+            )
+            them = "it" if len(paths) == 1 else "them"
+            return (
+                f"End of file, but {files} still being read: read {them} again "
+                f"later with {calls}."
+            )
+        numbers = sorted(self.pending.pages | self.pending.images)
+        if not numbers:
+            return None
+        noun = "slides" if self.slides else "pages"
+        shown: Argument = (
+            numbers[0] if len(numbers) == 1 else f"{numbers[0]}-{numbers[-1]}"
+        )
+        again = self.target.call(
+            "read_file", **inner_arguments(self.inner_path), **{noun: shown}
+        )
+        listed = numbers_text(noun, numbers)
+        verb, them = ("is", "it") if len(numbers) == 1 else ("are", "them")
+        return (
+            f"End of file, but {listed} {verb} still being read: read {them} again "
+            f"later with {code(again)}."
+        )
+
+
+def _waiting(rows: Sequence[StoredPage], pending: PendingOcr) -> frozenset[int]:
+    return frozenset(
+        row.page_no
+        for row in rows
+        if row.page_no in pending.pages and not row.text.strip()
+    )
+
 
 def text_extension(stored: StoredFile, inner_path: str | None) -> str:
     """The extension of the text read: the inner file's in a ZIP, else the file's."""
@@ -641,10 +719,12 @@ def _read_footer(
     last: int,
     until: int,
     total: int,
+    pending_end: str | None = None,
 ) -> str:
     """`read_file`'s progress footer (T085). The next call reads the rest of the
     asked range, and once that is done, the rest of the file; the server cuts
-    it at the token budget."""
+    it at the token budget. `pending_end` replaces the last chunk's end while
+    OCR batches still run (T101)."""
     noun = "slides" if slides else "pages"
     following = (last + 1, until) if last < until else (last + 1, total)
     next_call = None
@@ -661,7 +741,7 @@ def _read_footer(
         last=last,
         total=total,
         next_call=next_call,
-        end=f"End of file: {every} read.",
+        end=pending_end or f"End of file: {every} read.",
         progress=True,
         range_done=last == until,
     )
@@ -682,6 +762,47 @@ def size_parts(total: int, tokens: int, calls: int, slides: bool) -> tuple[str, 
     rounded = max(step, round(tokens / step) * step)
     calls_text = "1 call" if calls == 1 else f"about {calls} calls"
     return f"{total} {noun}, about {rounded:,} tokens", calls_text
+
+
+def _pending_lines(
+    pending: PendingOcr, first: int, last: int, slides: bool
+) -> list[str]:
+    """The lines listing this chunk's pages still in OCR (T101)."""
+    noun = "Slide" if slides else "Page"
+    lines: list[str] = []
+    for found, plural, singular in (
+        (
+            pending.pages,
+            "OCR still running \N{EM DASH} read this file again later for their text",
+            "OCR still running \N{EM DASH} read this file again later for its text",
+        ),
+        (pending.images, "image text still being read", "image text still being read"),
+    ):
+        shown = sorted(number for number in found if first <= number <= last)
+        if shown:
+            about = singular if len(shown) == 1 else plural
+            lines.append(Markdown(f"_{numbers_text(noun, shown)}: {about}._"))
+    return lines
+
+
+def numbers_text(noun: str, numbers: Sequence[int]) -> str:
+    """`Page 4`, `pages 7, 9` or `pages 6\N{EN DASH}40, 42`: runs of three or
+    more as ranges. `noun` is plural or capitalised singular."""
+    singular = noun.removesuffix("s")
+    plural = singular + "s"
+    runs: list[list[int]] = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    parts = []
+    for run in runs:
+        if len(run) >= 3:
+            parts.append(f"{run[0]}\N{EN DASH}{run[-1]}")
+        else:
+            parts.extend(str(number) for number in run)
+    return f"{singular if len(numbers) == 1 else plural} {', '.join(parts)}"
 
 
 async def _view(

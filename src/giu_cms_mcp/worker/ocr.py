@@ -2,18 +2,23 @@
 for the large images embedded in its pages, slides and Word text (T074), and for PNG
 and JPG files, read as one large image each.
 
-Queued once per file by the `extract` job with the pages and images to read. OCR runs
-in a child process so that it can be stopped when it takes longer than the 5-minute
-limit for one file (P04 R13). The limit covers all its pages and images, including
-those of files inside a ZIP, which are read from the kept ZIP by their `inner_path`
-(T036). Pages with no text layer are read first; a page not read within the limit
-fails the file. Images are read next, in page order; images not reached within the
-limit are skipped and the page's text says so, and the file still becomes `ready`.
+Queued by the `extract` job in batches of a few pages and images (T101); every batch
+runs as its own job, in a child process, so that OCR can be stopped when the file's
+batches together take longer than the 5-minute limit for one file (P04 R13). Each
+batch's payload holds the time left (`ocr_seconds_left`); when a batch ends, the time it
+used is taken off the file's batches still queued. The limit covers all its pages and
+images, including those of files inside a ZIP, which are read from the kept ZIP by
+their `inner_path` (T036). Pages with no text layer are read first; a page not read
+within the limit fails the file and the file's queued batches. Images are read next,
+in page order; images not reached within the limit are skipped and the page's text
+says so, and the file still becomes `ready`.
 
-The OCR'd text of a page replaces its empty text with `ocr = true`. An image's text is
-added to its page's text (`extract.embedded`) and `ocr` stays false. Any failure marks
-the file `failed` with a message that is safe to store. The original stays on the
-volume (D12).
+Each batch stores its pages' text when it is done, so they can be read at once. The
+OCR'd text of a page replaces its empty text with `ocr = true`. An image's text is
+added to its page's text (`extract.embedded`) and `ocr` stays false. The file becomes
+`ready`, with its text fingerprint, when its last batch is done. Any failure marks the
+file `failed` with a message that is safe to store. The original stays on the volume
+(D12).
 """
 
 import multiprocessing
@@ -21,11 +26,13 @@ import time
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache, partial
+from multiprocessing.pool import Pool
 from types import TracebackType
 from typing import Any, Self
 
 import pymupdf
-from sqlalchemy import Connection, Engine, select, update
+from sqlalchemy import Connection, Engine, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.extract import ExtractError
 from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
@@ -40,7 +47,7 @@ from giu_cms_mcp.extract.pdf import pdf_page_pictures
 from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
 from giu_cms_mcp.extract.zip import extension, is_zip, read_member
 from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
-from giu_cms_mcp.store.jobs import Job
+from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError, safe_error
 
@@ -72,12 +79,11 @@ def handle_ocr(
     job: Job,
     timeout: float = OCR_TIMEOUT_SECONDS,
 ) -> None:
+    """Read one batch of a file's pages and images. `timeout` caps the file's whole
+    OCR time; the batch gets what is left of it (`ocr_seconds_left`)."""
     with engine.begin() as connection:
         file = connection.execute(
-            update(files)
-            .where(files.c.id == job.file_id)
-            .values(status="processing", error=None, text_sha256=None)
-            .returning(files.c.ext, files.c.original_path)
+            select(files.c.ext, files.c.original_path).where(files.c.id == job.file_id)
         ).one()
     try:
         pages = pages_to_read(job.payload)
@@ -100,7 +106,10 @@ def handle_ocr(
             inner_path: (kind, inner_file(data, inner_path))
             for inner_path, kind in kinds.items()
         }
-        with OcrChild(documents, timeout) as child:
+        seconds_left = min(
+            timeout, float(job.payload.get("ocr_seconds_left", OCR_TIMEOUT_SECONDS))
+        )
+        with OcrChild(documents, seconds_left) as child:
             page_texts: dict[tuple[str, int], str] = {}
             try:
                 for inner_path, page_nos in pages.items():
@@ -112,21 +121,37 @@ def handle_ocr(
             image_texts = read_images(child, images)
         save_ocr_text(
             engine,
-            job.file_id,
+            job,
             page_texts,
             image_texts,
             partial(text_with_images, documents),
+            seconds_used=child.seconds_used,
         )
     # The file must not stay `processing` whatever went wrong; the job loop records
     # the job's own failure.
     except Exception as exc:
-        with engine.begin() as connection:
-            connection.execute(
-                update(files)
-                .where(files.c.id == job.file_id)
-                .values(status="failed", error=safe_error(exc))
-            )
+        fail_file(engine, job.file_id, safe_error(exc))
         raise
+
+
+def fail_file(engine: Engine, file_id: int, error: str) -> None:
+    """Mark the file `failed` with `error`, and its OCR batches still queued too, so
+    that they don't run or show as pending."""
+    with engine.begin() as connection:
+        connection.execute(
+            update(files)
+            .where(files.c.id == file_id)
+            .values(status="failed", error=error)
+        )
+        connection.execute(
+            update(jobs)
+            .where(
+                jobs.c.file_id == file_id,
+                jobs.c.kind == "ocr",
+                jobs.c.status == "queued",
+            )
+            .values(status="failed", error=error)
+        )
 
 
 def pages_to_read(payload: dict[str, Any]) -> dict[str, list[int]]:
@@ -219,20 +244,25 @@ class OcrChild:
     """A child process that holds one file's documents (`{inner_path: (kind, bytes)}`)
     and runs OCR calls for them, all within `timeout` seconds from its start. A call
     past the limit raises `OcrTimeout`; leaving the `with` block kills the child,
-    finished or not."""
+    finished or not, and sets `seconds_used`. With no time left, no child is
+    started."""
 
     def __init__(
         self, documents: Mapping[str, tuple[str, bytes]], timeout: float
     ) -> None:
         self.documents = dict(documents)
         self.timeout = timeout
+        self.seconds_used = 0.0
 
     def __enter__(self) -> Self:
-        self.deadline = time.monotonic() + self.timeout
-        # `spawn`, not `fork`: the child must not inherit the database connections.
-        self.pool = multiprocessing.get_context("spawn").Pool(
-            1, initializer=open_documents, initargs=(self.documents,)
-        )
+        self.started = time.monotonic()
+        self.deadline = self.started + self.timeout
+        self.pool: Pool | None = None
+        if self.timeout > 0:
+            # `spawn`, not `fork`: the child must not inherit the database connections.
+            self.pool = multiprocessing.get_context("spawn").Pool(
+                1, initializer=open_documents, initargs=(self.documents,)
+            )
         return self
 
     def __exit__(
@@ -241,13 +271,15 @@ class OcrChild:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        self.pool.terminate()
-        self.pool.join()
+        if self.pool is not None:
+            self.pool.terminate()
+            self.pool.join()
+        self.seconds_used = time.monotonic() - self.started
 
     def call[T](self, function: Callable[..., T], *args: Any) -> T:
         """`function(*args)` in the child. Exceptions in the child are raised here."""
         remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 0 or self.pool is None:
             raise OcrTimeout
         result = self.pool.apply_async(function, args)
         try:
@@ -334,15 +366,25 @@ ImageTextComposer = Callable[[str, int, str, Sequence[str | None]], str]
 
 def save_ocr_text(
     engine: Engine,
-    file_id: int,
+    job: Job,
     texts: dict[tuple[str, int], str],
     image_texts: Mapping[tuple[str, int], Sequence[str | None]] | None = None,
     compose: ImageTextComposer | None = None,
+    seconds_used: float = 0.0,
 ) -> None:
-    """Store each OCR'd page, keyed by `(inner_path, page_no)`, add the text of the
-    pages' large images with `compose`, and mark the file `ready`, in one
-    transaction."""
+    """Store each OCR'd page of the batch `job`, keyed by `(inner_path, page_no)`, and
+    add the text of the pages' large images with `compose`, in one transaction.
+
+    The same transaction marks `job` done, takes `seconds_used` off the file's
+    batches still queued, and marks the file `ready` when no other batch of it is
+    queued or running. The file's row lock makes two batches finishing at once see
+    each other's outcome, so exactly one of them marks the file `ready`.
+    """
+    file_id = job.file_id
     with engine.begin() as connection:
+        status = connection.execute(
+            select(files.c.status).where(files.c.id == file_id).with_for_update()
+        ).scalar_one()
         for (inner_path, page_no), text in texts.items():
             connection.execute(
                 update(file_pages)
@@ -356,10 +398,37 @@ def save_ocr_text(
         if image_texts and compose is not None:
             save_image_text(connection, file_id, image_texts, compose)
         connection.execute(
-            update(files)
-            .where(files.c.id == file_id)
-            .values(status="ready", error=None, text_sha256=page_text_sha256(file_id))
+            update(jobs).where(jobs.c.id == job.id).values(status="done", error=None)
         )
+        others = (jobs.c.file_id == file_id, jobs.c.kind == "ocr", jobs.c.id != job.id)
+        seconds_left = func.coalesce(
+            jobs.c.payload["ocr_seconds_left"].as_float(), OCR_TIMEOUT_SECONDS
+        )
+        connection.execute(
+            update(jobs)
+            .where(*others, jobs.c.status == "queued")
+            .values(
+                payload=jobs.c.payload.op("||", return_type=JSONB)(
+                    func.jsonb_build_object(
+                        "ocr_seconds_left",
+                        func.greatest(0, seconds_left - seconds_used),
+                    )
+                )
+            )
+        )
+        pending = connection.execute(
+            select(func.count())
+            .select_from(jobs)
+            .where(*others, jobs.c.status.in_(("queued", "running")))
+        ).scalar_one()
+        if pending == 0 and status == "processing":
+            connection.execute(
+                update(files)
+                .where(files.c.id == file_id)
+                .values(
+                    status="ready", error=None, text_sha256=page_text_sha256(file_id)
+                )
+            )
 
 
 def save_image_text(

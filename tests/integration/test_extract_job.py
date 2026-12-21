@@ -32,13 +32,16 @@ from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.pptx import extract_pptx
 from giu_cms_mcp.extract.zip import format_size, read_member
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.jobs import claim_job, jobs, queue_job
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker.extract import SUPERSEDED_ERROR
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.ocr import (
+    OCR_TIMEOUT_SECONDS,
     TIMEOUT_ERROR,
     OcrTimeout,
     handle_ocr,
+    ocr_document_pages,
     open_documents,
 )
 
@@ -184,7 +187,8 @@ def test_page_with_no_text_layer_queues_an_ocr_job(
                 "pages": [
                     {"inner_path": "", "page_no": 2},
                     {"inner_path": "", "page_no": 4},
-                ]
+                ],
+                "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
             },
             None,
         ),
@@ -343,7 +347,10 @@ def test_image_file_page_points_at_the_kept_original(
     assert job_rows(engine)[1][:3] == (
         "ocr",
         "queued",
-        {"images": [{"inner_path": "", "page_no": 1, "count": 1}]},
+        {
+            "images": [{"inner_path": "", "page_no": 1, "count": 1}],
+            "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
+        },
     )
 
 
@@ -493,7 +500,10 @@ def test_zip_yields_a_listing_and_each_inner_file_by_its_inner_path(
         (
             "ocr",
             "queued",
-            {"images": [{"inner_path": "lab5/plot.png", "page_no": 1, "count": 1}]},
+            {
+                "images": [{"inner_path": "lab5/plot.png", "page_no": 1, "count": 1}],
+                "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
+            },
             None,
         ),
     ]
@@ -519,7 +529,8 @@ def test_ocr_job_fills_in_the_scanned_pages_of_a_pdf_inside_a_zip(
             "pages": [
                 {"inner_path": "exams/scan.pdf", "page_no": 2},
                 {"inner_path": "exams/scan.pdf", "page_no": 3},
-            ]
+            ],
+            "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
         },
     )
     assert file_row(engine, file_id).status == "processing"
@@ -575,7 +586,10 @@ def test_large_pdf_image_text_is_added_at_the_end_of_its_page(
     assert job_rows(engine)[1][:3] == (
         "ocr",
         "queued",
-        {"images": [{"inner_path": "", "page_no": 1, "count": 1}]},
+        {
+            "images": [{"inner_path": "", "page_no": 1, "count": 1}],
+            "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
+        },
     )
     assert file_row(engine, file_id).status == "processing"
 
@@ -729,6 +743,8 @@ def in_process_child(
             self, documents: Mapping[str, tuple[str, bytes]], timeout: float
         ) -> None:
             self.documents = documents
+            self.timeout = timeout
+            self.seconds_used = 0.0
 
         def __enter__(self) -> Self:
             open_documents(self.documents)
@@ -773,6 +789,7 @@ def test_ocr_limit_reads_scanned_pages_first_then_images_in_page_order(
             {"inner_path": "", "page_no": 3, "count": 1},
             {"inner_path": "", "page_no": 4, "count": 1},
         ],
+        "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
     }
     calls: list[tuple[str, tuple[Any, ...]]] = []
     monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", in_process_child(2, calls))
@@ -845,7 +862,8 @@ def test_large_images_of_files_inside_a_zip_are_read(
         "images": [
             {"inner_path": "lab5/slides.pptx", "page_no": 1, "count": 1},
             {"inner_path": "lab5/spec.docx", "page_no": 1, "count": 1},
-        ]
+        ],
+        "ocr_seconds_left": OCR_TIMEOUT_SECONDS,
     }
 
     run_next_job(engine, store)
@@ -948,3 +966,204 @@ def test_image_file_past_the_time_limit_is_noted_and_the_file_is_ready(
     ]
     file = file_row(engine, file_id)
     assert (file.status, file.error) == ("ready", None)
+
+
+# OCR in batches (T101).
+
+
+def fake_ocr_child(seconds_used: float, timeouts: list[float]) -> type:
+    """An `OcrChild` that answers in the test process without running OCR: page `n`
+    reads as "Fake OCR page n" and every image as `PICTURE_TEXT`. It records each
+    batch's time limit in `timeouts` and reports `seconds_used`; with no time left it
+    reaches the limit at once, as the real child does."""
+
+    class FakeChild:
+        def __init__(
+            self, documents: Mapping[str, tuple[str, bytes]], timeout: float
+        ) -> None:
+            self.timeout = timeout
+            self.seconds_used = 0.0
+
+        def __enter__(self) -> Self:
+            timeouts.append(self.timeout)
+            return self
+
+        def __exit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            traceback: TracebackType | None,
+        ) -> None:
+            self.seconds_used = seconds_used
+
+        def call(self, function: Callable[..., Any], *args: Any) -> Any:
+            if self.timeout <= 0:
+                raise OcrTimeout
+            if function is ocr_document_pages:
+                _, page_nos = args
+                return {page_no: f"Fake OCR page {page_no}" for page_no in page_nos}
+            return PICTURE_TEXT
+
+    return FakeChild
+
+
+def scanned_pdf(count: int) -> bytes:
+    return make_pdf(
+        [FakePage(f"Fake scan {n}", scanned=True) for n in range(1, count + 1)]
+    )
+
+
+def ocr_jobs(engine: Engine) -> list[tuple[Any, ...]]:
+    return [row for row in job_rows(engine) if row[0] == "ocr"]
+
+
+def test_ocr_runs_in_batches_whose_pages_can_be_read_when_each_is_done(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = queue_extract(engine, store, scanned_pdf(12))
+    run_next_job(engine, store)
+    assert [
+        [page["page_no"] for page in row[2]["pages"]] for row in ocr_jobs(engine)
+    ] == [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10], [11, 12]]
+    timeouts: list[float] = []
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", fake_ocr_child(60, timeouts))
+
+    run_next_job(engine, store)
+
+    assert [row[2:4] for row in page_rows(engine, file_id)] == [
+        *((f"Fake OCR page {n}", True) for n in range(1, 6)),
+        *(("", False) for _ in range(6, 13)),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.text_sha256) == ("processing", None)
+    # The 60 seconds the first batch used are taken off the batches still queued.
+    assert [(row[1], row[2]["ocr_seconds_left"]) for row in ocr_jobs(engine)] == [
+        ("done", OCR_TIMEOUT_SECONDS),
+        ("queued", OCR_TIMEOUT_SECONDS - 60),
+        ("queued", OCR_TIMEOUT_SECONDS - 60),
+    ]
+
+    run_next_job(engine, store)
+    run_next_job(engine, store)
+
+    assert timeouts == [300, 240, 180]
+    assert [row[1] for row in ocr_jobs(engine)] == ["done"] * 3
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+    # The same fingerprint as when one job read the whole file (T080).
+    text = " ".join(f"fake ocr page {n}" for n in range(1, 13))
+    assert file.text_sha256 == hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_an_extract_job_runs_before_the_remaining_ocr_batches(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue_extract(engine, store, scanned_pdf(7))
+    run_next_job(engine, store)
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", fake_ocr_child(1, []))
+    run_next_job(engine, store)
+    with engine.begin() as connection:
+        other_file = connection.execute(
+            insert(files)
+            .values(
+                url="/Uploads/2617/70/1/other.pdf",
+                ext="pdf",
+                size_bytes=0,
+                sha256="1" * 64,
+                original_path="originals/other.pdf",
+            )
+            .returning(files.c.id)
+        ).scalar_one()
+        extract = queue_job(connection, kind="extract", file_id=other_file, payload={})
+
+    job = claim_job(engine, "worker-b")
+
+    assert job is not None and job.id == extract
+    assert [row[1] for row in ocr_jobs(engine)] == ["done", "queued"]
+
+
+def test_a_batch_with_no_time_left_fails_its_pages_and_the_file(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = queue_extract(engine, store, scanned_pdf(7))
+    run_next_job(engine, store)
+    timeouts: list[float] = []
+    monkeypatch.setattr(
+        "giu_cms_mcp.worker.ocr.OcrChild", fake_ocr_child(400, timeouts)
+    )
+    run_next_job(engine, store)
+
+    run_next_job(engine, store)
+
+    assert timeouts == [300, 0]
+    assert [(row[1], row[3]) for row in ocr_jobs(engine)] == [
+        ("done", None),
+        ("failed", TIMEOUT_ERROR),
+    ]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("failed", TIMEOUT_ERROR)
+    assert [row[2] for row in page_rows(engine, file_id)][4:] == [
+        "Fake OCR page 5",
+        "",
+        "",
+    ]
+
+
+def test_images_of_a_batch_with_no_time_left_are_skipped_and_the_file_is_ready(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = make_pdf([FakePage(f"Typed {n}", picture=PICTURE_TEXT) for n in range(1, 7)])
+    file_id = queue_extract(engine, store, data)
+    run_next_job(engine, store)
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", fake_ocr_child(400, []))
+
+    run_next_job(engine, store)
+    run_next_job(engine, store)
+
+    texts = [row[2] for row in page_rows(engine, file_id)]
+    assert texts[4] == f"Typed 5\n\n[Image text, page 5]\n{PICTURE_TEXT}"
+    assert (
+        texts[5]
+        == f"Typed 6\n\n[Image text, page 6: 1 image not read, {LIMIT_REACHED}]"
+    )
+    assert [row[1] for row in ocr_jobs(engine)] == ["done", "done"]
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+
+
+def test_a_failed_batch_fails_the_file_s_queued_batches(
+    engine: Engine, store: FileStore
+) -> None:
+    file_id = queue_extract(engine, store, scanned_pdf(12))
+    run_next_job(engine, store)
+    store.path(ORIGINAL).unlink()
+
+    run_next_job(engine, store)
+
+    error = "The original file is missing from the file store."
+    assert [(row[1], row[3]) for row in ocr_jobs(engine)] == [("failed", error)] * 3
+    assert file_row(engine, file_id).error == error
+    assert not run_one(engine, "worker-a", job_handlers(engine, store))
+
+
+def test_extracting_again_supersedes_the_queued_ocr_batches(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = queue_extract(engine, store, scanned_pdf(7))
+    run_next_job(engine, store)
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", fake_ocr_child(1, []))
+    run_next_job(engine, store)
+    with engine.begin() as connection:
+        queue_job(
+            connection, kind="extract", file_id=file_id, payload={"path": ORIGINAL}
+        )
+
+    run_next_job(engine, store)
+
+    assert [(row[1], row[3]) for row in ocr_jobs(engine)] == [
+        ("done", None),
+        ("failed", SUPERSEDED_ERROR),
+        ("queued", None),
+        ("queued", None),
+    ]
+    assert file_row(engine, file_id).status == "processing"

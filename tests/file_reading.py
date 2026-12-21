@@ -41,6 +41,14 @@ class FakeClock:
         self.now += seconds
 
 
+def run_remaining_jobs(engine: Engine, store: FileStore) -> None:
+    """Run every queued job, as the worker does after `read_file` returned (for
+    example a file's OCR batches, T101)."""
+    handlers = job_handlers(engine, store)
+    while run_one(engine, "worker-a", handlers):
+        pass
+
+
 def reader(engine: Engine, store: FileStore, clock: FakeClock) -> FileReader:
     return FileReader(
         FileDownloader(engine, store), engine, clock=clock.time, sleep=clock.sleep

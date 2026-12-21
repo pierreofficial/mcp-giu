@@ -6,11 +6,20 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import Engine, func, insert, select, text
+from alembic import command
+from sqlalchemy import Engine, func, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from giu_cms_mcp.store.files import files
-from giu_cms_mcp.store.jobs import Job, claim_job, finish_job, jobs
+from giu_cms_mcp.store.jobs import (
+    Job,
+    JobKind,
+    claim_job,
+    finish_job,
+    jobs,
+    queue_job,
+)
+from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
 from giu_cms_mcp.worker.errors import MAX_ERROR_LENGTH, JobError
 from giu_cms_mcp.worker.loop import run, run_one
 
@@ -196,3 +205,65 @@ def test_run_processes_jobs_until_stopped(engine: Engine) -> None:
     run(engine, "worker-a", stop, {"extract": handle}, poll_interval=0.01)
     assert seen == job_ids
     assert [job_row(engine, job_id)["status"] for job_id in job_ids] == ["done"] * 3
+
+
+def file_id(engine: Engine) -> int:
+    with engine.connect() as connection:
+        found: int = connection.execute(
+            select(files.c.id).where(files.c.url == FILE_URL)
+        ).scalar_one()
+    return found
+
+
+def test_jobs_are_claimed_by_priority_then_age(engine: Engine) -> None:
+    kinds: list[JobKind] = ["ocr", "ocr", "render", "extract", "render"]
+    with engine.begin() as connection:
+        ids = [
+            queue_job(connection, kind=kind, file_id=file_id(engine), payload={})
+            for kind in kinds
+        ]
+    claimed = []
+    while (job := claim_job(engine, "worker-a")) is not None:
+        claimed.append(job.id)
+    # Extraction first, then renders for a waiting view_page, then OCR batches; the
+    # oldest first within a priority (T101).
+    assert claimed == [ids[3], ids[2], ids[4], ids[0], ids[1]]
+    assert [job_row(engine, job_id)["priority"] for job_id in ids] == [2, 2, 1, 0, 1]
+
+
+def test_a_due_ocr_batch_is_claimed_before_a_later_extract(engine: Engine) -> None:
+    (later,) = queue_jobs(engine, "extract", delay=timedelta(hours=1))
+    with engine.begin() as connection:
+        ocr = queue_job(connection, kind="ocr", file_id=file_id(engine), payload={})
+    job = claim_job(engine, "worker-a")
+    assert job is not None and job.id == ocr
+    assert claim_job(engine, "worker-a") is None
+    assert job_row(engine, later)["status"] == "queued"
+
+
+def test_migration_0017_sets_the_priority_of_existing_jobs(engine: Engine) -> None:
+    config = alembic_config()
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0016")
+            connection.execute(
+                text(
+                    "INSERT INTO jobs (kind, file_id, payload)"
+                    " SELECT kind, (SELECT id FROM files), '{}'::jsonb"
+                    " FROM unnest(ARRAY['ocr', 'render', 'extract']) AS kind"
+                )
+            )
+            command.upgrade(config, "0017")
+            priorities: dict[str, int] = dict(
+                connection.execute(text("SELECT kind, priority FROM jobs")).all()
+            )
+            command.downgrade(config, "0016")
+            columns = {
+                column["name"] for column in inspect(connection).get_columns("jobs")
+            }
+    finally:
+        upgrade_to_head(engine)
+
+    assert priorities == {"extract": 0, "render": 1, "ocr": 2}
+    assert "priority" not in columns
