@@ -13,7 +13,7 @@ related_prds: [P01, P07, P08]
 The product is for all GIU students, and many of them would use it mostly from a phone. An MCP server can be delivered in two ways:
 
 - **Local (stdio):** each student runs the server on their own computer and the AI client starts it. This needs Python or Docker on the student's machine, a config file edit, and the credentials on that machine. It doesn't work on mobile or in Claude web.
-- **Remote (Streamable HTTP + OAuth 2.1):** one hosted server; the student adds its URL as a custom connector. Claude web, mobile and desktop support remote MCP servers with OAuth; VS Code and Cursor also support remote MCP with OAuth (to be checked in M8).
+- **Remote (Streamable HTTP + OAuth 2.1):** one hosted server; the student adds its URL as a custom connector. Claude web, mobile and desktop support remote MCP servers with OAuth; VS Code and Cursor also support remote MCP with OAuth (confirmed in M8, [T072](../tasks/T072-client-compatibility-check.md)).
 
 A hosted server needs the student's credentials on our server, which is the main risk this project takes. [D04](D04-nt-hash-vault-per-connection-key.md) addresses it.
 
@@ -25,7 +25,7 @@ Feasibility (2026-12-19) showed that cloud servers can reach the CMS and log in 
 
 | Mode | Purpose | Who | Clients |
 |---|---|---|---|
-| Hosted (production) | The real product | All GIU students | Claude web, mobile and desktop (custom connector); any remote MCP + OAuth client |
+| Hosted (production) | The real product | All GIU students | Claude web, mobile and desktop (custom connector); ChatGPT, VS Code, Cursor, Claude Code, Gemini app and Gemini CLI ([P01 supported apps](../prd/P01-product-overview.md#supported-apps)) |
 | Dev (local) | Development, debugging, live tests | The developer only | MCP Inspector or Claude Desktop over stdio |
 
 Both modes run the **same core code**. Dev mode skips OAuth and builds the user context from environment variables.
@@ -47,10 +47,10 @@ Both modes run the **same core code**. Dev mode skips OAuth and builds the user 
 ## Evidence
 
 - 2026-12-19: cloud IPs from AWS, Google, Azure, Hetzner and DigitalOcean reach the CMS; NT-hash login works; 10 repeated logins from one IP were not throttled; a fresh login takes about 2.3 s.
+- 2026-12-21 ([T072](../tasks/T072-client-compatibility-check.md)): the owner confirmed the hosted server works end-to-end from Claude mobile, web and desktop, ChatGPT, VS Code, Cursor and Claude Code (production ran image `3043842` when this was recorded). Gemini (app and CLI) supports remote MCP with OAuth and Dynamic Client Registration; the Gemini app is limited by Google to US personal accounts. Dynamic Client Registration plus `/authorize` with each app's callback address reached the GIU login page. Plans, steps and approval options per app are in [P01](../prd/P01-product-overview.md#supported-apps).
 
 ## Open points
 
-- Whether VS Code and Cursor work end-to-end (checked in M8).
 - Domain ([T068](../tasks/T068-domain-and-https.md)). The hosting provider is decided: Azure ([D15](D15-azure-container-apps-hosting.md)).
 
 ## Related
