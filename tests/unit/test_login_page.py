@@ -434,6 +434,38 @@ def test_overlong_input_is_refused_without_a_cms_request(fake_cms: FakeCms) -> N
     assert fake_cms.requests == [] and s.limiter.asked == []
 
 
+@pytest.mark.parametrize("prefix", ["GIUAS\\", "giuas\\", " GiUaS\\ "])
+def test_the_domain_prefix_names_the_same_student(
+    fake_cms: FakeCms, prefix: str
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser), username=prefix + FAKE_USERNAME)
+
+    assert response.status_code == 303
+    # The limiter and the vault see one username, however it was typed (T066).
+    [attempt] = s.limiter.asked
+    assert attempt.username.get_secret_value() == FAKE_USERNAME
+    [student] = s.vault.students
+    assert student.username.get_secret_value() == FAKE_USERNAME
+
+
+@pytest.mark.parametrize(
+    "username",
+    ["OTHER\\student", "GIUAS\\", "GIUAS\\a\\b", "a/b", "stu\x00dent", "\\student"],
+)
+def test_a_username_that_cant_be_a_giu_account_is_refused_without_a_cms_request(
+    fake_cms: FakeCms, username: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    with site(fake_cms) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser), username=username)
+
+    assert response.status_code == 200
+    assert error_messages(response.text) == [TEXT["wrong_credentials"]]
+    assert fake_cms.requests == [] and s.limiter.asked == []
+    assert "login_username_rejected" in [r.getMessage() for r in caplog.records]
+
+
 def test_a_blocked_attempt_never_reaches_the_cms(fake_cms: FakeCms) -> None:
     with site(fake_cms, limiter=RecordingLimiter(wait=90)) as s, s.browser() as b:
         csrf = open_form(b)

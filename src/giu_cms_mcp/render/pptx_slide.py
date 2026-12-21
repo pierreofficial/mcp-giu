@@ -3,7 +3,9 @@ slide (D07). PowerPoint itself is never used.
 
 `convert_pptx_to_pdf` runs headless LibreOffice (`soffice --convert-to pdf`) in a fresh
 temporary folder with its own LibreOffice profile, so conversions running at the same
-time don't share state. Hidden slides are exported too, so PDF page n is slide n as
+time don't share state. The deck it converts has no links outside itself
+(`write_without_external_links`, T066), so LibreOffice doesn't fetch the URLs or files
+a deck names. Hidden slides are exported too, so PDF page n is slide n as
 numbered by extraction (T032). The conversion is stopped after 2 minutes per file (T038
 Q1): the whole process tree is killed and `ConversionTimeout` is raised.
 
@@ -17,14 +19,20 @@ they sit on a blank slide instead (the D07 fallback).
 
 import contextlib
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import zipfile
+import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
+from xml.sax.saxutils import quoteattr
 from zipfile import BadZipFile
 
 import pptx
@@ -35,10 +43,17 @@ from pptx.shapes.group import GroupShape
 from pptx.shapes.picture import Picture
 from pptx.util import Emu
 
+from giu_cms_mcp.limits import MAX_FILE_BYTES
 from giu_cms_mcp.render.pdf_page import MAX_LONG_SIDE, RenderError, render_pdf_page
 
 CONVERT_TIMEOUT_SECONDS = 2 * 60
 SOFFICE: tuple[str, ...] = ("soffice",)
+RELATIONSHIPS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+MAX_RELS_BYTES = 1024 * 1024
+# A deck is at most `MAX_FILE_BYTES` downloaded; its parts are mostly compressed
+# media already, so this only stops a ZIP bomb from being copied.
+MAX_UNPACKED_BYTES = 4 * MAX_FILE_BYTES
 # Impress' PDF export with hidden slides included; JSON filter options need
 # LibreOffice 7.4 or later.
 PDF_FILTER = (
@@ -80,7 +95,7 @@ def convert_pptx_to_pdf(
     with tempfile.TemporaryDirectory(prefix="giu-pptx-") as folder:
         work = Path(folder)
         source = work / "slides.pptx"
-        source.write_bytes(data)
+        write_without_external_links(data, source)
         output = work / "out"
         command = [
             *soffice,
@@ -109,6 +124,80 @@ def convert_pptx_to_pdf(
     if pages != slides:
         raise ConversionError(PAGE_COUNT_MISMATCH)
     return pdf
+
+
+def write_without_external_links(data: bytes, path: Path) -> None:
+    """Write the PPTX `data` to `path` without its links outside the deck (T066).
+
+    A deck can link a picture, a video or an OLE object by URL or file path
+    (`TargetMode="External"`), and LibreOffice may load it while converting: a request
+    from the worker to any host the deck names. Linked content isn't drawn from the
+    deck anyway, so every such relationship is dropped and the other parts are copied
+    unchanged. A deck without one is written as it is.
+    """
+    try:
+        with zipfile.ZipFile(BytesIO(data)) as deck:
+            members = deck.infolist()
+            changed: dict[str, bytes] = {}
+            for info in members:
+                if info.filename.lower().endswith(".rels"):
+                    if info.file_size > MAX_RELS_BYTES:
+                        raise ConversionError(CONVERSION_FAILED)
+                    cleaned = without_external_relationships(deck.read(info))
+                    if cleaned is not None:
+                        changed[info.filename] = cleaned
+            if not changed:
+                path.write_bytes(data)
+                return
+            if sum(info.file_size for info in members) > MAX_UNPACKED_BYTES:
+                raise ConversionError(CONVERSION_FAILED)
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as output:
+                for info in members:
+                    entry = zipfile.ZipInfo(info.filename, info.date_time)
+                    entry.compress_type = zipfile.ZIP_DEFLATED
+                    if info.filename in changed:
+                        output.writestr(entry, changed[info.filename])
+                        continue
+                    with deck.open(info) as member, output.open(entry, "w") as copy:
+                        shutil.copyfileobj(member, copy)
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+        ElementTree.ParseError,
+    ):
+        raise ConversionError(CONVERSION_FAILED) from None
+
+
+def without_external_relationships(xml: bytes) -> bytes | None:
+    """The relationships part `xml` without its external relationships, or None
+    when it has none. A target with a URL scheme counts as external too."""
+    root = ElementTree.fromstring(xml)
+    if root.tag != f"{{{RELATIONSHIPS_NS}}}Relationships":
+        return None
+    kept = [
+        rel
+        for rel in root
+        if rel.get("TargetMode", "Internal") == "Internal"
+        and not URL_SCHEME.match(rel.get("Target", ""))
+    ]
+    if len(kept) == len(root):
+        return None
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        f'<Relationships xmlns="{RELATIONSHIPS_NS}">',
+    ]
+    for rel in kept:
+        attributes = "".join(
+            f" {name}={quoteattr(value)}"
+            for name in ("Id", "Type", "Target")
+            if (value := rel.get(name)) is not None
+        )
+        parts.append(f"<Relationship{attributes}/>")
+    parts.append("</Relationships>")
+    return "".join(parts).encode()
 
 
 def run_killing_tree(command: list[str], cwd: Path, timeout: float) -> None:

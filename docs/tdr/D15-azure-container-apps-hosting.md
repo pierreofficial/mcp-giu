@@ -415,7 +415,7 @@ Still open:
 | Point | Needed before |
 |---|---|
 | Switch the Azure Files mount to managed-identity authentication when it is generally available | After T069 |
-| Separate Postgres roles for migrations and the app (least privilege) | T066 |
+| Separate Postgres roles for migrations and the app (least privilege): proposed in the [T066 report](../engineering/security-review-T066.md#f3-medium-owner-every-app-connects-to-postgres-as-the-server-admin), owner decides in [T066 Q2](../tasks/T066-security-review.md#open-questions) | T069 |
 | Domain name ([T068](../tasks/T068-domain-and-https.md)) | T068 |
 
 ## Related

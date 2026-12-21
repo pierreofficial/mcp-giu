@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -17,6 +18,7 @@ import pptx
 import pymupdf
 import pytest
 from generated_files import FakePage, FakeSlide, make_pdf, make_pptx
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.util import Emu, Inches
 
 from giu_cms_mcp.render.pdf_page import RenderError, render_pdf_page
@@ -30,6 +32,8 @@ from giu_cms_mcp.render.pptx_slide import (
     convert_pptx_to_pdf,
     render_slide,
     render_slide_images,
+    without_external_relationships,
+    write_without_external_links,
 )
 
 GRAY = (200, 200, 200)
@@ -41,6 +45,8 @@ FAKE_SOFFICE = """
 import pathlib, subprocess, sys, time
 folder = pathlib.Path(sys.argv[1])
 (folder / "args.txt").write_text("\\n".join(sys.argv[2:]))
+if folder.joinpath("keep-deck").exists():
+    folder.joinpath("converted.pptx").write_bytes(pathlib.Path(sys.argv[-1]).read_bytes())
 if folder.joinpath("exit-now").exists():
     sys.exit(0)
 child = (
@@ -227,3 +233,84 @@ def test_conversion_without_a_pdf_fails(tmp_path: Path) -> None:
         convert_pptx_to_pdf(deck, soffice=fake_soffice(tmp_path))
     with pytest.raises(ConversionError, match=CONVERSION_FAILED):
         convert_pptx_to_pdf(deck, soffice=(str(tmp_path / "no-such-soffice"),))
+
+
+def linked(deck: bytes) -> bytes:
+    """`deck` with its first slide linking a picture by URL and an object by path."""
+    presentation = pptx.Presentation(BytesIO(deck))
+    part = presentation.slides[0].part
+    part.relate_to("https://fake.example/picture.png", RT.IMAGE, is_external=True)
+    part.relate_to("file:///etc/fake-secret", RT.OLE_OBJECT, is_external=True)
+    output = BytesIO()
+    presentation.save(output)
+    return output.getvalue()
+
+
+def test_the_deck_libreoffice_converts_links_to_nothing_outside_itself(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "exit-now").touch()
+    (tmp_path / "keep-deck").touch()
+    deck = linked(make_pptx([FakeSlide(title="Fake", image=True)]))
+
+    with pytest.raises(ConversionError):
+        convert_pptx_to_pdf(deck, soffice=fake_soffice(tmp_path))
+
+    converted = tmp_path / "converted.pptx"
+    with (
+        zipfile.ZipFile(BytesIO(deck)) as original,
+        zipfile.ZipFile(converted) as cleaned,
+    ):
+        assert cleaned.namelist() == original.namelist()
+        rels = cleaned.read("ppt/slides/_rels/slide1.xml.rels")
+        assert b"fake.example" not in rels and b"fake-secret" not in rels
+        assert b"External" not in rels and b"../media/" in rels
+        for name in original.namelist():
+            if name != "ppt/slides/_rels/slide1.xml.rels":
+                assert cleaned.read(name) == original.read(name)
+    assert len(pptx.Presentation(str(converted)).slides) == 1
+    assert render_slide_images(converted.read_bytes(), 1).startswith(b"\x89PNG")
+
+
+@pytest.mark.usefixtures("libreoffice")
+def test_a_deck_with_outside_links_still_converts_with_libreoffice() -> None:
+    deck = linked(make_pptx([FakeSlide(title="Fake linked deck", image=True)]))
+
+    pdf = convert_pptx_to_pdf(deck)
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        assert document.page_count == 1
+        assert "Fake linked deck" in document[0].get_text()
+
+
+def test_a_deck_without_outside_links_is_converted_as_it_is(tmp_path: Path) -> None:
+    deck = make_pptx([FakeSlide(title="Fake", image=True)])
+
+    write_without_external_links(deck, tmp_path / "slides.pptx")
+
+    assert (tmp_path / "slides.pptx").read_bytes() == deck
+
+
+@pytest.mark.parametrize(
+    "target",
+    ['Target="file:///etc/fake" ', 'Target="HTTP://fake.example/" ', ""],
+)
+def test_a_target_with_a_url_scheme_is_dropped_even_when_marked_internal(
+    target: str,
+) -> None:
+    mode = "" if target else 'Target="https://fake.example/" TargetMode="External" '
+    xml = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+        'relationships"><Relationship Id="rId1" Type="fake" Target="../a.png"/>'
+        f'<Relationship Id="rId2" Type="fake" {target}{mode}/></Relationships>'
+    ).encode()
+
+    cleaned = without_external_relationships(xml)
+
+    assert cleaned is not None
+    assert b'Id="rId1"' in cleaned and b"rId2" not in cleaned
+
+
+def test_a_damaged_deck_is_not_converted(tmp_path: Path) -> None:
+    with pytest.raises(ConversionError, match=CONVERSION_FAILED):
+        write_without_external_links(b"not a deck", tmp_path / "slides.pptx")
