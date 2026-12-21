@@ -147,10 +147,36 @@ The same fixture-mode run (`python tests/benchmark/reading.py`) on the T084 bran
 | `lecture_builds.pdf` (F1) | 1,454 / 2,043 | 849 / 1,163 | −41.6% / −43.1% |
 | `lecture_builds.pptx` (F2) | 862 / 1,287 | 633 / 896 | −26.6% / −30.4% |
 
-F1 meets the target. F2 doesn't. What's left in F2 is:
+F1 meets the target. F2 doesn't, and the owner accepted that: lossless reading comes first. What's left in F2 is:
 - per-slide headings;
 - the footer lines that the lossless checker counts as content on slides with speaker notes and on the closing slide;
 - the file heading and shown-once block repeated in the second `read_file` call.
 
-T085's token-budgeted chunks should remove most of the second-call overhead. Word is unchanged because Word headers and footers aren't extracted yet.
+T085's token-budgeted chunks should remove most of the second-call overhead, for about −36%. Word is unchanged because Word headers and footers aren't extracted yet.
+
+### Load test (T102), no regression
+
+`python tests/benchmark/load.py --seed 102`, with the T102 defaults:
+- 20 students, 4 courses of 18 files, 3 reads each, arrivals over 240 s;
+- scanned PDFs of 6 pages, long PDFs of 45 pages;
+- CMS delay 0.3 s, login 2.3 s; 1 worker.
+
+Before (`main` at `47e43cd`) and after (this branch) ran back to back on the same machine (AMD EPYC 7763, 16 logical CPUs, Windows 11, Python 3.12.10) on 2026-12-21, while other sessions shared the host. The T102 run recorded above was on a busier host, so compare these two with each other rather than with it. Times are in seconds, p50 / p95 / max.
+
+| | Before (`main`) | After (T084) |
+|---|---|---|
+| Cached read calls (48) | 0.08 / 0.11 / 0.12 | 0.09 / 0.12 / 0.14 |
+| First-time read calls (36) | 1.48 / 20.41 / 20.44 | 1.47 / 20.39 / 20.50 |
+| Other calls (60) | 0.75 / 2.36 / 2.38 | 0.75 / 2.36 / 2.42 |
+| First-time file: first call until readable (30) | 1.48 / 32.14 / 37.47 | 1.47 / 34.34 / 39.58 |
+| `extract` job: run (30) | 0.21 / 0.32 / 0.36 | 0.18 / 0.30 / 0.31 |
+| `ocr` job: run (8) | 12.91 / 13.66 / 13.68 | 13.31 / 14.46 / 14.57 |
+| Time until every file read is `ready` | 228.7 | 228.0 |
+| `still_processing` answers | 4 | 4 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `web` CPU %, average / peak | 3.3 / 17.9 | 3.5 / 23.5 |
+| `web` memory MB, average / peak | 201 / 203 | 203 / 206 |
+
+Compaction runs in `web` on each multi-page read. The differences (0.01 s on a cached read, 2 MB of `web` memory) are within run-to-run noise. The worker and the stored data are unchanged.
 <!-- T084:end -->
