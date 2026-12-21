@@ -1,0 +1,165 @@
+# Deploys main to production on Azure Container Apps (T064, D15,
+# docs/engineering/operations.md#deployment).
+#
+# Runs after CI has passed on a push to main and published the image tagged with the
+# commit SHA. The job waits in the `production` GitHub environment until the owner
+# approves it (a required reviewer). Then it runs the migrate job, moves web to the new
+# image, checks https://<web>/healthz, and moves worker. If anything fails the run fails;
+# web's previous revision keeps serving (single revision mode), or is restored.
+#
+# Run it by hand with an older commit SHA to roll back to that image (migrations are
+# not undone).
+#
+# Until the owner has done the Azure setup (infra/README.md), the AZURE_CLIENT_ID
+# repository variable is unset and the job is skipped, not failed.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Full commit SHA of an image on GHCR (an older one rolls back)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: >-
+      vars.AZURE_CLIENT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ steps.web.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.event.workflow_run.head_sha }}
+      IMAGE_REPOSITORY: ghcr.io/pierreofficial/mcp-giu
+    steps:
+      - name: Check the image tag
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::image_tag must be a full commit SHA"
+            exit 1
+          fi
+          echo "IMAGE=${IMAGE_REPOSITORY}:${IMAGE_TAG}" >>"$GITHUB_ENV"
+
+      - name: Check the image exists
+        run: |
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:pierreofficial/mcp-giu:pull" | jq -r .token)"
+          curl -fsS -o /dev/null \
+            -H "Authorization: Bearer ${token}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
+            "https://ghcr.io/v2/pierreofficial/mcp-giu/manifests/${IMAGE_TAG}"
+
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install the containerapp CLI extension
+        run: az extension add --name containerapp --upgrade --only-show-errors
+
+      - name: Run the migrations
+        run: |
+          az containerapp job update -n migrate -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+          execution="$(az containerapp job start -n migrate -g "$RESOURCE_GROUP" --query name -o tsv)"
+          echo "Started migrate execution $execution"
+          for _ in $(seq 1 60); do
+            status="$(az containerapp job execution show -n migrate -g "$RESOURCE_GROUP" \
+              --job-execution-name "$execution" --query properties.status -o tsv)"
+            case "$status" in
+              Succeeded) echo "Migrations done"; exit 0 ;;
+              Failed | Stopped | Degraded)
+                echo "::error::migrate execution $execution ended with status $status"
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "::error::migrate execution $execution did not finish in 10 minutes"
+          exit 1
+
+      - name: Remember web's current image
+        id: previous
+        run: |
+          image="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)"
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+
+      - name: Update web
+        id: web
+        run: |
+          az containerapp update -n web -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+          fqdn="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn -o tsv)"
+          echo "url=https://${fqdn}" >>"$GITHUB_OUTPUT"
+          # The new revision takes traffic only once its startup and readiness probes
+          # (/healthz) pass; until then the previous one keeps serving.
+          for _ in $(seq 1 40); do
+            read -r latest ready < <(az containerapp show -n web -g "$RESOURCE_GROUP" \
+              --query '[properties.latestRevisionName, properties.latestReadyRevisionName]' -o tsv | paste -s -d ' ')
+            if [[ -n "$latest" && "$latest" == "$ready" ]]; then
+              echo "Revision $latest is ready"
+              exit 0
+            fi
+            state="$(az containerapp revision show -n web -g "$RESOURCE_GROUP" --revision "$latest" \
+              --query properties.provisioningState -o tsv)"
+            if [[ "$state" == "Failed" ]]; then
+              echo "::error::revision $latest failed to provision"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::revision $latest was not ready in 10 minutes"
+          exit 1
+
+      - name: Check /healthz
+        env:
+          URL: ${{ steps.web.outputs.url }}
+        run: |
+          for _ in $(seq 1 30); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${URL}/healthz" || true)"
+            if [[ "$code" == "200" ]]; then
+              echo "${URL}/healthz returned 200"
+              exit 0
+            fi
+            echo "/healthz returned ${code:-nothing}; retrying"
+            sleep 10
+          done
+          echo "::error::${URL}/healthz did not return 200"
+          exit 1
+
+      - name: Update worker
+        run: az containerapp update -n worker -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+
+      - name: Put web back on the previous image
+        if: failure() && steps.previous.outputs.image != ''
+        env:
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+        run: |
+          current="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)"
+          if [[ "$current" != "$PREVIOUS_IMAGE" ]]; then
+            echo "::warning::deploy failed; putting web back on $PREVIOUS_IMAGE"
+            az containerapp update -n web -g "$RESOURCE_GROUP" --image "$PREVIOUS_IMAGE" -o none
+          fi

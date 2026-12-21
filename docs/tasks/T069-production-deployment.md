@@ -16,6 +16,16 @@ issue: 70
 **Engineering:** [operations: deployment](../engineering/operations.md#deployment), [operations: launch checklist](../engineering/operations.md#launch-checklist)  
 **Depends on:** [T064](T064-staging-deployment.md), [T065](T065-daily-backups.md), [T062](T062-metrics-and-alerts.md), [T066](T066-security-review.md), [T068](T068-domain-and-https.md)
 
+## Note: mostly covered by T064
+
+On 2026-12-21 the owner chose to deploy production directly, without a separate staging environment ([T064](T064-staging-deployment.md)). T064 now builds what this task planned: `rg-mcp-giu-prod`, `infra/production.bicepparam`, the deploy identity federated with `environment:production`, the `production` GitHub environment with the owner as required reviewer, and `.github/workflows/deploy.yml`, which deploys the commit SHA after each merge once the owner approves (not by release tag). The original plan is kept below for reference; the steps marked **covered** are done in T064.
+
+What is left here, before the student launch:
+
+- move `web` to the custom domain ([T068](T068-domain-and-https.md)): set `publicUrl` in `infra/production.bicepparam` and bind the domain;
+- the alert channels beyond email ([T062](T062-metrics-and-alerts.md), [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time));
+- the [launch checklist](../engineering/operations.md#launch-checklist).
+
 ## What
 
 Deploy production on Azure in its own resource group `rg-mcp-giu-prod` (Germany West Central). It uses the same Bicep as staging and its own custom domain ([T068](T068-domain-and-https.md)). Production deploys when a release tag is pushed, after the owner approves.
@@ -29,35 +39,35 @@ Deploy production on Azure in its own resource group `rg-mcp-giu-prod` (Germany 
 
 **Owner steps:**
 
-1. Create `rg-mcp-giu-prod` in Germany West Central and run the bootstrap from [T064](T064-staging-deployment.md) for production:
+1. **Covered by T064.** Create `rg-mcp-giu-prod` in Germany West Central and run the bootstrap from [T064](T064-staging-deployment.md) for production:
    - a deploy identity with a federated credential for `repo:pierreofficial/mcp-giu:environment:production`;
    - *Contributor* on this resource group only;
    - the first Bicep deployment with `infra/prod.bicepparam`.
-2. Put **new** production secrets in the production Key Vault. Never reuse staging's: `database-url`, `giu-hmac-key` (keep it for the life of the database) and `postgres-admin-password`.
-3. In GitHub, create the `production` environment with the owner as **required reviewer**, limited to `v*` tags. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` for it.
-4. Raise the subscription budget to cover staging plus production ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)).
+2. **Covered by T064** (there is no staging to share with). Put **new** production secrets in the production Key Vault. Never reuse staging's: `database-url`, `giu-hmac-key` (keep it for the life of the database) and `postgres-admin-password`.
+3. **Covered by T064** (without the tag limit). In GitHub, create the `production` environment with the owner as **required reviewer**, limited to `v*` tags. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` for it.
+4. **Covered by T064:** the budget is 60 USD a month for the one environment. Raise the subscription budget to cover staging plus production ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)).
 5. Approve each production deployment in GitHub.
 
 **Agent steps:**
 
-6. Add `infra/prod.bicepparam`:
+6. **Covered by T064** as `infra/production.bicepparam`, except the custom domain. Add `infra/prod.bicepparam`:
    - the same sizes as staging unless staging measurements say otherwise;
    - `customDomain` set ([T068](T068-domain-and-https.md));
    - the backup settings from [T065](T065-daily-backups.md);
    - the alert channels from [T062](T062-metrics-and-alerts.md) and [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time).
    Apply the decisions on Q1 and Q2.
-7. Add `.github/workflows/deploy-production.yml`. It is triggered by a `v*` tag, uses environment `production` and OIDC, and:
+7. **Covered by T064** as `.github/workflows/deploy.yml` (by commit SHA, not tag). Add `.github/workflows/deploy-production.yml`. It is triggered by a `v*` tag, uses environment `production` and OIDC, and:
    1. re-tags the image already built for that commit (`ghcr.io/pierreofficial/mcp-giu:<sha>` → `:<tag>`), so production runs the exact image tested on staging;
    2. runs the `migrate` job;
    3. updates `web` and `worker`;
    4. checks `https://<domain>/healthz`.
-8. Document rollback: re-activate the previous revision, or deploy the previous tag. A migration is not rolled back automatically, so migrations stay backward compatible for one release.
+8. **Covered by T064** ([operations](../engineering/operations.md#commands)). Document rollback: re-activate the previous revision, or deploy the previous tag. A migration is not rolled back automatically, so migrations stay backward compatible for one release.
 9. Follow the [launch checklist](../engineering/operations.md#launch-checklist):
    - kill switch tested on production;
    - alerts reach every channel;
    - backups running;
    - security review ([T066](T066-security-review.md)) findings closed.
-10. Update [operations](../engineering/operations.md) with the production names and commands.
+10. **Covered by T064.** Update [operations](../engineering/operations.md) with the production names and commands.
 
 ## Acceptance criteria
 
@@ -74,5 +84,5 @@ None. The provider is decided ([D15](../tdr/D15-azure-container-apps-hosting.md)
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Does production get a NAT gateway with a static outbound IP from the start (about +37 USD a month), or only if the CMS throttles or blocks us? Without it, Azure doesn't promise that the outbound IP stays the same ([D15](../tdr/D15-azure-container-apps-hosting.md#networking-and-outbound-ip)). Suggested: start without it; add it if the CMS throttles or blocks us. | Open | |
-| Q2 | Does staging keep running after production starts? Suggested: keep it, but scale its apps to zero and stop its Postgres server between uses, which brings it to about 10 USD a month (storage and the Postgres disk). A stopped Postgres server starts again by itself after 7 days, so stopping it needs a small schedule or a reminder. | Open | |
+| Q1 | Does production get a NAT gateway with a static outbound IP from the start (about +37 USD a month), or only if the CMS throttles or blocks us? Without it, Azure doesn't promise that the outbound IP stays the same ([D15](../tdr/D15-azure-container-apps-hosting.md#networking-and-outbound-ip)). Suggested: start without it; add it if the CMS throttles or blocks us. | Answered | Not now; add one only if the CMS throttles or blocks us. (owner, 2026-12-21) |
+| Q2 | Does staging keep running after production starts? Suggested: keep it, but scale its apps to zero and stop its Postgres server between uses, which brings it to about 10 USD a month (storage and the Postgres disk). A stopped Postgres server starts again by itself after 7 days, so stopping it needs a small schedule or a reminder. | Superseded | There is no staging environment: the owner chose to deploy production directly (2026-12-21, [T064](T064-staging-deployment.md)). |

@@ -13,7 +13,7 @@ superseded_by: null
 
 ## Context
 
-[D11](D11-hosting-region-and-provider.md) chose Europe as the region and left the provider open until M7. Staging ([T064](../tasks/T064-staging-deployment.md)) needs a decision.
+[D11](D11-hosting-region-and-provider.md) chose Europe as the region and left the provider open until M7. The first deployment ([T064](../tasks/T064-staging-deployment.md)) needs a decision.
 
 What we deploy, from [`docker-compose.yml`](../../docker-compose.yml) and the [`Dockerfile`](../../Dockerfile):
 
@@ -36,10 +36,12 @@ The owner confirmed these on 2026-12-20:
 - **Provider:** Azure, in a European region per D11.
 - **Subscription:** the owner's own pay-as-you-go subscription, not a corporate one.
 - **Shape:** Azure Container Apps plus Azure Database for PostgreSQL Flexible Server, not a VM.
-- **Staging domain:** the free `*.azurecontainerapps.io` HTTPS domain. A custom domain is bought before production ([T068](../tasks/T068-domain-and-https.md)).
+- **First domain:** the free `*.azurecontainerapps.io` HTTPS domain. A custom domain is bought before the student launch ([T068](../tasks/T068-domain-and-https.md)).
 - **Global CMS cap:** 5 requests per second for the whole server ([T059](../tasks/T059-global-cms-cap.md), [D08](D08-read-only-request-allow-list.md#open-points)).
 - **Security review:** done by an AI security-review agent before production ([T066](../tasks/T066-security-review.md)).
 - **Order:** deploying may come before the lecture-reading performance work.
+
+On 2026-12-21 the owner chose to deploy **production directly**, without a separate staging environment ([T064](../tasks/T064-staging-deployment.md)). Production starts on the free *.azurecontainerapps.io domain; the custom domain comes before the student launch. The checks this document gives to staging run on production before the beta launch ([T073](../tasks/T073-beta-launch.md)), with only the owner's CMS account.
 
 ## Decision
 
@@ -68,7 +70,7 @@ flowchart LR
 **Germany West Central (Frankfurt).**
 
 - D11 measured about 300 ms to the CMS from Amsterdam, Germany and Finland. West Europe (Amsterdam) and Germany West Central are equally fast by that measurement, so latency doesn't decide.
-- D11's numbers came from cloud test machines, not from an ACA environment. Staging re-measures them from the real environment ([T064](../tasks/T064-staging-deployment.md)).
+- D11's numbers came from cloud test machines, not from an ACA environment. The first deployment re-measures them from the real environment ([T064](../tasks/T064-staging-deployment.md)).
 - Germany West Central keeps the data in Germany under the GDPR.
 - It offers every service below, including Postgres 18 and the Burstable tier.
 - West Europe is one of Azure's busiest regions and sometimes limits new deployments of some resource sizes.
@@ -86,7 +88,7 @@ flowchart LR
 | `.env` secrets | **Key Vault** (Standard), read by the apps through a user-assigned managed identity | ACA secrets are Key Vault references ([Secrets](#secrets)) |
 | (none) | **Log Analytics** workspace for the environment's console logs, plus the alert rule and action group from [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time) | Daily cap and 30-day retention ([Logs](#logs-and-monitoring)) |
 
-All of it lives in one resource group per environment: `rg-mcp-giu-staging`, later `rg-mcp-giu-prod`. Each has its own ACA environment, Postgres server, storage account and Key Vault. Production shares nothing with staging.
+All of it lives in one resource group per environment. Production, the only environment for now, is `rg-mcp-giu-prod`. Another environment (a staging one, if it is added later) gets its own resource group, ACA environment, Postgres server, storage account and Key Vault, and shares nothing with production.
 
 ### Networking and outbound IP
 
@@ -102,7 +104,7 @@ All of it lives in one resource group per environment: `rg-mcp-giu-staging`, lat
 - **Options for a static IP:**
   - a NAT gateway with a static public IP on the infrastructure subnet. That costs about 33 USD a month plus the IP and per-GB traffic ([cost table](#monthly-cost-estimate-approximate)). Because the environment already has a custom VNet, it can be added later without rebuilding;
   - Dedicated workload profiles don't give a static IP by themselves; they also need the NAT gateway.
-- **Decision:** start without a NAT gateway. Add one if the CMS throttles or blocks us, or if a static IP becomes a requirement (open point).
+- **Decision:** start without a NAT gateway. Add one if the CMS throttles or blocks us, or if a static IP becomes a requirement (owner, 2026-12-21, [T069](../tasks/T069-production-deployment.md) Q1).
 
 ### Azure Files for the file store
 
@@ -121,19 +123,19 @@ All of it lives in one resource group per environment: `rg-mcp-giu-staging`, lat
 - **Ownership.**
   - An SMB mount has no Unix owners: every file shows the uid, gid and mode given in the mount options.
   - The image runs as uid `10001`, and the `chown` of `/data/files` in the Dockerfile is hidden by the mount.
-  - Set `mountOptions` to `uid=10001,gid=10001,dir_mode=0750,file_mode=0640` and check in staging that both apps can write.
+  - Set `mountOptions` to `uid=10001,gid=10001,dir_mode=0750,file_mode=0640` and check on the first deployment that both apps can write.
 - **Atomic writes.**
   - `FileStore` writes to a `.tmp-*` file in the target folder, calls `fsync`, then `os.replace` (`store/volume.py`). It takes no file locks.
   - This works on SMB 3 with the Linux client.
   - Caveat: SMB uses Windows sharing rules. Replacing or deleting a file that another replica holds open can fail or be delayed, where a local disk would just unlink it.
-  - Originals are named by their SHA-256 and written once, so this is rare. Staging tests a page image being replaced while it is read ([T064](../tasks/T064-staging-deployment.md)).
+  - Originals are named by their SHA-256 and written once, so this is rare. The first deployment tests a page image being replaced while it is read ([T064](../tasks/T064-staging-deployment.md)).
 - **Locks.** No code uses `flock` or byte-range locks; jobs are coordinated through Postgres. So the usual SMB locking caveats (and the `nobrl` option) don't apply. Add no file locking without re-checking this.
 - **Case.** Azure Files SMB ignores case in names. Our names are made by code from lowercase hashes and numbers, so no two names differ only in case.
 - **Symlinks.** SMB has no symlinks without `mfsymlinks`. `FileStore.path()` already refuses paths that leave the root.
 - **Performance.**
   - Every file operation is a network round trip, a few milliseconds instead of microseconds. Throughput per file and per share is capped by the Standard tier.
   - Our load is small: one worker writes page images one job at a time, and web reads a few images per tool call. That should be fine.
-  - Staging measures one large PDF extraction and render ([T064](../tasks/T064-staging-deployment.md)). If it is too slow, move to a Premium share or object storage ([D05 open points](D05-postgres-storage-and-search.md#open-points)).
+  - The first deployment measures one large PDF extraction and render ([T064](../tasks/T064-staging-deployment.md)). If it is too slow, move to a Premium share or object storage ([D05 open points](D05-postgres-storage-and-search.md#open-points)).
 - **Temporary work.** Temporary work that isn't shared, like LibreOffice's PPTX conversion in `TemporaryDirectory`, stays on the container's local disk. ACA gives each replica ephemeral storage that grows with its vCPU: 2 GiB for `web` at 0.5 vCPU and 4 GiB for the worker at 1 vCPU.
 
 ### Secrets
@@ -159,8 +161,8 @@ All of it lives in one resource group per environment: `rg-mcp-giu-staging`, lat
 
 - The repository is public, and the image holds only code, tests with synthetic fixtures, and open-source packages. No secret is baked in.
 - GHCR is free for public images, and ACA pulls them without registry credentials.
-- Images are tagged with the commit SHA. Staging deploys the SHA, and production deploys the release tag.
-- **Size.** The image is large (LibreOffice, ONNX Runtime and OpenCV). Expect around 1 GB or more; staging measures it. A large image slows replica starts and makes scale-from-zero cold starts long, which is one more reason to keep `web` at one replica.
+- Images are tagged with the commit SHA, and production deploys the SHA after the owner approves it ([T064](../tasks/T064-staging-deployment.md)). Nothing is tagged `latest`.
+- **Size.** The image is large (LibreOffice, ONNX Runtime and OpenCV). Expect around 1 GB or more; the first deployment measures it. A large image slows replica starts and makes scale-from-zero cold starts long, which is one more reason to keep `web` at one replica.
 - **ACR alternative.** Azure Container Registry Basic costs about 5 USD a month (10 GB included). It keeps pulls inside Azure and allows a private image with managed-identity pull. Switch to it if GHCR pulls are slow or rate-limited, or if the image must become private.
 
 ### Scale and sizing
@@ -173,28 +175,35 @@ All of it lives in one resource group per environment: `rg-mcp-giu-staging`, lat
 - **web size: 0.5 vCPU and 1 GiB** to start. Downloads stream to the share, and extraction runs in the worker.
 - **worker: min 1, max 1 replica, 1 vCPU and 2 GiB.**
   - Min 1 because tool calls wait for extraction ([P04](../prd/P04-file-reading.md)) and because the hourly retention sweep must run.
-  - A worker that scales to zero (a KEDA PostgreSQL scale rule on queued jobs, with the sweep moved to a scheduled ACA job) would save about 20 USD a month. The price is a cold start of tens of seconds on the first job (open point).
-  - Peak memory of OCR plus a LibreOffice conversion is measured in staging. The next sizes on the Consumption profile are 1.5 vCPU / 3 GiB and 2 vCPU / 4 GiB.
+  - A worker that scales to zero would save about 20 USD a month, but nothing wakes an app with no ingress: it would need a KEDA PostgreSQL scale rule on queued jobs, the sweep moved to a scheduled ACA job, and a cold start of tens of seconds on the first file read. **Decided (owner, 2026-12-21): the worker stays on** (min 1), so queued jobs start at once and the sweep keeps running in the worker. `workerMinReplicas` stays a Bicep parameter.
+  - Peak memory of OCR plus a LibreOffice conversion is measured on the first deployment. The next sizes on the Consumption profile are 1.5 vCPU / 3 GiB and 2 vCPU / 4 GiB.
 - **Idle billing.** A replica that serves no request, uses under 0.01 vCPU and receives under 1,000 bytes/s is billed at the lower idle CPU rate ([billing](https://learn.microsoft.com/en-us/azure/container-apps/billing)). Memory costs the same idle or active. Our replicas are idle most of the day.
 
+### Caches and state across deploys
+
+What survives a new revision or a restart, and what doesn't (owner request, 2026-12-21):
+
+- **In memory in `web`, lost on every new revision or restart:** the CMS and portal session pools and the per-user and global rate limiters. After a deploy, each student's first call logs in to the CMS again (a fresh NTLM login, about 2.3 s, [D11](D11-hosting-region-and-provider.md)). This is expected, not a bug. `web` runs in single revision mode at 1/1 replicas, so there is one pool and one set of limits; no shared cache (Redis) is added.
+- **In Postgres, kept across deploys:** the per-user cache (`cache_entries`), jobs, the vault and settings. Expired rows are removed by the worker's hourly retention sweep ([T058](../tasks/T058-vault-expiry-cleanup.md)), which is why the worker stays on, and Postgres backups cover them ([T065](../tasks/T065-daily-backups.md)).
+- **On the Azure Files share, kept for good:** the shared file cache, originals and page images ([D12](D12-keep-originals-render-on-demand.md)). It only grows: each lecture file adds its original plus its page images, and nothing expires it. The share quota is a parameter (`fileShareQuotaGiB`, 100 GiB), and a metric alert emails the owner when the share uses more than `fileShareAlertGiB` (50 GiB). The size check is in [operations](../engineering/operations.md#file-cache-size).
 ### TLS and domain
 
-- Staging uses the app's default domain, `https://web.<unique>.germanywestcentral.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
+- Production starts on the app's default domain, `https://web.<unique>.germanywestcentral.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
 - HTTP is redirected to HTTPS (`allowInsecure: false`).
-- Production uses a custom domain bought before M8 ([T068](../tasks/T068-domain-and-https.md)), with ACA's **free managed certificate**. It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
+- Before the student launch it moves to a custom domain bought before M8 ([T068](../tasks/T068-domain-and-https.md)), with ACA's **free managed certificate**. It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
 - No Caddy is needed.
 
 ### Logs and monitoring
 
 - **Log Analytics.** The environment sends container console logs to a Log Analytics workspace (`ContainerAppConsoleLogs_CL`). The first 5 GB per month per billing account are free ([Azure Monitor pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/)).
 - **Cost limits.** A **daily ingestion cap** (0.15 GB) keeps a log loop from costing money. Retention is the default 30 days, at no extra charge.
-- **Alerts.** The alert rule, KQL query and action group are the ones already specified in [operations: wiring the channels](../engineering/operations.md#wiring-the-channels-at-deploy-time). Bicep creates them with the email receiver. The Telegram and WhatsApp relays stay as specified there.
+- **Alerts.** The alert rule, KQL query and action group are the ones already specified in [operations: wiring the channels](../engineering/operations.md#wiring-the-channels-at-deploy-time). Bicep creates them with the email receiver, plus a metric alert on the file share's size ([Caches](#caches-and-state-across-deploys)). The Telegram and WhatsApp relays stay as specified there.
 - **Probes and health:** see [operations: health endpoint](../engineering/operations.md#health-endpoint).
 
 ### Budget alert
 
 - A **Cost Management budget** on the subscription, monthly, with email alerts at 50 %, 80 % and 100 % of actual cost and at 100 % of forecast cost ([budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets)).
-- Proposed amount: 80 USD while only staging runs; raise it when production starts.
+- **Amount: 60 USD a month** (owner, 2026-12-21), for the one production environment. The estimate below can go above it: the budget is a warning, not a cap.
 - **A budget only warns; it doesn't stop anything.** The owner creates it, because it belongs to the subscription and uses their email.
 
 ### Postgres version
@@ -208,13 +217,13 @@ All of it lives in one resource group per environment: `rg-mcp-giu-staging`, lat
   - `hashtextextended`;
   - no extensions.
 - All of these exist since PostgreSQL 12, so the server would work on 16 or 17 too. We use 18 to match dev and CI exactly.
-- Staging confirms 18 is offered in Germany West Central when the server is created ([T064](../tasks/T064-staging-deployment.md)). If it isn't, use 17 and add 17 to the CI matrix first.
+- The first deployment confirms 18 is offered in Germany West Central when the server is created ([T064](../tasks/T064-staging-deployment.md)). If it isn't, use 17 and add 17 to the CI matrix first.
 
 ### Infrastructure as code and deploys
 
 **Bicep** in `infra/`:
 
-- `main.bicep` plus one parameter file per environment;
+- `main.bicep` plus one parameter file per environment (only `production.bicepparam` for now);
 - deployed with `az deployment group create`, after reviewing a `what-if` diff.
 
 Why Bicep rather than plain `az` scripts:
@@ -227,17 +236,17 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 
 **GitHub Actions with OIDC:**
 
-- A user-assigned managed identity in each resource group has a **federated credential** for this repository's GitHub environment. The subjects are `repo:pierreofficial/mcp-giu:environment:staging` and `...:environment:production`. So there is no client secret in GitHub ([connect from Azure with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect)).
+- A user-assigned managed identity in each resource group has a **federated credential** for this repository's GitHub environment. The subject is `repo:pierreofficial/mcp-giu:environment:production`, and that GitHub environment requires the owner's approval. So there is no client secret in GitHub ([connect from Azure with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect)).
 - Each identity gets *Contributor* on its own resource group only.
 
-**The deploy workflow**, after CI passes on `main` for staging, or on a release tag for production:
+**The deploy workflow** (`.github/workflows/deploy.yml`), after CI passes on `main` and has pushed the image to GHCR, and after the owner approves it:
 
-1. Pushes the image to GHCR.
+1. Checks the image tag exists on GHCR.
 2. Runs the `migrate` job and waits for it.
 3. Updates `web` and `worker` to the new image tag.
-4. Checks `/healthz`.
+4. Checks `/healthz`. If anything fails, web's previous revision keeps serving (single revision mode) or is restored, and the run fails.
 
-**Infra changes:** the workflow applies only app updates. Bicep changes are applied by the owner, or by the workflow after the owner approves the GitHub environment. Role assignments need more than Contributor, so the first deployment is run by the owner.
+**Infra changes:** the workflow applies only app updates. Bicep changes are applied by the owner, or by the manual `infra.yml` workflow (what-if, then apply) after the owner approves the GitHub environment. Role assignments need more than Contributor, so the first deployment is run by the owner.
 
 **Operator commands** (kill switch, archive import) run in the `web` app with `az containerapp exec`, or as a manual ACA job from the same image. They need the same environment variables as `web`, not the worker's. For the [student archive import](../engineering/operations.md#student-archive-import), the owner first copies the folder onto the file share (for example with `az storage file upload-batch` or Azure Storage Explorer).
 
@@ -245,7 +254,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 
 **Basis for the numbers:**
 
-- One environment (staging) for one 30-day month, with the sizes above.
+- One environment (production, the only one) for one 30-day month, with the sizes above.
 - List prices in USD, pay-as-you-go, as shown on Microsoft's pricing pages on 2026-12-20. Those pages default to a US region; Germany West Central can differ by about 10 %.
 - Taxes are excluded.
 - **These are estimates, not quotes.** Check them in the [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) before creating resources.
@@ -264,19 +273,14 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 | Private DNS zone (Postgres private access) | One zone | about 0.50 | Azure DNS pricing |
 | Container registry | GHCR public package | 0 | (ACR Basic would add about 5: [ACR pricing](https://azure.microsoft.com/en-us/pricing/details/container-registry/)) |
 | Outbound data | First 100 GB per month free; we send far less | 0 | Bandwidth pricing |
-| **Total, staging** | | **about 55–80** | |
+| **Total, one environment** | | **about 55–80** | |
 | Optional: NAT gateway for a static outbound IP | 0.045 USD per hour plus 0.045 USD per GB processed, plus a static public IP (about 3.65) | **+ about 37** | [NAT Gateway pricing](https://azure.microsoft.com/en-us/pricing/details/azure-nat-gateway/) |
 
 **What the estimate means:**
 
-- **Production** costs about the same again. The ACA free grant is per subscription, so a second environment pays the full rate.
-- **Staging plus production, both running:** about 115–160 USD a month.
-- **Ways to cut cost:**
-  - stop the staging Postgres server when it isn't used. A stopped server pays for storage only and restarts by itself after 7 days;
-  - set staging's apps to min 0 replicas between test sessions;
-  - make the worker scale to zero (about 20 USD saved per environment).
-- With those, staging costs about 25–35 USD.
-- **Budget gap:** D11's target was 5–20 USD a month at launch. That fitted a small VM. Container Apps plus a managed Postgres server costs more, and that is the price of the managed shape the owner chose. Whether to accept it or apply the cuts above is an open point.
+- **A second environment** (a staging one, if added later) costs about the same again. The ACA free grant is per subscription, so it pays the full rate.
+- **Ways to cut cost:** a worker that scales to zero (about 20 USD saved, see [Scale](#scale-and-sizing)); for a staging environment, stopping its Postgres server and setting its apps to min 0 between uses.
+- **Budget gap:** D11's target was 5–20 USD a month at launch. That fitted a small VM. Container Apps plus a managed Postgres server costs more, and that is the price of the managed shape the owner chose. **Decided (owner, 2026-12-21):** one environment (production), worker always on, about 55–80 USD a month, budget alert 60 USD.
 
 ## Options considered
 
@@ -306,11 +310,11 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
   - All of it runs in one personal subscription: if billing lapses, the service stops.
 - **Follow-up work:**
   - [T059](../tasks/T059-global-cms-cap.md): the 5 req/s cap.
-  - [T064](../tasks/T064-staging-deployment.md): Bicep, the deploy workflow and staging.
+  - [T064](../tasks/T064-staging-deployment.md): Bicep, the deploy workflows and the production deployment.
   - [T065](../tasks/T065-daily-backups.md): backups and a tested restore.
   - [T066](../tasks/T066-security-review.md): AI security review including this infrastructure.
   - [T068](../tasks/T068-domain-and-https.md): custom domain and managed certificate.
-  - [T069](../tasks/T069-production-deployment.md): production by tag.
+  - [T069](../tasks/T069-production-deployment.md): mostly covered by T064 since there is no staging; what is left before the student launch.
   - [operations](../engineering/operations.md) gets the Azure specifics as they are built.
 - **Revisit if:**
   - the CMS blocks our IP (add a NAT gateway);
@@ -357,15 +361,22 @@ Sources checked on 2026-12-20. Prices are list prices and approximate.
 
 ## Open points
 
+Answered since this decision (owner, 2026-12-21, [T064](../tasks/T064-staging-deployment.md)):
+
+| Point | Answer |
+|---|---|
+| Cost: accept about 55–80 USD a month, or apply the cost cuts | One environment only (production directly, no staging). Worker always on (min 1). About 55–80 USD a month accepted |
+| Budget amount | 60 USD a month. The estimate can exceed it; the budget warns, it doesn't cap |
+| Keep a staging environment running after production starts | No staging environment |
+| NAT gateway for a static outbound IP | Not now; only if the CMS throttles or blocks us ([T069](../tasks/T069-production-deployment.md) Q1) |
+| Which CMS accounts are the test accounts | The owner's own CMS account only, for now ([T064](../tasks/T064-staging-deployment.md) Q1) |
+
+Still open:
+
 | Point | Needed before |
 |---|---|
-| Accept about 55–80 USD a month for staging, and about the same again for production, or apply the cost cuts (scale-to-zero worker, staging stopped when unused) | T064 |
-| Keep the staging environment running after production starts, or scale it to zero between uses | T069 |
-| Budget amount (proposed 80 USD for staging alone) | T064 |
-| Add a NAT gateway for a static outbound IP now, or only if the CMS throttles or blocks us | T069 |
 | Switch the Azure Files mount to managed-identity authentication when it is generally available | After T069 |
 | Separate Postgres roles for migrations and the app (least privilege) | T066 |
-| Which CMS accounts are the staging test accounts ([T064](../tasks/T064-staging-deployment.md) Q1) | T064 |
 | Domain name ([T068](../tasks/T068-domain-and-https.md)) | T068 |
 
 ## Related

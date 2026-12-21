@@ -86,7 +86,7 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 - [ ] Repeated wrong passwords for one username are blocked before reaching the CMS (M6).
 - [ ] Disconnecting one of two connections leaves the other working (M6).
 - [ ] The "disconnect all devices" page revokes all of a student's connections, and removing the last connection deletes their personal data (M6).
-- [ ] The full flow works from Claude web on staging (M7) and from the Claude mobile app in production (M8).
+- [ ] The full flow works from Claude web on production with the owner's account (M7) and from the Claude mobile app in production (M8).
 
 ## Open questions
 

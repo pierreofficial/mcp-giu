@@ -1,0 +1,188 @@
+// mcp-giu on Azure Container Apps (D15). One resource group per environment; the
+// first and only environment so far is production (T064). Deploy with
+// scripts/azure-bootstrap.sh the first time, then with the infra workflow.
+
+targetScope = 'resourceGroup'
+
+@description('Short environment name used in resource names: lowercase letters and digits, for example prod.')
+@minLength(2)
+@maxLength(7)
+param environmentName string
+
+param location string = resourceGroup().location
+
+@description('Image repository on GHCR. Public, so ACA pulls it without credentials (D15 "Image registry").')
+param imageRepository string = 'ghcr.io/pierreofficial/mcp-giu'
+
+@description('Image tag to run: the commit SHA published by CI. Required when deployApps is true.')
+param imageTag string = ''
+
+@description('PUBLIC_URL of web (scheme and host only). Empty: the free https://web.<environment default domain> address. Set it when the custom domain arrives (T068).')
+param publicUrl string = ''
+
+@description('Email address of the alert action group and the owner.')
+param alertEmail string
+
+@description('Object ID of the owner (az ad signed-in-user show --query id). Gets Key Vault Secrets Officer when deployRoleAssignments is true.')
+param ownerPrincipalId string = ''
+
+@description('Deploy web, worker and migrate. False on the first bootstrap run, before the Key Vault secrets exist.')
+param deployApps bool = true
+
+@description('Create role assignments. Needs Owner or User Access Administrator: only the owner deploys with true; the workflow identity is Contributor.')
+param deployRoleAssignments bool = false
+
+@secure()
+@description('Postgres administrator password. Only when the server is created; empty on later deploys.')
+param postgresAdminPassword string = ''
+
+param postgresAdminLogin string = 'mcpgiu'
+param databaseName string = 'mcp_giu'
+
+param vnetAddressPrefix string = '10.40.0.0/24'
+@description('ACA infrastructure subnet, at least /27. Also GIU_TRUSTED_PROXIES: the ingress connects from it.')
+param acaSubnetPrefix string = '10.40.0.0/27'
+param postgresSubnetPrefix string = '10.40.0.32/28'
+
+@description('web must stay single-replica: the CMS limits are in-process (D15 "Scale and sizing").')
+@minValue(0)
+@maxValue(1)
+param webMinReplicas int = 1
+@minValue(1)
+@maxValue(1)
+param webMaxReplicas int = 1
+
+@description('The worker stays on (owner decision 2026-12-21): it has no ingress, so nothing would wake it from zero, and it runs the hourly retention sweep. Scaling to zero would need a KEDA PostgreSQL rule on the jobs table and a scheduled sweep job (D15 "Scale and sizing").')
+@minValue(1)
+@maxValue(1)
+param workerMinReplicas int = 1
+@minValue(1)
+@maxValue(1)
+param workerMaxReplicas int = 1
+
+@description('GIU_CMS_GLOBAL_RPS (decided 2026-12-20: 5).')
+param cmsGlobalRps int = 5
+@description('GIU_PORTAL_GLOBAL_RPS.')
+param portalGlobalRps int = 5
+
+@description('Quota of the file share in GiB. Standard pay-as-you-go bills only what is used.')
+param fileShareQuotaGiB int = 100
+
+@description('Alert when the shared file cache (originals and page images, D12, never evicted) uses more than this many GiB.')
+@minValue(1)
+param fileShareAlertGiB int = 50
+
+var suffix = take(uniqueString(resourceGroup().id), 5)
+var tags = {
+  project: 'mcp-giu'
+  environment: environmentName
+}
+
+module network 'modules/network.bicep' = {
+  name: 'network'
+  params: {
+    location: location
+    vnetName: 'vnet-mcp-giu-${environmentName}'
+    addressPrefix: vnetAddressPrefix
+    acaSubnetPrefix: acaSubnetPrefix
+    postgresSubnetPrefix: postgresSubnetPrefix
+    postgresDnsZoneName: 'mcp-giu-${environmentName}.private.postgres.database.azure.com'
+    tags: tags
+  }
+}
+
+module postgres 'modules/postgres.bicep' = {
+  name: 'postgres'
+  params: {
+    location: location
+    serverName: 'psql-mcp-giu-${environmentName}-${suffix}'
+    databaseName: databaseName
+    administratorLogin: postgresAdminLogin
+    administratorLoginPassword: postgresAdminPassword
+    delegatedSubnetId: network.outputs.postgresSubnetId
+    privateDnsZoneId: network.outputs.postgresDnsZoneId
+    tags: tags
+  }
+}
+
+module storage 'modules/storage.bicep' = {
+  name: 'storage'
+  params: {
+    location: location
+    accountName: 'stmcpgiu${environmentName}${suffix}'
+    shareName: 'files'
+    shareQuotaGiB: fileShareQuotaGiB
+    acaSubnetId: network.outputs.acaSubnetId
+    tags: tags
+  }
+}
+
+module keyVault 'modules/keyvault.bicep' = {
+  name: 'keyvault'
+  params: {
+    location: location
+    vaultName: 'kv-mcp-giu-${environmentName}-${suffix}'
+    identityName: 'id-mcp-giu-apps-${environmentName}'
+    deployRoleAssignments: deployRoleAssignments
+    ownerPrincipalId: ownerPrincipalId
+    tags: tags
+  }
+}
+
+module environment 'modules/environment.bicep' = {
+  name: 'environment'
+  params: {
+    location: location
+    workspaceName: 'log-mcp-giu-${environmentName}'
+    environmentName: 'cae-mcp-giu-${environmentName}'
+    acaSubnetId: network.outputs.acaSubnetId
+    storageAccountName: storage.outputs.accountName
+    shareName: storage.outputs.shareName
+    tags: tags
+  }
+}
+
+module alerts 'modules/alerts.bicep' = {
+  name: 'alerts'
+  params: {
+    location: location
+    workspaceId: environment.outputs.workspaceId
+    actionGroupName: 'ag-mcp-giu-${environmentName}'
+    alertRuleName: 'alert-mcp-giu-${environmentName}-alert-line'
+    alertEmail: alertEmail
+    fileServicesId: storage.outputs.fileServicesId
+    fileShareAlertGiB: fileShareAlertGiB
+    tags: tags
+  }
+}
+
+var effectivePublicUrl = empty(publicUrl) ? 'https://web.${environment.outputs.defaultDomain}' : publicUrl
+
+module apps 'modules/apps.bicep' = if (deployApps) {
+  name: 'apps'
+  params: {
+    location: location
+    environmentId: environment.outputs.environmentId
+    storageName: environment.outputs.storageName
+    appsIdentityId: keyVault.outputs.appsIdentityId
+    vaultUri: keyVault.outputs.vaultUri
+    image: '${imageRepository}:${imageTag}'
+    publicUrl: effectivePublicUrl
+    trustedProxies: acaSubnetPrefix
+    cmsGlobalRps: cmsGlobalRps
+    portalGlobalRps: portalGlobalRps
+    webMinReplicas: webMinReplicas
+    webMaxReplicas: webMaxReplicas
+    workerMinReplicas: workerMinReplicas
+    workerMaxReplicas: workerMaxReplicas
+    tags: tags
+  }
+}
+
+output keyVaultName string = keyVault.outputs.vaultName
+output postgresServerName string = postgres.outputs.serverName
+output postgresFqdn string = postgres.outputs.fqdn
+output postgresAdminLogin string = postgresAdminLogin
+output databaseName string = postgres.outputs.databaseName
+output storageAccountName string = storage.outputs.accountName
+output publicUrl string = effectivePublicUrl
