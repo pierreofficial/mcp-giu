@@ -1,7 +1,7 @@
 ---
 id: T059
 title: Global CMS request cap
-status: In Review
+status: Done
 milestone: M7
 related_prds: [P01]
 related_decisions: [D08, D15]

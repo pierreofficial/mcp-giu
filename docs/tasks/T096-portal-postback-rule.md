@@ -1,7 +1,7 @@
 ---
 id: T096
 title: Read-only portal postback rule
-status: In Review
+status: Done
 milestone: M12
 related_prds: [P11, P08]
 related_decisions: [D16, D08]

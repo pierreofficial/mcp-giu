@@ -1,7 +1,7 @@
 ---
 id: T098
 title: get_attendance_detail tool
-status: In Review
+status: Done
 milestone: M12
 related_prds: [P11]
 related_decisions: [D16]

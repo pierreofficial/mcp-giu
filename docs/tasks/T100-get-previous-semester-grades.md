@@ -1,7 +1,7 @@
 ---
 id: T100
 title: get_previous_semester_grades tool
-status: In Review
+status: Done
 milestone: M12
 related_prds: [P11]
 related_decisions: [D16]
