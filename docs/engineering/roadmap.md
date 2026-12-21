@@ -5,18 +5,18 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | # | Milestone | Status |
 |---|---|---|
 | ✅ | Feasibility | Done 2026-12-19 |
-| — | Project docs and agent skills | In review |
-| M1 | Skeleton and multi-user core | Not started |
-| M2 | Courses, announcements, notifications | Not started |
-| M3 | Group chat | Not started |
-| M4 | File reading | Not started |
-| M5 | Storage, search, change tracking | Not started |
-| M6 | Hosted mode and login | Not started |
-| M7 | Production hardening | Not started |
-| M8 | Production launch | Not started |
-| M9 | Student archive | Not started (can start any time after M5) |
-| M11 | Student portal | In progress (D16 accepted 2026-12-20) |
-| M12 | Student portal details | Done (2026-12-21; live checks still open in T097, T099 and T100) |
+| — | Project docs and agent skills | Done 2026-12-19 |
+| M1 | Skeleton and multi-user core | Done 2026-12-20 |
+| M2 | Courses, announcements, notifications | Done 2026-12-20 |
+| M3 | Group chat | Done 2026-12-20 |
+| M4 | File reading | Done 2026-12-20 |
+| M5 | Storage, search, change tracking | Done 2026-12-20 |
+| M6 | Hosted mode and login | Done 2026-12-20 |
+| M7 | Production hardening | In progress (5 of 7 tasks done) |
+| M8 | Production launch | In progress (1 of 8 tasks done) |
+| M9 | Student archive | Done 2026-12-20 |
+| M11 | Student portal | Done 2026-12-21 |
+| M12 | Student portal details | Done 2026-12-21 (live checks still open in T097, T099 and T100) |
 
 ```mermaid
 flowchart LR
