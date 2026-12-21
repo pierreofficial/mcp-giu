@@ -250,11 +250,14 @@ def test_overlong_input_is_refused_without_a_cms_request(fake_cms: FakeCms) -> N
     assert fake_cms.requests == [] and s.limiter.asked == []
 
 
-def test_the_domain_prefix_disconnects_the_same_student(fake_cms: FakeCms) -> None:
+@pytest.mark.parametrize(
+    "typed", [f"GIUAS\\{FAKE_USERNAME}", f"{FAKE_USERNAME}@giu-uni.de"]
+)
+def test_the_domain_prefix_disconnects_the_same_student(
+    fake_cms: FakeCms, typed: str
+) -> None:
     with site(fake_cms) as s, s.browser() as browser:
-        response = submit(
-            browser, open_form(browser), username=f"GIUAS\\{FAKE_USERNAME}"
-        )
+        response = submit(browser, open_form(browser), username=typed)
 
     assert response.status_code == 200
     assert escape(TEXT["disconnected_all"]) in response.text
@@ -264,7 +267,9 @@ def test_the_domain_prefix_disconnects_the_same_student(fake_cms: FakeCms) -> No
     assert s.limiter.recorded == [(FAKE_USERNAME, "127.0.0.1", LoginOutcome.SUCCEEDED)]
 
 
-@pytest.mark.parametrize("username", ["OTHER\\student", "GIUAS\\", "a/b"])
+@pytest.mark.parametrize(
+    "username", ["OTHER\\student", "GIUAS\\", "a/b", "@giu-uni.de"]
+)
 def test_a_username_that_cant_be_a_giu_account_is_refused_without_a_cms_request(
     fake_cms: FakeCms, username: str
 ) -> None:
