@@ -79,7 +79,7 @@ After it lands, it and [T083](T083-reading-benchmark.md) are run on current `mai
 - [x] The results are committed with commit, date, machine, scenario and seed.
 - [x] [testing](../engineering/testing.md#load-test) documents the command.
 - [ ] Baseline report: both T083 and T102 were run on current `main`, the results are committed, and the owner received the report before the first optimisation PR (link in this task's PR or issue).
-- [ ] CI stays green with the small run.
+- [x] CI stays green with the small run.
 
 ## Blockers
 
