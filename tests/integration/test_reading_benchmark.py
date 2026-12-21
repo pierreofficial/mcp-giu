@@ -10,6 +10,7 @@ from benchmark.fixture_mode import fake_cms, fixture_server, run_fixtures
 from benchmark.measure import Tokenizer
 from benchmark.server import measure, server_report
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME
+from file_reading import FakeClock
 from mcp.client import Client
 from reading_fixtures import COURSE_ID, HEADER, KINDS, SEASON_ID
 from sqlalchemy import Engine, text
@@ -55,7 +56,8 @@ def test_every_fixture_reads_to_the_end_without_losing_a_line(
 
 
 def test_server_mode_prints_numbers_only(engine: Engine, store: FileStore) -> None:
-    server, placed = fixture_server(engine, store, fake_cms())
+    clock = FakeClock(engine, store)
+    server, placed = fixture_server(engine, store, fake_cms(), clock)
     items = [item for _, group in placed for item in group][:7]
 
     async def run() -> str:
@@ -67,7 +69,7 @@ def test_server_mode_prints_numbers_only(engine: Engine, store: FileStore) -> No
                 [item.content_id for item in items],
                 [],
                 Tokenizer(enabled=False),
-                sleep=None,
+                sleep=clock.sleep,
             )
         assert [read.read.error for read in reads] == [None] * 14
         return server_report(reads)

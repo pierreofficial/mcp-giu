@@ -3,9 +3,11 @@
 A simulated reader calls `read_file` and follows each footer's copy-ready next call
 until "End of file", as an assistant should. A ZIP's listing is read first, then each
 file in it that the listing marks `read`. A `still_processing` error is retried with
-the call it gives. Each call's size is counted in tokens two ways: characters ÷ 4
-(the server's estimate, D14 Q3) and a real tokenizer (`tiktoken` `o200k_base`) when
-it is installed and its encoding is available.
+the call it gives. A last chunk that ends "End of file, but … still being read" (OCR
+batches still running, T101) is followed by its call to read the pending pages again,
+retried while they are still pending. Each call's size is counted in tokens two ways:
+characters ÷ 4 (the server's estimate, D14 Q3) and a real tokenizer (`tiktoken`
+`o200k_base`) when it is installed and its encoding is available.
 """
 
 import json
@@ -26,13 +28,20 @@ ENCODING = "o200k_base"
 
 # The `read_file` footer: `Showing pages 1–20 of 60. Next: …` before T085, `Read pages
 # 1–23 of 60 (38%). Not the end of the file. Next: …` and `… End of file: all 60
-# pages read.` since.
+# pages read.` since, or `… End of file, but pages 2, 4 are still being read: read
+# them again later with `…`.` while OCR batches run (T101).
 _FOOTER = re.compile(
     r"^(?:Showing|Read) (?:pages|slides|page|slide) (\d+)(?:\N{EN DASH}(\d+))? "
     r"of (\d+)(?: \(\d+%\))?\. "
     r"(?:(?:Not the end of the file\. )?"
     r"(?:Next|(?:Pages?|Slides?) [^:`]+ not read yet): (`+)(.+?)\4"
-    r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\.))$",
+    r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\.)"
+    r"|End of file, but (.+ still being read: .+))$",
+    re.MULTILINE,
+)
+# A chunk's line naming its pages still in OCR (T101).
+_PENDING = re.compile(
+    r"^_(?:Page|Slide)s? [\d, ]+: (?:OCR still running|image text still being read)",
     re.MULTILINE,
 )
 _ERROR = re.compile(r"\*\*Error `([a-z_]+)`:\*\*")
@@ -104,6 +113,8 @@ class Call:
     last: int | None = None
     total: int | None = None
     error: str | None = None
+    # A call reading pages again once their OCR is done (T101).
+    again: bool = False
 
 
 @dataclass
@@ -139,7 +150,7 @@ class FileRead:
         return sum(
             call.last - call.first + 1
             for call in self.calls
-            if call.first is not None and call.last is not None
+            if call.first is not None and call.last is not None and not call.again
         )
 
     @property
@@ -184,7 +195,8 @@ async def read_fully(
 ) -> FileRead:
     """Read the file `arguments` names from page 1 to "End of file", and every
     readable file in it if it is a ZIP. `sleep` waits before a `still_processing`
-    retry (none in fixture mode, where the worker runs inside the call)."""
+    retry or reading pages still in OCR again (in fixture mode it runs the next
+    worker job)."""
     read = FileRead()
     started = time.perf_counter()
     documents = [dict(arguments)]
@@ -210,6 +222,7 @@ async def _read_document(
     returns the text its calls returned, joined."""
     current: dict[str, Any] | None = arguments
     retries = 0
+    again = False
     shown: list[str] = []
     while current is not None:
         started = time.perf_counter()
@@ -246,6 +259,23 @@ async def _read_document(
         )
         if len(shown) == 1:
             read.document_pages.append(total)
-        read.calls.append(Call(len(text), tokens, real, seconds, first, last, total))
-        current = parse_call(footer.group(0)) if footer.group(5) else None
+        read.calls.append(
+            Call(len(text), tokens, real, seconds, first, last, total, again=again)
+        )
+        later = parse_call(footer.group(6)) if footer.group(6) else None
+        if later is not None and later.get("inner_path") != arguments.get("inner_path"):
+            # A ZIP listing naming its files still in OCR: each is read in turn.
+            later = None
+        if later is None and again and _PENDING.search(text):
+            later = current
+        if later is not None:
+            if retries >= MAX_RETRIES:
+                read.error = "not_complete"
+                return "\n".join(shown)
+            retries += 1
+            if sleep is not None:
+                await sleep(RETRY_SECONDS)
+            current, again = later, True
+            continue
+        current = parse_call(footer.group(0)) if footer.group(5) and not again else None
     return "\n".join(shown)

@@ -1,9 +1,10 @@
 """Fixture mode: the benchmark on the synthetic fixtures (T083).
 
 The dev server runs in-process on `FakeCms` and a Postgres database, with the worker's
-jobs run while a tool waits (as `tests/file_reading.py` does). F1-F7 are served in
-week 1 of a fake course page and course C's 18 files in week 2; each file is read
-fully by the simulated reader, then checked against its stored page text.
+jobs run while a tool or the reader waits (as `tests/file_reading.py` does). F1-F7
+are served in week 1 of a fake course page and course C's 18 files in week 2; each
+file is read fully by the simulated reader, then checked against its stored page
+text.
 """
 
 from collections.abc import Sequence
@@ -78,17 +79,18 @@ def groups() -> list[tuple[str, list[CourseItem]]]:
 
 
 def fixture_server(
-    engine: Engine, store: FileStore, cms: FakeCms
+    engine: Engine, store: FileStore, cms: FakeCms, clock: FakeClock | None = None
 ) -> tuple[GiuServer, list[tuple[str, list[CourseItem]]]]:
     """The in-process dev server on `cms`, serving every fixture on one course
-    page, and the fixtures by group."""
+    page, and the fixtures by group. `clock` runs the worker's jobs while a tool
+    or the reader waits (a new one by default)."""
     placed = groups()
     serve_course(cms, [items for _, items in placed])
     # No per-student CMS limit: the fake CMS is local, and a limit hit would stop a
     # read part-way through the course.
     server = dev_server(
         cms,
-        file_reader=reader(engine, store, FakeClock(engine, store)),
+        file_reader=reader(engine, store, clock or FakeClock(engine, store)),
         rate_limiter=RateLimiter(per_minute=UNLIMITED, burst=UNLIMITED),
     )
     return server, placed
@@ -104,8 +106,9 @@ async def run_fixtures(
     """Read every fixture fully on an in-process dev server on `engine` and `store`
     (whose `files` and `file_pages` should hold none of them yet). `only` limits
     the run to the fixtures with those names."""
+    clock = FakeClock(engine, store)
     server, placed = fixture_server(
-        engine, store, cms if cms is not None else fake_cms()
+        engine, store, cms if cms is not None else fake_cms(), clock
     )
     results = []
     async with Client(server) as client:
@@ -118,6 +121,7 @@ async def run_fixtures(
                     client.call_tool,
                     {**COURSE, "contentId": item.content_id},
                     tokenizer,
+                    clock.sleep,
                 )
                 stored = stored_documents(engine, item.url)
                 markers = fixture.markers
