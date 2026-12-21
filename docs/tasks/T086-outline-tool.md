@@ -53,7 +53,7 @@ A search that says "No results" while half the course's files are unread mislead
    - This needs the course's file items, which come from the cached course page. If the course page was never opened, the existing "Nothing has been read" line stays.
    - Document it in [P05](../prd/P05-search-and-sync.md) R5 and [design-system: search hits](../engineering/design-system.md#search-hits).
 5. Add `outline` to the isolation suite ([T050](T050-isolation-test-suite.md)).
-6. Update the tool lists: [README](../../README.md#planned-mcp-tools), [architecture](../engineering/architecture.md#modules-inside-web-unless-noted) (tool count) and [design-system](../engineering/design-system.md#file-reading-quality-planned-m10).
+6. Update the tool lists: [README](../../README.md#mcp-tools), [architecture](../engineering/architecture.md#modules-inside-web-unless-noted) (tool count) and [design-system](../engineering/design-system.md#file-reading-quality-planned-m10).
 7. Rerun the benchmark ([T083](T083-reading-benchmark.md)) with the outline added. Add the before/after table to the PR and update the recorded results.
 
 ## Acceptance criteria

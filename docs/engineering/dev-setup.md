@@ -32,6 +32,11 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 
+# After adding or changing an MCP tool: regenerate the website's tools reference data,
+# site/src/data/tools.json (tests/unit/test_tools_export.py fails while it is stale).
+# A new tool also needs a group in site/src/data/tool-groups.ts, or the site build fails.
+uv run python scripts/export_tools.py
+
 # Add a dependency (updates pyproject.toml and uv.lock; commit both)
 uv add <package>
 uv add --dev <package>

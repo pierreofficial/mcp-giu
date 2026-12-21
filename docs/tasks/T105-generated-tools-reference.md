@@ -38,11 +38,11 @@ Publish a tools reference page on the website. It lists every MCP tool with what
 
 ## Acceptance criteria
 
-- [ ] `uv run python scripts/export_tools.py` writes `site/src/data/tools.json` with every registered tool, and running it twice gives the same file.
-- [ ] Changing a tool's description without regenerating makes `test_tools_export.py` fail with the regenerate command.
-- [ ] The test for `GRADE_TOOLS` fails if a grade tool is missing from the list.
-- [ ] `/tools/` lists exactly the tools in the JSON, each in a group, with parameters and the grade-access badge; the site build fails on a tool without a group.
-- [ ] The add-mcp-tool skill and dev-setup mention the export.
+- [x] `uv run python scripts/export_tools.py` writes `site/src/data/tools.json` with every registered tool, and running it twice gives the same file. (All 23 tools; two runs give the same SHA-256; `test_export_is_stable_and_marks_the_grade_tools`.)
+- [x] Changing a tool's description without regenerating makes `test_tools_export.py` fail with the regenerate command. (Checked by editing a docstring: `test_committed_tools_json_matches_the_server` fails with "Regenerate it with: uv run python scripts/export_tools.py".)
+- [x] The test for `GRADE_TOOLS` fails if a grade tool is missing from the list. (`tests/unit/test_grade_tools.py`; checked by removing `get_transcript`.)
+- [x] `/tools/` lists exactly the tools in the JSON, each in a group, with parameters and the grade-access badge; the site build fails on a tool without a group. (`src/pages/tools.astro` renders the `tools` collection loaded from the JSON; `groupTools` in `src/data/tool-groups.ts` throws on an ungrouped or unknown tool, and removing `sync` from its group fails `npm run build`.)
+- [x] The add-mcp-tool skill and dev-setup mention the export.
 
 ## Blockers
 

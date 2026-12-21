@@ -37,7 +37,7 @@ Tools are the product. Every tool is read-only, runs as the calling student, and
    - Errors: not found, layout changed, 401 (one request, then nothing).
    - **Isolation:** with two fake users, user B never sees user A's results ([security and isolation tests](../../../docs/engineering/testing.md#security-and-isolation-tests)).
    - All recorded requests pass the allow-list.
-8. **Update docs:** the PRD (requirements and acceptance criteria ticked), the tool table in [README.md](../../../README.md) if the tool is new or its inputs changed, and engineering docs if the design changed.
+8. **Update docs:** the PRD (requirements and acceptance criteria ticked), the tool list in [README.md](../../../README.md#mcp-tools) if the tool is new, and engineering docs if the design changed. Regenerate the website's tools reference with `uv run python scripts/export_tools.py` whenever a tool's name, description, parameters or annotations change, and commit `site/src/data/tools.json`; `tests/unit/test_tools_export.py` fails while it is stale. Put a new tool in a group in `site/src/data/tool-groups.ts` (the site build fails otherwise), and a tool that calls `grade_access_on` in `GRADE_TOOLS` in `tools/grades.py`.
 9. Run the [pre-PR security check](../pre-pr-security-check/SKILL.md) and open a PR.
 
 ## Checklist
@@ -50,3 +50,4 @@ Tools are the product. Every tool is read-only, runs as the calling student, and
 - [ ] Stable error codes; no secrets or personal data in errors or logs
 - [ ] Tool, chunking, error and isolation tests pass
 - [ ] PRD and README updated
+- [ ] `site/src/data/tools.json` regenerated; a new tool has a group in `site/src/data/tool-groups.ts`

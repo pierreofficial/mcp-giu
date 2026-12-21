@@ -13,32 +13,19 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 - The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
 - The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)), and every tool is marked read-only with MCP tool annotations, so AI apps can offer to "Always allow" them once ([T109](docs/tasks/T109-tool-annotations-grades-default.md)). The approval stays with the student in their AI app.
 
-## Planned MCP tools
+## MCP tools
 
-| Tool | What it does |
+Every tool is read-only. The [tools reference](https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
+
+| What it reads | Tools |
 |---|---|
-| `list_courses` | Courses from the current and previous seasons |
-| `get_course` | A course's announcements (as Markdown) and its weeks and items |
-| `get_announcements` | Announcements of all courses at once, with what changed since last seen |
-| `get_notifications` / `get_notification` | The cross-course notification feed and single notifications |
-| `get_group_chat` | Recent course group-chat messages (read-only) |
-| `read_file` | Text of a course file (PDF with OCR, PPTX, DOCX, XLSX, ZIP, text), or of a student archive file by its `archiveId` |
-| `view_page` | One PDF page, PPTX slide or PNG/JPG file as an image, or a Word page's pictures (course or student archive file) |
-| `outline` | Every file of a course by week with its state (ready, processing, not downloaded, can't be read) and size in pages, tokens and `read_file` calls, or a file's pages, slides or sheets with their titles, so the AI can plan before reading. Never downloads anything |
-| `search` | Full-text search across the student's courses and files. With a `course`, it says when some of the course's files are not read yet, so results may be incomplete |
-| `overview` | What's new across all courses, linked to weeks and files |
-| `sync` | Pre-fetches courses and file text so `search` covers everything |
-| `search_archive` | Searches the shared student archive (mainly past exams and quizzes) for the student's own courses; every hit is labelled "student archive, may be outdated" |
-| `get_exam_seats` | The student's exam hall and seat for each published exam, from the student portal |
-| `get_attendance_warnings` | Courses with an attendance warning from the student portal, with each level's meaning (3 = dropped from the course) |
-| `get_portal_service_status` | Whether each seasonal student-portal service (change group, summer registration, electives, exam excuse, remarking, ...) is open, with the portal's reason when closed |
-| `get_my_schedule` | The student's weekly timetable from the student portal, or one day of it (`today`, `tomorrow` or a weekday in English or Arabic, in Cairo time) |
-| `get_midterm_results` | The student's midterm percentage per course, from the student portal. Only with grade access, which the student turns on at sign-in ([T093](docs/tasks/T093-get-midterm-results.md)) |
-| `get_pending_evaluations` | Staff and course evaluations still to do on the student portal (they lock the transcript); read-only, never submits |
-| `get_course_grades` | The student's quiz and assignment grades for one course, from the student portal (a read-only course selection). Only with grade access ([T097](docs/tasks/T097-get-course-grades.md)) |
-| `get_transcript` | The student's transcript (courses, grades, credit hours) and GPA for one study year, the latest by default; while it is locked, the evaluations still to do. Only with grade access ([T099](docs/tasks/T099-get-transcript.md)) |
-| `get_attendance_detail` | Each session of one course on the student portal, attended or absent, with absences by session type and the course's warning level |
-| `get_previous_semester_grades` | The student's grades from a past semester: a season's courses and midterm results, or one course's quiz and assignment grades, from the student portal (read-only season and course selections). Only with grade access ([T100](docs/tasks/T100-get-previous-semester-grades.md)) |
+| Courses and announcements | `overview`, `list_courses`, `get_course`, `get_announcements`, `get_notifications`, `get_notification` |
+| Files | `outline`, `read_file`, `view_page` (PDF with OCR, PPTX, DOCX, XLSX, ZIP, images, text; course or student archive files) |
+| Search and sync | `search`, `sync`, `search_archive` (the shared student archive, mainly past exams and quizzes) |
+| Group chat | `get_group_chat` (read-only, never posts) |
+| Schedule and attendance | `get_my_schedule`, `get_attendance_warnings`, `get_attendance_detail`, `get_exam_seats` |
+| Grades, only with grade access, which the student turns on at sign-in | `get_midterm_results`, `get_course_grades`, `get_transcript`, `get_previous_semester_grades` |
+| Service status | `get_portal_service_status`, `get_pending_evaluations` |
 
 For every course file (lectures, labs, assignments, sheets), M10 brings compact lossless text, token-budgeted `read_file` chunks and partial reads while OCR runs ([P10](docs/prd/P10-file-reading-quality.md)).
 
