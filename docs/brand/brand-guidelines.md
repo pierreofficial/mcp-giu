@@ -96,17 +96,17 @@ All paths are relative to `kit/a-arcade/`.
 - **Don't** add the wordmark inside the icon; the directory already shows the name.
 
 ## 8. Co-brand: University MCP × GIU (v2, GIU letters only): FINAL
-**Status: FINAL.** The owner approved v2 (GIU letters only) as the official co-brand on 2026-12-21. This is a partnership with German International University. GIU gave permission for its use. Board: `cobrand/board/cobrand-board.png`. Co-brand paths are relative to `files/logo/`, which is next to `kit/`.
+**Status: FINAL.** The owner approved v2 (GIU letters only) as the official co-brand on 2026-12-21. GIU MCP is an unofficial, independent student project: it is not affiliated with or endorsed by German International University, and the university wasn't asked ([P08](../prd/P08-privacy-and-trust.md) R4, [terms](../../site/src/content/docs/terms.mdx)). The co-brand names the university the product works with; it must never suggest a partnership or approval, and always appears with the "not affiliated with or endorsed by GIU" line. Board: `cobrand/board/cobrand-board.png`. Co-brand paths are relative to `files/logo/`, which is next to `kit/`.
 
 **What represents GIU.** At the owner's direction, GIU appears only as its big **GIU** letters: the dark G, the red I and the gold U. GIU's "GERMAN INTERNATIONAL UNIVERSITY" block, its Arabic line, its tricolour bar and the white plate are all left out. The letters were traced to vector from GIU's official logo (`cobrand/giu-source/giu-letters.svg`, built by `giu_vector.py`), and their shapes and colours are kept exactly: G #231F20, I #D6212A, U #D79A27. The G's slightly flat left edge comes from the source file and is faithful to it.
 
-**Order.** University MCP, the product, always comes first: on the left in a row, on top in a stack. GIU, the partner, always follows. Never swap them.
+**Order.** University MCP, the product, always comes first: on the left in a row, on top in a stack. GIU, the university it works with, always follows. Never swap them.
 
 **Which lockup:**
 
 | Lockup | Use it for | Files (`cobrand/svg`, PNG in `cobrand/png`) |
 |---|---|---|
-| **Horizontal: primary** | website header, partner pages, slide footers | `umcp-x-giu-horizontal-light.svg` / `-on-dark.svg` |
+| **Horizontal: primary** | website header, slide footers | `umcp-x-giu-horizontal-light.svg` / `-on-dark.svg` |
 | Stacked | square or centred spaces: slide titles, posters, social cards | `umcp-x-giu-stacked-light.svg` / `-on-dark.svg` |
 | GIU MCP · built for | GIU landing page, store or listing banners | `giu-mcp-product-light.svg` / `-on-dark.svg` |
 | GIU MCP · compact | README title, short product name, tight headers | `giu-mcp-compact-light.svg` / `-on-dark.svg` |

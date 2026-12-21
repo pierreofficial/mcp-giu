@@ -1,0 +1,62 @@
+---
+// The operator, contact and last-updated date at the top of the privacy and terms pages
+// (T070). The date comes from the page's `lastUpdated` front matter, which Starlight also
+// shows at the end of the page.
+import { ISSUES_URL, OPERATOR, SUPPORT_EMAIL } from '../config';
+
+const lastUpdated = Astro.locals.starlightRoute.entry.data.lastUpdated;
+if (!(lastUpdated instanceof Date)) {
+	throw new Error(`${Astro.url.pathname}: set lastUpdated to a date in the front matter`);
+}
+const iso = lastUpdated.toISOString().slice(0, 10);
+const shown = lastUpdated.toLocaleDateString('en-GB', {
+	day: 'numeric',
+	month: 'long',
+	year: 'numeric',
+	timeZone: 'UTC',
+});
+---
+
+<dl class="legal-facts">
+	<div>
+		<dt>Run by</dt>
+		<dd>{OPERATOR}, as an independent student project</dd>
+	</div>
+	<div>
+		<dt>Contact</dt>
+		<dd>
+			<a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> (privacy and deletion);
+			<a href={ISSUES_URL}>GitHub Issues</a> (bugs)
+		</dd>
+	</div>
+	<div>
+		<dt>Last updated</dt>
+		<dd><time datetime={iso}>{shown}</time></dd>
+	</div>
+</dl>
+
+<style>
+	.legal-facts {
+		display: grid;
+		gap: 0.5rem;
+		margin-block: 0 1.5rem;
+		padding: 1rem 1.25rem;
+		border: 1px solid var(--sl-color-hairline);
+		border-radius: 0.5rem;
+		background: var(--sl-color-bg-nav);
+	}
+	.legal-facts div {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 0.75rem;
+	}
+	.legal-facts dt {
+		min-inline-size: 7.5rem;
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+	.legal-facts dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+</style>

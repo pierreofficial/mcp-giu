@@ -39,7 +39,7 @@ All students, before connecting and any time after. Also anyone reviewing the pr
 | D7 | Record of which files each user may access | Per user | Doesn't expire; refreshed on each course page fetch; deleted with the user's data |
 | D8 | Failed-login counters | Per username and per IP | Short-lived (hours) |
 | D9 | Logs and metrics | Service | Never contain passwords, hashes, tokens or message contents |
-| D10 | Sync position, saved when a `sync` stops because the CMS session expired ([P05](P05-search-and-sync.md) R11) | Per user | Until the sync finishes or the user's data is deleted |
+| D10 | Sync position, saved when a `sync` stops because the CMS session expired ([P05](P05-search-and-sync.md) R11) | Per user | Until the user's data is deleted (a finished sync keeps its row, marked `done`) |
 | D11 | Student archive (M9): files the owner imports from their own folder, with their text and page images ([P09](P09-student-archive.md)). Shared, the owner consents to sharing. The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents ([T077](../tasks/T077-archive-import.md)) | Shared | Until removed from the folder and re-imported, which deletes its entry, text, images and original ([T075](../tasks/T075-archive-storage.md)) |
 | D12 | Grades (M11): parsed student portal grade pages, such as the midterm results ([P11](P11-student-portal.md)). Read and cached **only with grade access**, which is on when the student signs in with the "Let my assistant read my grades" box ticked. The box is ticked when the sign-in page opens and the student can untick it (opt-out, [T109](../tasks/T109-tool-annotations-grades-default.md)); the latest sign-in decides, for every connection, and no tool can change it ([T093](../tasks/T093-get-midterm-results.md)). Stored as `users.grade_access_at` and `grades:` cache entries | Per user | 30 minutes, never shared. Signing in again without the box deletes the cached grades at once |
 
@@ -78,8 +78,15 @@ When a student's last connection is removed (disconnect, "disconnect all devices
 
 | Question | Owner / when to decide |
 |---|---|
-| Whether a legal review of the privacy page is needed, and by whom | Before M8 |
-| Contact channel for privacy and deletion requests | Before M8 |
+| _None open._ | |
+
+### Decided (2026-12-21, [T070](../tasks/T070-privacy-and-risk-page.md))
+
+| Question | Decision |
+|---|---|
+| Who is named as the operator | Pierre, as an unofficial, independent student project, not affiliated with or endorsed by GIU |
+| Contact channel for privacy and deletion requests | E-mail pierre.remon.raafat@gmail.com for privacy, deletion and support; GitHub Issues for bugs |
+| Whether a legal review of the privacy page is needed, and by whom | None for now: publish, and revisit later if needed |
 
 ### Decided (2026-12-19)
 

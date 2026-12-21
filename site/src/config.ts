@@ -8,11 +8,17 @@ export const SERVER_URL = 'https://unimcp-web.calmforest-8e1c99e5.switzerlandnor
 /** The address students add to their AI app. */
 export const MCP_URL = `${SERVER_URL}/mcp`;
 
+/** Who runs the service, named on the privacy and terms pages (T070 Q1). */
+export const OPERATOR = 'Pierre';
+
 /** The "Disconnect all devices" page on the server (P07 R15). */
 export const DISCONNECT_URL = `${SERVER_URL}/disconnect`;
 
-/** The site's support contact for privacy questions and data deletion (T070 Q2). */
+/**
+ * The one contact for privacy, data deletion and support requests (T070 Q2): the privacy,
+ * terms and FAQ pages and the footer all use it.
+ */
 export const SUPPORT_EMAIL = 'pierre.remon.raafat@gmail.com';
 
-/** Where bugs are reported. */
+/** Where bugs are reported (T070 Q2). */
 export const ISSUES_URL = 'https://github.com/pierreofficial/mcp-giu/issues';

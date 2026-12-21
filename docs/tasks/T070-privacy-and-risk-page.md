@@ -1,7 +1,7 @@
 ---
 id: T070
 title: Privacy, terms and risk pages on the website
-status: Blocked
+status: Done
 milestone: M13
 related_prds: [P08, P12]
 related_decisions: [D04, D17]
@@ -38,16 +38,16 @@ Moved to M13 on 2026-12-21: the owner decided that the privacy page and the stud
 2. Write `/terms/` from P08 R4 and R6: not affiliated with GIU, the university wasn't asked and could block the service, read-only, provided as is, the student is responsible for their AI provider's terms.
 3. Add the operator and contact details decided in Q1 and Q2 to both pages and to the site's configuration, so the footer and the FAQ use the same contact.
 4. Show "Last updated" with a date on both pages, from the page's front-matter.
-5. Run the legal review decided in Q3.
+5. Run the legal review decided in Q3 (none for now).
 6. Use the website's tokens and components ([design-system: website](../engineering/design-system.md#website)); no animation on these two pages, and no analytics or third-party scripts ([P08](../prd/P08-privacy-and-trust.md) R10).
 
 ## Acceptance criteria
 
-- [ ] `/privacy/` covers every item in P08 R3 and every stored data item D1–D12, with anchors on each heading, including `#password`.
-- [ ] `/terms/` covers P08 R4 and the read-only guarantee.
-- [ ] Both pages name the operator and the contact, and show a last-updated date.
-- [ ] The server's pages link to them ([T107](T107-server-links-to-website.md)).
-- [ ] Both pages work on a phone-sized screen and pass the site's accessibility checks.
+- [x] `/privacy/` covers every item in P08 R3 and every stored data item D1–D12, with anchors on each heading, including `#password`.
+- [x] `/terms/` covers P08 R4 and the read-only guarantee.
+- [x] Both pages name the operator and the contact, and show a last-updated date.
+- [ ] The server's pages link to them ([T107](T107-server-links-to-website.md)). Out of scope here: done in T107.
+- [x] Both pages work on a phone-sized screen and pass the site's accessibility checks.
 
 ## Blockers
 
@@ -57,6 +57,6 @@ Moved to M13 on 2026-12-21: the owner decided that the privacy page and the stud
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Who is named as the operator on the privacy page? | Open | |
-| Q2 | What is the contact channel for privacy, deletion and support requests ([P08](../prd/P08-privacy-and-trust.md#open-questions))? Suggested: a mailbox on the project's domain ([T068](T068-domain-and-https.md)) for privacy and deletion, and GitHub Issues for bugs; the mailbox is also the support contact for app directories. | Open | |
-| Q3 | Is a legal review of the privacy page needed, and by whom? ([P08](../prd/P08-privacy-and-trust.md#open-questions)) | Open | |
+| Q1 | Who is named as the operator on the privacy page? | Answered (2026-12-21) | Pierre. The service is an unofficial, independent student project, not affiliated with or endorsed by GIU (as the footer says). |
+| Q2 | What is the contact channel for privacy, deletion and support requests ([P08](../prd/P08-privacy-and-trust.md#open-questions))? Suggested: a mailbox on the project's domain ([T068](T068-domain-and-https.md)) for privacy and deletion, and GitHub Issues for bugs; the mailbox is also the support contact for app directories. | Answered (2026-12-21) | E-mail pierre.remon.raafat@gmail.com for privacy, data deletion and support (also the app-directory support contact); GitHub Issues on the repository for bugs. Both live in `site/src/config.ts` (`SUPPORT_EMAIL`, `ISSUES_URL`). |
+| Q3 | Is a legal review of the privacy page needed, and by whom? ([P08](../prd/P08-privacy-and-trust.md#open-questions)) | Answered (2026-12-21) | None for now. The pages are published without a legal review, and this is revisited later if needed. |

@@ -1,10 +1,12 @@
 ---
 // The independence line, on every page: the landing page and every Starlight page.
+import { SUPPORT_EMAIL } from '../config';
 ---
 
 <p class="disclaimer">
-	Independent student project, not affiliated with GIU.{' '}
-	<a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a>
+	Independent student project, not affiliated with or endorsed by GIU.{' '}
+	<a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> ·{' '}
+	<a href={`mailto:${SUPPORT_EMAIL}`}>Contact</a>
 </p>
 
 <style>
