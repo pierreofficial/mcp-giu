@@ -4,11 +4,16 @@
 // the apps, three points, example prompts, the footer.
 import '@fontsource-variable/inter/opsz.css';
 import '../styles/tokens.css';
-import logo from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg';
+import logoSvg from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg?raw';
 import Disclaimer from '../components/Disclaimer.astro';
 import Demo from '../components/landing/Demo.astro';
 import CopyAddress from '../components/landing/CopyAddress.astro';
+import PaletteSwitcher from '../components/landing/PaletteSwitcher.astro';
 import { NAV_LINKS } from '../config';
+import { PALETTE_SCRIPT } from '../palette.mjs';
+
+// Inline, so the symbol can follow the accent palette.
+const logo = logoSvg.replace('fill="#97A3FF"', 'class="logo-symbol"');
 
 const title = 'GIU MCP: your GIU courses, in the AI app you already use';
 const description =
@@ -43,6 +48,7 @@ const prompts = [
 		<link rel="manifest" href="/site.webmanifest" />
 		<meta name="theme-color" content="#0E1630" />
 		<meta name="color-scheme" content="dark" />
+		<script is:inline set:html={PALETTE_SCRIPT} />
 		<!-- Hides the demo's steps until its script sets the starting frame; never with reduced motion or without JavaScript. -->
 		<script is:inline>
 			if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -64,7 +70,7 @@ const prompts = [
 		<a class="skip" href="#main">Skip to content</a>
 		<header class="site-header">
 			<a class="brand" href="/" aria-label="GIU MCP home">
-				<img src={logo.src} width="249" height="32" alt="University MCP × GIU" />
+				<Fragment set:html={logo} />
 			</a>
 			<nav aria-label="Site">
 				<ul>
@@ -181,6 +187,7 @@ const prompts = [
 			</nav>
 			<Disclaimer />
 		</footer>
+		<PaletteSwitcher />
 	</body>
 </html>
 
@@ -212,7 +219,7 @@ const prompts = [
 	}
 	:global(a:focus-visible),
 	:global(button:focus-visible) {
-		outline: 2px solid var(--lapis-light);
+		outline: 2px solid var(--accent-light);
 		outline-offset: 3px;
 		border-radius: var(--radius-sm);
 	}
@@ -260,9 +267,13 @@ const prompts = [
 		display: block;
 		line-height: 0;
 	}
-	.brand img {
+	.brand :global(svg) {
 		width: clamp(200px, 30vw, 249px);
 		height: auto;
+	}
+	.brand :global(.logo-symbol) {
+		fill: var(--accent-symbol);
+		transition: fill var(--duration-base) var(--ease-out);
 	}
 	nav ul {
 		display: flex;
@@ -320,8 +331,8 @@ const prompts = [
 		min-height: 2.75rem;
 		padding: 0 var(--space-5);
 		border-radius: var(--radius-md);
-		background: var(--lapis);
-		color: #fff;
+		background: var(--accent);
+		color: var(--accent-on);
 		font-weight: 600;
 		text-decoration: none;
 		transition:
@@ -329,7 +340,7 @@ const prompts = [
 			transform var(--duration-fast) var(--ease-out);
 	}
 	.button:hover {
-		background: var(--lapis-hover);
+		background: var(--accent-hover);
 	}
 	.button:active {
 		transform: scale(0.98);
@@ -338,7 +349,7 @@ const prompts = [
 	.more,
 	.phone a,
 	.point a {
-		color: var(--lapis-light);
+		color: var(--accent-light);
 		text-decoration-thickness: 1px;
 		text-underline-offset: 0.25em;
 		transition: color var(--duration-fast) var(--ease-out);

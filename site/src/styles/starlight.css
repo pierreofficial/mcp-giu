@@ -17,9 +17,9 @@
 	--sl-color-gray-6: var(--ink-850);
 	--sl-color-black: var(--ink-950);
 
-	--sl-color-accent-low: var(--lapis-low);
-	--sl-color-accent: var(--lapis);
-	--sl-color-accent-high: var(--lapis-light);
+	--sl-color-accent-low: var(--accent-low);
+	--sl-color-accent: var(--accent);
+	--sl-color-accent-high: var(--accent-light);
 }
 
 :root[data-theme='light'] {
@@ -33,9 +33,9 @@
 	--sl-color-gray-7: var(--paper-200);
 	--sl-color-black: var(--brand-paper);
 
-	--sl-color-accent-low: var(--lapis-wash);
-	--sl-color-accent: var(--lapis);
-	--sl-color-accent-high: var(--lapis-low);
+	--sl-color-accent-low: var(--accent-wash);
+	--sl-color-accent: var(--accent-on-paper);
+	--sl-color-accent-high: var(--accent-low);
 }
 
 h1,

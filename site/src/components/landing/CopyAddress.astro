@@ -63,8 +63,8 @@ import { MCP_URL } from '../../config';
 		padding: 0 var(--space-4);
 		border: 0;
 		border-radius: var(--radius-sm);
-		background: var(--lapis);
-		color: #fff;
+		background: var(--accent);
+		color: var(--accent-on);
 		font: 600 var(--text-sm) / 1 var(--brand-font);
 		cursor: pointer;
 		transition:
@@ -72,13 +72,13 @@ import { MCP_URL } from '../../config';
 			transform var(--duration-fast) var(--ease-out);
 	}
 	.copy:hover {
-		background: var(--lapis-hover);
+		background: var(--accent-hover);
 	}
 	.copy:active {
 		transform: scale(0.97);
 	}
 	.copy:focus-visible {
-		outline: 2px solid var(--lapis-light);
+		outline: 2px solid var(--accent-light);
 		outline-offset: 2px;
 	}
 	.copy svg {
@@ -92,7 +92,7 @@ import { MCP_URL } from '../../config';
 		min-height: 1.5em;
 		margin: var(--space-2) 0 0;
 		font-size: var(--text-sm);
-		color: var(--lapis-light);
+		color: var(--accent-light);
 	}
 	@media (max-width: 30rem) {
 		.field {

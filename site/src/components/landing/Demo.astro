@@ -94,7 +94,7 @@ import { toolHref } from '../../tool-links';
 		position: absolute;
 		inset: -12% -8% -6%;
 		z-index: -1;
-		background: radial-gradient(closest-side, rgb(47 66 216 / 0.22), transparent 70%);
+		background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 24%, transparent), transparent 70%);
 		pointer-events: none;
 	}
 	.panel {
@@ -127,7 +127,7 @@ import { toolHref } from '../../tool-links';
 		width: 0.4375rem;
 		height: 0.4375rem;
 		border-radius: var(--radius-pill);
-		background: var(--lapis-light);
+		background: var(--accent-light);
 	}
 	.thread {
 		display: grid;
@@ -141,8 +141,8 @@ import { toolHref } from '../../tool-links';
 		max-width: 34ch;
 		padding: var(--space-3) var(--space-4);
 		border-radius: var(--radius-md) var(--radius-md) var(--radius-sm) var(--radius-md);
-		background: var(--lapis);
-		color: #fff;
+		background: var(--accent);
+		color: var(--accent-on);
 		font-size: var(--text-sm);
 		line-height: 1.5;
 	}
@@ -170,7 +170,7 @@ import { toolHref } from '../../tool-links';
 	.call-name {
 		font-family: var(--font-mono);
 		font-size: 0.75rem;
-		color: var(--lapis-light);
+		color: var(--accent-light);
 		text-decoration: none;
 	}
 	.call-name code {
@@ -206,7 +206,7 @@ import { toolHref } from '../../tool-links';
 		width: 1rem;
 		height: 1rem;
 		fill: none;
-		stroke: var(--lapis-light);
+		stroke: var(--accent-light);
 		stroke-width: 1.75;
 		stroke-linecap: round;
 		stroke-linejoin: round;
@@ -220,7 +220,7 @@ import { toolHref } from '../../tool-links';
 	.meter-fill {
 		display: block;
 		height: 100%;
-		background: var(--lapis-light);
+		background: var(--accent-light);
 		transform-origin: left center;
 	}
 	.meter-23-60 {
@@ -242,7 +242,7 @@ import { toolHref } from '../../tool-links';
 		flex: 1;
 		height: 1px;
 		overflow: hidden;
-		background: linear-gradient(90deg, var(--ink-700), var(--lapis-light));
+		background: linear-gradient(90deg, var(--ink-700), var(--accent-light));
 	}
 	.flow-pulse {
 		position: absolute;
@@ -274,7 +274,7 @@ import { toolHref } from '../../tool-links';
 		list-style: disc;
 	}
 	.answer li::marker {
-		color: var(--lapis-light);
+		color: var(--accent-light);
 	}
 	.answer strong {
 		font-weight: 600;

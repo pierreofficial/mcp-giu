@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { PALETTE_SCRIPT } from './src/palette.mjs';
 
 // The free Static Web Apps address until the custom domain (T108).
 const SITE_URL = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net';
@@ -37,6 +38,7 @@ export default defineConfig({
 				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
 				{ tag: 'link', attrs: { rel: 'manifest', href: '/site.webmanifest' } },
 				{ tag: 'meta', attrs: { name: 'theme-color', content: '#0E1630' } },
+				{ tag: 'script', content: PALETTE_SCRIPT },
 			],
 			customCss: [
 				// Inter with its optical-size axis: large headings render as Inter Display.

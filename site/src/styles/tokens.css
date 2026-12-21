@@ -32,6 +32,19 @@
 	--lapis-wash: #d9ddff;
 
 	/*
+	 * The accent roles every component uses. They point at Lapis by default; the palette
+	 * options below remap them (T104 review: the owner is choosing the accent colour).
+	 */
+	--accent: var(--lapis);
+	--accent-hover: var(--lapis-hover);
+	--accent-light: var(--lapis-light);
+	--accent-low: var(--lapis-low);
+	--accent-wash: var(--lapis-wash);
+	--accent-on: #fff;
+	--accent-on-paper: var(--lapis);
+	--accent-symbol: var(--brand-lapis-light);
+
+	/*
 	 * Inter's optical-size axis turns into Inter Display at heading sizes. The fallback face
 	 * is a local sans scaled to Inter's metrics, so text keeps its size and line breaks when
 	 * Inter arrives and the page does not shift (Lighthouse CLS budget).
@@ -81,6 +94,34 @@
 	--duration-fast: 150ms;
 	--duration-base: 240ms;
 	--duration-slow: 400ms;
+}
+
+/*
+ * Palette options for the owner's review, switched with `data-palette` on <html> (the
+ * switcher on the landing page, or ?palette=nile). Ink stays the same in every option; only
+ * the accent changes. Contrast: Nile white on accent 5.3:1, accent-light on Ink 11:1, text
+ * on Paper 6.0:1; Amber Ink on accent 9.7:1, accent-light on Ink 11:1, text on Paper 5.7:1.
+ */
+:root[data-palette='nile'] {
+	--accent: #007789;
+	--accent-hover: #006779;
+	--accent-light: #68dce2;
+	--accent-low: #00343f;
+	--accent-wash: #caf1f2;
+	--accent-on: #fff;
+	--accent-on-paper: #006779;
+	--accent-symbol: #68dce2;
+}
+:root[data-palette='amber'] {
+	--accent: #f8b14e;
+	--accent-hover: #fec672;
+	--accent-light: #f7c473;
+	--accent-low: #4b2e11;
+	--accent-wash: #fae9ca;
+	--accent-on: var(--ink-950);
+	--accent-on-paper: #915114;
+	/* Brand section 6: the m is never gold, so it goes white on Ink. */
+	--accent-symbol: #fff;
 }
 
 @font-face {
