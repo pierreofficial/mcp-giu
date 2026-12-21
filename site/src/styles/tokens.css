@@ -123,6 +123,51 @@
 	/* Brand section 6: the m is never gold, so it goes white on Ink. */
 	--accent-symbol: #fff;
 }
+/*
+ * The second round of options. Ink text on every accent: Coral 7.2:1, Magenta 6.2:1, Sky 7.1:1,
+ * Duo 10.1:1; accent-light on Ink 9.0 to 10.4:1; text on Paper 5.4 to 5.7:1. Duo pairs an apricot
+ * action with teal links and symbol; the apricot sits 22 degrees of hue off GIU's gold.
+ */
+:root[data-palette='coral'] {
+	--accent: #ff7f61;
+	--accent-hover: #ff967d;
+	--accent-light: #ffa28a;
+	--accent-low: #4d2019;
+	--accent-wash: #ffe1d8;
+	--accent-on: var(--ink-950);
+	--accent-on-paper: #b13c22;
+	--accent-symbol: #ffa28a;
+}
+:root[data-palette='magenta'] {
+	--accent: #f062c8;
+	--accent-hover: #f47dd3;
+	--accent-light: #f59adb;
+	--accent-low: #4a1740;
+	--accent-wash: #fce0f3;
+	--accent-on: var(--ink-950);
+	--accent-on-paper: #b0278a;
+	--accent-symbol: #f59adb;
+}
+:root[data-palette='sky'] {
+	--accent: #4fa8ff;
+	--accent-hover: #6db8ff;
+	--accent-light: #94cbff;
+	--accent-low: #0f2f55;
+	--accent-wash: #dceeff;
+	--accent-on: var(--ink-950);
+	--accent-on-paper: #1360b5;
+	--accent-symbol: #94cbff;
+}
+:root[data-palette='duo'] {
+	--accent: #ffb27a;
+	--accent-hover: #ffc294;
+	--accent-light: #5fd8c8;
+	--accent-low: #0f3b3a;
+	--accent-wash: #d7f5f0;
+	--accent-on: var(--ink-950);
+	--accent-on-paper: #0b6e66;
+	--accent-symbol: #5fd8c8;
+}
 
 @font-face {
 	font-family: 'Inter Fallback';

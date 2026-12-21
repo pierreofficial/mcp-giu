@@ -177,6 +177,37 @@ Contrast of every text pair used (WCAG 2.2 AA needs 4.5:1 for body text):
 | Lapis | Paper | 6.66:1 |
 | Ink-600 | Paper | 6.48:1 |
 | Ink-600 | Paper-200 | 6.08:1 |
+
+#### Accent palettes (preview, not locked)
+
+Every accent colour goes through `--accent-*` tokens (`--accent`, `-hover`, `-on`, `-light`, `-low`, `-wash`, `-on-paper`, `-symbol`), so the accent can be swapped without touching components. While the owner picks one, the preview build ships seven palettes and a temporary switcher (`site/src/palette.mjs`, `PaletteSwitcher.astro`, the `PALETTE_SCRIPT` head entry in `astro.config.mjs`). `?palette=<name>` selects one and remembers it; Amber is the working default with JavaScript on, Lapis without it. Ink neutrals, Paper and type are the same in all.
+
+| `?palette=` | Accent (text on it) | On Ink (ratio) | On Paper (ratio) | Logo "m" |
+|---|---|---|---|---|
+| `lapis` | `#2F42D8` (white 7.3) | `#97A3FF` (7.7) | `#2F42D8` (6.7) | Lapis-light |
+| `nile` | `#007789` (white 5.4) | `#68DCE2` | `#006779` | Light teal |
+| `amber` | `#F8B14E` (Ink) | `#F7C473` | `#915114` | White (brand §6: no gold "m") |
+| `coral` | `#FF7F61` (Ink 7.2) | `#FFA28A` (9.2) | `#B13C22` (5.4) | Soft coral |
+| `magenta` | `#F062C8` (Ink 6.2) | `#F59ADB` (8.95) | `#B0278A` (5.5) | Pink |
+| `sky` | `#4FA8FF` (Ink 7.1) | `#94CBFF` (10.4) | `#1360B5` (5.7) | Light blue |
+| `duo` | Apricot `#FFB27A` (Ink 10.1), teal second accent | Teal `#5FD8C8` (10.3) | `#0B6E66` (5.6) | Teal, apricot actions |
+
+The GIU wordmark in the co-brand keeps its own colours in every palette. When one is locked, the others, the switcher and the head entry are removed, and the logo files, favicon and app icons are regenerated in it.
+
+### Landing visuals and motion
+
+All visuals are inline SVG or HTML and CSS, local to the site, with no image requests. Icons come from one set (`components/landing/Icon.astro`: 24 px grid, 1.5 px round strokes).
+
+| Visual | Motion |
+|---|---|
+| Demo (hero) | File cards fly into the chat, tool calls tick, pages count up, the answer types (GSAP); cards float with a slight pointer parallax |
+| App guide rows | Icons draw their strokes on scroll; the arrow nudges on hover |
+| Phone band (`PhoneConnect`) | A 12 s loop: Settings, Connectors, the form typing the name and address, Connected; taps ripple |
+| Point drawings (`PointArt`) | Read-only: a scan band and a blinking eye. Private: data flows down a wire, the lock latches, the cipher text rerolls. Apps: three devices pulse around a hub |
+| Prompt composer | Types each example prompt in turn; the send button pulses |
+| Sections | Items rise and fade in once as they enter (ScrollTrigger) |
+
+Loops only run while on screen (`IntersectionObserver` sets `.is-playing`). With `prefers-reduced-motion: reduce` or JavaScript off, every visual shows its final frame and nothing moves; content is never hidden before the script runs.
 ### Performance budget
 
 Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
@@ -188,7 +219,7 @@ Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T
 | Cumulative Layout Shift | < 0.1 |
 | Landing-page JavaScript, compressed | ≤ 60 KB |
 
-The landing page's JavaScript is GSAP and ScrollTrigger, loaded only when motion is allowed, plus the demo and copy-button scripts: 48.7 KB gzip, measured at T104 (GSAP 27.6 KB, ScrollTrigger 17.6 KB, the rest 3.5 KB). The demo starts below the fold on phones and never shifts the layout, so it is not on the path to LCP. There is no Three.js accent. Measured at T104 on the landing page (mobile): performance 100, LCP 0.9 s, total blocking time 0 ms.
+The landing page's JavaScript is GSAP and ScrollTrigger, loaded only when motion is allowed, plus the page, demo, visuals and copy-button scripts: 50.6 KB gzip, measured at T104 (GSAP 27.6 KB, ScrollTrigger 17.6 KB, the rest 5.4 KB, of which the temporary palette switcher is 0.4 KB). The demo starts below the fold on phones and never shifts the layout, so it is not on the path to LCP. There is no Three.js accent. Measured at T104 on the landing page (mobile): performance 100, accessibility 100, LCP 0.9 s, total blocking time 0 ms, CLS 0.05.
 ### Design skills
 
 Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.

@@ -5,6 +5,10 @@ const options = [
 	{ id: 'lapis', label: 'Lapis' },
 	{ id: 'nile', label: 'Nile' },
 	{ id: 'amber', label: 'Amber' },
+	{ id: 'coral', label: 'Coral' },
+	{ id: 'magenta', label: 'Magenta' },
+	{ id: 'sky', label: 'Sky' },
+	{ id: 'duo', label: 'Duo' },
 ];
 ---
 
@@ -12,9 +16,9 @@ const options = [
 	<span id="palette-label">Colour preview</span>
 	{
 		options.map(({ id, label }) => (
-			<button type="button" data-palette-option={id} aria-pressed={id === 'lapis' ? 'true' : 'false'}>
+			<button type="button" data-palette-option={id} aria-pressed={id === 'amber' ? 'true' : 'false'} title={label}>
 				<span class={`swatch swatch-${id}`} aria-hidden="true" />
-				{label}
+				<span class="name">{label}</span>
 			</button>
 		))
 	}
@@ -24,16 +28,15 @@ const options = [
 	const root = document.documentElement;
 	const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-palette-option]')];
 	const sync = () => {
-		const current = root.dataset.palette ?? 'lapis';
+		const current = root.dataset.palette ?? 'amber';
 		for (const button of buttons) {
 			button.setAttribute('aria-pressed', String(button.dataset.paletteOption === current));
 		}
 	};
 	for (const button of buttons) {
 		button.addEventListener('click', () => {
-			const choice = button.dataset.paletteOption ?? 'lapis';
-			if (choice === 'lapis') delete root.dataset.palette;
-			else root.dataset.palette = choice;
+			const choice = button.dataset.paletteOption ?? 'amber';
+			root.dataset.palette = choice;
 			try {
 				localStorage.setItem('palette', choice);
 			} catch {
@@ -114,5 +117,43 @@ const options = [
 	}
 	.swatch-amber {
 		background: #f8b14e;
+	}
+	.swatch-coral {
+		background: #ff7f61;
+	}
+	.swatch-magenta {
+		background: #f062c8;
+	}
+	.swatch-sky {
+		background: #4fa8ff;
+	}
+	.swatch-duo {
+		background: linear-gradient(135deg, #ffb27a 50%, #5fd8c8 50%);
+	}
+	/* Seven options do not fit a phone with names: swatches only, names stay for screen readers. */
+	@media (max-width: 47.99rem) {
+		.palette-switch {
+			padding-inline-start: var(--space-3);
+		}
+		#palette-label {
+			display: none;
+		}
+		button {
+			padding: 0 var(--space-2);
+			min-width: 2.25rem;
+			justify-content: center;
+		}
+		.swatch {
+			width: 1rem;
+			height: 1rem;
+		}
+		.name {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
 	}
 </style>

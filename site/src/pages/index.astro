@@ -8,6 +8,10 @@ import logoSvg from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg?raw';
 import Disclaimer from '../components/Disclaimer.astro';
 import Demo from '../components/landing/Demo.astro';
 import CopyAddress from '../components/landing/CopyAddress.astro';
+import Icon, { type IconName } from '../components/landing/Icon.astro';
+import PointArt from '../components/landing/PointArt.astro';
+import PhoneConnect from '../components/landing/PhoneConnect.astro';
+import PromptComposer from '../components/landing/PromptComposer.astro';
 import PaletteSwitcher from '../components/landing/PaletteSwitcher.astro';
 import { NAV_LINKS } from '../config';
 import { PALETTE_SCRIPT } from '../palette.mjs';
@@ -19,12 +23,12 @@ const title = 'GIU MCP: your GIU courses, in the AI app you already use';
 const description =
 	'Connect Claude, ChatGPT, VS Code or Cursor to the GIU CMS and ask about your courses, lecture files and grades. Read-only. An independent student project.';
 
-const apps = [
-	{ name: 'Claude', where: 'Web, desktop and phone', href: '/get-started/claude/' },
-	{ name: 'ChatGPT', where: 'Web and phone', href: '/get-started/chatgpt/' },
-	{ name: 'VS Code', where: 'GitHub Copilot chat', href: '/get-started/vscode/' },
-	{ name: 'Cursor', where: 'Editor', href: '/get-started/cursor/' },
-	{ name: 'Claude Code', where: 'Terminal', href: '/get-started/claude-code/' },
+const apps: { name: string; where: string; href: string; icon: IconName }[] = [
+	{ name: 'Claude', where: 'Web, desktop and phone', href: '/get-started/claude/', icon: 'devices' },
+	{ name: 'ChatGPT', where: 'Web and phone', href: '/get-started/chatgpt/', icon: 'devices' },
+	{ name: 'VS Code', where: 'GitHub Copilot chat', href: '/get-started/vscode/', icon: 'code' },
+	{ name: 'Cursor', where: 'Editor', href: '/get-started/cursor/', icon: 'code' },
+	{ name: 'Claude Code', where: 'Terminal', href: '/get-started/claude-code/', icon: 'terminal' },
 ];
 
 const prompts = [
@@ -95,7 +99,7 @@ const prompts = [
 						changes anything.
 					</p>
 					<p class="actions">
-						<a class="button" href="/get-started/">Get started</a>
+						<a class="button" href="/get-started/">Get started<Icon name="arrow" class="nudge" /></a>
 						<a class="quiet" href="#connect">Copy the server address</a>
 					</p>
 					<p class="independence">
@@ -105,55 +109,68 @@ const prompts = [
 				<Demo />
 			</section>
 
-			<section id="connect" class="connect" aria-labelledby="connect-title">
-				<div class="connect-intro">
+			<section id="connect" class="connect" aria-labelledby="connect-title" data-reveal>
+				<div class="connect-intro" data-reveal-item>
 					<h2 id="connect-title">Add it to your AI app</h2>
 					<p>
 						Add this address as a custom connector, then sign in once with your GIU account. Nothing to
 						install.
 					</p>
 					<CopyAddress />
-					<p class="phone">
-						<strong>Only have a phone?</strong> Open claude.ai or chatgpt.com in your phone's browser, go to
-						Settings, then Connectors, and add a custom connector with this address. It then shows up in
-						the app as well. See the <a href="/get-started/claude/">Claude</a> and{' '}
-						<a href="/get-started/chatgpt/">ChatGPT</a> guides.
-					</p>
 				</div>
-				<div class="apps">
+				<div class="apps" data-reveal-item>
 					<h3 id="apps-title">Guides for each app</h3>
 					<ul aria-labelledby="apps-title">
 						{
-							apps.map(({ name, where, href }) => (
+							apps.map(({ name, where, href, icon }) => (
 								<li>
 									<a href={href}>
+										<span class="app-icon" data-draw>
+											<Icon name={icon} />
+										</span>
 										<span class="app-name">{name}</span>
 										<span class="app-where">{where}</span>
+										<Icon name="arrow" class="app-go" />
 									</a>
 								</li>
 							))
 						}
 					</ul>
 				</div>
+				<div class="phone-band" data-reveal-item>
+					<p class="phone">
+						<span class="phone-icon" data-draw>
+							<Icon name="phone" />
+						</span>
+						<strong>Only have a phone?</strong> Open claude.ai or chatgpt.com in your phone's browser, go to
+						Settings, then Connectors, and add a custom connector with this address. It then shows up in
+						the app as well. See the <a href="/get-started/claude/">Claude</a> and{' '}
+						<a href="/get-started/chatgpt/">ChatGPT</a> guides.
+					</p>
+					<PhoneConnect />
+				</div>
 			</section>
 
-			<section class="points" aria-labelledby="points-title">
+			<section class="points" aria-labelledby="points-title" data-reveal>
 				<h2 id="points-title" class="visually-hidden">Why it is safe to use</h2>
-				<div class="point">
+				<div class="point" data-reveal-item>
+					<PointArt kind="read" />
 					<h3>Read-only</h3>
 					<p>
 						It can read your courses, files and grades. It can't submit, post, delete or mark anything as
 						seen, and you approve its tools in your AI app.
 					</p>
 				</div>
-				<div class="point">
+				<div class="point" data-reveal-item>
+					<PointArt kind="private" />
 					<h3>Private by design</h3>
 					<p>
 						Your plain password is never stored, only an encrypted form that your own sign-in unlocks.
 						Hosted in Europe, with no analytics or trackers. <a href="/privacy/">Privacy</a>
 					</p>
 				</div>
-				<div class="point">
+				<div class="point" data-reveal-item>
+					<PointArt kind="apps" />
 					<h3>Works with your AI app</h3>
 					<p>
 						Claude, ChatGPT, VS Code, Cursor and Claude Code. Use the assistant you already have, on the
@@ -162,14 +179,26 @@ const prompts = [
 				</div>
 			</section>
 
-			<section class="prompts" aria-labelledby="prompts-title">
-				<div>
+			<section class="prompts" aria-labelledby="prompts-title" data-reveal>
+				<div data-reveal-item>
 					<h2 id="prompts-title">Not sure what to ask?</h2>
 					<p><a class="more" href="/prompts/">See example prompts</a></p>
 				</div>
-				<ul>
-					{prompts.map((prompt) => <li>“{prompt}”</li>)}
-				</ul>
+				<div data-reveal-item>
+					<PromptComposer prompts={prompts} />
+					<ul>
+						{
+							prompts.map((prompt) => (
+								<li>
+									<span data-draw>
+										<Icon name="chat" />
+									</span>
+									<span>“{prompt}”</span>
+								</li>
+							))
+						}
+					</ul>
+				</div>
 			</section>
 		</main>
 
@@ -188,6 +217,9 @@ const prompts = [
 			<Disclaimer />
 		</footer>
 		<PaletteSwitcher />
+		<script>
+			import '../scripts/visuals.ts';
+		</script>
 	</body>
 </html>
 
@@ -214,6 +246,7 @@ const prompts = [
 	}
 	:global(body) {
 		margin: 0;
+		overflow-x: clip;
 		min-height: 100vh;
 		line-height: var(--leading-body);
 	}
@@ -296,10 +329,23 @@ const prompts = [
 
 	/* Hero: the pitch beside the demo. */
 	.hero {
+		position: relative;
+		isolation: isolate;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-8);
 		padding-block: var(--space-7) var(--space-9);
+	}
+	/* A faint dot grid behind the hero, fading out from the demo. */
+	.hero::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: -6rem -50vw 0;
+		background-image: radial-gradient(color-mix(in oklab, var(--ink-400) 28%, transparent) 1px, transparent 1.5px);
+		background-size: 24px 24px;
+		mask-image: radial-gradient(60% 70% at 70% 40%, #000 0%, transparent 75%);
+		pointer-events: none;
 	}
 	h1 {
 		max-width: 13ch;
@@ -328,6 +374,7 @@ const prompts = [
 	.button {
 		display: inline-flex;
 		align-items: center;
+		gap: var(--space-2);
 		min-height: 2.75rem;
 		padding: 0 var(--space-5);
 		border-radius: var(--radius-md);
@@ -344,6 +391,12 @@ const prompts = [
 	}
 	.button:active {
 		transform: scale(0.98);
+	}
+	.button :global(.nudge) {
+		transition: transform var(--duration-base) var(--ease-out);
+	}
+	.button:hover :global(.nudge) {
+		transform: translateX(3px);
 	}
 	.quiet,
 	.more,
@@ -396,10 +449,40 @@ const prompts = [
 		margin: 0 0 var(--space-6);
 		color: var(--ink-300);
 	}
-	.connect-intro > .phone {
-		margin: var(--space-5) 0 0;
-		font-size: var(--text-sm);
-		color: var(--ink-400);
+	.phone-band {
+		display: grid;
+		gap: var(--space-7);
+		align-items: center;
+		padding: var(--space-7) var(--space-5);
+		border: 1px solid var(--ink-700);
+		border-radius: var(--radius-lg);
+		background:
+			radial-gradient(80% 120% at 100% 50%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 70%),
+			var(--ink-900);
+	}
+	.phone {
+		max-width: 44ch;
+		margin: 0;
+		color: var(--ink-300);
+	}
+	.phone-icon {
+		display: grid;
+		place-items: center;
+		width: 2.75rem;
+		height: 2.75rem;
+		margin-block-end: var(--space-4);
+		border-radius: var(--radius-md);
+		background: var(--accent-low);
+		color: var(--accent-light);
+		font-size: 1.25rem;
+	}
+	@media (min-width: 56rem) {
+		.phone-band {
+			grid-column: 1 / -1;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: var(--space-9);
+			padding: var(--space-7) var(--space-9);
+		}
 	}
 	.phone strong {
 		font-weight: 600;
@@ -421,9 +504,9 @@ const prompts = [
 		border-block-end: 1px solid var(--ink-700);
 	}
 	.apps a {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
+		align-items: center;
 		gap: var(--space-4);
 		padding: var(--space-4) var(--space-2);
 		margin-inline: calc(-1 * var(--space-2));
@@ -448,10 +531,39 @@ const prompts = [
 	.apps a:hover .app-where {
 		color: var(--ink-300);
 	}
+	.app-icon {
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		border: 1px solid var(--ink-700);
+		border-radius: var(--radius-md);
+		color: var(--accent-light);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out);
+	}
+	.apps a:hover .app-icon {
+		border-color: color-mix(in oklab, var(--accent-light) 50%, transparent);
+		background: var(--accent-low);
+	}
+	.apps :global(.app-go) {
+		color: var(--accent-light);
+		opacity: 0;
+		transform: translateX(-6px);
+		transition:
+			opacity var(--duration-base) var(--ease-out),
+			transform var(--duration-base) var(--ease-out);
+	}
+	.apps a:hover :global(.app-go),
+	.apps a:focus-visible :global(.app-go) {
+		opacity: 1;
+		transform: none;
+	}
 	@media (min-width: 56rem) {
 		.connect {
 			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-			gap: var(--space-9);
+			gap: var(--space-8) var(--space-9);
 		}
 	}
 
@@ -505,6 +617,9 @@ const prompts = [
 		list-style: none;
 	}
 	.prompts li {
+		display: flex;
+		gap: var(--space-3);
+		align-items: baseline;
 		font-size: var(--text-lg);
 		line-height: var(--leading-snug);
 		letter-spacing: -0.01em;
@@ -516,6 +631,11 @@ const prompts = [
 	}
 	.prompts p {
 		margin: 0;
+	}
+	.prompts li > [data-draw] {
+		color: var(--accent-light);
+		font-size: 1rem;
+		transform: translateY(0.2em);
 	}
 	@media (min-width: 56rem) {
 		.prompts {

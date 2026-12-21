@@ -8,10 +8,29 @@
  */
 
 import { toolHref } from '../../tool-links';
+import Icon from './Icon.astro';
+
+// The course files on the desk, one for each tool call; the demo flies each into its call.
+const files = [
+	{ name: 'Course outline', meta: '9 weeks' },
+	{ name: 'Lecture 7.pdf', meta: '60 pages' },
+	{ name: 'Lecture 8.pdf', meta: '18 pages' },
+];
 ---
 
 <figure class="demo" data-demo-root aria-labelledby="demo-caption">
-	<div class="panel">
+	<div class="desk" data-demo-desk aria-hidden="true">
+		{
+			files.map(({ name, meta }, index) => (
+				<div class={`file file-${index}`} data-demo-file>
+					<Icon name="file" class="file-icon" />
+					<span class="file-name">{name}</span>
+					<span class="file-meta">{meta}</span>
+				</div>
+			))
+		}
+	</div>
+	<div class="panel" data-demo-panel>
 		<div class="bar">
 			<span class="bar-title">Your AI app</span>
 			<span class="bar-status"><span class="dot" aria-hidden="true"></span>GIU MCP connected</span>
@@ -97,7 +116,150 @@ import { toolHref } from '../../tool-links';
 		background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 24%, transparent), transparent 70%);
 		pointer-events: none;
 	}
+
+	/*
+	 * The course files the AI is about to read. On a phone they sit in a row above the panel;
+	 * on a wide screen they float around it. Either way the demo flies each one into its call.
+	 */
+	.desk {
+		display: flex;
+		gap: var(--space-2);
+		margin-block-end: var(--space-4);
+	}
+	.file {
+		position: relative;
+		z-index: 2;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		column-gap: var(--space-2);
+		min-width: 0;
+		padding: var(--space-2) var(--space-3);
+		border: 1px solid var(--ink-700);
+		border-radius: var(--radius-md);
+		background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
+		box-shadow: 0 18px 36px -18px rgb(3 6 20 / 0.9);
+		font-size: var(--text-xs);
+		line-height: 1.3;
+	}
+	.file :global(.file-icon) {
+		grid-row: span 2;
+		width: 1.5rem;
+		height: 1.5rem;
+		color: var(--accent-light);
+	}
+	.file-name {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-weight: 600;
+		color: var(--ink-100);
+	}
+	.file-meta {
+		color: var(--ink-400);
+		font-variant-numeric: tabular-nums;
+	}
+	@media (max-width: 40rem) {
+		.file {
+			flex: 1;
+			grid-template-columns: minmax(0, 1fr);
+			justify-items: center;
+			row-gap: var(--space-1);
+			padding-inline: var(--space-1);
+			font-size: 0.75rem;
+		}
+		.file-meta {
+			display: none;
+		}
+		.file :global(.file-icon) {
+			grid-row: auto;
+			width: 1.125rem;
+			height: 1.125rem;
+		}
+	}
+	@media (min-width: 64rem) {
+		.desk {
+			position: absolute;
+			inset: 0;
+			z-index: 2;
+			display: block;
+			margin: 0;
+			pointer-events: none;
+		}
+		.file {
+			position: absolute;
+			width: 11.5rem;
+		}
+		.file-0 {
+			inset-block-start: -1.75rem;
+			inset-inline-start: 28%;
+			rotate: -3deg;
+		}
+		.file-1 {
+			inset-block-start: 9%;
+			inset-inline-start: -3.5rem;
+			rotate: -6deg;
+		}
+		.file-2 {
+			inset-block-start: -2.75rem;
+			inset-inline-end: 2%;
+			rotate: 4deg;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.file {
+			animation: float 7s var(--ease-in-out) infinite alternate;
+		}
+		.file-1 {
+			animation-duration: 8.5s;
+			animation-delay: -3s;
+		}
+		.file-2 {
+			animation-duration: 6s;
+			animation-delay: -5s;
+		}
+		.demo::before {
+			animation: drift 16s var(--ease-in-out) infinite alternate;
+		}
+		.dot::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			background: inherit;
+			animation: ping 2.4s var(--ease-out) infinite;
+		}
+	}
+	@keyframes float {
+		from {
+			translate: 0 -4px;
+		}
+		to {
+			translate: 0 6px;
+		}
+	}
+	@keyframes drift {
+		from {
+			transform: translate3d(-4%, -2%, 0) scale(1);
+		}
+		to {
+			transform: translate3d(5%, 4%, 0) scale(1.12);
+		}
+	}
+	@keyframes ping {
+		from {
+			transform: scale(1);
+			opacity: 0.7;
+		}
+		70%,
+		to {
+			transform: scale(3);
+			opacity: 0;
+		}
+	}
+
 	.panel {
+		position: relative;
 		border: 1px solid var(--ink-700);
 		border-radius: var(--radius-lg);
 		background: var(--ink-900);
@@ -124,6 +286,7 @@ import { toolHref } from '../../tool-links';
 		gap: var(--space-2);
 	}
 	.dot {
+		position: relative;
 		width: 0.4375rem;
 		height: 0.4375rem;
 		border-radius: var(--radius-pill);

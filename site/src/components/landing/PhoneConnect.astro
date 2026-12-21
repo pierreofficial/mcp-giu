@@ -1,0 +1,393 @@
+---
+/*
+ * A phone adding the connector in its browser (T104 premium pass, the "Only have a phone?" note).
+ * A generic, unbranded illustration in HTML and CSS: Settings, then Connectors, then the custom
+ * connector form typing the name and address, then connected. The loop is CSS only and plays
+ * while it is on screen (scripts/visuals.ts sets .is-playing); with reduced motion or without
+ * JavaScript it shows the last screen.
+ */
+import Icon from './Icon.astro';
+import { MCP_URL } from '../../config';
+
+const address = MCP_URL.replace(/^https:\/\//, '');
+---
+
+<figure class="phone-art">
+	<div class="device" aria-hidden="true" data-loop>
+		<div class="bar">
+			<span>9:41</span>
+			<span class="url">claude.ai</span>
+		</div>
+		<div class="screen s1">
+			<p class="title">Settings</p>
+			<ul class="rows">
+				<li>Profile</li>
+				<li>Appearance</li>
+				<li class="target">Connectors<span class="tap tap-1"></span></li>
+				<li>Privacy</li>
+			</ul>
+		</div>
+		<div class="screen s2">
+			<p class="title">Connectors</p>
+			<p class="hint">Connect apps and tools to your chats.</p>
+			<span class="add">+ Add custom connector<span class="tap tap-2"></span></span>
+		</div>
+		<div class="screen s3">
+			<p class="title">Add custom connector</p>
+			<span class="label">Name</span>
+			<span class="field"><span class="type type-name">GIU MCP</span></span>
+			<span class="label">Server address</span>
+			<span class="field"><span class="type type-url">{address}</span></span>
+			<span class="confirm">Add<span class="tap tap-3"></span></span>
+		</div>
+		<div class="screen s4">
+			<p class="title">Connectors</p>
+			<div class="done">
+				<span class="mark"><Icon name="check" /></span>
+				<span>
+					<strong>GIU MCP</strong>
+					<small>Connected</small>
+				</span>
+			</div>
+			<p class="hint">Also in the app on this phone.</p>
+		</div>
+	</div>
+	<figcaption>Illustration. Menu names can differ by app.</figcaption>
+</figure>
+
+<style>
+	.phone-art {
+		display: grid;
+		justify-items: center;
+		gap: var(--space-3);
+		margin: 0;
+	}
+	figcaption {
+		font-size: var(--text-xs);
+		color: var(--brand-mist);
+	}
+	.device {
+		position: relative;
+		width: 15rem;
+		height: 17rem;
+		padding: var(--space-3);
+		border: 1px solid var(--ink-600);
+		border-radius: 2rem;
+		background: var(--ink-900);
+		box-shadow:
+			0 0 0 6px var(--ink-850),
+			0 30px 60px -30px rgb(0 0 0 / 0.8),
+			0 0 80px -20px color-mix(in oklab, var(--accent) 30%, transparent);
+		overflow: hidden;
+		mask-image: linear-gradient(#000 88%, transparent);
+		font-size: var(--text-xs);
+		color: var(--ink-300);
+	}
+	.bar {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: var(--space-1) var(--space-2) var(--space-2);
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-400);
+	}
+	.url {
+		padding: 0.125rem var(--space-2);
+		border-radius: var(--radius-pill);
+		background: var(--ink-850);
+	}
+	.screen {
+		position: absolute;
+		inset: 2.75rem var(--space-3) var(--space-3);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		opacity: 0;
+	}
+	.s4 {
+		opacity: 1;
+	}
+	.title {
+		margin: 0 0 var(--space-2);
+		font-size: var(--text-base);
+		font-weight: 600;
+		color: #fff;
+	}
+	.hint {
+		margin: 0;
+		color: var(--ink-400);
+	}
+	.rows {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.rows li {
+		padding: var(--space-2) var(--space-1);
+		border-block-end: 1px solid var(--ink-700);
+	}
+	.rows .target {
+		position: relative;
+		color: #fff;
+	}
+	.add,
+	.confirm {
+		position: relative;
+		align-self: flex-start;
+		padding: var(--space-2) var(--space-3);
+		border-radius: var(--radius-md);
+		background: var(--accent);
+		color: var(--accent-on);
+		font-weight: 600;
+	}
+	.add {
+		margin-block-start: var(--space-3);
+	}
+	.confirm {
+		align-self: flex-end;
+		margin-block-start: var(--space-2);
+	}
+	.s3 {
+		gap: var(--space-1);
+	}
+	.s3 .title {
+		margin: 0;
+	}
+	.s3 .field {
+		padding-block: 0.375rem;
+	}
+	.label {
+		margin-block-start: var(--space-1);
+		color: var(--ink-400);
+	}
+	.field {
+		display: block;
+		padding: var(--space-2);
+		border: 1px solid var(--ink-600);
+		border-radius: var(--radius-sm);
+		background: var(--ink-950);
+		color: #fff;
+	}
+	.type {
+		display: block;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+	}
+	.done {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		padding: var(--space-3);
+		border: 1px solid var(--ink-700);
+		border-radius: var(--radius-md);
+		background: var(--ink-850);
+	}
+	.done strong {
+		display: block;
+		font-size: var(--text-sm);
+		color: #fff;
+	}
+	.done small {
+		font-size: var(--text-xs);
+		color: var(--accent-light);
+	}
+	.mark {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-on);
+	}
+	.tap {
+		position: absolute;
+		width: 2rem;
+		height: 2rem;
+		margin: -1rem 0 0 -1rem;
+		border-radius: 50%;
+		background: color-mix(in oklab, #fff 35%, transparent);
+		opacity: 0;
+		pointer-events: none;
+	}
+	.tap {
+		top: 50%;
+		left: 55%;
+	}
+
+	/* One 12-second loop: Settings, Connectors, the form, connected. */
+	@media (prefers-reduced-motion: no-preference) {
+		.is-playing .s1 {
+			animation: show-1 12s infinite;
+		}
+		.is-playing .s2 {
+			animation: show-2 12s infinite;
+		}
+		.is-playing .s3 {
+			animation: show-3 12s infinite;
+		}
+		.is-playing .s4 {
+			animation: show-4 12s infinite;
+		}
+		.is-playing .tap-1 {
+			animation: tap-1 12s infinite;
+		}
+		.is-playing .tap-2 {
+			animation: tap-2 12s infinite;
+		}
+		.is-playing .tap-3 {
+			animation: tap-3 12s infinite;
+		}
+		.is-playing .type-name {
+			animation: type-name 12s infinite;
+		}
+		.is-playing .type-url {
+			animation: type-url 12s infinite;
+		}
+		.is-playing .mark {
+			animation: pop 12s infinite;
+		}
+	}
+	@keyframes show-1 {
+		0%,
+		17% {
+			opacity: 1;
+			transform: none;
+		}
+		20%,
+		100% {
+			opacity: 0;
+			transform: translateX(-12%);
+		}
+	}
+	@keyframes show-2 {
+		0%,
+		17% {
+			opacity: 0;
+			transform: translateX(12%);
+		}
+		20%,
+		37% {
+			opacity: 1;
+			transform: none;
+		}
+		40%,
+		100% {
+			opacity: 0;
+			transform: translateX(-12%);
+		}
+	}
+	@keyframes show-3 {
+		0%,
+		37% {
+			opacity: 0;
+			transform: translateY(16%);
+		}
+		40%,
+		74% {
+			opacity: 1;
+			transform: none;
+		}
+		77%,
+		100% {
+			opacity: 0;
+			transform: none;
+		}
+	}
+	@keyframes show-4 {
+		0%,
+		74% {
+			opacity: 0;
+		}
+		77%,
+		97% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+		}
+	}
+	@keyframes tap-1 {
+		0%,
+		12% {
+			opacity: 0;
+			transform: scale(0.4);
+		}
+		14% {
+			opacity: 1;
+			transform: scale(1);
+		}
+		17%,
+		100% {
+			opacity: 0;
+			transform: scale(1.6);
+		}
+	}
+	@keyframes tap-2 {
+		0%,
+		32% {
+			opacity: 0;
+			transform: scale(0.4);
+		}
+		34% {
+			opacity: 1;
+			transform: scale(1);
+		}
+		37%,
+		100% {
+			opacity: 0;
+			transform: scale(1.6);
+		}
+	}
+	@keyframes tap-3 {
+		0%,
+		69% {
+			opacity: 0;
+			transform: scale(0.4);
+		}
+		71% {
+			opacity: 1;
+			transform: scale(1);
+		}
+		74%,
+		100% {
+			opacity: 0;
+			transform: scale(1.6);
+		}
+	}
+	@keyframes type-name {
+		0%,
+		43% {
+			clip-path: inset(0 100% 0 0);
+			animation-timing-function: steps(7, end);
+		}
+		50%,
+		100% {
+			clip-path: inset(0 0 0 0);
+		}
+	}
+	@keyframes type-url {
+		0%,
+		52% {
+			clip-path: inset(0 100% 0 0);
+			animation-timing-function: steps(24, end);
+		}
+		66%,
+		100% {
+			clip-path: inset(0 0 0 0);
+		}
+	}
+	@keyframes pop {
+		0%,
+		77% {
+			transform: scale(0.4) rotate(-90deg);
+		}
+		82%,
+		100% {
+			transform: none;
+		}
+	}
+</style>
