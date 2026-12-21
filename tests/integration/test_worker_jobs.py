@@ -207,6 +207,27 @@ def test_run_processes_jobs_until_stopped(engine: Engine) -> None:
     assert [job_row(engine, job_id)["status"] for job_id in job_ids] == ["done"] * 3
 
 
+def test_run_calls_on_idle_only_when_no_job_is_due(engine: Engine) -> None:
+    job_ids = queue_jobs(engine, "extract", "extract")
+    stop = threading.Event()
+    events: list[str] = []
+
+    def idle() -> None:
+        events.append("idle")
+        stop.set()
+
+    run(
+        engine,
+        "worker-a",
+        stop,
+        {"extract": lambda job: events.append("job")},
+        poll_interval=0.01,
+        on_idle=idle,
+    )
+    # The OCR child kept between a file's batches is closed only when idle (T101).
+    assert events == ["job"] * len(job_ids) + ["idle"]
+
+
 def file_id(engine: Engine) -> int:
     with engine.connect() as connection:
         found: int = connection.execute(

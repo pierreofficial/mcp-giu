@@ -4,8 +4,11 @@ and JPG files, read as one large image each.
 
 Queued by the `extract` job in batches of a few pages and images (T101); every batch
 runs as its own job, in a child process, so that OCR can be stopped when the file's
-batches together take longer than the 5-minute limit for one file (P04 R13). Each
-batch's payload holds the time left (`ocr_seconds_left`); when a batch ends, the time it
+batches together take longer than the 5-minute limit for one file (P04 R13). The
+worker keeps a file's child from one of its batches to the next, so the OCR models
+load once per file; a batch of another file, a failed or timed-out batch, or an idle
+worker stops it (`OcrProcess`). Each batch's payload holds the time left
+(`ocr_seconds_left`); when a batch ends, the time it
 used is taken off the file's batches still queued. The limit covers all its pages and
 images, including those of files inside a ZIP, which are read from the kept ZIP by
 their `inner_path` (T036). Pages with no text layer are read first; a page not read
@@ -21,6 +24,7 @@ file `failed` with a message that is safe to store. The original stays on the vo
 (D12).
 """
 
+import hashlib
 import multiprocessing
 import time
 from collections.abc import Callable, Hashable, Mapping, Sequence
@@ -78,9 +82,11 @@ def handle_ocr(
     store: FileStore,
     job: Job,
     timeout: float = OCR_TIMEOUT_SECONDS,
+    process: "OcrProcess | None" = None,
 ) -> None:
     """Read one batch of a file's pages and images. `timeout` caps the file's whole
-    OCR time; the batch gets what is left of it (`ocr_seconds_left`)."""
+    OCR time; the batch gets what is left of it (`ocr_seconds_left`). With `process`,
+    the batch runs in its child kept for the file; otherwise in a child of its own."""
     with engine.begin() as connection:
         file = connection.execute(
             select(files.c.ext, files.c.original_path).where(files.c.id == job.file_id)
@@ -109,7 +115,12 @@ def handle_ocr(
         seconds_left = min(
             timeout, float(job.payload.get("ocr_seconds_left", OCR_TIMEOUT_SECONDS))
         )
-        with OcrChild(documents, seconds_left) as child:
+        child = (
+            OcrChild(documents, seconds_left)
+            if process is None
+            else process.child(job.file_id, documents, seconds_left)
+        )
+        with child:
             page_texts: dict[tuple[str, int], str] = {}
             try:
                 for inner_path, page_nos in pages.items():
@@ -245,24 +256,35 @@ class OcrChild:
     and runs OCR calls for them, all within `timeout` seconds from its start. A call
     past the limit raises `OcrTimeout`; leaving the `with` block kills the child,
     finished or not, and sets `seconds_used`. With no time left, no child is
-    started."""
+    started.
+
+    With `process`, the child is the one `OcrProcess` keeps for the file `file_id`:
+    leaving the `with` block keeps it for the file's next batch, unless the block
+    raised (`OcrTimeout` included), which closes it."""
 
     def __init__(
-        self, documents: Mapping[str, tuple[str, bytes]], timeout: float
+        self,
+        documents: Mapping[str, tuple[str, bytes]],
+        timeout: float,
+        process: "OcrProcess | None" = None,
+        file_id: int = 0,
     ) -> None:
         self.documents = dict(documents)
         self.timeout = timeout
+        self.process = process
+        self.file_id = file_id
         self.seconds_used = 0.0
 
     def __enter__(self) -> Self:
         self.started = time.monotonic()
         self.deadline = self.started + self.timeout
         self.pool: Pool | None = None
-        if self.timeout > 0:
-            # `spawn`, not `fork`: the child must not inherit the database connections.
-            self.pool = multiprocessing.get_context("spawn").Pool(
-                1, initializer=open_documents, initargs=(self.documents,)
-            )
+        self.unsent: dict[str, tuple[str, bytes]] = {}
+        self.timed_out = False
+        if self.timeout > 0 and self.process is not None:
+            self.pool, self.unsent = self.process.pool_for(self.file_id, self.documents)
+        elif self.timeout > 0:
+            self.pool = new_pool(self.documents)
         return self
 
     def __exit__(
@@ -271,22 +293,98 @@ class OcrChild:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if self.pool is not None:
+        if self.process is not None:
+            # A timed-out call may still be running in the child: never keep it.
+            if exc_type is not None or self.timed_out:
+                self.process.close()
+        elif self.pool is not None:
             self.pool.terminate()
             self.pool.join()
         self.seconds_used = time.monotonic() - self.started
 
     def call[T](self, function: Callable[..., T], *args: Any) -> T:
         """`function(*args)` in the child. Exceptions in the child are raised here."""
+        if self.unsent:
+            unsent, self.unsent = self.unsent, {}
+            self._call(add_documents, unsent)
+        return self._call(function, *args)
+
+    def _call[T](self, function: Callable[..., T], *args: Any) -> T:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0 or self.pool is None:
+            self.timed_out = True
             raise OcrTimeout
         result = self.pool.apply_async(function, args)
         try:
             value: T = result.get(remaining)
         except multiprocessing.TimeoutError:
+            self.timed_out = True
             raise OcrTimeout from None
         return value
+
+
+def new_pool(documents: Mapping[str, tuple[str, bytes]]) -> Pool:
+    # `spawn`, not `fork`: the child must not inherit the database connections.
+    return multiprocessing.get_context("spawn").Pool(
+        1, initializer=open_documents, initargs=(dict(documents),)
+    )
+
+
+class OcrProcess:
+    """The worker's OCR child, kept from one batch of a file to the next (T101).
+
+    Starting a child and loading the OCR models takes several seconds, as long as
+    OCR of a few pages, so a file's batches share one child, as the whole file did
+    before batching. A child only ever holds one file: a batch of another file
+    starts a new one. `close` stops it; the worker calls it when it has no job."""
+
+    def __init__(self) -> None:
+        self.pool: Pool | None = None
+        self.file_id: int | None = None
+        # The sha256 of each document the child holds, by inner path.
+        self.held: dict[str, str] = {}
+
+    def child(
+        self, file_id: int, documents: Mapping[str, tuple[str, bytes]], timeout: float
+    ) -> OcrChild:
+        return OcrChild(documents, timeout, process=self, file_id=file_id)
+
+    def pool_for(
+        self, file_id: int, documents: Mapping[str, tuple[str, bytes]]
+    ) -> tuple[Pool, dict[str, tuple[str, bytes]]]:
+        """The child for `file_id`, and the documents it doesn't hold yet. A file
+        extracted again since may hold other bytes under the same path: it gets a
+        new child."""
+        digests = {
+            inner_path: hashlib.sha256(data).hexdigest()
+            for inner_path, (_, data) in documents.items()
+        }
+        if (
+            self.pool is not None
+            and self.file_id == file_id
+            and all(
+                self.held.get(inner_path, digest) == digest
+                for inner_path, digest in digests.items()
+            )
+        ):
+            unsent = {
+                inner_path: document
+                for inner_path, document in documents.items()
+                if inner_path not in self.held
+            }
+        else:
+            self.close()
+            self.pool, unsent = new_pool(documents), {}
+            self.file_id = file_id
+        self.held.update(digests)
+        return self.pool, unsent
+
+    def close(self) -> None:
+        if self.pool is not None:
+            self.pool.terminate()
+            self.pool.join()
+        self.pool, self.file_id = None, None
+        self.held = {}
 
 
 # The child's state: the file's documents, and the text of the images read so far by
@@ -301,6 +399,11 @@ def open_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
     read_pictures.clear()
     document_pictures.cache_clear()
     page_pictures.cache_clear()
+
+
+def add_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
+    """More documents of the same file, for its next batch. Runs in the child."""
+    child_documents.update(documents)
 
 
 def ocr_document_pages(inner_path: str, page_nos: list[int]) -> dict[int, str]:

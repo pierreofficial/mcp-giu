@@ -39,6 +39,7 @@ from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.ocr import (
     OCR_TIMEOUT_SECONDS,
     TIMEOUT_ERROR,
+    OcrProcess,
     OcrTimeout,
     handle_ocr,
     ocr_document_pages,
@@ -1053,6 +1054,29 @@ def test_ocr_runs_in_batches_whose_pages_can_be_read_when_each_is_done(
     # The same fingerprint as when one job read the whole file (T080).
     text = " ".join(f"fake ocr page {n}" for n in range(1, 13))
     assert file.text_sha256 == hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_a_file_s_batches_share_the_worker_s_ocr_child(
+    engine: Engine, store: FileStore
+) -> None:
+    file_id = queue_extract(engine, store, scanned_pdf(6))
+    process = OcrProcess()
+    handlers = job_handlers(engine, store, process)
+    try:
+        assert run_one(engine, "worker-a", handlers)
+        assert run_one(engine, "worker-a", handlers)
+        kept = process.pool
+        assert kept is not None
+        assert process.file_id == file_id
+        assert run_one(engine, "worker-a", handlers)
+        assert process.pool is kept
+    finally:
+        process.close()
+
+    file = file_row(engine, file_id)
+    assert (file.status, file.error) == ("ready", None)
+    texts = [row[2] for row in page_rows(engine, file_id)]
+    assert all(f"Fake scan {n}" in text for n, text in enumerate(texts, start=1))
 
 
 def test_an_extract_job_runs_before_the_remaining_ocr_batches(

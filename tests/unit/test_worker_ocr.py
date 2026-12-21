@@ -1,6 +1,7 @@
 """The `ocr` job's payload, batches and time limit, without a database."""
 
 import operator
+import os
 import time
 from collections.abc import Callable
 from typing import Any, cast
@@ -13,6 +14,7 @@ from giu_cms_mcp.worker.ocr import (
     OCR_TIMEOUT_SECONDS,
     ImageRequest,
     OcrChild,
+    OcrProcess,
     OcrTimeout,
     images_to_read,
     pages_to_read,
@@ -131,6 +133,62 @@ def test_ocr_child_records_the_time_it_used() -> None:
     with OcrChild({}, timeout=60) as child:
         child.call(time.sleep, 0.2)
     assert 0.2 <= child.seconds_used < 30
+
+
+def test_ocr_process_keeps_one_child_per_file_across_its_batches() -> None:
+    process = OcrProcess()
+    try:
+        with process.child(1, {"": ("pdf", b"a")}, timeout=60) as child:
+            first = child.call(os.getpid)
+        with process.child(1, {"": ("pdf", b"a")}, timeout=60) as child:
+            assert child.call(os.getpid) == first
+        # Another file never shares the child.
+        with process.child(2, {"": ("pdf", b"b")}, timeout=60) as child:
+            second = child.call(os.getpid)
+        assert second != first
+        process.close()
+        assert process.pool is None
+        with process.child(2, {"": ("pdf", b"b")}, timeout=60) as child:
+            assert child.call(os.getpid) != second
+    finally:
+        process.close()
+
+
+def test_ocr_process_closes_the_child_of_a_batch_that_timed_out() -> None:
+    process = OcrProcess()
+    try:
+        with process.child(1, {}, timeout=60) as child:
+            first = child.call(os.getpid)
+        # Even when the batch goes on after the timeout, as for images.
+        with process.child(1, {}, timeout=1) as child:
+            try:
+                child.call(time.sleep, 60)
+            except OcrTimeout:
+                pass
+            else:
+                pytest.fail("No OcrTimeout")
+        assert process.pool is None
+        with process.child(1, {}, timeout=60) as child:
+            assert child.call(os.getpid) != first
+    finally:
+        process.close()
+
+
+def test_ocr_process_sends_a_kept_child_only_the_documents_it_lacks() -> None:
+    process = OcrProcess()
+    try:
+        pool, unsent = process.pool_for(1, {"a.pdf": ("pdf", b"a")})
+        assert unsent == {}
+        same, unsent = process.pool_for(
+            1, {"a.pdf": ("pdf", b"a"), "b.pdf": ("pdf", b"b")}
+        )
+        assert (same, unsent) == (pool, {"b.pdf": ("pdf", b"b")})
+        # The file was extracted again with other bytes: a new child.
+        other, unsent = process.pool_for(1, {"a.pdf": ("pdf", b"new")})
+        assert other is not pool
+        assert unsent == {}
+    finally:
+        process.close()
 
 
 def test_ocr_batches_hold_five_pages_or_images_each() -> None:

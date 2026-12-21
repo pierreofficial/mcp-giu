@@ -28,7 +28,7 @@ from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
-from giu_cms_mcp.worker.ocr import handle_ocr
+from giu_cms_mcp.worker.ocr import OcrProcess, handle_ocr
 from giu_cms_mcp.worker.render import handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
 
@@ -41,11 +41,14 @@ RETENTION_SWEEP_INTERVAL = timedelta(hours=1)
 logger = logging.getLogger(__name__)
 
 
-def job_handlers(engine: Engine, store: FileStore) -> dict[str, Handler]:
-    """The handler for each job kind, bound to the database and the file store."""
+def job_handlers(
+    engine: Engine, store: FileStore, ocr_process: OcrProcess | None = None
+) -> dict[str, Handler]:
+    """The handler for each job kind, bound to the database and the file store. With
+    `ocr_process`, a file's OCR batches share its child (T101)."""
     return {
         "extract": partial(handle_extract, engine, store),
-        "ocr": partial(handle_ocr, engine, store),
+        "ocr": partial(handle_ocr, engine, store, process=ocr_process),
         "render": partial(handle_render, engine, store),
     }
 
@@ -132,13 +135,16 @@ def run(
     handlers: Mapping[str, Handler],
     poll_interval: float = POLL_INTERVAL_SECONDS,
     clock: Clock = utc_now,
+    on_idle: Callable[[], None] | None = None,
 ) -> None:
     """Run jobs, and the retention sweep when due, until `stop` is set. The job in
-    progress is finished first."""
+    progress is finished first. `on_idle` runs each time there is no job to claim."""
     sweep = RetentionSweep(engine, clock)
     while not stop.is_set():
         sweep.run_if_due()
         if not run_one(engine, worker, handlers):
+            if on_idle is not None:
+                on_idle()
             stop.wait(poll_interval)
 
 
@@ -163,9 +169,17 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     store = FileStore.from_environ(environ)
     worker = worker_id()
     logger.info("worker_started", extra={"worker": worker})
+    ocr_process = OcrProcess()
     try:
-        run(engine, worker, stop, job_handlers(engine, store))
+        run(
+            engine,
+            worker,
+            stop,
+            job_handlers(engine, store, ocr_process),
+            on_idle=ocr_process.close,
+        )
     finally:
+        ocr_process.close()
         engine.dispose()
     logger.info("worker_stopped", extra={"worker": worker})
     return 0
