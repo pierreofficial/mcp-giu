@@ -191,4 +191,4 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T097](T097-get-course-grades.md) | [#195](https://github.com/pierreofficial/mcp-giu/issues/195) | get_course_grades tool | In Review | Quiz and assignment grades for one course (grade access, postback). |
 | [T098](T098-get-attendance-detail.md) | [#196](https://github.com/pierreofficial/mcp-giu/issues/196) | get_attendance_detail tool | In Review | Per-session attendance for one course (postback). |
 | [T099](T099-get-transcript.md) | [#197](https://github.com/pierreofficial/mcp-giu/issues/197) | get_transcript tool | In Review | Transcript and GPA for one year, or the pending evaluations that lock it (grade access, postback). |
-| [T100](T100-get-previous-semester-grades.md) | [#198](https://github.com/pierreofficial/mcp-giu/issues/198) | get_previous_semester_grades tool | Blocked | Grades from a past semester (grade access, two chained postbacks). |
+| [T100](T100-get-previous-semester-grades.md) | [#198](https://github.com/pierreofficial/mcp-giu/issues/198) | get_previous_semester_grades tool | In Review | Grades from a past semester (grade access, two chained postbacks). |
