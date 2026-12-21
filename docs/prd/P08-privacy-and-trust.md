@@ -2,8 +2,8 @@
 id: P08
 title: Privacy and trust
 status: Approved
-last_updated: 2026-12-19
-related_tdrs: [D04, D06, D08, D09, D11]
+last_updated: 2026-12-21
+related_tdrs: [D04, D06, D08, D09, D11, D17]
 ---
 
 # P08: Privacy and trust
@@ -58,7 +58,7 @@ When a student's last connection is removed (disconnect, "disconnect all devices
 | R7 | Backups contain vault entries only in encrypted form; they are useless without the students' tokens |
 | R8 | Hosting is in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)) |
 | R9 | The privacy page and the login page are written with Egypt's PDPL (151/2020) and the GDPR in mind: a clear purpose, data minimisation, retention limits, and access and deletion on request |
-| R10 | No analytics, trackers or third-party scripts on the login and privacy pages |
+| R10 | No analytics, trackers or third-party scripts on the login page or anywhere on the public website, privacy page included ([P12](P12-public-website.md)) |
 | R11 | Before the repository is made public, a security review checks the code and history for secrets and personal data ([operations](../engineering/operations.md#launch-checklist)) |
 
 ## Non-goals
@@ -68,7 +68,7 @@ When a student's last connection is removed (disconnect, "disconnect all devices
 
 ## Acceptance criteria
 
-- [ ] The privacy page and the risk disclosure are live before the first beta student connects (M8).
+- [ ] The privacy page and the risk disclosure are live on the public website before the first beta student connects (M13, [T070](../tasks/T070-privacy-and-risk-page.md)).
 - [ ] Every stored data item in [data-model](../engineering/data-model.md) appears in the privacy page table.
 - [ ] A log review of a full test session finds no password, hash, token or message content (M7).
 - [ ] Disconnecting deletes the vault entry; a test checks the row is gone.
@@ -94,5 +94,6 @@ When a student's last connection is removed (disconnect, "disconnect all devices
 
 - TDRs: [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D06](../tdr/D06-shared-file-cache-access-rule.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D11](../tdr/D11-hosting-region-and-provider.md)
 - Engineering: [security](../engineering/security.md), [design-system](../engineering/design-system.md#privacy-page), [data-model](../engineering/data-model.md)
-- PRD: [P09](P09-student-archive.md) (student archive, D11)
-- Milestones: M6 (vault, disconnect), M8 (privacy page, security review), M9 (student archive)
+- PRD: [P09](P09-student-archive.md) (student archive, D11), [P12](P12-public-website.md) (the public website that hosts the privacy page)
+- TDR: [D17](../tdr/D17-static-website-on-azure-static-web-apps.md) (website hosting)
+- Milestones: M6 (vault, disconnect), M8 (security review), M9 (student archive), M13 (privacy page on the website)

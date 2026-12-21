@@ -1,11 +1,12 @@
 # Design system
 
-This covers two surfaces:
+This covers three surfaces:
 
-1. The **web pages** students see: the login and consent page, the privacy page and the disconnect pages.
-2. The **MCP tool output**, which is what the AI reads. Its format decides how well the AI answers.
+1. The **web pages** the server shows students: the login and consent page and the disconnect pages.
+2. The **public website** ([P12](../prd/P12-public-website.md), M13): landing page, guides, prompts, tools, FAQ, and the privacy and terms pages ([Website](#website)).
+3. The **MCP tool output**, which is what the AI reads. Its format decides how well the AI answers.
 
-Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md), [P02](../prd/P02-courses-and-content.md)–[P06](../prd/P06-group-chat.md).
+Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md), [P12](../prd/P12-public-website.md), [P02](../prd/P02-courses-and-content.md)–[P06](../prd/P06-group-chat.md).
 
 ## Web pages
 
@@ -13,7 +14,7 @@ Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](.
 
 | Principle | What it means here |
 |---|---|
-| Simple | One task per page, one main button. No navigation menus, no marketing |
+| Simple | One task per page, one main button. No navigation menus, no marketing (that is the [website](#website)'s job) |
 | Accessible | Target WCAG 2.2 AA: labelled inputs, visible focus, contrast ≥ 4.5:1, works by keyboard and screen reader, errors announced (`aria-live`) and linked to fields |
 | Mobile-first | Most students will connect from the Claude mobile app or a phone browser. Single column, min 16 px text (no iOS zoom), tap targets ≥ 44 px |
 | Bilingual | English and Arabic. Strings live in one file per language. Layout uses `dir` and CSS logical properties (`margin-inline-start`, `padding-inline`) so RTL works without a second stylesheet |
@@ -74,7 +75,7 @@ Right to left:
 | Primary button | Full width on mobile; disabled with a "checking…" label while the single login check runs (≈2–3 s) |
 | Notice box | Icon + text; used for the password disclosure |
 | Error summary | At the top of the form, focused on error, lists each problem |
-| Footer | Links: privacy, disconnect, "not affiliated with GIU" |
+| Footer | Links: privacy (on the website), disconnect, "not affiliated with GIU", and the website's home page ([T107](../tasks/T107-server-links-to-website.md)) |
 
 ### Login and consent page
 
@@ -106,7 +107,7 @@ States:
 
 ### Privacy page
 
-Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). Headings in this order, short paragraphs and tables:
+Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). It lives on the public website at /privacy/, not on the server, and uses the [website](#website)'s design with no animation ([T070](../tasks/T070-privacy-and-risk-page.md)). The server's pages link to it, and the server's /privacy redirects there ([T107](../tasks/T107-server-links-to-website.md)). Headings in this order, short paragraphs and tables:
 
 1. Who runs this and that it isn't affiliated with GIU.
 2. What we store, why, and for how long (table mirroring [data-model retention](data-model.md#retention-summary)).
@@ -125,6 +126,54 @@ The consent/disconnect page ends access for a connection ([P07](../prd/P07-stude
 
 A separate **"Disconnect all devices"** page is for a student who lost their AI client (for example a lost phone) ([P07](../prd/P07-student-login-and-onboarding.md) R15). The student enters their username and password; the same attempt limits and messages as the login page apply. On success, all their connections are revoked. Confirmation: "All devices disconnected. Your stored data is deleted." When the last connection goes, all personal data is deleted (R16). Same components and states as the login page.
 
+## Website
+
+The public website for students ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion)), built in M13. Unlike the server's pages, it explains and shows the product, so it has navigation and a designed landing page. English only.
+
+**Goal** (owner, 2026-12-21): high-end, professional, with animation. References: [apple.com](https://www.apple.com/) and the Dribbble shot ["Ledgerline — B2B Finance Website Design"](https://dribbble.com/shots/27858720-Ledgerline-B2B-Finance-Website-Design). The owner confirms the final direction from a first concept ([T104](../tasks/T104-landing-page-and-site-design.md) Q3).
+
+### Website principles
+
+| Principle | What it means here |
+|---|---|
+| One focal moment | The landing page has one animated demo: a student asks, `list_files` and `read_file` run, CMS files flow to the AI, the answer streams. Everything else is quiet: hover and focus states, View Transitions between pages |
+| One motion runtime | GSAP (with ScrollTrigger) for the hero and scroll, CSS and Astro View Transitions for the rest. No second animation library. Three.js only as an optional desktop accent: lazy-loaded, WebGL only, static fallback, never on the path to LCP |
+| Reduced motion | `prefers-reduced-motion: reduce` shows the demo's final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML |
+| Accessible | WCAG 2.2 AA, as in [Principles](#principles): keyboard, visible focus, contrast, labelled copy buttons with an announced result, alt text on every screenshot |
+| Mobile-first | Most students arrive on a phone, from a link a friend shared |
+| Self-hosted | Fonts, images and libraries are bundled at build time. No CDN, tracker, analytics script or third-party request ([P08](../prd/P08-privacy-and-trust.md) R10) |
+| Honest | Made-up data only in the demo, screenshots and prompts. "Independent student project, not affiliated with GIU" in the footer of every page |
+| One look | The custom landing page and the Starlight docs pages share the same tokens, so the site feels like one product |
+
+### Website tokens
+
+Set by [T104](../tasks/T104-landing-page-and-site-design.md) from the confirmed concept and recorded here: colour palette (light and dark), type pairing (self-hostable fonts, for example SIL OFL), type scale, spacing scale, radii, shadows, and motion durations and easings. They live in one CSS file in `site/` and are mapped onto Starlight's theme variables. They are separate from the server pages' [tokens](#tokens).
+
+### Performance budget
+
+Checked in CI on the landing page and one docs page, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
+
+| Metric | Budget |
+|---|---|
+| Lighthouse performance, accessibility, best practices | ≥ 90 each |
+| Largest Contentful Paint | < 2.5 s |
+| Cumulative Layout Shift | < 0.1 |
+| Landing-page JavaScript, compressed, without the optional Three.js chunk | ≤ 120 KB (a starting value, confirmed against the first concept in T104) |
+
+### Design skills
+
+Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.
+
+| Skill | Role |
+|---|---|
+| `impeccable` | Lead: shape and craft, then critique, audit and polish |
+| `frontend-design` | Initial art direction; impeccable extends it |
+| `taste-skill` | Turns the references into a visual direction |
+| `ui-ux-pro-max` | The tokens: palette, type pairing, spacing |
+| Emil Kowalski's skills | Motion feel and timing, layout shift, removing needless animation |
+| GSAP skills | The hero sequence and ScrollTrigger |
+| `threejs-skills` | Only the optional 3D accent |
+| `web-design-guidelines` | The review gate before each deploy: accessibility, focus, motion, performance |
 ## MCP tool output conventions
 
 Tool results are read by an AI, then summarised for the student. They should be compact, predictable and easy to cite.

@@ -2,7 +2,7 @@
 id: P07
 title: Student login and onboarding
 status: Approved
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 related_tdrs: [D02, D03, D04]
 ---
 
@@ -61,7 +61,7 @@ All students, once per AI client they connect (for example Claude, plus VS Code 
 |---|---|
 | R11 | Disconnecting or logging out deletes that connection's vault entry and revokes its tokens |
 | R12 | Vault entries unused for 90 days are deleted |
-| R13 | The privacy page explains how to disconnect and how to get all of a student's data deleted ([P08](P08-privacy-and-trust.md)) |
+| R13 | The privacy page (on the public website, [P12](P12-public-website.md)) explains how to disconnect and how to get all of a student's data deleted ([P08](P08-privacy-and-trust.md)) |
 | R15 | A "disconnect all devices" page lets a student who lost their AI client (for example a lost phone) enter their username and password to revoke all their connections. It goes through the same attempt limits as the login page (R10) |
 | R16 | When a student's last connection is removed (disconnect, "disconnect all devices", or 90 days unused), all their personal data is deleted. The shared file cache is kept ([P08](P08-privacy-and-trust.md)) |
 
@@ -106,4 +106,4 @@ None.
 
 - TDRs: [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D03](../tdr/D03-python-fastmcp-streamable-http.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md)
 - Engineering: [security](../engineering/security.md), [design-system](../engineering/design-system.md#login-and-consent-page), [architecture](../engineering/architecture.md#login-flow)
-- Milestones: M1 (dev mode, no-retry-on-401), M6 (hosted login), M8 (student guide)
+- Milestones: M1 (dev mode, no-retry-on-401), M6 (hosted login), M13 (get-started guides on the website, [P12](P12-public-website.md))

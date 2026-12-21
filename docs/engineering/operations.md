@@ -59,6 +59,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
+| Website (planned, M13, [Website](#website)) | Static Web App `swa-unimcp-prod` (Free, West Europe); identity `id-unimcp-site-deploy` (GitHub Actions, federated with `environment:website`, Contributor on the Static Web App only) |
 
 ### Commands
 
@@ -93,6 +94,21 @@ az storage share-rm show -g rg-unimcp-prod --storage-account <storage account> -
 ### Measured results
 
 Still to do, on production before the beta launch ([T064](../tasks/T064-staging-deployment.md) step 11): cold start, CMS round trip and NTLM login from the ACA environment, one large PDF extraction and render, peak worker memory, the Postgres version actually created, and the alert channels.
+## Website
+
+The public website (M13, [P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) is a static site, separate from the MCP server. Planned; [T103](../tasks/T103-website-scaffold-and-deploy.md) builds it.
+
+| What | Where |
+|---|---|
+| Source | `site/` (Astro + Starlight), with the tools data `site/src/data/tools.json` exported by `scripts/export_tools.py` ([T105](../tasks/T105-generated-tools-reference.md)) |
+| Hosting | Azure Static Web Apps, Free plan: `swa-unimcp-prod` in `rg-unimcp-prod`, West Europe (Static Web Apps has no Switzerland North region; the site holds no personal data). No SLA: the MCP server keeps working when the site is down |
+| Build and deploy | `.github/workflows/site.yml`. Pull requests: build, checks and budgets, plus a preview environment for branches in this repository. `main`: deploy to production automatically, with no approval step ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q2). OIDC login with the GitHub environment `website` and `id-unimcp-site-deploy`; the deployment token is read at run time, never stored |
+| Addresses | First the free `*.azurestaticapps.net` address; then the bare domain, with `www` redirecting to it ([T108](../tasks/T108-website-custom-domain.md)). The MCP server is on `mcp.<domain>` ([T068](../tasks/T068-domain-and-https.md)) |
+| Server link | The server's `SITE_URL` setting points to the website; its login, consent and disconnect pages link there and `/privacy` and `/` redirect there ([T107](../tasks/T107-server-links-to-website.md)) |
+| Certificates | Issued and renewed by Static Web Apps while the DNS records stay in place |
+
+Roll back by re-running the site workflow on an earlier commit of `main`. A website outage never affects students' connections.
+
 ## Monitoring
 
 | Signal | How |
@@ -399,10 +415,10 @@ Before making the repo public and opening production (M8):
 - [ ] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)).
 - [ ] Full git history scanned for secrets and personal data; fixtures confirmed synthetic.
 - [ ] Repository made public only after the two items above.
-- [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought; HTTPS working.
+- [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought; HTTPS working, with the server on `mcp.<domain>` before any student connects ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
 - [ ] Production deployed ([T064](../tasks/T064-staging-deployment.md)); backups running; a restore tested.
 - [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on production with only the owner's account.
-- [ ] Privacy and risk page live ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)); contact address set.
-- [ ] Student guide ("add custom connector") published.
-- [ ] Works end to end from the Claude mobile app; VS Code and Cursor checked.
+- [ ] Public website live on the domain ([Website](#website), M13), with the privacy and terms pages ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)) and the support contact set.
+- [ ] Get-started guides published on the website ([T071](../tasks/T071-student-guide.md)).
+- [ ] Works end to end from the Claude mobile app; Claude web and desktop, ChatGPT, VS Code, Cursor and Claude Code checked ([T072](../tasks/T072-client-compatibility-check.md)).
 - [ ] Beta group chosen and onboarded before opening to all.

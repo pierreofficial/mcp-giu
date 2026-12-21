@@ -13,11 +13,12 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M5 | Storage, search, change tracking | Done 2026-12-20 |
 | M6 | Hosted mode and login | Done 2026-12-20 |
 | M7 | Production hardening | In progress (5 of 7 tasks done) |
-| M8 | Production launch | In progress (1 of 8 tasks done) |
+| M8 | Production launch | In progress (1 of 6 tasks done) |
 | M9 | Student archive | Done 2026-12-20 |
 | M10 | File reading quality | Not started (measure first: T083 and T102, then the baseline report) |
 | M11 | Student portal | Done 2026-12-21 |
 | M12 | Student portal details | Done 2026-12-21 (live checks still open in T097, T099 and T100) |
+| M13 | Public website | Not started (planned 2026-12-21) |
 
 ```mermaid
 flowchart LR
@@ -33,6 +34,8 @@ flowchart LR
     M6 --> M11[M11 Student portal]
     M11 --> M12[M12 Portal details]
     M5 --> M10[M10 File reading quality]
+    M6 --> M13[M13 Website]
+    M13 --> M8
 ```
 
 ## Feasibility (done 2026-12-19)
@@ -118,7 +121,7 @@ Hosting decided: Azure Container Apps in Switzerland North ([D15](../tdr/D15-azu
 
 ## M8: Production launch
 
-**Scope:** security review, then make the repo public; domain + HTTPS, production launch (the deployment itself is built in M7, [T064](../tasks/T064-staging-deployment.md)), student guide ("add custom connector"), privacy and risk page; check VS Code and Cursor.
+**Scope:** security review, then make the repo public; domain + HTTPS, with the server on `mcp.<domain>` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)); production launch (the deployment itself is built in M7, [T064](../tasks/T064-staging-deployment.md)); check Claude, ChatGPT, VS Code, Cursor and Claude Code. The student guide and the privacy and risk page moved to the public website in M13 on 2026-12-21; the beta launch waits for M13.
 
 **Done when:**
 - It works end to end from the **Claude mobile app**.
@@ -198,3 +201,27 @@ Can start any time after M6 (vault and consent page); the tools also work in dev
 - Each tool answers its user story from synthetic fixtures built after one supervised layout check.
 
 The owner accepted read-only postbacks on 2026-12-21 ([D16](../tdr/D16-portal-access.md#read-only-postbacks-accepted-option-c), decision 10: a strict per-page allow-list of exact dropdown postbacks); [T096](../tasks/T096-portal-postback-rule.md) builds the rule, the tools build on it. PRD: [P11](../prd/P11-student-portal.md).
+
+## M13: Public website
+
+**Scope:** a public, English-only website for GIU MCP, separate from the server, on the root of the product domain ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)):
+
+- an Astro + Starlight site in `site/`, hosted on Azure Static Web Apps (Free), built and deployed by GitHub Actions with PR previews;
+- a high-end landing page with one animated demo of a real tool flow, built with pinned design skills ([design-system: website](design-system.md#website));
+- get-started guides for Claude, ChatGPT, VS Code, Cursor and Claude Code (the student guide, [T071](../tasks/T071-student-guide.md));
+- example prompts, an FAQ, and a tools reference generated from the server's tool list;
+- the privacy and terms pages ([T070](../tasks/T070-privacy-and-risk-page.md)), linked from the server's login, consent and disconnect pages;
+- the custom domain, with the server moving to `mcp.<domain>`.
+
+Tasks [T103](../tasks/T103-website-scaffold-and-deploy.md) to [T108](../tasks/T108-website-custom-domain.md), with [T070](../tasks/T070-privacy-and-risk-page.md) and [T071](../tasks/T071-student-guide.md). Order: [tasks README](../tasks/README.md#m13-order).
+
+**Done when:**
+
+- The site is live on the bare domain with a valid certificate, and every page in P12 is published.
+- A student who has never used connectors follows a guide to a working `list_courses` call.
+- The tools page matches the server's tools, enforced by a test.
+- The server's pages link to the website's privacy page, and `/privacy` redirects there.
+- The site passes its review gate: WCAG 2.2 AA, the performance budget and `prefers-reduced-motion` ([design-system: website](design-system.md#website)).
+- The site has everything an AI app directory asks for: a website, a privacy policy URL and a support contact.
+
+Can start any time after M6; deploying needs the owner's Azure steps ([T103](../tasks/T103-website-scaffold-and-deploy.md)), and the custom domain needs [T068](../tasks/T068-domain-and-https.md). The beta launch ([T073](../tasks/T073-beta-launch.md)) waits for M13. PRD: [P12](../prd/P12-public-website.md). Decision: [D17](../tdr/D17-static-website-on-azure-static-web-apps.md).
