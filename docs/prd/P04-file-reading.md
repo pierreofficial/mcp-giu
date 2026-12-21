@@ -23,7 +23,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 3. As a student, I ask about a scanned PDF of old exam questions and the assistant still reads it, because scanned pages are OCR'd.
 4. As a student, I ask about a code screenshot pasted into a lecture PDF or slide, and the assistant reads the code, because large embedded images are OCR'd too (R15).
 5. As a student, I ask "What's in the Lab 5 starter ZIP?" and get the file listing, then "Show me `Main.java`" and get that file's text.
-6. As a student, I ask about a 200-page reference PDF and the assistant reads the first part, then asks for the next pages only if it needs them.
+6. As a student, I ask about a 200-page reference PDF and the assistant reads it chunk by chunk until the end of the file, because each answer says how much is left.
 7. As a student, I ask "When is my evaluation slot?" and the Excel sheet comes through as a Markdown table.
 8. As a student, I ask about a recorded lecture and get the link to its video file on the CMS (no transcript).
 
@@ -36,7 +36,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
-| R6 | Large files are chunked: about 20 pages per call, with a "next" pointer telling the AI which range to ask for next ([design-system](../engineering/design-system.md#chunking)). Planned in M10: a token budget per call instead of a fixed page count, compact lossless text for every file type, and a footer saying how much of the file was read ([P10](P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)) |
+| R6 | Large files are chunked: about 10,000 tokens of compact text per call (characters ÷ 4), ending at a page boundary, with a footer saying how much of the file was read, whether it is finished, and the exact call for the next pages ([design-system](../engineering/design-system.md#chunking), [T085](../tasks/T085-token-budgeted-chunks.md)). The first chunk starts with the file's size. Compact lossless text for every file type is in [T084](../tasks/T084-compact-page-text.md) ([P10](P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)) |
 | R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
 | R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
@@ -61,7 +61,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 - [ ] A PDF page and a PPTX slide return images inside the Docker image (M4).
 - [ ] A large image of text inside a PDF page that has a text layer, a PPTX slide and a DOCX file returns its text (M4, R15).
 - [ ] A standalone PNG or JPG of text returns its text (M4, R16).
-- [x] A 200-page generated PDF returns about 20 pages and a "next" pointer ([T039](../tasks/T039-read-file-tool.md)).
+- [x] A 200-page generated PDF returns about 10,000 tokens per call, says it is not the end of the file, and gives the next call; following the next calls reads every page ([T039](../tasks/T039-read-file-tool.md), [T085](../tasks/T085-token-budgeted-chunks.md)).
 - [x] `read_file` with `inner_path` returns the inner file's text; a missing `inner_path` returns the listing ([T039](../tasks/T039-read-file-tool.md)).
 - [ ] Student B can't read a file that only appeared in student A's course page (isolation test, M5).
 - [ ] A phrase inside a lecture PDF is found by `search` after reading or `sync` (M5, see [P05](P05-search-and-sync.md)).

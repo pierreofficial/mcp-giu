@@ -228,7 +228,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 
 | Tool | Chunk size |
 |---|---|
-| `read_file` | About 20 pages or slides |
+| `read_file` | About 10,000 tokens (characters ÷ 4) of compact text, ending at a page boundary ([T085](../tasks/T085-token-budgeted-chunks.md)) |
 | `get_notifications` | `limit` rows (default 20), from `offset` (default 0) |
 | `search` | 10 hits per page |
 | `get_group_chat` | `limit` messages (default 50, at most 200), newest first, older than `before` (a `postId`) |
@@ -239,20 +239,35 @@ Footer form:
 
 ```markdown
 ---
-Showing pages 1–20 of 200. Next: `read_file(course=2617, season=70, contentId=1234, pages="21-40")`
+Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)`
 ```
 
-Rules: the footer is always the last thing in the output; it shows the total when known; the "Next" call is copy-ready; the last chunk says `End of file.` instead.
+Rules: the footer is always the last thing in the output; it shows the total when known; the "Next" call is copy-ready; the last chunk says how the result ends instead. `read_file` has its own progress footer (below).
 
 Details:
 
 - The footer follows a blank line, so `---` is a rule and not a heading underline. Only the cached line (below) may come before it; nothing comes after it.
 - The range uses an en dash: `pages 1–20`. A one-item chunk names the item: `page 7`.
 - When the total is unknown, the footer leaves out "of N": `Showing messages 1–50. Next: …`.
-- The last chunk keeps the range: `Showing pages 181–200 of 200. End of file.` Each tool names its own end (`End of file.`, `End of notifications.`, `End of results.`).
+- The last chunk keeps the range: `Showing notifications 21–25 of 25. End of notifications.` Each tool names its own end (`End of notifications.`, `End of results.`).
 - Arguments in a "Next" call (and any other copy-ready call, such as `view_page(course=2617, season=70, contentId=1234, page=7)`) are written as JSON values: numbers bare, strings in double quotes, `true`/`false`.
 - A row-list tool such as `get_notifications` takes an `offset` (rows to skip) for its next chunk. Its "Next" call repeats the filters (a `course` as its resolved `courseId`), leaves out arguments at their defaults, and sets `offset`, for example ``Showing notifications 1–20 of 25. Next: `get_notifications(offset=20)` ``.
 - `get_group_chat` pages by message ID instead, because new messages would shift an offset: its "Next" call sets `before` to the smallest `postId` shown, with the resolved `courseId` and `seasonId`, for example ``Showing messages 1–50. Next: `get_group_chat(course=2617, season=70, before=90003)` ``. The total is not known, so it is left out. The last chunk ends `End of chat.`
+
+`read_file` chunks ([T085](../tasks/T085-token-budgeted-chunks.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 5):
+
+- Each call fills up to about 10,000 tokens, estimated as characters ÷ 4 of the whole output (heading, size line, pages and footer). A chunk ends at a page boundary, never inside a folded build group, and holds at least one page: a single page or build group larger than the budget is returned alone.
+- Without `pages`/`slides`, reading starts at page 1. A range larger than the budget is cut at the budget; a smaller one is returned as asked.
+- A chunk that starts at page 1 has a size line under the heading, from the chunks a reader following the next calls gets: `_60 pages, about 18,000 tokens: about 2 calls to read it all._` Tokens are rounded to the nearest 1,000 (to 100 below 1,000).
+- The footer says how much was read, the share of the file (rounded down) and, until the last page, that the file is not finished:
+
+  ```markdown
+  ---
+  Read pages 1–23 of 60 (38%). Not the end of the file. Next: `read_file(course=2617, season=70, contentId=1234, pages="24-60")`
+  ```
+
+  The next call asks for the rest of the asked range, or of the file, and the server cuts it at the budget. When an asked range is finished before the end of the file, the footer names the pages after it: ``Read pages 24–40 of 60 (66%). Not the end of the file. Pages 41–60 not read yet: `read_file(…, pages="41-60")` ``. The last chunk says `Read pages 41–60 of 60. End of file: all 60 pages read.`
+- PowerPoint files say "slides" and use `slides=`; a file inside a ZIP keeps its `inner_path` in the next call. Every file type, ZIP inner files and archive files chunk the same way.
 
 ### Pages and slides
 
@@ -267,7 +282,7 @@ Details:
 - OCR'd pages get `_(text from OCR)_`.
 - Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). An image is large when it covers at least 25% of its page or slide, or is at least 300×300 px (pixel size only in Word files). If the OCR time limit ran out before some images were reached, the page says so in their place, for example `[Image text, page 3: 2 images not read, OCR reached the 5-minute limit for this file]` or, in a Word file, `[Image text: not read, OCR reached the 5-minute limit for this file]`.
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
-- `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, it says so with a short retry hint rather than blocking longer.
+- `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, they say so rather than blocking longer. For a file not read yet, the message says it has **not** been read, to read the other ready files first and then call the given call again, and not to answer as if it had been read, naming the missing file if it is still not ready ([T085](../tasks/T085-token-budgeted-chunks.md)).
 
 #### Compact text
 
@@ -353,8 +368,8 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   Read pages 1–23 of 60 (38%). Not the end of the file. Next: `read_file(course=2617, season=70, contentId=1234, pages="24-60")`
   ```
 
-  The last chunk ends `Read pages 41–60 of 60. End of file: all 60 pages read.` Other tools keep their footers.
-- **Actionable `still_processing`** ([T085](../tasks/T085-token-budgeted-chunks.md)): the message says the file has not been read, to read the ready files first and come back with the given call, and never to answer as if it had been read.
+  The last chunk ends `Read pages 41–60 of 60. End of file: all 60 pages read.` Other tools keep their footers. Built: see [Chunking](#chunking).
+- **Actionable `still_processing`** ([T085](../tasks/T085-token-budgeted-chunks.md)): the message says the file has not been read, to read the ready files first and come back with the given call, and never to answer as if it had been read. Built: see [Errors](#errors).
 - **Partial reads** ([T101](../tasks/T101-worker-priority-chunked-ocr.md)): while OCR is pending, `read_file` returns the pages that have text and lists the others on one line, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`. Pages are never silently missing.
 - **`outline`** ([T086](../tasks/T086-outline-tool.md)):
   - for a course, every file of every type by week, with `contentId`, item type, state (ready, processing, not downloaded), size, estimated tokens and calls to read, plus the `sync(course=…, include_files=true)` call for files not downloaded;
@@ -411,7 +426,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 | `service_closed` | The student portal redirected a page to its "system message" page: the service is closed for now | Say the service is closed, with the portal's own reason |
 | `cms_paused` | Kill switch on (the CMS one, or the portal's for portal tools) | Service paused |
 | `layout_changed` | A parser's structure check failed | The CMS page changed; the team has been alerted |
-| `still_processing` | File extraction or rendering not finished | Try again in a moment, or use `sync` progress |
+| `still_processing` | File extraction or rendering not finished | The file has not been read: read the ready files first, then call again with the given call; don't answer as if it had been read |
 | `unsupported` | A file the server can't read: extraction failed (damaged, password-protected or unknown type), or file reading isn't set up on this server | Say why in a plain sentence; suggest opening the file in the CMS |
 | `too_large` | A file over the download size limit | Give the limit; suggest opening the file in the CMS |
 

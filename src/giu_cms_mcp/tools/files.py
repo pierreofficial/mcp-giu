@@ -1,5 +1,5 @@
 """`read_file` (P04, T039) and `view_page` (P04, T040): a course file's text, about
-20 pages or slides at a time, and one page or slide as an image.
+10,000 tokens at a time (T085), and one page or slide as an image.
 
 The item is found on the student's own course page (D06), and its file is only read
 for a student whose own course page fetches showed its link (the file access rule,
@@ -64,7 +64,17 @@ from giu_cms_mcp.store.download import (
 )
 from giu_cms_mcp.store.reader import FileReader, StoredPage
 from giu_cms_mcp.store.render import render_type
-from giu_cms_mcp.tools.compact import compact, kind_of, page_block, render_chunk
+from giu_cms_mcp.tools.compact import (
+    chunk_units,
+    compact,
+    estimate_tokens,
+    fits_budget,
+    kind_of,
+    page_block,
+    plan_chunk,
+    plan_chunks,
+    render_chunk,
+)
 from giu_cms_mcp.tools.course_arg import SEE_COURSES, ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import course_name, course_not_found, read_course_page
 from giu_cms_mcp.tools.output import (
@@ -85,8 +95,6 @@ from giu_cms_mcp.tools.output import (
 from giu_cms_mcp.tools.search_archive import ARCHIVE_LABEL, visible_archive_scope
 from giu_cms_mcp.user_context import UserContext
 
-CHUNK_PAGES = 20
-"""Pages or slides per `read_file` call (design system, chunking)."""
 SLIDE_EXTENSIONS = frozenset({"pptx"})
 WORD_EXTENSIONS = frozenset({"docx"})
 METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
@@ -127,9 +135,13 @@ def register(server: GiuServer) -> None:
         semester: tell the student, and prefer the CMS when it has the same
         material.
         Returns Markdown with `### Page n` (or `### Slide n` for PowerPoint)
-        before each page, about 20 pages per call, and a footer with the exact
-        call for the next pages. `pages` (or `slides`) picks a range such as
-        "21-40" or a single page such as 7; the default is the first 20.
+        before each page, about 10,000 tokens per call. The first call starts
+        with the file's size, and the footer says how much was read and gives
+        the exact call for the next pages: keep calling it until the footer
+        says "End of file" to cover the whole file. `pages` (or `slides`)
+        picks a range such as "21-40" or a single page such as 7; a range
+        larger than the budget is cut, and the next call continues it. With
+        neither, reading starts at page 1.
         A page with images says so: call view_page to see it.
         Nothing is left out, but lines repeated at the top or bottom of most
         pages are shown once at the start, animation build steps are folded
@@ -138,8 +150,10 @@ def register(server: GiuServer) -> None:
         A ZIP returns its listing; read a file inside it with `inner_path`
         (its path from the listing). A video item returns its link only;
         videos are never downloaded or transcribed. A file still being read
-        returns still_processing: call again a little later. refresh: true
-        reads the course page again instead of its cached copy.
+        returns still_processing: it has not been read, so read the other
+        files first, then call it again, and never answer as if it had been
+        read. refresh: true reads the course page again instead of its cached
+        copy.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -436,8 +450,11 @@ async def _extracted(
     if state.status != "ready":
         raise tool_error(
             "still_processing",
-            "The file is still being read; this can take a few minutes for a long "
-            f"or scanned file. Try again shortly: {code(retry)}",
+            "This file is still being read (a long or scanned file can take a few "
+            "minutes) and has **not** been read yet. Read the other files that are "
+            f"ready first, then call {code(retry)} again. Don't answer as if this "
+            "file had been read; if it is still not ready, say which file is "
+            "missing.",
         )
     return stored
 
@@ -488,7 +505,7 @@ async def _read(
             raise _missing_inner_file(target)
         return compose(_heading(target, None), "_(this file has no text)_")
 
-    first, last = wanted if wanted is not None else (1, CHUNK_PAGES)
+    first, stop = wanted if wanted is not None else (1, total)
     noun = "slides" if slides else "pages"
     if first > total:
         raise tool_error(
@@ -496,42 +513,109 @@ async def _read(
             f"This file has {total} {noun if total != 1 else noun[:-1]}; "
             f"ask for {noun} 1\N{EN DASH}{total} or fewer.",
         )
-    last = min(last, first + CHUNK_PAGES - 1, total)
+    stop = min(stop, total)
+    inner = inner_path or ""
+    # A read of exactly one page is that page's own text, uncompacted (T084).
+    single = wanted is not None and first == stop
+    if single and first > 1:
+        rows = await reader.pages(stored.id, inner, first, first)
+    else:
+        # Compaction needs the whole file: headers repeat across it (T084).
+        rows = await reader.pages(stored.id, inner, 1, total)
+    compacted = compact(rows, kind_of(ext))
+    by_number = {row.page_no: row for row in rows}
 
     def view_call(page_no: int) -> str:
         return target.call("view_page", **_inner(inner_path), page=page_no)
 
-    if last > first:
-        # Compaction needs the whole file: headers repeat across it (T084).
-        rows = await reader.pages(stored.id, inner_path or "", 1, total)
-        compacted = compact(rows, kind_of(ext))
-        blocks = render_chunk(compacted, first, last, view_call, slides)
-    else:
-        rows = await reader.pages(stored.id, inner_path or "", first, last)
-        blocks = [_page(row, slides, view_call) for row in rows]
+    title = _heading(target, inner_path)
+    zip_hint = ""
     if inner_path is None and is_zip(stored.ext):
         example = target.call("read_file", inner_path="folder/file.pdf")
-        blocks.append(
+        zip_hint = (
             f"_(to read a file in this ZIP, call {code(example)} with its path "
             "from the listing)_"
         )
+
+    def output(start: int, end: int, until: int, size: str, alone: bool = False) -> str:
+        """The result for pages `start` to `end` of a read asking up to `until`;
+        `alone` for one page, uncompacted."""
+        if alone:
+            row = by_number.get(start)
+            blocks = [] if row is None else [_page(row, slides, view_call)]
+        else:
+            blocks = render_chunk(compacted, start, end, view_call, slides)
+        return compose(
+            title,
+            size if start == 1 else "",
+            *blocks,
+            zip_hint,
+            footer=_read_footer(target, inner_path, slides, start, end, until, total),
+        )
+
+    def fits(until: int, size: str) -> Callable[[int, int], bool]:
+        return lambda start, end: fits_budget(output(start, end, until, size))
+
+    size = ""
+    if first == 1:
+        widest = _size_line(total, 10**12, 10**9, slides)
+        whole = plan_chunks(compacted, 1, total, fits(total, widest))
+        tokens = sum(
+            estimate_tokens(output(start, end, total, widest)) for start, end in whole
+        )
+        size = _size_line(total, tokens, len(whole), slides)
+    if single:
+        last = first
+    else:
+        units = chunk_units(compacted, first, stop)
+        last = plan_chunk(units, fits(stop, size))
+    return output(first, last, stop, size, alone=single)
+
+
+def _read_footer(
+    target: AnyTarget,
+    inner_path: str | None,
+    slides: bool,
+    first: int,
+    last: int,
+    until: int,
+    total: int,
+) -> str:
+    """`read_file`'s progress footer (T085). The next call reads the rest of the
+    asked range, and once that is done, the rest of the file; the server cuts
+    it at the token budget."""
+    noun = "slides" if slides else "pages"
+    following = (last + 1, until) if last < until else (last + 1, total)
     next_call = None
     if last < total:
-        following = f"{last + 1}-{min(last + CHUNK_PAGES, total)}"
         next_call = target.call(
             "read_file",
             **_inner(inner_path),
-            **{"slides" if slides else "pages": following},
+            **{noun: f"{following[0]}-{following[1]}"},
         )
-    footer = chunk_footer(
+    every = f"all {total} {noun if total != 1 else noun[:-1]}"
+    return chunk_footer(
         unit=noun,
         first=first,
         last=last,
         total=total,
         next_call=next_call,
-        end="End of file.",
+        end=f"End of file: {every} read.",
+        progress=True,
+        range_done=last == until,
     )
-    return compose(_heading(target, inner_path), *blocks, footer=footer)
+
+
+def _size_line(total: int, tokens: int, calls: int, slides: bool) -> str:
+    """The first chunk's size line (T085 Q3): `_60 pages, about 18,000 tokens:
+    about 2 calls to read it all._`"""
+    noun = ("slide" if slides else "page") + ("" if total == 1 else "s")
+    step = 1000 if tokens >= 1000 else 100
+    rounded = max(step, round(tokens / step) * step)
+    calls_text = "1 call" if calls == 1 else f"about {calls} calls"
+    return Markdown(
+        f"_{total} {noun}, about {rounded:,} tokens: {calls_text} to read it all._"
+    )
 
 
 async def _view(

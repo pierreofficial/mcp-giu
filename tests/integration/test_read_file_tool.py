@@ -1,6 +1,7 @@
 """`read_file` (T039) end to end: the fake CMS, Postgres, the file store and the worker's
 jobs, run while `read_file` waits on a fake clock."""
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from generated_files import (
     make_pptx,
     make_xlsx,
     make_zip,
+    text_image_file,
 )
 from mcp.types import CallToolResult
 from sqlalchemy import Engine, text
@@ -35,6 +37,7 @@ from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.store.download import FileDownloader
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -87,37 +90,152 @@ def test_a_pdf_returns_its_pages_with_markers_and_notes(
         "## 1. Lecture 9 slides (`contentId: 5001`)\n\n"
         "File `GIU_2617_70_9001_20261130120000.pdf` in CSEN 401 \N{EN DASH} "
         "Example Programming Lab (`courseId: 2617`, `seasonId: 70`)\n\n"
+        "_2 pages, about 100 tokens: 1 call to read it all._\n\n"
         "### Page 1\n\nFake lecture one\n\n"
         "### Page 2\n\nDiagram below\n\n"
         f"_(this page has images: use `{view}` to see them)_\n\n"
-        "---\nShowing pages 1\N{EN DASH}2 of 2. End of file."
+        "---\nRead pages 1\N{EN DASH}2 of 2. End of file: all 2 pages read."
     )
 
 
-def test_a_200_page_pdf_returns_20_pages_and_the_next_call(
+def long_pdf(pages: int) -> bytes:
+    """A PDF of `pages` pages of about 1,300 characters each, none of it a repeated
+    header or footer."""
+    return make_pdf(
+        [
+            FakePage(
+                "\n".join(
+                    [f"Fake section {n * 3 + 1000}"]
+                    + [
+                        f"Fake fact {n * 100 + i}: lists, trees and heaps"
+                        for i in range(25)
+                    ]
+                )
+            )
+            for n in range(1, pages + 1)
+        ]
+    )
+
+
+NEXT = re.compile(r'(pages|slides)="(\d+)-(\d+)"\)`$')
+MARKER = re.compile(r"^### (?:Page|Slide)s? (\d+)(?:\N{EN DASH}(\d+))?", re.MULTILINE)
+
+
+def walk(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, **arguments: object
+) -> list[str]:
+    """Every chunk a reader following the footers' calls gets, from `arguments`."""
+    outputs = []
+    while True:
+        result, _ = read(fake_cms, engine, store, **arguments)
+        output = ok(result)
+        outputs.append(output)
+        assert len(outputs) < 50, "the next calls never reach the end"
+        found = NEXT.search(output)
+        if found is None:
+            return outputs
+        arguments = {**arguments, found[1]: f"{found[2]}-{found[3]}"}
+
+
+def numbers_read(outputs: list[str]) -> list[int]:
+    numbers: list[int] = []
+    for output in outputs:
+        for first, last in MARKER.findall(output):
+            numbers.extend(range(int(first), int(last or first) + 1))
+    return numbers
+
+
+def assert_read_whole(outputs: list[str], total: int, noun: str = "pages") -> None:
+    """Each page read exactly once, each call within the budget, and every footer
+    but the last saying the file is not finished."""
+    assert numbers_read(outputs) == list(range(1, total + 1))
+    every = f"all {total} {noun if total != 1 else noun[:-1]}"
+    calls = "1 call" if len(outputs) == 1 else f"about {len(outputs)} calls"
+    assert f"_{total} {noun if total != 1 else noun[:-1]}, about " in outputs[0]
+    assert f"tokens: {calls} to read it all._" in outputs[0]
+    for output in outputs[:-1]:
+        assert len(output) <= TOKEN_BUDGET * CHARS_PER_TOKEN
+        assert "Not the end of the file. Next: `read_file(" in output
+    assert len(outputs[-1]) <= TOKEN_BUDGET * CHARS_PER_TOKEN
+    assert outputs[-1].endswith(f"End of file: {every} read.")
+
+
+def test_a_200_page_pdf_is_read_in_token_budgeted_chunks(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
-    pdf = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 201)])
-    serve(fake_cms, {PDF_URL: pdf})
+    serve(fake_cms, {PDF_URL: long_pdf(200)})
 
-    first, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
-    middle, _ = read(fake_cms, engine, store, contentId=5001, pages="21-40", **COURSE)
-    last, _ = read(fake_cms, engine, store, contentId=5001, pages="190-250", **COURSE)
+    outputs = walk(fake_cms, engine, store, contentId=5001, **COURSE)
 
-    output = ok(first)
-    assert "### Page 20\n\nFake page 20" in output
-    assert "### Page 21" not in output
-    assert output.endswith(
-        "---\nShowing pages 1\N{EN DASH}20 of 200. Next: "
-        '`read_file(course=2617, season=70, contentId=5001, pages="21-40")`'
+    assert_read_whole(outputs, 200)
+    assert len(outputs) > 2
+    first = outputs[0]
+    assert first.startswith("## 1. Lecture 9 slides (`contentId: 5001`)\n\n")
+    assert "\n\n_200 pages, about " in first
+    [last] = re.findall(r"Read pages 1\N{EN DASH}(\d+) of 200", first)
+    assert first.endswith(
+        f"Read pages 1\N{EN DASH}{last} of 200 ({int(last) // 2}%). "
+        "Not the end of the file. Next: "
+        f'`read_file(course=2617, season=70, contentId=5001, pages="{int(last) + 1}-200")`'
     )
-    assert "### Page 21\n\nFake page 21" in ok(middle)
-    assert ok(middle).endswith('pages="41-60")`')
-    assert ok(last).endswith(
-        "---\nShowing pages 190\N{EN DASH}200 of 200. End of file."
-    )
-    # Downloaded once, for all three calls.
+    # A chunk is as long as fits: about 10,000 tokens, never far below.
+    assert len(first) > (TOKEN_BUDGET - 1000) * CHARS_PER_TOKEN
+    # Only a chunk starting at page 1 has the size line.
+    assert all(", about " not in output.split("###")[0] for output in outputs[1:])
+    # Downloaded once, for all the calls.
     assert page_requests(fake_cms).count(f"{CMS}{PDF_URL}") == 1
+
+
+def test_a_small_range_is_returned_as_asked(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: long_pdf(60)})
+
+    result, _ = read(fake_cms, engine, store, contentId=5001, pages="24-40", **COURSE)
+
+    output = ok(result)
+    assert numbers_read([output]) == list(range(24, 41))
+    assert "_60 pages" not in output
+    assert output.endswith(
+        "---\nRead pages 24\N{EN DASH}40 of 60 (66%). Not the end of the file. "
+        "Pages 41\N{EN DASH}60 not read yet: "
+        '`read_file(course=2617, season=70, contentId=5001, pages="41-60")`'
+    )
+
+
+def test_a_large_range_is_cut_and_continued_to_its_end(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: long_pdf(200)})
+
+    outputs = walk(fake_cms, engine, store, contentId=5001, pages="21-150", **COURSE)
+
+    # The asked range is read to its end, then the footer names the rest of the file.
+    ends = [int(found[3]) for found in map(NEXT.search, outputs[:-1]) if found]
+    done = ends.index(200)
+    assert done > 0
+    assert ends[:done] == [150] * done
+    [start] = re.findall(r"Read pages (\d+)\N{EN DASH}150 of 200", outputs[done])
+    assert outputs[done].endswith(
+        f"---\nRead pages {start}\N{EN DASH}150 of 200 (75%). Not the end of the "
+        "file. Pages 151\N{EN DASH}200 not read yet: "
+        '`read_file(course=2617, season=70, contentId=5001, pages="151-200")`'
+    )
+    assert numbers_read(outputs[: done + 1]) == list(range(21, 151))
+    assert numbers_read(outputs[done + 1 :]) == list(range(151, 201))
+    assert outputs[-1].endswith("End of file: all 200 pages read.")
+
+
+def test_a_one_page_file_is_one_call(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Only page")])})
+
+    result, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+
+    output = ok(result)
+    assert "_1 page, about 100 tokens: 1 call to read it all._" in output
+    assert output.endswith("---\nRead page 1 of 1. End of file: all 1 page read.")
 
 
 def test_a_page_past_the_end_is_not_found(
@@ -155,12 +273,33 @@ def test_a_pptx_returns_slides(
     result, _ = read(fake_cms, engine, store, contentId=4990, **COURSE)
 
     output = ok(result)
+    assert "_22 slides, about " in output
     assert "### Slide 1\n\nFake slide 1" in output
     assert "### Page" not in output
     assert output.endswith(
-        "---\nShowing slides 1\N{EN DASH}20 of 22. Next: "
-        '`read_file(course=2617, season=70, contentId=4990, slides="21-22")`'
+        "---\nRead slides 1\N{EN DASH}22 of 22. End of file: all 22 slides read."
     )
+
+
+def test_a_long_pptx_is_read_in_chunks_of_slides(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pptx = make_pptx(
+        [
+            FakeSlide(
+                title=f"Fake topic {n * 3 + 500}",
+                texts=[f"Fake point {n * 100 + i} about graphs" for i in range(30)],
+            )
+            for n in range(1, 81)
+        ]
+    )
+    serve(fake_cms, {PPTX_URL: pptx})
+
+    outputs = walk(fake_cms, engine, store, contentId=4990, **COURSE)
+
+    assert_read_whole(outputs, 80, "slides")
+    assert len(outputs) > 1
+    assert 'slides="' in outputs[0].rsplit("\n", 1)[-1]
 
 
 def test_a_docx_and_an_xlsx_return_text(
@@ -172,16 +311,32 @@ def test_a_docx_and_an_xlsx_return_text(
         {docx_url: make_docx([FakeHeading("Fake notes"), "A fake paragraph."])},
         swap=docx_url,
     )
-    docx, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
-    assert "### Page 1\n\n# Fake notes\n\nA fake paragraph." in ok(docx)
+    docx = walk(fake_cms, engine, store, contentId=5001, **COURSE)
+    assert "### Page 1\n\n# Fake notes\n\nA fake paragraph." in docx[0]
+    assert_read_whole(docx, 1)
 
     xlsx_url = PDF_URL.replace(".pdf", ".xlsx")
     sheet = FakeSheet("Marks", [["Name", "Mark"], ["Fake student", "90"]])
     serve(fake_cms, {xlsx_url: make_xlsx([sheet])}, swap=xlsx_url)
-    xlsx, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
-    output = ok(xlsx)
-    assert "### Page 1\n\n# Sheet: Marks" in output
-    assert "| Fake student | 90 |" in output
+    xlsx = walk(fake_cms, engine, store, contentId=5001, **COURSE)
+    assert "### Page 1\n\n# Sheet: Marks" in xlsx[0]
+    assert "| Fake student | 90 |" in xlsx[0]
+    assert_read_whole(xlsx, 1)
+
+
+def test_a_text_file_and_an_image_are_read_whole(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    txt_url = PDF_URL.replace(".pdf", ".txt")
+    serve(fake_cms, {txt_url: b"Fake plain notes\nSecond line"}, swap=txt_url)
+    txt = walk(fake_cms, engine, store, contentId=5001, **COURSE)
+    assert "Fake plain notes\nSecond line" in txt[0]
+    assert_read_whole(txt, 1)
+
+    png_url = PDF_URL.replace(".pdf", ".png")
+    serve(fake_cms, {png_url: text_image_file("FAKE IMAGE TEXT", "png")}, swap=png_url)
+    png = walk(fake_cms, engine, store, contentId=5001, **COURSE)
+    assert_read_whole(png, 1)
 
 
 def test_a_zip_returns_its_listing_then_an_inner_file(
@@ -295,6 +450,20 @@ def test_each_file_in_a_zip_is_compact_by_its_own_type(
     assert "# CSEN 401 Fake Lecture" in ok(source)
 
 
+def test_a_long_file_in_a_zip_is_read_in_chunks(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {ZIP_URL: make_zip([("lab5/notes.pdf", long_pdf(60))])})
+
+    outputs = walk(
+        fake_cms, engine, store, contentId=5002, inner_path="lab5/notes.pdf", **COURSE
+    )
+
+    assert_read_whole(outputs, 60)
+    assert len(outputs) > 1
+    assert 'inner_path="lab5/notes.pdf", pages="' in outputs[0].rsplit("\n", 1)[-1]
+
+
 def test_a_file_named_by_its_link_is_found_on_its_course_page(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
@@ -329,12 +498,17 @@ def test_a_file_not_extracted_in_20_seconds_is_still_processing(
     result = call(server, "read_file", contentId=5001, pages="1-5", **COURSE)
 
     assert result.is_error
-    assert result_text(result).startswith(
+    message = result_text(result)
+    assert message.startswith(
         "Error executing tool read_file: **Error `still_processing`:** "
+        "This file is still being read"
     )
-    assert result_text(result).endswith(
-        '`read_file(course=2617, season=70, contentId=5001, pages="1-5")`'
-    )
+    assert "has **not** been read yet" in message
+    assert "Read the other files that are ready first, then call " in message
+    assert (
+        '`read_file(course=2617, season=70, contentId=5001, pages="1-5")` again'
+    ) in message
+    assert "Don't answer as if this file had been read" in message
     assert clock.now == 20
     assert set(clock.waits) == {0.5}
 

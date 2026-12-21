@@ -230,6 +230,70 @@ def test_chunk_footer_for_a_single_item() -> None:
     ) == ("---\nShowing match 1 of 1. End of results.")
 
 
+def test_progress_footer_says_how_much_was_read() -> None:
+    call = 'read_file(contentId=1, pages="24-60")'
+    assert chunk_footer(
+        unit="pages",
+        first=1,
+        last=23,
+        total=60,
+        next_call=call,
+        end="End of file: all 60 pages read.",
+        progress=True,
+    ) == (f"---\nRead pages 1–23 of 60 (38%). Not the end of the file. Next: `{call}`")
+    assert chunk_footer(
+        unit="pages",
+        first=41,
+        last=60,
+        total=60,
+        next_call=None,
+        end="End of file: all 60 pages read.",
+        progress=True,
+    ) == ("---\nRead pages 41–60 of 60. End of file: all 60 pages read.")
+
+
+def test_progress_footer_names_the_pages_after_a_finished_range() -> None:
+    assert chunk_footer(
+        unit="pages",
+        first=24,
+        last=40,
+        total=60,
+        next_call='x(pages="41-60")',
+        end="",
+        progress=True,
+        range_done=True,
+    ) == (
+        "---\nRead pages 24–40 of 60 (66%). Not the end of the file. "
+        'Pages 41–60 not read yet: `x(pages="41-60")`'
+    )
+    assert chunk_footer(
+        unit="slides",
+        first=3,
+        last=3,
+        total=4,
+        next_call='x(slides="4")',
+        end="",
+        progress=True,
+        range_done=True,
+    ) == (
+        "---\nRead slide 3 of 4 (75%). Not the end of the file. "
+        'Slide 4 not read yet: `x(slides="4")`'
+    )
+
+
+def test_progress_footer_needs_the_total() -> None:
+    with pytest.raises(ValueError):
+        chunk_footer(
+            unit="pages",
+            first=1,
+            last=20,
+            total=None,
+            next_call="x()",
+            end="",
+            progress=True,
+        )
+
+
 @pytest.mark.parametrize(
     ("first", "last", "total", "next_call"),
     [

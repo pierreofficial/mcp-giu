@@ -165,6 +165,8 @@ def chunk_footer(
     next_call: str | None,
     end: str,
     singular: str | None = None,
+    progress: bool = False,
+    range_done: bool = False,
 ) -> Markdown:
     """The footer of one chunk of a longer result. `compose` puts it last.
 
@@ -172,6 +174,11 @@ def chunk_footer(
     range in this chunk, and `total` the full count, or None when unknown.
     `next_call` (from `tool_call`) fetches the next chunk; it is None only on
     the last chunk, which says `end` ("End of file.") instead.
+
+    `progress` gives `read_file`'s footer (T085), which needs `total`:
+    `Read pages 1–23 of 60 (38%). Not the end of the file. Next: …`. With
+    `range_done`, the asked range is finished but the file isn't, and
+    `next_call` reads the pages after it: `Pages 41–60 not read yet: …`.
     """
     if not 1 <= first <= last:
         raise ValueError(f"not a chunk range: {first}-{last}")
@@ -180,14 +187,31 @@ def chunk_footer(
             raise ValueError(f"the chunk ends at {last}, past the total {total}")
         if (next_call is None) != (last == total):
             raise ValueError("only the last chunk has no next call")
-    if first == last:
-        noun = singular if singular is not None else unit.removesuffix("s")
-        shown = f"{noun} {first}"
-    else:
-        shown = f"{unit} {first}\N{EN DASH}{last}"
+    noun = singular if singular is not None else unit.removesuffix("s")
+    shown = _span(unit, noun, first, last)
     of = f" of {total}" if total is not None else ""
-    then = end if next_call is None else f"Next: {code(next_call)}"
-    return Markdown(f"---\nShowing {shown}{of}. {then}")
+    if not progress:
+        then = end if next_call is None else f"Next: {code(next_call)}"
+        return Markdown(f"---\nShowing {shown}{of}. {then}")
+    if total is None:
+        raise ValueError("a progress footer needs the total")
+    if next_call is None:
+        return Markdown(f"---\nRead {shown}{of}. {end}")
+    percent = 100 * last // total
+    if range_done:
+        rest = _span(unit, noun, last + 1, total)
+        then = f"{rest[0].upper()}{rest[1:]} not read yet: {code(next_call)}"
+    else:
+        then = f"Next: {code(next_call)}"
+    return Markdown(
+        f"---\nRead {shown}{of} ({percent}%). Not the end of the file. {then}"
+    )
+
+
+def _span(unit: str, singular: str, first: int, last: int) -> str:
+    if first == last:
+        return f"{singular} {first}"
+    return f"{unit} {first}\N{EN DASH}{last}"
 
 
 def cached_line(age: timedelta) -> Markdown:

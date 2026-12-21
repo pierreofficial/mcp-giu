@@ -92,10 +92,14 @@ def not_found(result: CallToolResult) -> str:
 def test_after_a_hit_the_file_is_read_in_labelled_chunks_with_page_markers(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
+    def filler(page: int) -> str:
+        return " ".join(f"fake detail {page * 1000 + n}" for n in range(150))
+
     add_archive_file(
         engine,
         "CSEN 401/Exams/final 2025.pdf",
-        [f"Fake question {n}" for n in range(1, 25)] + ["Fake heap invariant"],
+        [f"Fake question {n + 100}\n{filler(n)}" for n in range(1, 25)]
+        + ["Fake heap invariant"],
         semester="Spring 2025",
     )
     tools = server(fake_cms, engine, store)
@@ -103,7 +107,10 @@ def test_after_a_hit_the_file_is_read_in_labelled_chunks_with_page_markers(
     [archive_id] = re.findall(r"`archiveId: (\d+)`", hit)
 
     first = ok(call(tools, "read_file", archiveId=int(archive_id)))
-    rest = ok(call(tools, "read_file", archiveId=int(archive_id), pages="21-25"))
+    [start] = re.findall(
+        rf'`read_file\(archiveId={archive_id}, pages="(\d+)-25"\)`$', first
+    )
+    rest = ok(call(tools, "read_file", archiveId=int(archive_id), pages=f"{start}-25"))
 
     for reply in (first, rest):
         assert reply.startswith(
@@ -111,14 +118,19 @@ def test_after_a_hit_the_file_is_read_in_labelled_chunks_with_page_markers(
             f"## final 2025.pdf (`archiveId: {archive_id}`)\n\n"
             f"CSEN 401{DOT}exam. _Prefer the CMS when it has the same material._\n\n"
         )
-    assert "### Page 1\n\nFake question 1\n\n" in first
-    assert first.count("### Page ") == 20 and "### Page 21" not in first
+    assert "_25 pages, about " in first and "about 2 calls to read it all._" in first
+    assert "### Page 1\n\nFake question 101\n" in first
+    assert f"### Page {start}\n" not in first
     assert first.endswith(
-        "Showing pages 1\N{EN DASH}20 of 25. Next: "
-        f'`read_file(archiveId={archive_id}, pages="21-25")`'
+        f"Read pages 1\N{EN DASH}{int(start) - 1} of 25 "
+        f"({100 * (int(start) - 1) // 25}%). Not the end of the file. Next: "
+        f'`read_file(archiveId={archive_id}, pages="{start}-25")`'
     )
+    assert f"### Page {start}\n" in rest
     assert "### Page 25\n\nFake heap invariant" in rest
-    assert rest.endswith("Showing pages 21\N{EN DASH}25 of 25. End of file.")
+    assert rest.endswith(
+        f"Read pages {start}\N{EN DASH}25 of 25. End of file: all 25 pages read."
+    )
     # An archive file is already stored: nothing is downloaded from the CMS.
     assert not [url for url in page_requests(fake_cms) if "/Uploads/" in url]
 
@@ -144,7 +156,7 @@ def test_thesis_material_without_a_semester_is_labelled_semester_unknown(
         f"## graph colouring.docx (`archiveId: {archive_id}`)\n\nthesis. "
     )
     assert "### Page 1\n\nFake thesis text" in reply
-    assert reply.endswith("End of file.")
+    assert reply.endswith("End of file: all 1 page read.")
 
 
 def test_a_page_of_an_archive_pdf_is_drawn_on_demand_as_a_png(
