@@ -1,7 +1,7 @@
 ---
 id: T072
 title: Client compatibility check
-status: Ready
+status: In Review
 milestone: M8
 related_prds: [P01, P12]
 related_decisions: [D02]
