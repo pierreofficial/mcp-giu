@@ -102,6 +102,7 @@ So `list-skus` is not reliable on this offer: it can list a SKU that creation th
   - Without a zone, Standard_B2s in Switzerland North and B1ms in North Europe and UK South were accepted.
 
   On this subscription, a B1ms request without a zone is refused in Switzerland North, and a pinned zone works. The template therefore always sets the server's zone: `postgresAvailabilityZone`, `'1'` in `production.bicepparam`. High availability stays off. A server's zone can't be changed after creation.
+- **A refused name stays refused.** With zone 1 pinned, `foundation` still failed with `SkuNotAvailable` on `psql-unimcp-prod-kdjza`, the name of the first zone-less attempt. The same module, with the same subnet, private DNS zone, login and zone, succeeded in the same resource group when only the server name was changed (owner, 2026-12-21). Azure seems to keep refusing a name after a failed create. The server name therefore takes an optional revision: `postgresServerNameRevision`, `'r2'` in `production.bicepparam`, gives `psql-unimcp-prod-<suffix>-r2`. Every other name stays the same.
 
 ### Naming
 

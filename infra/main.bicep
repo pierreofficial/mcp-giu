@@ -47,6 +47,10 @@ param databaseName string = 'unimcp'
 ])
 param postgresAvailabilityZone string = '1'
 
+@description('Appended to the Postgres server name as -<revision> when set, for example r2. Bump it only when no server exists, to get a fresh name: after a failed create, Azure kept refusing psql-unimcp-prod-<suffix> with SkuNotAvailable while the same template under another name worked (D15 "Region"). On an existing server, a new value creates a second, empty server.')
+@maxLength(8)
+param postgresServerNameRevision string = ''
+
 param vnetAddressPrefix string = '10.40.0.0/24'
 @description('ACA infrastructure subnet, at least /27. Also GIU_TRUSTED_PROXIES: the ingress connects from it.')
 param acaSubnetPrefix string = '10.40.0.0/27'
@@ -91,6 +95,10 @@ var prefix = 'unimcp'
 var webAppName = '${prefix}-web'
 var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
+var postgresServerBaseName = 'psql-${prefix}-${environmentName}-${suffix}'
+var postgresServerName = empty(postgresServerNameRevision)
+  ? postgresServerBaseName
+  : '${postgresServerBaseName}-${postgresServerNameRevision}'
 var tags = {
   app: prefix
   tenant: 'giu'
@@ -114,7 +122,7 @@ module postgres 'modules/postgres.bicep' = {
   name: 'postgres'
   params: {
     location: location
-    serverName: 'psql-${prefix}-${environmentName}-${suffix}'
+    serverName: postgresServerName
     databaseName: databaseName
     administratorLogin: postgresAdminLogin
     administratorLoginPassword: postgresAdminPassword

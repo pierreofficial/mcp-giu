@@ -153,6 +153,18 @@ Fixed by the agent (2026-12-21):
   - a rerun with no server yet reuses it, so the Key Vault secret always matches the server.
 - The preflight mentions the pinned zone.
 
+Fourth attempt (owner, 2026-12-21), with zone 1 pinned: `foundation` still failed with `SkuNotAvailable` on `psql-unimcp-prod-kdjza`. The owner's tests narrowed it to the name:
+
+- The same module succeeded in throwaway resource groups in Switzerland North and North Europe.
+- It also succeeded inside `rg-unimcp-prod`, on the real subnet and private DNS zone, when only the server name changed.
+- The original name kept failing, even after the old server stopped showing as dropping.
+
+Fixed by the agent (2026-12-21):
+
+- The server name takes an optional revision, `postgresServerNameRevision`. Production sets `'r2'`, so the server is `psql-unimcp-prod-<suffix>-r2`.
+- Every other resource name is unchanged.
+- The script already takes the server's address from the foundation outputs, so nothing else changes.
+
 Waiting for the owner:
 
 - Owner steps 1–6 in Switzerland North, from the start, in the order of [`infra/README.md`](../../infra/README.md).
