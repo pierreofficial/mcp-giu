@@ -38,7 +38,13 @@ def fake_portal() -> Iterator[FakePortal]:
     """
     portal = FakePortal(fake_nt_hash(FAKE_PASSWORD))
     yield portal
-    for recorded in portal.requests:
+    for index, recorded in enumerate(portal.requests):
+        # A dropdown postback passes only against the form the fake served
+        # before it (T096); every other request is checked as before.
         portal_allow_list.check_request(
-            recorded.method, recorded.url, body=recorded.body, headers=recorded.headers
+            recorded.method,
+            recorded.url,
+            body=recorded.body,
+            headers=recorded.headers,
+            postback=portal.grant_for(index),
         )
