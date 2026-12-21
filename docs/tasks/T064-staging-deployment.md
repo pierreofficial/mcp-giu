@@ -16,14 +16,14 @@ issue: 65
 **Engineering:** [operations: deployment](../engineering/operations.md#deployment), [operations: environments](../engineering/operations.md#environments), [`infra/README.md`](../../infra/README.md)  
 **Depends on:** [T051](T051-streamable-http-server.md), [T052](T052-oauth-authorization-server.md), [T053](T053-login-page.md), [T054](T054-nt-hash-vault.md), [T056](T056-hosted-user-context.md), [T059](T059-global-cms-cap.md), [T060](T060-kill-switch.md), [T061](T061-structured-logging.md), [T063](T063-health-endpoint.md)
 
-> **Decision (owner, 2026-12-21): production directly, no separate staging.** The first and only Azure environment is production, in resource group `rg-mcp-giu-prod`. The checks this task planned for staging (step 11) and the Claude web check (step 12) run on production before the beta launch ([T073](T073-beta-launch.md)), with only the owner's CMS account (Q1). The Bicep takes the environment name as a parameter, so a staging environment can still be added later with its own parameter file. The task keeps its id and title so links stay valid.
+> **Decision (owner, 2026-12-21): production directly, no separate staging.** The first and only Azure environment is production, in resource group `rg-unimcp-prod`. The checks this task planned for staging (step 11) and the Claude web check (step 12) run on production before the beta launch ([T073](T073-beta-launch.md)), with only the owner's CMS account (Q1). The Bicep takes the environment name as a parameter, so a staging environment can still be added later with its own parameter file. The task keeps its id and title so links stay valid.
 
 ## What
 
-Deploy the service on Azure as designed in [D15](../tdr/D15-azure-container-apps-hosting.md), in Germany West Central:
+Deploy the service on Azure as designed in [D15](../tdr/D15-azure-container-apps-hosting.md), in France Central (moved from Germany West Central after the first attempt, see [Progress](#progress)):
 
-- the `web` and `worker` container apps;
-- the `migrate` job;
+- the `unimcp-web` and `unimcp-worker` container apps;
+- the `unimcp-migrate` job;
 - Postgres Flexible Server (PostgreSQL 18);
 - the Azure Files share at `/data/files`;
 - Key Vault and Log Analytics.
@@ -44,14 +44,14 @@ M7 is done when the deployed service runs the full flow from Claude web. The fir
 
 **Owner steps (only the owner can do these; an agent must not).** The exact commands are in [`infra/README.md`](../../infra/README.md).
 
-1. Use the owner's pay-as-you-go subscription. Register the resource providers and create the resource group `rg-mcp-giu-prod` in Germany West Central (`scripts/azure-bootstrap.sh providers`).
+1. Use the owner's pay-as-you-go subscription. Register the resource providers and create the resource group `rg-unimcp-prod` in France Central (`scripts/azure-bootstrap.sh providers`, which first checks that the subscription can create PostgreSQL 18 on Standard_B1ms there).
 2. Create the subscription budget ([D15: budget alert](../tdr/D15-azure-container-apps-hosting.md#budget-alert)): 60 USD a month with the owner's email (`scripts/azure-bootstrap.sh budget 60`).
 3. Run the one-time bootstrap prepared by the agent (step 7) with Owner rights. It creates:
-   - the deploy identity `id-mcp-giu-deploy-prod` (a user-assigned managed identity), its federated credential for `repo:pierreofficial/mcp-giu:environment:production`, and *Contributor* on the resource group (`identity`);
+   - the deploy identity `id-unimcp-deploy-prod` (a user-assigned managed identity), its federated credential for `repo:pierreofficial/mcp-giu:environment:production`, and *Contributor* on the resource group (`identity`);
    - the first full Bicep deployment, including the role assignments that Contributor can't make: Key Vault Secrets User for the apps' identity, Key Vault Secrets Officer for the owner (`foundation`, then `apps <sha>`).
 4. Put the secrets in Key Vault from their own machine, never in the repository or the workflow (`foundation` and `secrets` generate and store them without printing them):
    - `database-url`, with `?sslmode=require`;
-   - `giu-hmac-key`, generated as in [dev-setup](../engineering/dev-setup.md#environment-variables);
+   - `hmac-key` (the value of `GIU_HMAC_KEY`), generated as in [dev-setup](../engineering/dev-setup.md#environment-variables);
    - `postgres-admin-password`.
 5. In GitHub:
    - set the repository variables (IDs, not secrets) `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and `ALERT_EMAIL`. Until `AZURE_CLIENT_ID` is set, the deploy workflows are skipped;
@@ -107,16 +107,29 @@ Done by the agent (steps 7–10 and 13 without the results):
 - CI's `publish` job (push to `main` only; pull request CI is unchanged), `.github/workflows/deploy.yml` (deploy and rollback by SHA) and `.github/workflows/infra.yml` (manual what-if and apply).
 - [operations](../engineering/operations.md) with the real names and commands; [`infra/README.md`](../../infra/README.md) with the owner's steps in order.
 
+First deployment attempt (owner, 2026-12-21), `scripts/azure-bootstrap.sh foundation` in Germany West Central, failed with two errors:
+
+- `alerts`: `'where' operator: Failed to resolve table or column expression named 'ContainerAppConsoleLogs_CL'`. A brand-new Log Analytics workspace has no such table until the apps log, and Azure validated the alert query against it.
+- `postgres`: `ParameterOutOfRange: The value of the 'Version' should be in: []`. The subscription is on the Visual Studio Enterprise offer, which may not create Postgres Flexible Server in Germany West Central ("Provisioning is restricted in this region"), nor in several other regions ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
+
+Fixed by the agent (2026-12-21):
+
+- The log alert is created with `skipQueryValidation: true`.
+- Production moves to **France Central** (owner's decision after latency tests to the CMS in Egypt: median about 106 ms). PostgreSQL 18 and Burstable B1ms are confirmed there for this subscription. The old Germany West Central resource group is being deleted.
+- `scripts/azure-bootstrap.sh preflight` (also run by `providers` and `foundation`) checks with `az postgres flexible-server list-skus` that the region offers PostgreSQL 18 on Standard_B1ms, and stops early with a clear message if not. The script no longer needs `jq`, so it runs from Git Bash on Windows.
+- The name suffix is seeded with the resource group and the location, so the new deployment doesn't collide with the soft-deleted Key Vault (90 days) or Log Analytics workspace (14 days) in Germany West Central.
+- Azure names use the generic `unimcp` prefix (`rg-unimcp-prod`, `unimcp-web`, database `unimcp`, Key Vault secret `hmac-key`), because they are hard to rename; public branding stays GIU MCP ([D15 "Naming"](../tdr/D15-azure-container-apps-hosting.md#naming)).
+
 Waiting for the owner:
 
-- Owner steps 1–6, in the order of [`infra/README.md`](../../infra/README.md).
+- Owner steps 1–6 in France Central, from the start, in the order of [`infra/README.md`](../../infra/README.md).
 - Then steps 11 and 12 on production, and their results in D15 and operations.
 
 ## Acceptance criteria
 
 - [ ] `infra/` deploys the whole stack from an empty resource group with no manual steps other than the owner steps above.
 - [ ] A merge to `main` publishes the image, runs migrations and deploys production through OIDC after the owner's approval, with no Azure secret stored in GitHub.
-- [ ] The `worker` app has no `GIU_*` variable and no access to the `giu-hmac-key` secret; Postgres has no public endpoint.
+- [ ] The `worker` app has no `GIU_*` variable and no access to the `hmac-key` secret; Postgres has no public endpoint.
 - [ ] Both apps share `/data/files` on Azure Files; files written by the worker are readable by `web`.
 - [ ] Claude web adds the connector, logs in and calls tools on the deployed service (M7 milestone check).
 - [ ] The measurements in step 11 are recorded, and the subscription budget alert exists.
@@ -141,4 +154,4 @@ Owner, 2026-12-21:
 |---|---|---|---|
 | Q1 | Which CMS accounts are the staging "test accounts"? The plan names test accounts but not whose. Suggested: the owner's own account, plus one or two volunteers who agree in writing. | Answered | The owner's own CMS account only, for now. Volunteers may be added later with written consent. (owner, 2026-12-21) |
 | Q2 | Is about 55–80 USD a month for staging acceptable ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), and what is the budget amount? Suggested: accept it with a budget of 80 USD, keep the worker at min 1 replica, and stop the staging Postgres server and scale the apps to zero when staging isn't in use. The alternative is a worker that scales to zero (saves about 20 USD, adds a cold start to the first file read). | Superseded | There is no staging (owner, 2026-12-21). For the production environment: worker always on, about 55–80 USD a month, budget alert 60 USD ([Decisions](#decisions)). |
-| Q3 | Which provider hosts staging? | Answered | Azure Container Apps plus Postgres Flexible Server in the owner's own pay-as-you-go subscription, Germany West Central, on the free `azurecontainerapps.io` domain ([D15](../tdr/D15-azure-container-apps-hosting.md)). (owner, 2026-12-20) |
+| Q3 | Which provider hosts staging? | Answered | Azure Container Apps plus Postgres Flexible Server in the owner's own pay-as-you-go subscription, Germany West Central, on the free `azurecontainerapps.io` domain ([D15](../tdr/D15-azure-container-apps-hosting.md)). (owner, 2026-12-20) Region changed to France Central after the first deployment failed (owner, 2026-12-21; [Progress](#progress)). |

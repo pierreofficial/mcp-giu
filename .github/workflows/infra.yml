@@ -37,6 +37,8 @@ jobs:
     env:
       RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      # Azure names use the generic unimcp prefix (infra/main.bicep, D15 "Naming").
+      WEB_APP: unimcp-web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +52,7 @@ jobs:
 
       - name: Keep the running image
         run: |
-          image="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+          image="$(az containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" \
             --query 'properties.template.containers[0].image' -o tsv)"
           tag="${image##*:}"
           if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then

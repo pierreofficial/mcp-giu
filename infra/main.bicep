@@ -17,7 +17,7 @@ param imageRepository string = 'ghcr.io/pierreofficial/mcp-giu'
 @description('Image tag to run: the commit SHA published by CI. Required when deployApps is true.')
 param imageTag string = ''
 
-@description('PUBLIC_URL of web (scheme and host only). Empty: the free https://web.<environment default domain> address. Set it when the custom domain arrives (T068).')
+@description('PUBLIC_URL of web (scheme and host only). Empty: the free https://unimcp-web.<environment default domain> address. Set it when the custom domain arrives (T068).')
 param publicUrl string = ''
 
 @description('Email address of the alert action group and the owner.')
@@ -36,8 +36,8 @@ param deployRoleAssignments bool = false
 @description('Postgres administrator password. Only when the server is created; empty on later deploys.')
 param postgresAdminPassword string = ''
 
-param postgresAdminLogin string = 'mcpgiu'
-param databaseName string = 'mcp_giu'
+param postgresAdminLogin string = 'unimcp'
+param databaseName string = 'unimcp'
 
 param vnetAddressPrefix string = '10.40.0.0/24'
 @description('ACA infrastructure subnet, at least /27. Also GIU_TRUSTED_PROXIES: the ingress connects from it.')
@@ -72,9 +72,20 @@ param fileShareQuotaGiB int = 100
 @minValue(1)
 param fileShareAlertGiB int = 50
 
-var suffix = take(uniqueString(resourceGroup().id), 5)
+// Seeded with the location too: a redeploy in another region never reuses a name that
+// a soft-deleted resource still holds (Key Vault keeps its name for 90 days with purge
+// protection, Log Analytics for 14), even when the resource group name is the same.
+var suffix = take(uniqueString(resourceGroup().id, location), 5)
+
+// Azure names are hard to change, so they use the generic product prefix, not the
+// public GIU MCP branding (D15 "Naming"). Only the tenant tag names the university.
+var prefix = 'unimcp'
+var webAppName = '${prefix}-web'
+var workerAppName = '${prefix}-worker'
+var migrateJobName = '${prefix}-migrate'
 var tags = {
-  project: 'mcp-giu'
+  app: prefix
+  tenant: 'giu'
   environment: environmentName
 }
 
@@ -82,11 +93,11 @@ module network 'modules/network.bicep' = {
   name: 'network'
   params: {
     location: location
-    vnetName: 'vnet-mcp-giu-${environmentName}'
+    vnetName: 'vnet-${prefix}-${environmentName}'
     addressPrefix: vnetAddressPrefix
     acaSubnetPrefix: acaSubnetPrefix
     postgresSubnetPrefix: postgresSubnetPrefix
-    postgresDnsZoneName: 'mcp-giu-${environmentName}.private.postgres.database.azure.com'
+    postgresDnsZoneName: '${prefix}-${environmentName}.private.postgres.database.azure.com'
     tags: tags
   }
 }
@@ -95,7 +106,7 @@ module postgres 'modules/postgres.bicep' = {
   name: 'postgres'
   params: {
     location: location
-    serverName: 'psql-mcp-giu-${environmentName}-${suffix}'
+    serverName: 'psql-${prefix}-${environmentName}-${suffix}'
     databaseName: databaseName
     administratorLogin: postgresAdminLogin
     administratorLoginPassword: postgresAdminPassword
@@ -109,7 +120,7 @@ module storage 'modules/storage.bicep' = {
   name: 'storage'
   params: {
     location: location
-    accountName: 'stmcpgiu${environmentName}${suffix}'
+    accountName: 'st${prefix}${environmentName}${suffix}'
     shareName: 'files'
     shareQuotaGiB: fileShareQuotaGiB
     acaSubnetId: network.outputs.acaSubnetId
@@ -121,8 +132,8 @@ module keyVault 'modules/keyvault.bicep' = {
   name: 'keyvault'
   params: {
     location: location
-    vaultName: 'kv-mcp-giu-${environmentName}-${suffix}'
-    identityName: 'id-mcp-giu-apps-${environmentName}'
+    vaultName: 'kv-${prefix}-${environmentName}-${suffix}'
+    identityName: 'id-${prefix}-apps-${environmentName}'
     deployRoleAssignments: deployRoleAssignments
     ownerPrincipalId: ownerPrincipalId
     tags: tags
@@ -133,8 +144,8 @@ module environment 'modules/environment.bicep' = {
   name: 'environment'
   params: {
     location: location
-    workspaceName: 'log-mcp-giu-${environmentName}'
-    environmentName: 'cae-mcp-giu-${environmentName}'
+    workspaceName: 'log-${prefix}-${environmentName}-${suffix}'
+    environmentName: 'cae-${prefix}-${environmentName}'
     acaSubnetId: network.outputs.acaSubnetId
     storageAccountName: storage.outputs.accountName
     shareName: storage.outputs.shareName
@@ -147,8 +158,8 @@ module alerts 'modules/alerts.bicep' = {
   params: {
     location: location
     workspaceId: environment.outputs.workspaceId
-    actionGroupName: 'ag-mcp-giu-${environmentName}'
-    alertRuleName: 'alert-mcp-giu-${environmentName}-alert-line'
+    actionGroupName: 'ag-${prefix}-${environmentName}'
+    alertRuleName: 'alert-${prefix}-${environmentName}-alert-line'
     alertEmail: alertEmail
     fileServicesId: storage.outputs.fileServicesId
     fileShareAlertGiB: fileShareAlertGiB
@@ -156,12 +167,17 @@ module alerts 'modules/alerts.bicep' = {
   }
 }
 
-var effectivePublicUrl = empty(publicUrl) ? 'https://web.${environment.outputs.defaultDomain}' : publicUrl
+var effectivePublicUrl = empty(publicUrl)
+  ? 'https://${webAppName}.${environment.outputs.defaultDomain}'
+  : publicUrl
 
 module apps 'modules/apps.bicep' = if (deployApps) {
   name: 'apps'
   params: {
     location: location
+    webAppName: webAppName
+    workerAppName: workerAppName
+    migrateJobName: migrateJobName
     environmentId: environment.outputs.environmentId
     storageName: environment.outputs.storageName
     appsIdentityId: keyVault.outputs.appsIdentityId
@@ -186,3 +202,6 @@ output postgresAdminLogin string = postgresAdminLogin
 output databaseName string = postgres.outputs.databaseName
 output storageAccountName string = storage.outputs.accountName
 output publicUrl string = effectivePublicUrl
+output webAppName string = webAppName
+output workerAppName string = workerAppName
+output migrateJobName string = migrateJobName

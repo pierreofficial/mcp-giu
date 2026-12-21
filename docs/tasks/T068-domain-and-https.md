@@ -36,7 +36,7 @@ There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployme
 **Owner steps:**
 
 1. Choose and buy the domain (Q1) from a registrar, paid by the owner.
-2. Host its DNS. Suggested: an Azure DNS zone in `rg-mcp-giu-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The registrar's own DNS also works, with the records below added by hand.
+2. Host its DNS. Suggested: an Azure DNS zone in `rg-unimcp-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The registrar's own DNS also works, with the records below added by hand.
 
 **Agent steps:**
 

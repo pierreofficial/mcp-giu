@@ -7,14 +7,14 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
 | Environment | Where | Accounts | Purpose |
 |---|---|---|---|
 | `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
-| `production` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
+| `production` | Azure Container Apps, France Central, resource group `rg-unimcp-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
 
 There is no separate staging environment (owner, 2026-12-21). The Bicep takes the environment name as a parameter, so one can be added later.
 
 ## Hosting
 
-- **Region:** Europe (decided). Verified on 2026-12-19: about 300 ms to the CMS from Amsterdam, Germany and Finland ([D11](../tdr/D11-hosting-region-and-provider.md)).
-- **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in Germany West Central:
+- **Region:** Europe (decided, [D11](../tdr/D11-hosting-region-and-provider.md)); France Central since 2026-12-21, with a median TCP connect time of about 106 ms to the CMS, which is hosted in Egypt ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
+- **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in France Central:
   - Azure Container Apps for `web`, `worker` and the `migrate` job;
   - Azure Database for PostgreSQL Flexible Server (PostgreSQL 18);
   - an Azure Files share for `/data/files`;
@@ -47,33 +47,33 @@ flowchart LR
 
 ### Azure resources
 
-All in resource group `rg-mcp-giu-prod`, Germany West Central. `<sfx>` is a short suffix Bicep derives from the resource group.
+All in resource group `rg-unimcp-prod`, France Central. `<sfx>` is a short suffix Bicep derives from the resource group and the location. Azure names use the generic `unimcp` prefix; the public name stays GIU MCP ([D15 "Naming"](../tdr/D15-azure-container-apps-hosting.md#naming)).
 
 | Resource | Name |
 |---|---|
-| Container Apps environment (Consumption) | `cae-mcp-giu-prod`, with storage `files` mounted at `/data/files` |
-| Apps and job | `web` (external ingress, port 8000), `worker` (no ingress), job `migrate` |
-| Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-mcp-giu-prod-<sfx>`, database `mcp_giu` |
-| Storage account and share | `stmcpgiuprod<sfx>`, share `files` |
-| Key Vault | `kv-mcp-giu-prod-<sfx>` (secrets `database-url`, `giu-hmac-key`) |
-| Identities | `id-mcp-giu-apps-prod` (apps read secrets), `id-mcp-giu-deploy-prod` (GitHub Actions, federated with `environment:production`) |
-| Network | `vnet-mcp-giu-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
-| Logs and alerts | `log-mcp-giu-prod`, action group `ag-mcp-giu-prod`, log alert `alert-mcp-giu-prod-alert-line`, file share size alert |
+| Container Apps environment (Consumption) | `cae-unimcp-prod`, with storage `files` mounted at `/data/files` |
+| Apps and job | `unimcp-web` (external ingress, port 8000), `unimcp-worker` (no ingress), job `unimcp-migrate` |
+| Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>`, database `unimcp` |
+| Storage account and share | `stunimcpprod<sfx>`, share `files` |
+| Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url`, `hmac-key`, `postgres-admin-password`) |
+| Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production`) |
+| Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
+| Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
 
 ### Commands
 
 ```sh
-RG=rg-mcp-giu-prod
+RG=rg-unimcp-prod
 # Address and current image
-az containerapp show -n web -g $RG --query "{url: properties.configuration.ingress.fqdn, image: properties.template.containers[0].image}"
+az containerapp show -n unimcp-web -g $RG --query "{url: properties.configuration.ingress.fqdn, image: properties.template.containers[0].image}"
 # Roll back web and worker to an earlier image (or run deploy.yml by hand with that SHA)
-az containerapp update -n web -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
-az containerapp update -n worker -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
+az containerapp update -n unimcp-web -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
+az containerapp update -n unimcp-worker -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
 # Revisions and logs
-az containerapp revision list -n web -g $RG -o table
-az containerapp logs show -n web -g $RG --tail 100
+az containerapp revision list -n unimcp-web -g $RG -o table
+az containerapp logs show -n unimcp-web -g $RG --tail 100
 # Kill switch (see below)
-az containerapp exec -n web -g $RG --command "mcp-giu kill-switch on"
+az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch on"
 ```
 
 ### Caches and state across deploys
@@ -87,7 +87,7 @@ az containerapp exec -n web -g $RG --command "mcp-giu kill-switch on"
 The share quota is the Bicep parameter `fileShareQuotaGiB` (100 GiB). A metric alert emails the owner when the share uses more than `fileShareAlertGiB` (50 GiB). Check the size with:
 
 ```sh
-az storage share-rm show -g rg-mcp-giu-prod --storage-account <storage account> -n files --expand stats --query shareUsageBytes
+az storage share-rm show -g rg-unimcp-prod --storage-account <storage account> -n files --expand stats --query shareUsageBytes
 ```
 
 ### Measured results

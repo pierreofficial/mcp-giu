@@ -3,6 +3,9 @@
 // DATABASE_URL (D09: the worker refuses to start with any GIU_* variable).
 
 param location string
+param webAppName string
+param workerAppName string
+param migrateJobName string
 param environmentId string
 param storageName string
 param appsIdentityId string
@@ -48,8 +51,8 @@ var databaseUrlSecret = {
 }
 
 var hmacKeySecret = {
-  name: 'giu-hmac-key'
-  keyVaultUrl: '${vaultUri}secrets/giu-hmac-key'
+  name: 'hmac-key'
+  keyVaultUrl: '${vaultUri}secrets/hmac-key'
   identity: appsIdentityId
 }
 
@@ -66,7 +69,7 @@ var filesMount = {
 }
 
 resource web 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'web'
+  name: webAppName
   location: location
   tags: tags
   identity: identity
@@ -103,7 +106,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
           }
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'GIU_HMAC_KEY', secretRef: 'giu-hmac-key' }
+            { name: 'GIU_HMAC_KEY', secretRef: 'hmac-key' }
             { name: 'PUBLIC_URL', value: publicUrl }
             { name: 'GIU_TRUSTED_PROXIES', value: trustedProxies }
             { name: 'GIU_CMS_GLOBAL_RPS', value: string(cmsGlobalRps) }
@@ -161,7 +164,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 resource worker 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'worker'
+  name: workerAppName
   location: location
   tags: tags
   identity: identity
@@ -170,7 +173,7 @@ resource worker 'Microsoft.App/containerApps@2024-03-01' = {
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
-      // No ingress, and no reference to giu-hmac-key.
+      // No ingress, and no reference to hmac-key.
       secrets: [
         databaseUrlSecret
       ]
@@ -209,7 +212,7 @@ resource worker 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 resource migrate 'Microsoft.App/jobs@2024-03-01' = {
-  name: 'migrate'
+  name: migrateJobName
   location: location
   tags: tags
   identity: identity

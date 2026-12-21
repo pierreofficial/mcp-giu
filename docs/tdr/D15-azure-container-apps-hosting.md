@@ -45,12 +45,12 @@ On 2026-12-21 the owner chose to deploy **production directly**, without a separ
 
 ## Decision
 
-**We host mcp-giu on Azure Container Apps (ACA) in Germany West Central, with Azure Database for PostgreSQL Flexible Server, an Azure Files share for the file store and Key Vault for secrets.** Infrastructure is written in Bicep and deployed by GitHub Actions through OpenID Connect (OIDC). This replaces the provider part of D11; D11's region decision stands.
+**We host mcp-giu on Azure Container Apps (ACA) in France Central, with Azure Database for PostgreSQL Flexible Server, an Azure Files share for the file store and Key Vault for secrets.** Infrastructure is written in Bicep and deployed by GitHub Actions through OpenID Connect (OIDC). This replaces the provider part of D11; D11's region decision stands.
 
 ```mermaid
 flowchart LR
     client["AI client"] -->|"HTTPS"| ingress["ACA ingress<br/>managed TLS"]
-    subgraph env["ACA environment (VNet, Germany West Central)"]
+    subgraph env["ACA environment (VNet, France Central)"]
         ingress --> web["web app<br/>1 replica"]
         worker["worker app<br/>no ingress, no GIU_*"]
         migrate["migrate job"]
@@ -67,28 +67,41 @@ flowchart LR
 
 ### Region
 
-**Germany West Central (Frankfurt).**
+**France Central (Paris)** (`francecentral`, owner, 2026-12-21).
 
-- D11 measured about 300 ms to the CMS from Amsterdam, Germany and Finland. West Europe (Amsterdam) and Germany West Central are equally fast by that measurement, so latency doesn't decide.
-- D11's numbers came from cloud test machines, not from an ACA environment. The first deployment re-measures them from the real environment ([T064](../tasks/T064-staging-deployment.md)).
-- Germany West Central keeps the data in Germany under the GDPR.
-- It offers every service below, including Postgres 18 and the Burstable tier.
-- West Europe is one of Azure's busiest regions and sometimes limits new deployments of some resource sizes.
-- Trade-off: list prices in Germany West Central can be a little higher than in West Europe. The cost table below is approximate either way.
+This replaces the first choice, Germany West Central (Frankfurt). The first deployment failed there ([T064](../tasks/T064-staging-deployment.md)): the owner's subscription is on the Visual Studio Enterprise offer, which may not create PostgreSQL Flexible Server in that region. Azure answered `ParameterOutOfRange: The value of the 'Version' should be in: []`, and `az postgres flexible-server list-skus` lists no versions there, with the reason "Provisioning is restricted in this region" (`OfferRestricted`).
+
+- **Where the CMS is.** `cms.giu-uni.de` and the portal are hosted in Egypt, so every tool call pays the round trip from the Azure region to Egypt.
+- **Latency.** The owner measured the median TCP connect time from Azure to `cms.giu-uni.de` on 2026-12-21:
+  - France Central: about 106 ms, and stable;
+  - Italy North: about 107 ms;
+  - Switzerland North: about 101 ms, but it is outside the EU and costs more;
+  - Middle East regions: noisy (UAE North had a median of 334 ms), and some don't offer Postgres to this subscription.
+- **Postgres is allowed.** The Visual Studio Enterprise offer may not create Postgres Flexible Server in Germany West Central, West Europe, Norway East, Qatar Central, East US, East US 2 or West US 2. UAE Central and Germany North list no versions. France Central offers PostgreSQL 18 and Burstable B1ms to this subscription, as well as Container Apps.
+- **GDPR.** France Central keeps the data in the EU, as D11 asks.
+- D11's older numbers (about 300 ms from Amsterdam, Germany and Finland) came from cloud test machines and a different measurement, so they don't compare directly.
+- `scripts/azure-bootstrap.sh preflight` checks the region before anything is created: it fails early if the subscription can't get PostgreSQL 18 on Standard_B1ms there ([infra/README](../../infra/README.md#region)).
+
+### Naming
+
+Azure resource names use the generic short prefix **`unimcp`** (for example `rg-unimcp-prod`, `unimcp-web`, `kv-unimcp-prod-<suffix>`). Most of them can't be renamed without recreating the resource, and the product may later serve other universities. The public name stays **GIU MCP**: the GitHub repository, the GHCR image `ghcr.io/pierreofficial/mcp-giu`, workflow names and anything students see. Only genuinely university-specific settings, such as the CMS and portal URLs and the `tenant=giu` tag, name GIU.
+
+- Names that must be globally unique, or that Azure keeps reserved after deletion, end in a short suffix. Bicep derives it from the resource group and the location. Key Vault keeps a deleted vault's name for 90 days (purge protection), and Log Analytics keeps a workspace name for 14 days. A redeploy in a new region therefore never reuses a name that is still reserved.
+- The web app's name is part of its default URL (`https://unimcp-web.<unique>.francecentral.azurecontainerapps.io`), which students paste into their AI client until the custom domain exists.
 
 ### Component mapping
 
 | Compose service | Azure | Settings |
 |---|---|---|
-| `app` (web) | ACA **container app** `web`, external HTTPS ingress, target port 8000 | Command `mcp-giu web`. 0.5 vCPU and 1 GiB to start. **min 1, max 1 replica** (see [Scale](#scale-and-sizing)). Env: `DATABASE_URL`, `GIU_HMAC_KEY` (secrets); `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`, `FILE_STORE_DIR` (plain). Probes as in [operations](../engineering/operations.md#health-endpoint): readiness and startup on `GET /healthz` (timeout 3 s or more), liveness TCP on 8000 |
-| `worker` | ACA **container app** `worker`, **no ingress** | Command `mcp-giu worker`. 1 vCPU and 2 GiB to start (OCR and LibreOffice). min 1, max 1 replica. Env: `DATABASE_URL` (secret) and `FILE_STORE_DIR` only. It gets **no `GIU_*` variable and no reference to the `GIU_HMAC_KEY` secret**; the worker refuses to start otherwise (D09) |
-| `migrate` | ACA **job**, manual trigger | Same image, command `alembic upgrade head`, env `DATABASE_URL` only. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
+| `app` (web) | ACA **container app** `unimcp-web`, external HTTPS ingress, target port 8000 | Command `mcp-giu web`. 0.5 vCPU and 1 GiB to start. **min 1, max 1 replica** (see [Scale](#scale-and-sizing)). Env: `DATABASE_URL`, `GIU_HMAC_KEY` (secrets); `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`, `FILE_STORE_DIR` (plain). Probes as in [operations](../engineering/operations.md#health-endpoint): readiness and startup on `GET /healthz` (timeout 3 s or more), liveness TCP on 8000 |
+| `worker` | ACA **container app** `unimcp-worker`, **no ingress** | Command `mcp-giu worker`. 1 vCPU and 2 GiB to start (OCR and LibreOffice). min 1, max 1 replica. Env: `DATABASE_URL` (secret) and `FILE_STORE_DIR` only. It gets **no `GIU_*` variable and no reference to the `GIU_HMAC_KEY` secret**; the worker refuses to start otherwise (D09) |
+| `migrate` | ACA **job** `unimcp-migrate`, manual trigger | Same image, command `alembic upgrade head`, env `DATABASE_URL` only. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
 | `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required: `DATABASE_URL` ends in `?sslmode=require`. Automatic backups ([T065](../tasks/T065-daily-backups.md)). No high availability at launch |
 | `filestore` volume | **Azure Files** SMB share in a StorageV2 account (Standard, LRS), mounted at `/data/files` in `web` and `worker` | Environment storage definition with read-write access. Mount options set the owner to uid/gid `10001`. Details under [Azure Files](#azure-files-for-the-file-store) |
 | `.env` secrets | **Key Vault** (Standard), read by the apps through a user-assigned managed identity | ACA secrets are Key Vault references ([Secrets](#secrets)) |
 | (none) | **Log Analytics** workspace for the environment's console logs, plus the alert rule and action group from [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time) | Daily cap and 30-day retention ([Logs](#logs-and-monitoring)) |
 
-All of it lives in one resource group per environment. Production, the only environment for now, is `rg-mcp-giu-prod`. Another environment (a staging one, if it is added later) gets its own resource group, ACA environment, Postgres server, storage account and Key Vault, and shares nothing with production.
+All of it lives in one resource group per environment. Production, the only environment for now, is `rg-unimcp-prod`. Another environment (a staging one, if it is added later) gets its own resource group, ACA environment, Postgres server, storage account and Key Vault, and shares nothing with production.
 
 ### Networking and outbound IP
 
@@ -143,7 +156,7 @@ All of it lives in one resource group per environment. Production, the only envi
 | Secret | Where | Read by |
 |---|---|---|
 | `DATABASE_URL` (holds the Postgres password) | Key Vault secret `database-url` | `web`, `worker`, `migrate` |
-| `GIU_HMAC_KEY` | Key Vault secret `giu-hmac-key` | `web` only |
+| `GIU_HMAC_KEY` | Key Vault secret `hmac-key` | `web` only |
 | Postgres admin password | Key Vault secret `postgres-admin-password` | Nobody at runtime; used to create the server |
 | Storage account key | Not stored by us; Bicep passes it to the environment's storage definition | ACA platform (the mount) |
 
@@ -188,7 +201,7 @@ What survives a new revision or a restart, and what doesn't (owner request, 2026
 - **On the Azure Files share, kept for good:** the shared file cache, originals and page images ([D12](D12-keep-originals-render-on-demand.md)). It only grows: each lecture file adds its original plus its page images, and nothing expires it. The share quota is a parameter (`fileShareQuotaGiB`, 100 GiB), and a metric alert emails the owner when the share uses more than `fileShareAlertGiB` (50 GiB). The size check is in [operations](../engineering/operations.md#file-cache-size).
 ### TLS and domain
 
-- Production starts on the app's default domain, `https://web.<unique>.germanywestcentral.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
+- Production starts on the app's default domain, `https://unimcp-web.<unique>.francecentral.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
 - HTTP is redirected to HTTPS (`allowInsecure: false`).
 - Before the student launch it moves to a custom domain bought before M8 ([T068](../tasks/T068-domain-and-https.md)), with ACA's **free managed certificate**. It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
 - No Caddy is needed.
@@ -217,7 +230,7 @@ What survives a new revision or a restart, and what doesn't (owner request, 2026
   - `hashtextextended`;
   - no extensions.
 - All of these exist since PostgreSQL 12, so the server would work on 16 or 17 too. We use 18 to match dev and CI exactly.
-- The first deployment confirms 18 is offered in Germany West Central when the server is created ([T064](../tasks/T064-staging-deployment.md)). If it isn't, use 17 and add 17 to the CI matrix first.
+- France Central offers 18 to the owner's subscription (`az postgres flexible-server list-skus -l francecentral`, 2026-12-21), and the bootstrap preflight checks it again before each foundation deploy ([T064](../tasks/T064-staging-deployment.md)). If a region doesn't offer 18, pick another region rather than an older version; using 17 would mean adding 17 to the CI matrix first.
 
 ### Infrastructure as code and deploys
 
@@ -255,7 +268,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 **Basis for the numbers:**
 
 - One environment (production, the only one) for one 30-day month, with the sizes above.
-- List prices in USD, pay-as-you-go, as shown on Microsoft's pricing pages on 2026-12-20. Those pages default to a US region; Germany West Central can differ by about 10 %.
+- List prices in USD, pay-as-you-go, as shown on Microsoft's pricing pages on 2026-12-20. Those pages default to a US region; France Central can differ by about 10 %.
 - Taxes are excluded.
 - **These are estimates, not quotes.** Check them in the [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) before creating resources.
 
