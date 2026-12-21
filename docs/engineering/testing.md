@@ -15,7 +15,7 @@ How the code is tested from M1 onward. Every PR keeps CI green. Related: [securi
 | Security and isolation tests | Two fake users, vault, logs | CI with Postgres | M5–M6 |
 | OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
 | Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
-| Reading benchmark | Tokens, calls, time and lossless coverage of reading every file type ([Reading benchmark](#reading-benchmark)) | Fixture mode: CI (small subset) and local. Server mode: developer machine, local or hosted server | M10 |
+| Reading benchmark | Tokens, calls, time and lossless coverage of reading every file type ([Reading benchmark](#reading-benchmark)) | Fixture mode: CI (every fixture, coverage only) and local. Server mode: developer machine, local or hosted server | M10 |
 | Load test | About 20 concurrent students against a fake CMS: latency, worker queue, CMS cap, CPU and memory ([Load test](#load-test)) | CI (3-student check) and developer machine (full run) | M10 |
 
 Tooling: `pytest`. The fake CMS is a custom `requests` transport adapter (see [Fake CMS](#fake-cms)). Proposed helpers: `pytest-asyncio`, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
@@ -90,17 +90,37 @@ How it works ([T013](../tasks/T013-live-smoke-test.md)):
 
 ## Reading benchmark
 
-Planned in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-reading-quality.md) R1, R2 and R14, [D14](../tdr/D14-compact-complete-file-reading.md)). The script is `tests/benchmark/reading.py` (`uv run python tests/benchmark/reading.py`, not collected by pytest), and results go to `docs/engineering/reading-benchmark.md` ([T083](../tasks/T083-reading-benchmark.md) Q1).
+Built in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-reading-quality.md) R1, R2 and R14, [D14](../tdr/D14-compact-complete-file-reading.md)). The script is `tests/benchmark/reading.py` (not collected by pytest), and results go to [reading-benchmark](reading-benchmark.md) ([T083](../tasks/T083-reading-benchmark.md) Q1). Tokens are counted as characters ÷ 4 (the server's estimate) and with `tiktoken` `o200k_base` (a dev-only dependency), side by side; `--no-tiktoken` keeps only the estimate.
 
-- **Fixture mode:** synthetic course files of every type, read through the dev server on `FakeCms`:
-  - lecture slides as PDF (animation build steps, repeated headers, a formula page) and PowerPoint;
-  - a scanned PDF and a lab-sheet PDF;
-  - a Word assignment, an Excel sheet and a ZIP;
-  - an 18-file fake course with lectures, labs and sheets.
+- **Fixture mode:** synthetic course files of every type (`tests/reading_fixtures.py`), read through the in-process dev server on `FakeCms`, with worker jobs run while a tool waits:
+  - F1 lecture slides as PDF (animation build steps, repeated headers, a formula page) and F2 as PowerPoint;
+  - F3 a scanned PDF and F4 a lab-sheet PDF;
+  - F5 a Word assignment, F6 an Excel sheet and F7 a ZIP;
+  - course C, 18 fake course files: lectures, labs and sheets.
 
-  A simulated reader follows each footer's next call until "End of file". Per file, per type and for the course, it records pages, calls, tokens per call and in total (characters ÷ 4 and a real tokenizer), coverage after the first call and at the end, and time. A small subset runs in CI, with no time thresholds.
-- **Lossless check:** every normalised non-empty line of the stored text must appear in the output of a full read, including a header block shown once. Final coverage below 100% fails the test, so no change can lose content.
-- **Server mode:** the same reader against a running server, either local (`mcp-giu stdio`, your own account from the git-ignored `.env`) or the production server (logged in through the OAuth flow). It reads the files you name, twice, to show a cold and a warm cache. It prints numbers only: no file text, titles, course names or credentials, and it writes nothing to the repository.
+  A simulated reader follows each footer's next call until "End of file". Per file, per type and for course C, it records pages, calls, tokens per call and in total (both counts), coverage after the first call and at the end (lines and markers), and time. It needs a Postgres on `DATABASE_URL` (for example `docker compose up -d postgres`), where it creates a scratch database and drops it afterwards:
+
+  ```powershell
+  uv run --env-file .env python tests/benchmark/reading.py            # print the tables
+  uv run --env-file .env python tests/benchmark/reading.py --write    # also update reading-benchmark.md
+  uv run --env-file .env python tests/benchmark/reading.py --only lab_files.zip assignment.docx
+  ```
+
+  It exits 1 if a fixture loses a line or fails to read. `--write` replaces only the T083 section of the results file.
+- **Lossless check** (`tests/benchmark/lossless.py`): every normalised non-empty line of the stored page text must appear in the output of a full read, including a header block shown once. A line the D14 header/footer rule would group (in the first or last two lines of at least 60% of the pages, and of at least 3) is matched with its digits masked. `tests/integration/test_reading_benchmark.py` runs fixture mode on every fixture in CI and fails below 100% final coverage, with no time thresholds, so no change can lose content. `tests/unit/test_reading_lossless.py` checks the check itself.
+- **Server mode:** the same reader against a running server. It reads the files you name, twice, to show a cold and a warm cache. It prints numbers only, with files named `file 1`, `file 2` unless you pass `--label`: no file text, titles, course names or credentials, and it writes nothing to the repository. The integration test checks this on the in-process server.
+  - Local: `--stdio` launches `mcp-giu stdio` and a worker with your own account from the git-ignored `.env` (`--no-worker` if a worker is already running):
+
+    ```powershell
+    uv run --env-file .env python tests/benchmark/reading.py server --stdio --course 2617 --season 70 --content 101 102
+    ```
+
+  - Hosted: `--url` logs in through the MCP SDK's OAuth flow, which opens the login page in a browser. The token is kept in memory only, never printed or saved:
+
+    ```powershell
+    uv run python tests/benchmark/reading.py server --url https://HOST/mcp --course 2617 --season 70 --content 101 102
+    ```
+
 - **Baseline:** T083 and the [load test](#load-test) are run on current `main` before any optimisation. The results are committed (with the commit, date and machine) and reported to the owner.
 - **Before/after rule:** every M10 optimisation PR ([T101](../tasks/T101-worker-priority-chunked-ocr.md), [T084](../tasks/T084-compact-page-text.md) to [T087](../tasks/T087-mcp-prompts.md)) reruns the benchmark and the load test. The PR includes before/after tables against the baseline and updates the committed results. Final coverage must stay 100%. T087's PR ends with a summary comparing the full baseline with the end result.
 
