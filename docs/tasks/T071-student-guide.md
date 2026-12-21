@@ -21,7 +21,9 @@ issue: 72
 Write the student guides on the website's `/get-started/` section: how to add the server in each supported app, sign in, check it works, and disconnect.
 
 - Claude: web, desktop and mobile (custom connector).
-- ChatGPT (connector / developer mode, as available on the student's plan).
+- ChatGPT (connector / developer mode, as available on the student's plan). For Free ChatGPT users, recommend the desktop route: install the ChatGPT desktop app, add the server once there, then use it in ChatGPT web, mobile and desktop ([P01 supported apps](../prd/P01-product-overview.md#supported-apps), owner-confirmed in T072).
+- Gemini app: add the server once on gemini.google.com (Settings → Connected Apps → Add a custom app), then use it on the web and in the Gemini mobile app. It works from Egypt (owner-confirmed in T072); mention Google's personal-account and 18+ limits.
+- Phone users: for Claude, ChatGPT and Gemini, the server is added once from the web or desktop app and is then available in the mobile app ([P01 supported apps](../prd/P01-product-overview.md#supported-apps)). Students with only a phone can try adding it in the phone's browser (unverified; check it before publishing this step).
 - VS Code and Cursor, with one-click install buttons (deep links that add the server).
 - Claude Code, with the one-line `claude mcp add` command and a copy button.
 - Signing in: the login and consent page, the grade-access box, and what "Connect" does.
