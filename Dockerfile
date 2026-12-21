@@ -1,12 +1,19 @@
 # One image for both processes; the command selects which: `mcp-giu web` (default) or `mcp-giu worker`.
-FROM python:3.12-slim-trixie
+# Base images are pinned by digest (T066 F10); the tag says which release the digest is.
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 # Headless LibreOffice converts PPTX to PDF for slide images (D07).
+# The Postgres connection verifies the server against only the roots Azure Database
+# for PostgreSQL uses (sslmode=verify-full, T066 F9), taken from Debian's store.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libreoffice-impress-nogui \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends ca-certificates libreoffice-impress-nogui \
+    && rm -rf /var/lib/apt/lists/* \
+    && cat /etc/ssl/certs/DigiCert_Global_Root_G2.pem \
+        /etc/ssl/certs/Microsoft_RSA_Root_Certificate_Authority_2017.pem \
+        /etc/ssl/certs/Microsoft_ECC_Root_Certificate_Authority_2017.pem \
+        >/etc/ssl/azure-postgres-roots.pem
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /uvx /usr/local/bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
