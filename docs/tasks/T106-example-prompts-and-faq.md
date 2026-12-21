@@ -1,7 +1,7 @@
 ---
 id: T106
 title: Example prompts and FAQ
-status: Ready
+status: In Progress
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
