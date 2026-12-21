@@ -102,6 +102,16 @@ ERROR = re.compile(r"\*\*Error `(\w+)`:\*\*")
 NEXT = re.compile(r"Next: `(read_file\(.*?\))`")
 # `Try again shortly: `read_file(…)`` before T085, `then call `read_file(…)` again` since.
 RETRY = re.compile(r"(?:Try again shortly:|then call) `(read_file\(.*?\))`")
+# A partial read while OCR batches still run (T101): the call for the pending pages,
+# and the lines naming pages still pending when they are read again.
+NOT_COMPLETE = re.compile(
+    r"End of file, but .+? still being read: read (?:it|them) again later with "
+    r"`(read_file\(.*?\))`"
+)
+PENDING = re.compile(
+    r"^_(?:Page|Slide)s? [\d, ]+: (?:OCR still running|image text still being read)",
+    re.MULTILINE,
+)
 ARGUMENT = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|[^,)]+)')
 
 ReadLabel = Literal["cached", "first", "other"]
@@ -378,6 +388,10 @@ def serve_web(config_path: Path) -> int:
         log_level="warning",
         access_log=False,
         proxy_headers=False,
+        # Above every idle gap of a student (pauses of 1-5 s, retries after
+        # RETRY_SECONDS): at uvicorn's default of 5 s, a busy server can close a
+        # kept-alive connection just as the client reuses it (httpx ReadError).
+        timeout_keep_alive=60,
     )
     return 0
 
@@ -480,7 +494,7 @@ def add_users(engine: Engine, numbers: Sequence[int]) -> dict[str, str]:
 class Executed:
     tool: str
     arguments: dict[str, Any]
-    how: Literal["planned", "next", "retry"]
+    how: Literal["planned", "next", "retry", "again"]
 
 
 @dataclass
@@ -491,7 +505,9 @@ class Recorder:
         default_factory=lambda: {"cached": [], "first": [], "other": []}
     )
     readable: list[float] = field(default_factory=list)
+    complete: list[float] = field(default_factory=list)
     still_processing: int = 0
+    not_complete: int = 0
     errors: Counter[str] = field(default_factory=Counter)
     calls: dict[int, list[Executed]] = field(default_factory=dict)
 
@@ -512,11 +528,13 @@ def result_text(result: CallToolResult) -> str:
 async def perform(
     client: Client, number: int, call: Call, record: Recorder | None
 ) -> None:
-    """Make `call`, follow its footers to the end and retry while asked to."""
+    """Make `call`, follow its footers to the end and retry while asked to. A partial
+    read (T101) is followed by its call for the pages still in OCR, read again every
+    `RETRY_SECONDS` until none is pending."""
     label: ReadLabel = call.read or "other"
     started = time.monotonic()
     pending: tuple[str, dict[str, Any]] | None = (call.tool, dict(call.arguments))
-    how: Literal["planned", "next", "retry"] = "planned"
+    how: Literal["planned", "next", "retry", "again"] = "planned"
     retries = chunks = 0
     readable = False
     while pending is not None:
@@ -557,9 +575,25 @@ async def perform(
         if label == "first" and not readable and record is not None:
             record.readable.append(time.monotonic() - started)
         readable = True
-        following = NEXT.search(body)
+        incomplete = NOT_COMPLETE.search(body)
+        if incomplete is not None or (how == "again" and PENDING.search(body)):
+            retries += 1
+            if retries > MAX_RETRIES:
+                if record is not None:
+                    record.errors["not_complete"] += 1
+                return
+            if record is not None:
+                record.not_complete += 1
+            if incomplete is not None:
+                pending = parse_call(incomplete[1])
+            how = "again"
+            await asyncio.sleep(RETRY_SECONDS)
+            continue
+        following = NEXT.search(body) if how != "again" else None
         chunks += 1
         if following is None or chunks >= MAX_CHUNKS:
+            if label == "first" and record is not None:
+                record.complete.append(time.monotonic() - started)
             return
         pending, how = parse_call(following[1]), "next"
 
@@ -877,7 +911,9 @@ def build_report(
         "first_time": {
             "files": len(paths),
             "still_processing": record.still_processing,
+            "not_complete": record.not_complete,
             "readable": summary(record.readable),
+            "complete": summary(record.complete),
         },
         "errors": dict(sorted(record.errors.items())),
         "jobs": jobs,
@@ -942,6 +978,10 @@ def markdown(report: Mapping[str, Any]) -> str:
     row("First-time read calls", report["calls"]["first"])
     row("Other calls", report["calls"]["other"])
     row("First-time file: first call until readable", report["first_time"]["readable"])
+    row(
+        "First-time file: first call until the full text",
+        report["first_time"]["complete"],
+    )
     for kind, times in report["jobs"].items():
         row(f"`{kind}` job: queue wait", times["wait"])
         row(f"`{kind}` job: run", times["run"])
@@ -956,6 +996,10 @@ def markdown(report: Mapping[str, Any]) -> str:
         f"| Time until every file read is `ready` | {number(report['all_ready'], ' s')} |",
         f"| Time until the job queue is empty | {number(report['queue_empty'], ' s')} |",
         f"| `still_processing` answers | {report['first_time']['still_processing']} |",
+        (
+            "| Partial answers read again (`still being read`) | "
+            f"{report['first_time']['not_complete']} |"
+        ),
         f"| Other error answers | {errors} |",
         f"| Failed jobs | {failed} |",
         f"| CMS requests (fresh logins) | {cms['requests']} ({cms['logins']}) |",

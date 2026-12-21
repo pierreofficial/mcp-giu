@@ -150,12 +150,14 @@ uv run pytest tests/integration/test_load_benchmark.py
   - Each course has 18 synthetic files, 3 a week: 2 scanned PDFs (images only, so they need OCR), then PDFs, PowerPoints, Word files, long PDFs, Excel sheets and ZIPs in turn.
   - Before the measured run, a warm-up account reads the last 4 files of each course, so they are cached. It isn't measured.
   - Each student takes 2 courses (so courses are shared) and arrives at a random time within `--spread` seconds. They call `list_courses`, `get_course` for both courses and then read 3 files, with a pause of 1–5 s before each call. About half the reads are cached; the first-time reads take each course's files once, scanned PDFs first.
-  - Readers follow each footer's `Next:` call until "End of file". A `still_processing` answer is retried after 5 s, the same call it names (the message gives no wait time).
+  - Readers follow each footer's `Next:` call until "End of file". A `still_processing` answer is retried after 5 s, the same call it names (the message gives no wait time). A partial read ([T101](../tasks/T101-worker-priority-chunked-ocr.md)) ends in "Not complete yet"; its call is read again every 5 s until no page is still in OCR.
+  - The web process keeps idle connections for 60 s instead of uvicorn's default 5 s. At 5 s, a busy server can close a connection just as a student reuses it after a 5-second wait, and the driver fails with `httpx` `ReadError`.
 - **Options:** `--students`, `--courses`, `--files-per-course`, `--reads`, `--spread`, `--seed`, `--scanned-pages`, `--long-pages`, `--cms-delay`, `--login-delay`, `--workers`. The defaults are the full run.
 - **Reading the numbers** (times in seconds):
   - *Cached read calls* and *First-time read calls*: every `read_file` call, including footer and retry calls. A first-time call that waits the full 20 s and answers `still_processing` counts too.
   - *Other calls*: `list_courses` and `get_course`. The first call of each student includes its CMS login.
-  - *First-time file: first call until readable*: from a student's first call for a file until a call returned its text.
+  - *First-time file: first call until readable*: from a student's first call for a file until a call returned its text. *…until the full text*: until the last chunk was read with no page still in OCR.
+  - *Partial answers read again*: reads that ended in "Not complete yet", or still listed pages in OCR, and were read again.
   - *Job queue wait* and *run*, by kind (`extract`, `ocr`, …), from the `jobs` table: queued to claimed, and claimed to done.
   - *Time until every file read is `ready`*, and *until the job queue is empty*: from the start of the students' run.
   - *CMS requests*: every request the fake CMS answered, NTLM handshake legs included; *fresh logins* in brackets. The cap rows count the requests that went through the global cap (the handshake legs don't): how many waited and how long, and how many it refused.
