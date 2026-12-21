@@ -423,6 +423,14 @@ Seen in the supervised check of 2026-12-21 with the owner's account (one GET and
 - **Empty state (not seen live):** a table with only its header row, or no table on a page whose course list has no course, means no results are published yet. No table on any other page is `layout_changed`.
 - **Closed:** the page redirects to the system message page like the other services, which is `service_closed`.
 
+## Student portal: course grades (`CheckGrade_m.aspx` postback)
+
+`get_course_grades` ([T097](../tasks/T097-get-course-grades.md)) GETs `CheckGrade_m.aspx`, matches its `course` argument to one option of `ContentPlaceHolder1_smCrsLst` and posts back that choice ([read-only postbacks](#student-portal-read-only-postbacks)); [`parsers/course_grades.py`](../../src/giu_cms_mcp/parsers/course_grades.py) reads the answer. The layout is the one in [detail pages](#detail-pages-structure-only); the fixtures are synthetic.
+
+- **Matching** runs on the GET's options, before anything is posted, so an unknown or ambiguous course costs one request: the whole label, then the code (before the first `.`), then the name (after it), then part of the label. No match is `not_found`, several are `ambiguous`; both list the courses offered.
+- **Grade table:** `tr#ContentPlaceHolder1_nttTr` > `table`, a header row with **Quiz/Assignment**, **Element Name**, **Grade**, **Prof./Lecturer/TA** (found by text, each exactly once), then one row per item. Every column is returned; the grade is kept as shown. A header-only table means no grades published yet (not seen live).
+- **Checks:** the answer's selected option must be the course posted. No grade row, a missing or repeated column, a row with another number of cells or an empty element name is `layout_changed`.
+
 ## Student portal: evaluations (`EvaluateStaff_m.aspx`, `EvaluateCourse_m.aspx`)
 
 Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pending_evaluations` reads both ([T094](../tasks/T094-get-pending-evaluations.md)); the parser is [`parsers/portal_evaluations.py`](../../src/giu_cms_mcp/parsers/portal_evaluations.py) and the fixtures are synthetic, in `tests/fixtures/portal/evaluations/`.

@@ -1,6 +1,6 @@
 ---
 name: add-mcp-tool
-description: Use when adding a new MCP tool or changing an existing tool's inputs, output or behaviour (list_courses, get_course, get_announcements, get_notifications, get_notification, get_group_chat, read_file, view_page, search, overview, sync, search_archive, get_my_schedule, get_attendance_warnings, get_exam_seats, get_midterm_results, get_pending_evaluations, get_portal_service_status). Covers UserContext, caching and refresh, output conventions, chunking, errors, isolation tests and PRD updates.
+description: Use when adding a new MCP tool or changing an existing tool's inputs, output or behaviour (list_courses, get_course, get_announcements, get_notifications, get_notification, get_group_chat, read_file, view_page, search, overview, sync, search_archive, get_my_schedule, get_attendance_warnings, get_exam_seats, get_midterm_results, get_pending_evaluations, get_portal_service_status, get_course_grades). Covers UserContext, caching and refresh, output conventions, chunking, errors, isolation tests and PRD updates.
 ---
 
 # Add or change an MCP tool

@@ -1,12 +1,12 @@
 ---
 id: T097
 title: get_course_grades tool
-status: Blocked
+status: In Review
 milestone: M12
 related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T096, T093]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/212"
 issue: 195
 ---
 
@@ -34,18 +34,18 @@ issue: 195
 
 ## Acceptance criteria
 
-- [ ] With grade access off, no request is sent (test).
-- [ ] A course matches one option and returns its items and grades from the fixture; an unknown or ambiguous course returns `not_found` or `ambiguous` (tests).
-- [ ] The only POST sent is the allowed `smCrsLst` selection (test).
-- [ ] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
+- [x] With grade access off, no request is sent (test).
+- [x] A course matches one option and returns its items and grades from the fixture; an unknown or ambiguous course returns `not_found` or `ambiguous` (tests).
+- [x] The only POST sent is the allowed `smCrsLst` selection (test).
+- [x] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
 
 ## Blockers
 
-[T096](T096-portal-postback-rule.md) (and so the D16 postback decision), [T093](T093-get-midterm-results.md), and the open questions below.
+None. [T096](T096-portal-postback-rule.md) (merged in [#211](https://github.com/pierreofficial/mcp-giu/pull/211)) and [T093](T093-get-midterm-results.md) are done, and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which columns does the grade table have (item, grade, out of, weight)? Suggested: answered by the supervised check in [T096](T096-portal-postback-rule.md); return every column the page shows. | Open | |
-| Q2 | Is `course` optional, returning all courses? Suggested: no; all courses would be one postback per course. The tool description points to `get_midterm_results` for an overview. | Open | |
+| Q1 | Which columns does the grade table have (item, grade, out of, weight)? Suggested: answered by the supervised check in [T096](T096-portal-postback-rule.md); return every column the page shows. | Answered (coordinator for the owner, 2026-12-21) | Every column the page shows, in its order: Quiz/Assignment, Element Name, Grade (as shown, for example `8.5 / 10`) and Prof./Lecturer/TA, from the layout recorded in [T096](T096-portal-postback-rule.md) ([cms-reference](../engineering/cms-reference.md#detail-pages-structure-only)). Only the header row was seen live, so rows are assumed to be four cells; built and tested on synthetic pages, no new live requests. |
+| Q2 | Is `course` optional, returning all courses? Suggested: no; all courses would be one postback per course. The tool description points to `get_midterm_results` for an overview. | Answered (coordinator for the owner, 2026-12-21) | As suggested: `course` is required and matched like other course arguments (case-insensitive, partial; `ambiguous` when several match, `not_found` otherwise, both listing the courses offered); the description points to `get_midterm_results`. Grades stay behind grade access, off by default. |
