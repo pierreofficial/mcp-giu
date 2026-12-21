@@ -47,7 +47,7 @@ M7 is done when the deployed service runs the full flow from Claude web. The fir
 1. Use the owner's pay-as-you-go subscription. Register the resource providers and create the resource group `rg-unimcp-prod` in Switzerland North (`scripts/azure-bootstrap.sh providers`, which first checks with `list-skus` that the region offers PostgreSQL 18 on Standard_B1ms to the subscription).
 2. Create the subscription budget ([D15: budget alert](../tdr/D15-azure-container-apps-hosting.md#budget-alert)): 60 USD a month with the owner's email (`scripts/azure-bootstrap.sh budget 60`).
 3. Run the one-time bootstrap prepared by the agent (step 7) with Owner rights. It creates:
-   - the deploy identity `id-unimcp-deploy-prod` (a user-assigned managed identity), its federated credential for `repo:pierreofficial/mcp-giu:environment:production`, and *Contributor* on the resource group (`identity`);
+   - the deploy identity `id-unimcp-deploy-prod` (a user-assigned managed identity), its federated credentials for `environment:production` (name-based and immutable-ID subjects), and *Contributor* on the resource group (`identity`);
    - the first full Bicep deployment, including the role assignments that Contributor can't make: Key Vault Secrets User for the apps' identity, Key Vault Secrets Officer for the owner (`foundation`, then `apps <sha>`).
 4. Put the secrets in Key Vault from their own machine, never in the repository or the workflow (`foundation` and `secrets` generate and store them without printing them):
    - `database-url`, with `?sslmode=require`;
@@ -171,6 +171,10 @@ Fixed by the agent (2026-12-21):
 
 - Production sets `postgresServerNameRevision = 'r3'`, so `foundation` finds the owner's server and deploys without changing its password.
 - `foundation` decided that Postgres existed when any flexible server was in the resource group. It now checks the exact name the template uses: `infra/postgres-name.bicep`, which creates nothing, returns it from the same naming functions as `main.bicep` (`infra/naming.bicep`). Other servers are logged and ignored.
+
+First Deploy workflow run (2026-12-21): `azure/login` failed with `AADSTS700213`. GitHub's OIDC token carried the immutable-ID subject `repo:pierreofficial@120118004/mcp-giu@1503193751:environment:production`, and the identity only trusted `repo:pierreofficial/mcp-giu:environment:production`. The owner added the federated credential `github-production-ids` with that subject by hand.
+
+Fixed by the agent (2026-12-21): `scripts/azure-bootstrap.sh identity` creates both credentials, each only if missing. It looks up the owner and repository IDs from GitHub's public API, or takes `GITHUB_OWNER_ID` and `GITHUB_REPOSITORY_ID`.
 
 Waiting for the owner:
 
