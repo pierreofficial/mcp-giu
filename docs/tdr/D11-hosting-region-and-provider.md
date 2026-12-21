@@ -9,7 +9,7 @@ superseded_by: D15 (provider part)
 
 # D11: Hosting region and provider
 
-> **Provider part superseded (2026-12-20)** by [D15](D15-azure-container-apps-hosting.md): Azure Container Apps and Postgres Flexible Server in France Central (first Germany West Central; moved on 2026-12-21, see [D15 "Region"](D15-azure-container-apps-hosting.md#region)). The region decision below still stands.
+> **Provider part superseded (2026-12-20)** by [D15](D15-azure-container-apps-hosting.md): Azure Container Apps and Postgres Flexible Server in Switzerland North (first Germany West Central, then France Central; moved on 2026-12-21, see [D15 "Region"](D15-azure-container-apps-hosting.md#region)). The region decision below still stands.
 
 ## Context
 
@@ -34,7 +34,7 @@ The hosted server ([D02](D02-hosted-remote-mcp-as-production.md)) must:
 
 **Region: Europe. Accepted.** It is the fastest region to the CMS and puts the data under the GDPR.
 
-**Provider: decided in [D15](D15-azure-container-apps-hosting.md)** (2026-12-20): Azure Container Apps with Azure Database for PostgreSQL Flexible Server, in France Central. The options below are kept as the record of what was compared.
+**Provider: decided in [D15](D15-azure-container-apps-hosting.md)** (2026-12-20): Azure Container Apps with Azure Database for PostgreSQL Flexible Server, in Switzerland North. The options below are kept as the record of what was compared.
 
 ## Options considered
 
@@ -72,7 +72,7 @@ The feasibility results table above (2026-12-19).
 | Domain name | M8 ([T068](../tasks/T068-domain-and-https.md)) |
 
 Resolved (2026-12-20, [D15](D15-azure-container-apps-hosting.md)):
-- Hosting provider: Azure Container Apps and Postgres Flexible Server, France Central. Production starts on the free `azurecontainerapps.io` domain, without a separate staging (owner, 2026-12-21); the custom domain is bought before the student launch.
+- Hosting provider: Azure Container Apps and Postgres Flexible Server, Switzerland North. Production starts on the free `azurecontainerapps.io` domain, without a separate staging (owner, 2026-12-21); the custom domain is bought before the student launch.
 
 ## Related
 

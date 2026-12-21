@@ -2,7 +2,8 @@
 # One-time Azure setup for mcp-giu, run by the owner (T064 owner steps; D15).
 #
 # Needs the Azure CLI signed in as the subscription owner (`az login`) and python3;
-# no jq. Azure Cloud Shell (Bash) has both; Git Bash on Windows works too. Nothing
+# no jq. Azure Cloud Shell (Bash) has both; Git Bash on Windows works too (the
+# script turns off MSYS path conversion and hands az Windows paths itself). Nothing
 # here runs in CI, and no secret is printed: secret values go to Key Vault through
 # files readable only by you.
 #
@@ -30,7 +31,7 @@
 # Environment:
 #   ALERT_EMAIL        Required for foundation, apps and budget: the alert address.
 #   RESOURCE_GROUP     Default rg-unimcp-prod.
-#   LOCATION           Default francecentral. Must match `location` in PARAM_FILE.
+#   LOCATION           Default switzerlandnorth. Must match `location` in PARAM_FILE.
 #   GITHUB_ENVIRONMENT Default production.
 #   PARAM_FILE         Default infra/production.bicepparam.
 
@@ -39,7 +40,7 @@ set -euo pipefail
 # Azure names use the generic unimcp prefix; the public name stays GIU MCP (D15
 # "Naming"). The app and job names must match infra/main.bicep.
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-unimcp-prod}"
-LOCATION="${LOCATION:-francecentral}"
+LOCATION="${LOCATION:-switzerlandnorth}"
 GITHUB_REPOSITORY="pierreofficial/mcp-giu"
 GITHUB_ENVIRONMENT="${GITHUB_ENVIRONMENT:-production}"
 ENV_SHORT="${RESOURCE_GROUP##*-}"
@@ -49,6 +50,20 @@ MIGRATE_JOB="unimcp-migrate"
 BUDGET_NAME="unimcp"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PARAM_FILE="${PARAM_FILE:-${REPO_ROOT}/infra/production.bicepparam}"
+
+# Git Bash on Windows runs the Windows az. MSYS would rewrite /subscriptions/...
+# scopes into C:/Program Files/Git/subscriptions/..., so path conversion is off,
+# and the paths az reads (the parameter file, the secret files) become C:/... paths.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+    native_path() { cygpath -m "$1"; }
+    ;;
+  *)
+    native_path() { printf '%s\n' "$1"; }
+    ;;
+esac
+PARAM_FILE="$(native_path "$PARAM_FILE")"
 
 # What infra/modules/postgres.bicep creates; the preflight checks the region has it.
 POSTGRES_VERSION="18"
@@ -70,7 +85,7 @@ az_tsv() {
 
 # A private directory for secret values, removed on exit.
 umask 077
-SECRET_DIR="$(mktemp -d)"
+SECRET_DIR="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "$SECRET_DIR"' EXIT
 
 random_alnum() {
@@ -116,6 +131,8 @@ check_param_location() {
 # Some offers (Visual Studio subscriptions among them) are barred from Postgres
 # Flexible Server in many regions: list-skus then returns no versions and no SKUs,
 # and the deployment would fail only after creating everything else (D15 "Region").
+# A pass is not proof: on those offers list-skus can list a SKU that creation then
+# refuses (SkuNotAvailable). Only creating a server proves the region works.
 check_region() {
   local has_version has_sku reason
   check_param_location
@@ -127,6 +144,9 @@ check_region() {
     --query "contains([].supportedServerEditions[?name=='${POSTGRES_TIER}'][].supportedServerSkus[].name, '${POSTGRES_SKU}')")"
   if [[ "$has_version" == "true" && "$has_sku" == "true" ]]; then
     log "$LOCATION offers PostgreSQL $POSTGRES_VERSION and $POSTGRES_SKU ($POSTGRES_TIER)"
+    log "warning: list-skus can show a SKU that creation then refuses (SkuNotAvailable) on \
+some offers, such as Visual Studio Enterprise; only creating a server proves the region \
+works (infra/README.md \"Region\")"
     return 0
   fi
   reason="$(az_tsv postgres flexible-server list-skus -l "$LOCATION" --only-show-errors \
@@ -337,7 +357,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,35p' "${BASH_SOURCE[0]}"
+      sed -n '2,36p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

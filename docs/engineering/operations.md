@@ -7,14 +7,14 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
 | Environment | Where | Accounts | Purpose |
 |---|---|---|---|
 | `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
-| `production` | Azure Container Apps, France Central, resource group `rg-unimcp-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
+| `production` | Azure Container Apps, Switzerland North, resource group `rg-unimcp-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
 
 There is no separate staging environment (owner, 2026-12-21). The Bicep takes the environment name as a parameter, so one can be added later.
 
 ## Hosting
 
-- **Region:** Europe (decided, [D11](../tdr/D11-hosting-region-and-provider.md)); France Central since 2026-12-21, with a median TCP connect time of about 106 ms to the CMS, which is hosted in Egypt ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
-- **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in France Central:
+- **Region:** Europe (decided, [D11](../tdr/D11-hosting-region-and-provider.md)); Switzerland North since 2026-12-21, with a median TCP connect time of about 80 ms (p90 99 ms) to the CMS, which is hosted in Egypt ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
+- **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in Switzerland North:
   - Azure Container Apps for `web`, `worker` and the `migrate` job;
   - Azure Database for PostgreSQL Flexible Server (PostgreSQL 18);
   - an Azure Files share for `/data/files`;
@@ -47,7 +47,7 @@ flowchart LR
 
 ### Azure resources
 
-All in resource group `rg-unimcp-prod`, France Central. `<sfx>` is a short suffix Bicep derives from the resource group and the location. Azure names use the generic `unimcp` prefix; the public name stays GIU MCP ([D15 "Naming"](../tdr/D15-azure-container-apps-hosting.md#naming)).
+All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short suffix Bicep derives from the resource group and the location. Azure names use the generic `unimcp` prefix; the public name stays GIU MCP ([D15 "Naming"](../tdr/D15-azure-container-apps-hosting.md#naming)).
 
 | Resource | Name |
 |---|---|

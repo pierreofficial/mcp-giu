@@ -45,12 +45,12 @@ On 2026-12-21 the owner chose to deploy **production directly**, without a separ
 
 ## Decision
 
-**We host mcp-giu on Azure Container Apps (ACA) in France Central, with Azure Database for PostgreSQL Flexible Server, an Azure Files share for the file store and Key Vault for secrets.** Infrastructure is written in Bicep and deployed by GitHub Actions through OpenID Connect (OIDC). This replaces the provider part of D11; D11's region decision stands.
+**We host mcp-giu on Azure Container Apps (ACA) in Switzerland North, with Azure Database for PostgreSQL Flexible Server, an Azure Files share for the file store and Key Vault for secrets.** Infrastructure is written in Bicep and deployed by GitHub Actions through OpenID Connect (OIDC). This replaces the provider part of D11; D11's region decision stands.
 
 ```mermaid
 flowchart LR
     client["AI client"] -->|"HTTPS"| ingress["ACA ingress<br/>managed TLS"]
-    subgraph env["ACA environment (VNet, France Central)"]
+    subgraph env["ACA environment (VNet, Switzerland North)"]
         ingress --> web["web app<br/>1 replica"]
         worker["worker app<br/>no ingress, no GIU_*"]
         migrate["migrate job"]
@@ -67,27 +67,42 @@ flowchart LR
 
 ### Region
 
-**France Central (Paris)** (`francecentral`, owner, 2026-12-21).
+**Switzerland North (Zürich)** (`switzerlandnorth`, owner, 2026-12-21).
 
-This replaces the first choice, Germany West Central (Frankfurt). The first deployment failed there ([T064](../tasks/T064-staging-deployment.md)): the owner's subscription is on the Visual Studio Enterprise offer, which may not create PostgreSQL Flexible Server in that region. Azure answered `ParameterOutOfRange: The value of the 'Version' should be in: []`, and `az postgres flexible-server list-skus` lists no versions there, with the reason "Provisioning is restricted in this region" (`OfferRestricted`).
+This is the third choice on 2026-12-21. The owner's subscription is on the Visual Studio Enterprise (MSDN) offer, which may not create PostgreSQL Flexible Server in many regions:
+
+- **Germany West Central (Frankfurt), the first choice.** The first deployment failed there ([T064](../tasks/T064-staging-deployment.md)). Azure answered `ParameterOutOfRange: The value of the 'Version' should be in: []`. `az postgres flexible-server list-skus` lists no versions there, with the reason "Provisioning is restricted in this region" (`OfferRestricted`). West Europe, Norway East, Qatar Central, East US, East US 2 and West US 2 are restricted the same way, and UAE Central and Germany North list no versions.
+- **France Central (Paris), the second choice.** `list-skus` listed PostgreSQL 18 and Standard_B1ms, but creating a server failed with `SkuNotAvailable`. That happened in zones 1, 2 and 3, and with B2s too.
+- **Real creation tests on the subscription.** The owner tried to create a B1ms server in each candidate region:
+  - Italy North also lists B1ms but fails with `SkuNotAvailable`.
+  - Spain Central, Poland Central and Sweden Central fail with `RegionalAllocationFailed`.
+  - Only **Switzerland North** and **North Europe** created a B1ms server.
+
+So `list-skus` is not reliable on this offer: it can list a SKU that creation then refuses.
 
 - **Where the CMS is.** `cms.giu-uni.de` and the portal are hosted in Egypt, so every tool call pays the round trip from the Azure region to Egypt.
-- **Latency.** The owner measured the median TCP connect time from Azure to `cms.giu-uni.de` on 2026-12-21:
-  - France Central: about 106 ms, and stable;
-  - Italy North: about 107 ms;
-  - Switzerland North: about 101 ms, but it is outside the EU and costs more;
-  - Middle East regions: noisy (UAE North had a median of 334 ms), and some don't offer Postgres to this subscription.
-- **Postgres is allowed.** The Visual Studio Enterprise offer may not create Postgres Flexible Server in Germany West Central, West Europe, Norway East, Qatar Central, East US, East US 2 or West US 2. UAE Central and Germany North list no versions. France Central offers PostgreSQL 18 and Burstable B1ms to this subscription, as well as Container Apps.
-- **GDPR.** France Central keeps the data in the EU, as D11 asks.
+- **Latency between the two regions that work.** Measured from Azure Container Instances in each region, TCP connect time, 20 samples, 2026-12-21:
+
+  | Region | CMS median | CMS p90 | Portal median |
+  |---|---|---|---|
+  | **Switzerland North** | **80 ms** | **99 ms** | **67 ms** |
+  | North Europe | 130 ms | 148 ms | 122 ms |
+
+- **Cost.** Container Apps prices are the same in both regions. Postgres B1ms costs 0.02189 USD an hour in Switzerland North and 0.018 in North Europe, about 3 USD a month more. The owner chose Switzerland North for the lower latency.
+- **Data protection.** Switzerland is in Europe, as D11 asks, but not in the EU. The Swiss data protection act (revFADP) applies there, and the European Commission recognises Switzerland as giving adequate protection, so data can move between the EU and Switzerland without extra safeguards. The privacy page ([T070](../tasks/T070-privacy-and-risk-page.md)) should say the data is stored in Switzerland.
+- **Earlier latency test.** This was from Azure to `cms.giu-uni.de`, a median TCP connect time. It gave about 101 ms for Switzerland North, about 106 ms for France Central, about 107 ms for Italy North and 334 ms for UAE North. Middle East regions were noisy, and some don't offer Postgres to this subscription.
 - D11's older numbers (about 300 ms from Amsterdam, Germany and Finland) came from cloud test machines and a different measurement, so they don't compare directly.
-- `scripts/azure-bootstrap.sh preflight` checks the region before anything is created: it fails early if the subscription can't get PostgreSQL 18 on Standard_B1ms there ([infra/README](../../infra/README.md#region)).
+- **`scripts/azure-bootstrap.sh preflight`** checks the region with `list-skus` before anything is created ([infra/README](../../infra/README.md#region)).
+  - It catches regions that are plainly restricted, like Germany West Central.
+  - It can't catch `SkuNotAvailable` or `RegionalAllocationFailed`, so it prints a warning when it passes.
+  - When choosing a new region, try creating a throwaway B1ms server there first.
 
 ### Naming
 
 Azure resource names use the generic short prefix **`unimcp`** (for example `rg-unimcp-prod`, `unimcp-web`, `kv-unimcp-prod-<suffix>`). Most of them can't be renamed without recreating the resource, and the product may later serve other universities. The public name stays **GIU MCP**: the GitHub repository, the GHCR image `ghcr.io/pierreofficial/mcp-giu`, workflow names and anything students see. Only genuinely university-specific settings, such as the CMS and portal URLs and the `tenant=giu` tag, name GIU.
 
 - Names that must be globally unique, or that Azure keeps reserved after deletion, end in a short suffix. Bicep derives it from the resource group and the location. Key Vault keeps a deleted vault's name for 90 days (purge protection), and Log Analytics keeps a workspace name for 14 days. A redeploy in a new region therefore never reuses a name that is still reserved.
-- The web app's name is part of its default URL (`https://unimcp-web.<unique>.francecentral.azurecontainerapps.io`), which students paste into their AI client until the custom domain exists.
+- The web app's name is part of its default URL (`https://unimcp-web.<unique>.switzerlandnorth.azurecontainerapps.io`), which students paste into their AI client until the custom domain exists.
 
 ### Component mapping
 
@@ -201,7 +216,7 @@ What survives a new revision or a restart, and what doesn't (owner request, 2026
 - **On the Azure Files share, kept for good:** the shared file cache, originals and page images ([D12](D12-keep-originals-render-on-demand.md)). It only grows: each lecture file adds its original plus its page images, and nothing expires it. The share quota is a parameter (`fileShareQuotaGiB`, 100 GiB), and a metric alert emails the owner when the share uses more than `fileShareAlertGiB` (50 GiB). The size check is in [operations](../engineering/operations.md#file-cache-size).
 ### TLS and domain
 
-- Production starts on the app's default domain, `https://unimcp-web.<unique>.francecentral.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
+- Production starts on the app's default domain, `https://unimcp-web.<unique>.switzerlandnorth.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
 - HTTP is redirected to HTTPS (`allowInsecure: false`).
 - Before the student launch it moves to a custom domain bought before M8 ([T068](../tasks/T068-domain-and-https.md)), with ACA's **free managed certificate**. It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
 - No Caddy is needed.
@@ -230,7 +245,7 @@ What survives a new revision or a restart, and what doesn't (owner request, 2026
   - `hashtextextended`;
   - no extensions.
 - All of these exist since PostgreSQL 12, so the server would work on 16 or 17 too. We use 18 to match dev and CI exactly.
-- France Central offers 18 to the owner's subscription (`az postgres flexible-server list-skus -l francecentral`, 2026-12-21), and the bootstrap preflight checks it again before each foundation deploy ([T064](../tasks/T064-staging-deployment.md)). If a region doesn't offer 18, pick another region rather than an older version; using 17 would mean adding 17 to the CI matrix first.
+- Switzerland North offers 18 to the owner's subscription: a B1ms server was created there on 2026-12-21. The bootstrap preflight checks `list-skus` again before each foundation deploy ([T064](../tasks/T064-staging-deployment.md)). If a region doesn't offer 18, pick another region rather than an older version; using 17 would mean adding 17 to the CI matrix first.
 
 ### Infrastructure as code and deploys
 
@@ -268,7 +283,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 **Basis for the numbers:**
 
 - One environment (production, the only one) for one 30-day month, with the sizes above.
-- List prices in USD, pay-as-you-go, as shown on Microsoft's pricing pages on 2026-12-20. Those pages default to a US region; France Central can differ by about 10 %.
+- List prices in USD, pay-as-you-go, as shown on Microsoft's pricing pages on 2026-12-20. Those pages default to a US region; Switzerland North can differ by about 10 %.
 - Taxes are excluded.
 - **These are estimates, not quotes.** Check them in the [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) before creating resources.
 
@@ -276,7 +291,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 |---|---|---|---|
 | ACA `web` + `worker` | 1.5 vCPU and 3 GiB allocated around the clock (3.9 M vCPU-s, 7.8 M GiB-s). Memory 0.000003 USD/GiB-s; vCPU 0.000003 USD/s idle, 0.000024 USD/s active. Free grant per subscription per month: 180,000 vCPU-s, 360,000 GiB-s, 2 M requests. Mostly idle (5–20 % of vCPU time at the active rate) | **37–49** | [ACA pricing](https://azure.microsoft.com/en-us/pricing/details/container-apps/), [ACA billing](https://learn.microsoft.com/en-us/azure/container-apps/billing) |
 | ACA `migrate` job | Seconds per deploy, active rate | < 0.10 | same |
-| Postgres Flexible Server | Burstable B1ms compute | 12.5–15 | [Flexible Server pricing](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/) |
+| Postgres Flexible Server | Burstable B1ms compute; 0.02189 USD an hour in Switzerland North | about 16 | [Flexible Server pricing](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/) |
 | Postgres storage | 32 GiB provisioned | about 4 | same |
 | Postgres backup storage | Free up to 100 % of provisioned storage (32 GiB); 7-day retention stays under it | 0 | same |
 | Azure Files | Standard, LRS, pay-as-you-go; a few GiB used at first, plus transactions | 1–3 | [Azure Files pricing](https://azure.microsoft.com/en-us/pricing/details/storage/files/) |
@@ -299,7 +314,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 
 | Option | Pros | Cons | Verdict |
 |---|---|---|---|
-| **A: Azure Container Apps + Postgres Flexible Server + Azure Files** | Managed TLS, deploys, revisions and probes; managed Postgres backups and point-in-time restore; Key Vault and managed identities; Log Analytics alerts already designed in [operations](../engineering/operations.md); EU region; the owner's own subscription | About 55–80 USD a month per environment, above D11's target; outbound IP not static without a NAT gateway; SMB file share caveats; in-process limits pin `web` to one replica | **Chosen** by the owner |
+| **A: Azure Container Apps + Postgres Flexible Server + Azure Files** | Managed TLS, deploys, revisions and probes; managed Postgres backups and point-in-time restore; Key Vault and managed identities; Log Analytics alerts already designed in [operations](../engineering/operations.md); European region; the owner's own subscription | About 55–80 USD a month per environment, above D11's target; outbound IP not static without a NAT gateway; SMB file share caveats; in-process limits pin `web` to one replica | **Chosen** by the owner |
 | B: One Azure VM running `docker compose` (Caddy, Postgres in a container) | Cheapest Azure option (a B1ms/B2s VM is about 15–35 USD); the compose file works unchanged; a local disk for the file store | We patch the OS, run Postgres backups and restores ourselves, renew TLS through Caddy and watch the VM; a single VM is a single point of failure with no managed restore | Rejected: the owner chose a managed platform over a VM |
 | C: Hetzner VPS with `docker compose` | Cheapest overall (a few EUR a month), EU, fast local disk | Same manual operations as B, plus no managed Postgres, secret store or log alerts in one place; outside the owner's Azure subscription | Rejected: the owner chose Azure and a managed shape |
 | D: Fly.io or Railway with their managed Postgres | Simple deploys and TLS; volumes available | Volumes are attached to one machine, so web and worker can't share one file store the way ours needs without object storage; another account and billing; weaker secret-store and alerting options than Key Vault and Azure Monitor | Rejected: the owner chose Azure |
