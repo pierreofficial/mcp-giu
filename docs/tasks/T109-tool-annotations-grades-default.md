@@ -1,7 +1,7 @@
 ---
 id: T109
 title: Read-only tool annotations and grades box ticked by default
-status: In Progress
+status: In Review
 milestone: M13
 related_prds: [P08, P11, P12]
 related_decisions: [D16, D17]
