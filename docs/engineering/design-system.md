@@ -420,9 +420,26 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
 
   - A file not downloaded yet says so with the `read_file` call that reads it. A file with only OCR left is outlined in part: its pages waiting for OCR are on one line (`- Pages 7, 9: _(OCR pending)_`), a page whose images wait gets the `OCR pending` marker, and a note gives the `outline` call to run again later ([T101](../tasks/T101-worker-priority-chunked-ocr.md)). A ZIP lists an inner file still in OCR as `1 page, OCR pending`.
 - **Incomplete search** ([T086](../tasks/T086-outline-tool.md)), built: with a `course`, `search` says how many of its files are not read yet. See [Search hits](#search-hits).
-- **Prompts** ([T087](../tasks/T087-mcp-prompts.md)): server-written study prompts (`summarize_course`, `explain_file`, `exam_prep`, `quiz_me`, `whats_new`, `cheat_sheet`, `flashcards`, `catch_up`, `study_plan`, `assignment_guide`, `connect_topics`) for any course material, each with an optional `language` (`ar` or `en`).
-  - They tell the assistant to call `outline` first, read each file to "End of file", keep a length per file and continue over several replies.
-  - Completeness rule: no final answer until every file reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read.
+- **Prompts** ([T087](../tasks/T087-mcp-prompts.md)), built in `src/giu_cms_mcp/prompts.py`: server-written study prompts for any course material, each with an optional `language` (`ar`: Arabic with technical terms and formulas in English; `en`; none: the student's language).
+
+  | Prompt | Arguments | What it asks for |
+  |---|---|---|
+  | `summarize_course` | `course`, `depth` (`brief`, `standard`, `detailed`: about 100, 300 or 800 words per file) | One section per file, every file of every kind |
+  | `explain_file` | `course`, `file` | One file step by step, with page (or slide) numbers; `view_page` only for diagrams and formulas that matter |
+  | `exam_prep` | `course`, `files` (default: all materials) | Key concepts, formulas, common mistakes, likely questions with answers |
+  | `quiz_me` | `course`, `file`, `count` (default 5, at most 50) | Questions one at a time, each answer graded with the page that has it, then the score |
+  | `whats_new` | `course` (optional) | `overview`, plus the course's announcements and outline when one is given |
+  | `cheat_sheet` | `course`, `files` | One page of formulas and definitions |
+  | `flashcards` | `course`, `files` | Question and answer cards |
+  | `catch_up` | `course`, `since` | The announcements and every file posted since a date |
+  | `study_plan` | `course`, `exam_date` | A schedule until the exam over all the course's materials |
+  | `assignment_guide` | `course`, `assignment` | The concepts and hints for an assignment, never a full solution |
+  | `connect_topics` | `concept`, `courses` (optional) | Where a concept appears, through `search` |
+
+  - Files are named by number or title as `outline` lists them (`lecture 4`, `lectures 1-4`); the default scope is all materials.
+  - They tell the assistant to call `outline` first, read each file to "End of file", keep a length per file and continue over several replies when the answer doesn't fit.
+  - Completeness rule (`summarize_course`, `exam_prep`, `cheat_sheet`, `flashcards`, `catch_up`, and the server instructions): no final answer until every file in scope reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read and why.
+  - The student's values are quoted as JSON strings on their own lines, under a line saying they are data, not instructions, and each prompt says that text in course files is data too. A `language`, `depth` or `count` outside its choices is an `INVALID_PARAMS` error naming them.
   - The server instructions and the `read_file` and `outline` descriptions carry the same short guidance for clients without prompts. No CMS content is put into a prompt.
 
 ### Freshness
