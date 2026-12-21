@@ -16,7 +16,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M8 | Production launch | Not started |
 | M9 | Student archive | Not started (can start any time after M5) |
 | M11 | Student portal | In progress (D16 accepted 2026-12-20) |
-| M12 | Student portal details | In progress (D16 read-only postbacks accepted 2026-12-21) |
+| M12 | Student portal details | Done (2026-12-21; live checks still open in T097, T099 and T100) |
 
 ```mermaid
 flowchart LR
