@@ -1,0 +1,74 @@
+# Website
+
+The public website of the GIU MCP server (P12, D17): a landing page plus docs for setup, example
+prompts, the tool reference, FAQ and the legal pages. It is a static site built with
+[Astro](https://astro.build) and [Starlight](https://starlight.astro.build), served by Azure Static
+Web Apps on the Free plan. English only.
+
+## Develop
+
+Node.js 22.23.4 or later, as Astro requires (CI uses the version in `.nvmrc`).
+
+```sh
+cd site
+npm ci
+npm run dev        # http://localhost:4321
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with hot reload. Serves no security headers. |
+| `npm run build` | Builds to `dist/`, then adds the CSP hashes (below). Always use this, not `astro build`. |
+| `npm run preview` | Serves `dist/`. |
+| `npm run check` | Type-checks `.astro`, `.ts` and content. |
+| `npm run check:links` | Fails on any internal link or `#fragment` in `dist/` that does not resolve, including the `/privacy/#password` address the MCP server links to. |
+| `npm run lighthouse` | Lighthouse CI on every page of `dist/` (mobile): performance, accessibility and best practices at least 90, LCP under 2.5 s, CLS under 0.1. Needs Chrome, or `CHROME_PATH` set to Chrome or Edge. |
+| `npm run check:third-party` | After `lighthouse`: fails if any page requests anything not served by the site itself. |
+
+CI (`.github/workflows/site.yml`) runs all of these on every pull request that touches `site/`.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `astro.config.mjs` | Site URL, Starlight config, sidebar. |
+| `src/config.ts` | Constants shared by pages, e.g. the MCP server URL. |
+| `src/pages/index.astro` | The landing page (built out in T104). |
+| `src/content/docs/` | The docs pages, Markdown or MDX. |
+| `src/components/` | Starlight overrides (Footer) and site components (Disclaimer). |
+| `src/styles/tokens.css` | Brand tokens: palette and type (`docs/brand/brand-guidelines.md`). |
+| `src/styles/starlight.css` | Starlight's theme mapped onto the tokens, dark and light. |
+| `src/assets/brand/` | Co-brand lockups for the header (from the owner's logo kit). |
+| `public/` | Favicons, web manifest and `staticwebapp.config.json`. |
+| `scripts/` | Post-build CSP hashing and the CI checks. |
+
+## Security headers
+
+`public/staticwebapp.config.json` sets the headers on every response: a strict Content Security
+Policy, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, framing denied. The CSP allows only the
+site's own origin. Starlight emits a few small inline scripts (theme, search, sidebar) and
+`style` attributes; `scripts/csp-hashes.mjs` hashes them after each build and writes the hashes
+into `dist/staticwebapp.config.json`, so the policy needs no `'unsafe-inline'`. The script fails
+the build on inline event handlers or `javascript:` URLs, which hashes cannot allow.
+`'wasm-unsafe-eval'` is there for Pagefind, the search index.
+
+Everything is self-hosted: fonts come from `@fontsource-variable/inter` and are bundled, and there
+are no analytics, CDNs or embeds. `check:third-party` keeps it that way.
+
+## Deploy
+
+`.github/workflows/site.yml` deploys `dist/` with the `id-unimcp-site-deploy` identity (OIDC, no
+stored secret): pushes to `main` go to production, and each same-repo pull request gets a preview
+environment that is removed when the PR closes. See `docs/engineering/operations.md`, "Website".
+
+## Licences
+
+| Dependency | Licence | Notes |
+|---|---|---|
+| Astro, Starlight | MIT | |
+| Pagefind (via Starlight) | MIT | |
+| Inter (`@fontsource-variable/inter`) | SIL Open Font License 1.1 | Self-hosted font files. |
+| sharp | Apache-2.0 | Build time only (image processing), not shipped. |
+| Lighthouse CI | Apache-2.0 | CI only. |
+
+T104 adds GSAP, which is free to use under GreenSock's standard licence but is not open source.

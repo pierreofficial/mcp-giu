@@ -1,0 +1,44 @@
+/*
+ * Starlight's theme mapped onto the brand tokens (tokens.css). Dark mode is Ink with
+ * Lapis-light accents; light mode is Paper with Lapis. Every text colour on its background
+ * meets WCAG 2.2 AA (4.5:1).
+ */
+:root {
+	--sl-font: var(--brand-font);
+	font-optical-sizing: auto;
+
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #e6e8ef;
+	--sl-color-gray-2: #c5c9d6;
+	--sl-color-gray-3: var(--brand-mist);
+	--sl-color-gray-4: #4f5872;
+	--sl-color-gray-5: #2a3456;
+	--sl-color-gray-6: #18213f;
+	--sl-color-black: var(--brand-ink);
+
+	--sl-color-accent-low: #1a2366;
+	--sl-color-accent: var(--brand-lapis);
+	--sl-color-accent-high: var(--brand-lapis-light);
+}
+
+:root[data-theme='light'] {
+	--sl-color-white: var(--brand-ink);
+	--sl-color-gray-1: #18213f;
+	--sl-color-gray-2: #2a3456;
+	--sl-color-gray-3: #4f5872;
+	--sl-color-gray-4: var(--brand-mist);
+	--sl-color-gray-5: #c5c9d6;
+	--sl-color-gray-6: #e6e8ef;
+	--sl-color-gray-7: #efeee9;
+	--sl-color-black: var(--brand-paper);
+
+	--sl-color-accent-low: #d9ddff;
+	--sl-color-accent: var(--brand-lapis);
+	--sl-color-accent-high: #1a2366;
+}
+
+h1,
+h2,
+h3 {
+	letter-spacing: -0.01em;
+}

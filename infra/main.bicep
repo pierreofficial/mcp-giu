@@ -86,6 +86,15 @@ param fileShareQuotaGiB int = 100
 @minValue(1)
 param fileShareAlertGiB int = 50
 
+@description('Region of the website\'s Static Web App. It holds only metadata; the files are served from the global edge (D17). Static Web Apps has no Switzerland North region, and West Europe refused this subscription on 2026-12-21 ("not accepting new customers").')
+param siteLocation string = 'eastus2'
+
+@description('GitHub repository whose site workflow deploys the website, as owner/name.')
+param githubRepository string = 'pierreofficial/mcp-giu'
+
+@description('The same repository in GitHub\'s immutable-ID form, owner@<owner ID>/name@<repository ID>. GitHub\'s OIDC token can carry this subject instead of the name-based one (infra/README.md "Troubleshooting").')
+param githubRepositoryIds string = 'pierreofficial@120118004/mcp-giu@1503193751'
+
 // Name parts come from naming.bicep, which postgres-name.bicep shares, so the bootstrap
 // script gets the same Postgres server name. The suffix is seeded with the location too
 // (soft-deleted Key Vault and Log Analytics names stay reserved in the old region).
@@ -183,6 +192,24 @@ module alerts 'modules/alerts.bicep' = {
   }
 }
 
+// The public website (D17, T103). Deployed by .github/workflows/site.yml in the GitHub
+// environment `website`, which needs no approval (T103 Q2).
+module site 'modules/site.bicep' = {
+  name: 'site'
+  params: {
+    siteLocation: siteLocation
+    identityLocation: location
+    staticSiteName: 'swa-${prefix}-${environmentName}'
+    identityName: 'id-${prefix}-site-deploy'
+    federatedSubjects: {
+      'github-website': 'repo:${githubRepository}:environment:website'
+      'github-website-ids': 'repo:${githubRepositoryIds}:environment:website'
+    }
+    deployRoleAssignments: deployRoleAssignments
+    tags: tags
+  }
+}
+
 var effectivePublicUrl = empty(publicUrl)
   ? 'https://${webAppName}.${environment.outputs.defaultDomain}'
   : publicUrl
@@ -221,3 +248,5 @@ output publicUrl string = effectivePublicUrl
 output webAppName string = webAppName
 output workerAppName string = workerAppName
 output migrateJobName string = migrateJobName
+output siteHostname string = site.outputs.defaultHostname
+output siteDeployClientId string = site.outputs.deployClientId

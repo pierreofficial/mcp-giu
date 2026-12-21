@@ -46,13 +46,13 @@ flowchart LR
 
 ### 1. Hosting
 
-1. One Azure Static Web Apps resource, Free plan, `swa-unimcp-prod`, in `rg-unimcp-prod`, defined in `infra/` (Bicep). Static Web Apps is offered in a few regions only, not Switzerland North. The resource goes in West Europe: the region holds only the resource's metadata, and the files are served from Azure's global edge. No Azure Functions API.
+1. One Azure Static Web Apps resource, Free plan, `swa-unimcp-prod`, in `rg-unimcp-prod`, defined in `infra/` (Bicep). Static Web Apps is offered in a few regions only, not Switzerland North. The resource goes in East US 2: the region holds only the resource's metadata, and the files are served from Azure's global edge. No Azure Functions API. (The plan was West Europe; on 2026-12-21 it refused new Static Web Apps for this subscription ("not accepting new customers"). The other Static Web Apps regions are in the US and East Asia, and since the region holds only metadata, [T103](../tasks/T103-website-scaffold-and-deploy.md) used East US 2.)
 2. The Free plan gives free automatic TLS, 2 custom domains, 3 preview environments and 250 MB per app, with no SLA ([plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans)). The site needs exactly 2 domains (the bare domain and `www`). The missing SLA is acceptable: the MCP server keeps working when the site is down.
 3. Security headers and redirects live in `site/public/staticwebapp.config.json`:
    - a strict Content Security Policy with `'self'` only, no third-party hosts;
    - HSTS, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, and `frame-ancestors 'none'`;
    - a custom 404 page;
-   - `www` redirects to the bare domain.
+   - `www` redirects to the bare domain. (Static Web Apps config can't match on host name, so [T108](../tasks/T108-website-custom-domain.md) does this with the app's default-domain setting.)
 
 ### 2. Domains
 
@@ -113,7 +113,7 @@ The skills are **not vendored** into this repository. A build session fetches ea
 3. **One motion runtime:** GSAP (with ScrollTrigger) for the hero and scroll, plus CSS and View Transitions. No second animation library.
 4. **Three.js is optional:** lazy-loaded, only on desktop with WebGL, with a static fallback, and never on the path to LCP.
 5. **Reduced motion:** with `prefers-reduced-motion: reduce`, the demo shows its final state without motion and View Transitions are off. With JavaScript off, the same final state is in the HTML.
-6. **Budgets, checked in CI on the landing page and one docs page, on a mobile profile:**
+6. **Budgets, checked in CI on a mobile profile** (on every page of the built site; [T103](../tasks/T103-website-scaffold-and-deploy.md) widened this from the landing page and one docs page, since checking all pages costs little):
    - Lighthouse performance, accessibility and best practices at least 90;
    - LCP under 2.5 s and CLS under 0.1;
    - landing-page JavaScript at most 120 KB compressed before the optional Three.js chunk (the number is checked against the first concept in T104 and recorded in [design-system](../engineering/design-system.md#website)).

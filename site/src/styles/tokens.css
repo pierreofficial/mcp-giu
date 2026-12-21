@@ -1,0 +1,28 @@
+/*
+ * Design tokens of the website: the Ink & Lapis palette and the type of the University MCP
+ * brand (docs/brand/brand-guidelines.md, sections 4 and 5). The landing page uses these
+ * directly; starlight.css maps the docs theme onto them, so both feel like one site.
+ */
+:root {
+	--brand-ink: #0e1630;
+	--brand-lapis: #2f42d8;
+	--brand-lapis-light: #97a3ff;
+	--brand-paper: #f6f5f1;
+	--brand-mist: #8a90a3;
+
+	/*
+	 * Inter's optical-size axis turns into Inter Display at heading sizes. The fallback face
+	 * is a local sans scaled to Inter's metrics, so text keeps its size and line breaks when
+	 * Inter arrives and the page does not shift (Lighthouse CLS budget).
+	 */
+	--brand-font: 'Inter Variable', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@font-face {
+	font-family: 'Inter Fallback';
+	src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Arimo');
+	size-adjust: 107.12%;
+	ascent-override: 90.44%;
+	descent-override: 22.52%;
+	line-gap-override: 0%;
+}

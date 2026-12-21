@@ -1,0 +1,139 @@
+---
+// The landing page (D17 decision 3.2): a custom page outside Starlight. Placeholder until T104.
+import '@fontsource-variable/inter/opsz.css';
+import '../styles/tokens.css';
+import logo from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg';
+import Disclaimer from '../components/Disclaimer.astro';
+import { MCP_URL } from '../config';
+
+const title = 'GIU MCP: your AI assistant, connected to the GIU CMS';
+const description =
+	'Connect Claude, ChatGPT, VS Code or Cursor to the GIU CMS and ask about your courses, files and grades. An independent student project.';
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={new URL('/', Astro.site)} />
+		<link rel="icon" href="/favicon.ico" sizes="48x48" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="manifest" href="/site.webmanifest" />
+		<meta name="theme-color" content="#0E1630" />
+	</head>
+	<body>
+		<header>
+			<img src={logo.src} width="249" height="32" alt="University MCP × GIU" />
+		</header>
+		<main>
+			<h1>Your AI assistant, connected to the GIU CMS.</h1>
+			<p class="lead">
+				Ask about your courses, lecture files and grades in Claude, ChatGPT, VS Code or Cursor.
+				Read-only: it never submits, posts or changes anything.
+			</p>
+			<p class="label" id="server-label">Server address</p>
+			<code aria-labelledby="server-label">{MCP_URL}</code>
+			<p class="actions">
+				<a class="button" href="/get-started/">Get started</a>
+				<a href="/tools/">See the tools</a>
+			</p>
+		</main>
+		<footer>
+			<Disclaimer />
+		</footer>
+	</body>
+</html>
+
+<style>
+	:global(html) {
+		color-scheme: dark;
+		background: var(--brand-ink);
+		color: #e6e8ef;
+		font-family: var(--brand-font);
+		font-optical-sizing: auto;
+		--sl-color-hairline: #2a3456;
+		--sl-color-gray-3: var(--brand-mist);
+	}
+	:global(body) {
+		margin: 0;
+		min-height: 100vh;
+		display: flex;
+		flex-direction: column;
+	}
+	header,
+	main,
+	footer {
+		width: min(100% - 2.5rem, 60rem);
+		margin-inline: auto;
+	}
+	header {
+		padding-block: 1.5rem;
+	}
+	main {
+		flex: 1;
+		padding-block: 4rem;
+	}
+	h1 {
+		max-width: 18ch;
+		margin: 0 0 1.5rem;
+		font-size: clamp(2.25rem, 6vw, 4rem);
+		font-weight: 600;
+		line-height: 1.05;
+		letter-spacing: -0.02em;
+		color: #fff;
+	}
+	.lead {
+		max-width: 46ch;
+		margin: 0 0 2.5rem;
+		font-size: 1.125rem;
+		line-height: 1.6;
+	}
+	.label {
+		margin: 0 0 0.5rem;
+		font-size: 0.875rem;
+		color: var(--brand-mist);
+	}
+	code {
+		display: inline-block;
+		max-width: 100%;
+		padding: 0.75rem 1rem;
+		overflow-wrap: anywhere;
+		border: 1px solid #2a3456;
+		border-radius: 0.5rem;
+		background: #18213f;
+		color: #fff;
+		font-size: 0.9375rem;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1.5rem;
+		margin-top: 2.5rem;
+	}
+	a {
+		color: var(--brand-lapis-light);
+	}
+	.button {
+		padding: 0.75rem 1.25rem;
+		border-radius: 0.5rem;
+		background: var(--brand-lapis);
+		color: #fff;
+		font-weight: 600;
+		text-decoration: none;
+	}
+	.button:hover {
+		background: #3b4fe6;
+	}
+	a:focus-visible {
+		outline: 2px solid var(--brand-lapis-light);
+		outline-offset: 3px;
+	}
+	footer {
+		padding-block-end: 2rem;
+	}
+</style>
