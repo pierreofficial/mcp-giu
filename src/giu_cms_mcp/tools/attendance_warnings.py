@@ -107,7 +107,7 @@ def format_attendance_warnings(
         headers.insert(0, "Season")
     rows: list[list[str | int]] = []
     for w in warnings:
-        row: list[str | int] = [w.code, w.name, w.level, _meaning(w.level)]
+        row: list[str | int] = [w.code, w.name, w.level, level_meaning(w.level)]
         if not one_season:
             row.insert(0, w.settings_title)
         rows.append(row)
@@ -120,5 +120,6 @@ def format_attendance_warnings(
     )
 
 
-def _meaning(level: int) -> str:
+def level_meaning(level: int) -> str:
+    """What an `AbsenceLevel` means, in the portal's terms."""
     return _MEANINGS.get(level, f"Level {level}, not explained by the portal")

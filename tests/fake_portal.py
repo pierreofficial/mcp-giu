@@ -206,6 +206,8 @@ class FakeDetailData:
     study_years: list[FakeStudyYear] = field(default_factory=_default_study_years)
     transcript_locked: bool = True
     seasons: list[FakeSeason] = field(default_factory=_default_seasons)
+    attendance_warnings: list[tuple[str, str, str, int]] = field(default_factory=list)
+    """`DG_AbsenceReport` rows: season label, course code, course name, level."""
 
 
 @dataclass(frozen=True)
@@ -447,7 +449,12 @@ class FakePortal(FakeCms):
             "<table cellspacing='1' cellpadding='3' id='DG_AbsenceReport'>"
             "<tr style='color:#E7E7FF;background-color:#4A3C8C;font-weight:bold;'>"
             "<td>SettingsTitle</td><td>Code</td><td>Name</td><td>AbsenceLevel</td></tr>"
-            "</table>"
+            + "".join(
+                f"<tr><td>{escape(season)}</td><td>{escape(code)}</td>"
+                f"<td>{escape(name)}</td><td>{level}</td></tr>"
+                for season, code, name, level in self.detail.attendance_warnings
+            )
+            + "</table>"
             + _select(ATTENDANCE_TARGET, "DDL_Courses", options, value)
             + detail
         )

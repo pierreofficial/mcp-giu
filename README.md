@@ -36,6 +36,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_pending_evaluations` | Staff and course evaluations still to do on the student portal (they lock the transcript); read-only, never submits |
 | `get_course_grades` | The student's quiz and assignment grades for one course, from the student portal (a read-only course selection). Only with grade access ([T097](docs/tasks/T097-get-course-grades.md)) |
 | `get_transcript` | The student's transcript (courses, grades, credit hours) and GPA for one study year, the latest by default; while it is locked, the evaluations still to do. Only with grade access ([T099](docs/tasks/T099-get-transcript.md)) |
+| `get_attendance_detail` | Each session of one course on the student portal, attended or absent, with absences by session type and the course's warning level |
 
 Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
 

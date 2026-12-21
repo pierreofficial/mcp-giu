@@ -127,6 +127,7 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "get_pending_evaluations",
         "get_course_grades",
         "get_transcript",
+        "get_attendance_detail",
     ]
     assert fake_cms.requests == []
 

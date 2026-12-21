@@ -34,7 +34,7 @@ All students. Most of all, students in exam periods (seats, halls, results) and 
 4. As a student who turned on grade access, I ask "What did I get in the midterms?" and get my midterm percentage per course.
 5. As a student, I ask "Why can't I see my transcript?" and I'm told which staff or course evaluations are still pending, because the portal locks the transcript until they are done.
 6. As a student, I ask "Is the change-group request open?" or "Can I register for summer courses yet?" and get whether each seasonal service is open, and the portal's reason when it is closed.
-7. As a student who turned on grade access, I ask "What are my quiz grades in CSEN 000?", "How many sessions did I miss in MATH 000?" or "What's my GPA?". These need postbacks and come in a later milestone, only if [D16](../tdr/D16-portal-access.md) allows them.
+7. As a student who turned on grade access, I ask "What are my quiz grades in CSEN 000?", "How many sessions did I miss in MATH 000?" or "What's my GPA?". These need postbacks and come in a later milestone, only if [D16](../tdr/D16-portal-access.md) allows them. Per-session attendance is not behind grade access ([T098](../tasks/T098-get-attendance-detail.md) Q1).
 8. As a student who did not turn on grade access, no tool returns my grades, and the assistant tells me how to turn them on.
 
 ## Requirements

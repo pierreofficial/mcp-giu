@@ -54,6 +54,7 @@ from giu_cms_mcp.cms.nt_hash import md4, nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
+from giu_cms_mcp.parsers.attendance_detail import ATTENDANCE_DETAIL_PATH
 from giu_cms_mcp.parsers.attendance_warnings import ATTENDANCE_WARNINGS_PATH
 from giu_cms_mcp.parsers.chat import (
     GET_ALL_POSTS_PATH,
@@ -961,3 +962,18 @@ def test_get_transcript(world: World, pair: tuple[Student, Student]) -> None:
     assert second.portal.paths().count(TRANSCRIPT_PATH) == 2
     assert first.marker not in body
     assert f"FAKE 202 {second.marker} Course" in body
+
+
+@covers("get_attendance_detail")
+def test_get_attendance_detail(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    for student in (first, second):
+        course = student.portal.serve_detail_pages().attendance_courses[0]
+        course.label = f"Winter 2026 - FAKE 101 - {student.marker} Studies"
+    world.own(first, "get_attendance_detail", course="FAKE 101")
+
+    body = world.own(second, "get_attendance_detail", course="FAKE 101")
+
+    # Chosen on the second student's own portal page, not the first one's cache.
+    assert second.portal.methods().count(("POST", ATTENDANCE_DETAIL_PATH)) == 1
+    assert f"FAKE 101 {second.marker} Studies" in body
