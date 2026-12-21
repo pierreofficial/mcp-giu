@@ -56,7 +56,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>-r3`, database `unimcp` |
 | Storage account and share | `stunimcpprod<sfx>`, share `files` |
 | Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url`, `hmac-key`, `postgres-admin-password`) |
-| Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production`) |
+| Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
 

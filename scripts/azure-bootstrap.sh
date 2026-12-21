@@ -11,8 +11,9 @@
 #
 #   providers          Register the resource providers, check that the region offers
 #                      Postgres to this subscription, and create the resource group.
-#   identity           Create the deploy identity, its GitHub federated credential and
-#                      Contributor on the resource group.
+#   identity           Create the deploy identity, its GitHub federated credentials
+#                      (name-based and immutable-ID subjects) and Contributor on the
+#                      resource group.
 #   foundation         Check the region again, then the first Bicep deployment without
 #                      the apps, with the role assignments Contributor can't make.
 #                      Creates Postgres with a generated admin password and stores it
@@ -34,6 +35,9 @@
 #   LOCATION           Default switzerlandnorth. Must match `location` in PARAM_FILE.
 #   GITHUB_ENVIRONMENT Default production.
 #   PARAM_FILE         Default infra/production.bicepparam.
+#   GITHUB_OWNER_ID, GITHUB_REPOSITORY_ID
+#                      GitHub's numeric IDs for the identity's immutable-ID subject.
+#                      Default: looked up from GitHub's public API.
 
 set -euo pipefail
 
@@ -199,19 +203,56 @@ cmd_providers() {
   az group create -n "$RESOURCE_GROUP" -l "$LOCATION" -o none
 }
 
+# Creates the federated credential $1 for subject $2 unless it already exists.
+add_federated_credential() {
+  if az identity federated-credential show -g "$RESOURCE_GROUP" --identity-name "$DEPLOY_IDENTITY" \
+    -n "$1" -o none 2>/dev/null; then
+    log "federated credential $1 exists"
+    return 0
+  fi
+  log "adding federated credential $1 for $2"
+  az identity federated-credential create -g "$RESOURCE_GROUP" --identity-name "$DEPLOY_IDENTITY" \
+    -n "$1" --issuer https://token.actions.githubusercontent.com --subject "$2" \
+    --audiences api://AzureADTokenExchange -o none
+}
+
+# GitHub's numeric owner and repository IDs, "<owner ID> <repository ID>", from its
+# public REST API (the repository is public, so no token), or GITHUB_OWNER_ID and
+# GITHUB_REPOSITORY_ID when both are set.
+github_ids() {
+  if [[ -n "${GITHUB_OWNER_ID:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]]; then
+    printf '%s %s\n' "$GITHUB_OWNER_ID" "$GITHUB_REPOSITORY_ID"
+    return 0
+  fi
+  python3 - "$GITHUB_REPOSITORY" <<'PY'
+import json, sys, urllib.request
+req = urllib.request.Request(
+    "https://api.github.com/repos/" + sys.argv[1],
+    headers={"Accept": "application/vnd.github+json", "User-Agent": "azure-bootstrap"},
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    repo = json.load(resp)
+print(repo["owner"]["id"], repo["id"])
+PY
+}
+
 cmd_identity() {
-  local principal scope
+  local principal scope ids owner_id repo_id
   log "creating deploy identity $DEPLOY_IDENTITY"
   az identity create -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" -l "$LOCATION" -o none
-  if ! az identity federated-credential show -g "$RESOURCE_GROUP" --identity-name "$DEPLOY_IDENTITY" \
-    -n "github-${GITHUB_ENVIRONMENT}" -o none 2>/dev/null; then
-    log "adding federated credential for repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}"
-    az identity federated-credential create -g "$RESOURCE_GROUP" --identity-name "$DEPLOY_IDENTITY" \
-      -n "github-${GITHUB_ENVIRONMENT}" \
-      --issuer https://token.actions.githubusercontent.com \
-      --subject "repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}" \
-      --audiences api://AzureADTokenExchange -o none
-  fi
+  # GitHub's OIDC token can carry either subject: the name-based one, or the one with
+  # immutable IDs (repo:<owner>@<owner ID>/<repo>@<repo ID>:...), which GitHub now
+  # sends for this repository (AADSTS700213 on 2026-12-21; D15 "Infrastructure as
+  # code and deploys"). Azure matches the subject exactly, so the identity trusts both.
+  add_federated_credential "github-${GITHUB_ENVIRONMENT}" \
+    "repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}"
+  ids="$(github_ids | tr -d '\r')" || die "could not read the GitHub IDs of $GITHUB_REPOSITORY; \
+set GITHUB_OWNER_ID and GITHUB_REPOSITORY_ID (gh api repos/$GITHUB_REPOSITORY --jq '.owner.id, .id')"
+  read -r owner_id repo_id <<<"$ids"
+  [[ "$owner_id" =~ ^[0-9]+$ && "$repo_id" =~ ^[0-9]+$ ]] ||
+    die "unexpected GitHub IDs for $GITHUB_REPOSITORY: '$ids'"
+  add_federated_credential "github-${GITHUB_ENVIRONMENT}-ids" \
+    "repo:${GITHUB_REPOSITORY%%/*}@${owner_id}/${GITHUB_REPOSITORY#*/}@${repo_id}:environment:${GITHUB_ENVIRONMENT}"
   principal="$(az_tsv identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query principalId)"
   scope="$(az_tsv group show -n "$RESOURCE_GROUP" --query id)"
   log "granting Contributor on $RESOURCE_GROUP to the deploy identity"
@@ -417,7 +458,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,36p' "${BASH_SOURCE[0]}"
+      sed -n '2,40p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

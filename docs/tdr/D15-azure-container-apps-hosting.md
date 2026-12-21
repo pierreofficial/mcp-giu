@@ -271,7 +271,11 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 
 **GitHub Actions with OIDC:**
 
-- A user-assigned managed identity in each resource group has a **federated credential** for this repository's GitHub environment. The subject is `repo:pierreofficial/mcp-giu:environment:production`, and that GitHub environment requires the owner's approval. So there is no client secret in GitHub ([connect from Azure with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect)).
+- A user-assigned managed identity in each resource group has **federated credentials** for this repository's GitHub environment, and that GitHub environment requires the owner's approval. So there is no client secret in GitHub ([connect from Azure with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect)).
+- There are two subjects, because Azure matches the token's subject exactly and GitHub can send either form:
+  - the name-based `repo:pierreofficial/mcp-giu:environment:production`;
+  - the form with GitHub's immutable owner and repository IDs, `repo:pierreofficial@120118004/mcp-giu@1503193751:environment:production`. Names can be renamed or reused; the IDs can't.
+- The first deploy run (2026-12-21) got the ID form and failed with `AADSTS700213` against the name-based credential alone. `scripts/azure-bootstrap.sh identity` now creates both, looking the IDs up at run time.
 - Each identity gets *Contributor* on its own resource group only.
 
 **The deploy workflow** (`.github/workflows/deploy.yml`), after CI passes on `main` and has pushed the image to GHCR, and after the owner approves it:
