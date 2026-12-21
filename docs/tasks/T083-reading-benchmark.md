@@ -1,7 +1,7 @@
 ---
 id: T083
 title: Reading benchmark and coverage test
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14, D07]
@@ -76,15 +76,15 @@ The same script can measure a running server, local or hosted, printing numbers 
 
 ## Acceptance criteria
 
-- [ ] F1–F7 and course C are synthetic, generated at test time or committed small; no real CMS text, names or files (review).
-- [ ] Fixture mode prints per fixture: type, pages, calls to "End of file", tokens per call, first-call tokens and total tokens (both counts), first-call and final coverage (lines and markers), and time. It also prints totals per type and for course C (command run, output in the PR).
-- [ ] The lossless check fails when one line of a page is dropped from the output, and passes when only whitespace changes (test).
-- [ ] Final coverage is 100% for every fixture on the current code, and the test fails any later change below 100% (test).
-- [ ] The baseline results are committed where Q1 decides, with commit, date and machine (file in the PR).
-- [ ] Server mode measures both a local dev server and a hosted server URL. It reports cold and warm runs separately and prints numbers only. A test on the in-process server checks that its output contains no fixture text, title or credential.
-- [ ] [testing](../engineering/testing.md#reading-benchmark) documents both modes.
-- [ ] With [T102](T102-concurrency-load-test.md), the baseline is run on current `main` and reported to the owner before any optimisation PR (see T102).
-- [ ] CI stays green with the new test.
+- [x] F1–F7 and course C are synthetic, generated at test time or committed small; no real CMS text, names or files (review).
+- [x] Fixture mode prints per fixture: type, pages, calls to "End of file", tokens per call, first-call tokens and total tokens (both counts), first-call and final coverage (lines and markers), and time. It also prints totals per type and for course C (command run, output in the PR).
+- [x] The lossless check fails when one line of a page is dropped from the output, and passes when only whitespace changes (test).
+- [x] Final coverage is 100% for every fixture on the current code, and the test fails any later change below 100% (test).
+- [x] The baseline results are committed where Q1 decides, with commit, date and machine (file in the PR).
+- [x] Server mode measures both a local dev server and a hosted server URL. It reports cold and warm runs separately and prints numbers only. A test on the in-process server checks that its output contains no fixture text, title or credential.
+- [x] [testing](../engineering/testing.md#reading-benchmark) documents both modes.
+- [x] With [T102](T102-concurrency-load-test.md), the baseline is run on current `main` and reported to the owner before any optimisation PR (see T102).
+- [x] CI stays green with the new test.
 
 ## Blockers
 
