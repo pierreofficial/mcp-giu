@@ -1,0 +1,254 @@
+"""Compact page text for `read_file` (T084): only noise is removed, and every stored
+line still reaches the reader."""
+
+import re
+from collections.abc import Sequence
+
+from giu_cms_mcp.store.reader import StoredPage
+from giu_cms_mcp.tools.compact import Kind, compact, render_chunk, tidy
+from giu_cms_mcp.tools.output import compose
+
+SHOWN_ONCE = "_On every page (shown once): "
+
+
+def view_call(page_no: int) -> str:
+    return f"view_page(contentId=1, page={page_no})"
+
+
+def read(
+    pages: Sequence[StoredPage], kind: Kind, first: int = 1, last: int | None = None
+) -> str:
+    file = compact(pages, kind)
+    last = last if last is not None else len(pages)
+    return compose(*render_chunk(file, first, last, view_call, kind == "slides"))
+
+
+def pdf(*texts: str, images: Sequence[int] = ()) -> list[StoredPage]:
+    return [
+        StoredPage(number, text, ocr=False, has_images=number in images)
+        for number, text in enumerate(texts, start=1)
+    ]
+
+
+def normal(line: str) -> str:
+    line = " ".join(line.split())
+    line = re.sub(r"(?:\s*\|)+$", " |", line) if line.startswith("|") else line
+    return line.removesuffix(" (continued)")
+
+
+def masked(line: str) -> str:
+    return re.sub(r"\d+|\bn\b", "#", normal(line))
+
+
+def unescaped(text: str) -> str:
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+def uncovered(pages: Sequence[StoredPage], output: str) -> list[str]:
+    """The stored lines that don't reach the reader: not an output line, not a
+    shown-once line (varying digits as `n`), and not a quoted closing phrase."""
+    shown = {normal(line) for line in output.split("\n")}
+    once: set[str] = set()
+    for line in output.split("\n"):
+        if line.startswith(SHOWN_ONCE):
+            items = unescaped(line.removeprefix(SHOWN_ONCE).removesuffix("_"))
+            once.update(masked(item) for item in items.split(" \N{MIDDLE DOT} "))
+    plain = unescaped(output)
+    missing = []
+    for page in pages:
+        for line in page.text.split("\n"):
+            if not line.strip():
+                continue
+            if normal(line) in shown or masked(line) in once:
+                continue
+            if f'"{normal(line)}"' in plain:
+                continue
+            missing.append(line)
+    return missing
+
+
+def lecture(pages: int) -> list[StoredPage]:
+    return pdf(
+        *(
+            f"CSEN  401 Data Structures\nTopic {number * 7}\nPoint {number * number}\n"
+            f"Page {number} of {pages}"
+            for number in range(1, pages + 1)
+        )
+    )
+
+
+def test_repeated_headers_and_footers_are_shown_once_per_chunk() -> None:
+    pages = lecture(5)
+    output = read(pages, "pdf")
+    assert output.startswith(
+        "_On every page (shown once): CSEN 401 Data Structures \N{MIDDLE DOT} "
+        "Page n of 5_"
+    )
+    assert output.count("CSEN 401") == 1
+    assert "### Page 3\n\nTopic 21\nPoint 9" in output
+    assert uncovered(pages, output) == []
+
+
+def test_a_line_on_too_few_pages_is_kept() -> None:
+    # On 3 of 6 pages: under 60%.
+    texts = [f"Topic {n * 7}\nBody {n * n}" for n in range(1, 7)]
+    texts[:3] = [f"Draft\n{text}" for text in texts[:3]]
+    pages = pdf(*texts)
+    output = read(pages, "pdf")
+    assert "shown once" not in output
+    assert output.count("Draft") == 3
+
+
+def test_a_repeated_line_in_the_middle_of_a_page_is_kept() -> None:
+    pages = pdf(
+        *(
+            f"Title {n * 7}\nIntro {n * n}\nRecap\nBody {n * 3}\nEnd {n * 5}"
+            for n in range(1, 5)
+        )
+    )
+    output = read(pages, "pdf")
+    assert output.count("Recap") == 4
+    assert uncovered(pages, output) == []
+
+
+def test_a_page_that_is_only_its_header_keeps_it() -> None:
+    pages = pdf(*(f"Fake page {n}" for n in range(1, 6)))
+    output = read(pages, "pdf")
+    assert "no text" not in output
+    assert "### Page 4\n\nFake page 4" in output
+
+
+def test_speaker_notes_image_text_and_table_rows_are_never_headers() -> None:
+    texts = [
+        f"Slide title {n * 7}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+        "[Speaker notes]\nSame note"
+        for n in range(1, 5)
+    ]
+    pages = pdf(*texts)
+    output = read(pages, "slides")
+    assert "shown once" not in output
+    assert output.count("Same note") == 4
+    assert output.count("| 1 | 2 |") == 4
+
+
+def test_build_steps_fold_into_the_fullest_page() -> None:
+    pages = pdf("Stack\n- push", "Stack\n- push\n- pop", "Queue", images=[2])
+    output = read(pages, "slides")
+    assert output.startswith(
+        "### Slides 1\N{EN DASH}2 (build steps, fullest shown)\n\nStack\n- push\n- pop"
+    )
+    assert "`view_page(contentId=1, page=2)`" in output
+    assert "### Slide 3\n\nQueue" in output
+    assert uncovered(pages, output) == []
+
+
+def test_a_page_with_an_image_the_next_lacks_is_not_folded() -> None:
+    pages = pdf("Stack\n- push", "Stack\n- push\n- pop", images=[1])
+    output = read(pages, "pdf")
+    assert "build steps" not in output
+    assert "### Page 1\n\nStack\n- push" in output
+
+
+def test_build_steps_fold_with_their_image_text() -> None:
+    pages = pdf(
+        "Graph\n\n[Image text, page 1]\nA B",
+        "Graph\nEdges\n\n[Image text, page 2]\nA B",
+        images=[1, 2],
+    )
+    output = read(pages, "pdf")
+    assert output.startswith("### Pages 1\N{EN DASH}2 (build steps, fullest shown)")
+
+
+def test_empty_and_closing_pages_are_listed_on_one_line() -> None:
+    pages = pdf("Intro", "", "Body", "Any  questions?", "  ", images=[])
+    output = read(pages, "pdf")
+    assert output == (
+        "### Page 1\n\nIntro\n\n### Page 3\n\nBody\n\n"
+        '_Pages 2, 5: no text. Page 4: "Any questions?" only._'
+    )
+    assert uncovered(pages, output) == []
+
+
+def test_a_page_with_only_images_keeps_its_heading() -> None:
+    output = read(pdf("Intro", "", images=[2]), "pdf")
+    assert "### Page 2\n\n_(no text on this page)_" in output
+    assert "`view_page(contentId=1, page=2)`" in output
+
+
+def test_broken_math_gets_a_view_page_pointer_and_keeps_its_text() -> None:
+    formula = (
+        "f ( x ) = \N{N-ARY SUMMATION} i = 1 n a i x i + b "
+        "\N{GREEK SMALL LETTER ALPHA} 2 \N{GREEK SMALL LETTER BETA}"
+    )
+    prose = "- " + " ".join(["algorithm"] * 25)
+    output = read(pdf(formula + " " + formula, prose), "pdf")
+    assert (
+        "### Page 1\n\n_Formula \N{EM DASH} use `view_page(contentId=1, page=1)` "
+        "for the exact form._\n\nf ( x )"
+    ) in output
+    assert output.count("Formula") == 1
+
+
+def test_whitespace_collapses_inside_lines_and_keeps_indentation() -> None:
+    text = "Title  \n\n\n\n    indented   words\t here\n"
+    assert tidy(text, "pdf") == "Title\n\n    indented words here"
+    assert tidy(text, "text") == "Title\n\n    indented   words\t here"
+
+
+def test_text_files_keep_repeated_lines() -> None:
+    pages = pdf(*("import os\ncode()\n# end" for _ in range(4)))
+    output = read(pages, "text")
+    assert output.count("import os") == 4
+
+
+def test_word_pages_only_lose_empty_pages_and_whitespace() -> None:
+    pages = pdf("# Title\n\nText   here", "", "Footer\nMore", "Footer\nMore")
+    output = read(pages, "word")
+    assert output == (
+        "### Page 1\n\n# Title\n\nText here\n\n### Page 3\n\nFooter\nMore\n\n"
+        "### Page 4\n\nFooter\nMore\n\n_Page 2: no text._"
+    )
+
+
+def test_one_sheet_is_joined_with_its_header_once() -> None:
+    pages = pdf(
+        "# Sheet: Grades\n\n| Name | Mark | Note |\n| --- | --- | --- |\n"
+        "| Ali | 9 |  |",
+        "# Sheet: Grades (continued)\n\n| Name | Mark | Note |\n| --- | --- | --- |\n"
+        "| Mona | 8 | late |",
+        "# Sheet: Other\n\n| A |\n| --- |\n| 1 |",
+    )
+    output = read(pages, "sheet")
+    assert output == (
+        "### Pages 1\N{EN DASH}2\n\n# Sheet: Grades\n\n| Name | Mark | Note |\n"
+        "| --- | --- | --- |\n| Ali | 9 |\n| Mona | 8 | late |\n\n"
+        "### Page 3\n\n# Sheet: Other\n\n| A |\n| --- |\n| 1 |"
+    )
+    assert uncovered(pages, output) == []
+
+
+def test_a_chunk_starting_mid_sheet_keeps_its_own_heading() -> None:
+    pages = pdf(
+        "# Sheet: S\n\n| A |\n| --- |\n| 1 |",
+        "# Sheet: S (continued)\n\n| A |\n| --- |\n| 2 |",
+        "# Sheet: S (continued)\n\n| A |\n| --- |\n| 3 |",
+    )
+    output = read(pages, "sheet", first=2, last=3)
+    assert output.startswith("### Pages 2\N{EN DASH}3\n\n# Sheet: S (continued)")
+    assert output.endswith("| 2 |\n| 3 |")
+
+
+def test_other_kinds_are_unchanged() -> None:
+    pages = pdf("# ZIP  listing\n\n| a |", "")
+    assert read(pages, "plain") == (
+        "### Page 1\n\n# ZIP  listing\n\n| a |\n\n### Page 2\n\n"
+        "_(no text on this page)_"
+    )
+
+
+def test_a_long_lecture_stays_lossless() -> None:
+    pages = lecture(200)
+    for first in range(1, 201, 20):
+        chunk = pages[first - 1 : first + 19]
+        output = read(pages, "pdf", first, first + 19)
+        assert uncovered(chunk, output) == []
