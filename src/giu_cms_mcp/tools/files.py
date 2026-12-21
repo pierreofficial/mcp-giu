@@ -131,6 +131,10 @@ def register(server: GiuServer) -> None:
         call for the next pages. `pages` (or `slides`) picks a range such as
         "21-40" or a single page such as 7; the default is the first 20.
         A page with images says so: call view_page to see it.
+        Nothing is left out, but lines repeated at the top or bottom of most
+        pages are shown once at the start, animation build steps are folded
+        into their fullest page, and empty pages share one line; read a single
+        page to see it exactly as stored.
         A ZIP returns its listing; read a file inside it with `inner_path`
         (its path from the listing). A video item returns its link only;
         videos are never downloaded or transcribed. A file still being read

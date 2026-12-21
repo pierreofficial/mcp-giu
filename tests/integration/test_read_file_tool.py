@@ -213,6 +213,87 @@ def test_a_zip_returns_its_listing_then_an_inner_file(
     assert "**Error `not_found`:** No readable file" in result_text(missing)
 
 
+def lecture_pdf() -> bytes:
+    pages = [
+        f"CSEN 401 Fake Lecture\nFake topic {n * 7}\nFake point {n * n}\nPage {n} of 6"
+        for n in range(1, 6)
+    ]
+    # Page 6 adds one line to page 5: a build step.
+    pages.append(pages[-1].replace("Page 5", "Fake extra\nPage 6"))
+    return make_pdf([FakePage(page) for page in pages])
+
+
+def stored_state(engine: Engine) -> list[tuple[object, ...]]:
+    with engine.connect() as connection:
+        return [
+            tuple(row)
+            for row in connection.execute(
+                text(
+                    "SELECT f.text_sha256, p.page_no, p.text, p.tsv::text "
+                    "FROM files f JOIN file_pages p ON p.file_id = f.id "
+                    "ORDER BY p.page_no"
+                )
+            )
+        ]
+
+
+def jobs(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return int(connection.execute(text("SELECT count(*) FROM jobs")).scalar_one())
+
+
+def test_a_lecture_is_compact_at_read_time_and_nothing_stored_changes(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: lecture_pdf()})
+
+    whole, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    before, queued = stored_state(engine), jobs(engine)
+    again, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    step, _ = read(fake_cms, engine, store, contentId=5001, pages=5, **COURSE)
+
+    output = ok(whole)
+    assert ok(again) == output
+    assert (
+        "_On every page (shown once): CSEN 401 Fake Lecture \N{MIDDLE DOT} Page n of 6_"
+    ) in output
+    assert output.count("Fake Lecture") == 1
+    assert "### Page 2\n\nFake topic 14\nFake point 4" in output
+    assert (
+        "### Pages 5\N{EN DASH}6 (build steps, fullest shown)\n\n"
+        "Fake topic 35\nFake point 25\nFake extra"
+    ) in output
+    # One page read alone is shown as stored.
+    assert "### Page 5\n\nCSEN 401 Fake Lecture\nFake topic 35" in ok(step)
+    assert "Page 5 of 6" in ok(step)
+    # Read time only: the stored text, its hash and its search index are as the
+    # worker wrote them, and reading queues no job.
+    assert stored_state(engine) == before
+    assert "CSEN 401 Fake Lecture" in str(before[0][2])
+    assert jobs(engine) == queued
+
+
+def test_each_file_in_a_zip_is_compact_by_its_own_type(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    code = "def fake():\n    return 1  \n\n\n\n# CSEN 401 Fake Lecture\n"
+    archive = make_zip(
+        [("lab/slides.pdf", lecture_pdf()), ("lab/fake.py", code.encode())]
+    )
+    serve(fake_cms, {ZIP_URL: archive})
+
+    pdf, _ = read(
+        fake_cms, engine, store, contentId=5002, inner_path="lab/slides.pdf", **COURSE
+    )
+    source, _ = read(
+        fake_cms, engine, store, contentId=5002, inner_path="lab/fake.py", **COURSE
+    )
+
+    assert ok(pdf).count("Fake Lecture") == 1
+    assert "def fake():\n    return 1" in ok(source)
+    assert "# CSEN 401 Fake Lecture" in ok(source)
+
+
 def test_a_file_named_by_its_link_is_found_on_its_course_page(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:

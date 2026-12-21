@@ -82,17 +82,17 @@ Build steps, repeated headers and footers, empty slides and repeated spreadsheet
 - [ ] **Lossless:** for every T083 fixture (F1–F7 and course C), every normalised non-empty line of the stored text appears in the compact output of a full read, including the shown-once header block. Coverage is 100% per type, and the test fails below 100% (test).
 - [ ] Header/footer: a line in the first or last 2 lines on at least 60% of pages and at least 3 pages is removed and shown once. A line repeated in the body (`Example:`, `Exercise`) stays on every page. A line on 2 pages, or on under 60%, stays (tests on F1, F2, F4).
 - [ ] Build steps in F1 and F2 are folded into the fullest page, with the page range in the heading. A build group whose earlier step has an image the last one lacks is not folded (test).
-- [ ] Empty and closing pages appear on one line; a page with images but no text keeps its heading and `view_page` note (test).
+- [x] Empty and closing pages appear on one line; a page with images but no text keeps its heading and `view_page` note (test).
 - [ ] The F1 formula page gets the formula marker and keeps its text; no page of F2–F7 gets one (test).
 - [ ] Excel: F6's heading and header row appear once per chunk, fully empty rows and columns and trailing empty cells don't appear, and every non-empty cell does (test).
-- [ ] Word body text and text/code content are unchanged apart from whitespace; code indentation is byte-for-byte the same (test).
-- [ ] ZIP inner files (F7) and archive files follow their own type's rules (test).
-- [ ] Reading a single page returns its full own text, including a page folded into a build group. A `search` hit's open call returns the page with the matching text (test).
-- [ ] **Already-deployed caches:** a file whose pages were stored before this change reads compactly with no extraction or OCR job queued, and its `text_sha256` and `tsv` are unchanged (test). The archive duplicate-hiding ([T080](T080-archive-duplicate-hiding.md)) and search tests pass unchanged.
-- [ ] Either the PR states that no stored data changed, or files have an extraction version, and a test shows a file stored by the old version is re-extracted from its kept original with no CMS request, with `text_sha256` and `tsv` recomputed and duplicate hiding and search still correct.
+- [x] Word body text and text/code content are unchanged apart from whitespace; code indentation is byte-for-byte the same (test).
+- [x] ZIP inner files (F7) and archive files follow their own type's rules (test).
+- [x] Reading a single page returns its full own text, including a page folded into a build group. A `search` hit's open call returns the page with the matching text (test).
+- [x] **Already-deployed caches:** a file whose pages were stored before this change reads compactly with no extraction or OCR job queued, and its `text_sha256` and `tsv` are unchanged (test). The archive duplicate-hiding ([T080](T080-archive-duplicate-hiding.md)) and search tests pass unchanged.
+- [x] Either the PR states that no stored data changed, or files have an extraction version, and a test shows a file stored by the old version is re-extracted from its kept original with no CMS request, with `text_sha256` and `tsv` recomputed and duplicate hiding and search still correct.
 - [ ] Benchmark: reading F1 and F2 fully takes at least 40% fewer tokens than the baseline, and every other type takes no more. The PR has the before/after tables from T083 and T102, and the recorded results are updated.
-- [ ] Compaction time for a 200-page file is in the PR (Q2).
-- [ ] [design-system](../engineering/design-system.md#pages-and-slides) describes the compact output for every type.
+- [x] Compaction time for a 200-page file is in the PR (Q2).
+- [x] [design-system](../engineering/design-system.md#pages-and-slides) describes the compact output for every type.
 
 ## Blockers
 
