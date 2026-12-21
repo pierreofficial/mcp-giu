@@ -15,6 +15,8 @@ How the code is tested from M1 onward. Every PR keeps CI green. Related: [securi
 | Security and isolation tests | Two fake users, vault, logs | CI with Postgres | M5–M6 |
 | OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
 | Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
+| Reading benchmark | Tokens, calls, time and lossless coverage of reading every file type ([Reading benchmark](#reading-benchmark)) | Fixture mode: CI (small subset) and local. Server mode: developer machine, local or hosted server | M10 |
+| Load test | About 20 concurrent students against a fake CMS: latency, worker queue, CMS cap, CPU and memory ([Load test](#load-test)) | CI (3-student check) and developer machine (full run) | M10 |
 
 Tooling: `pytest`. The fake CMS is a custom `requests` transport adapter (see [Fake CMS](#fake-cms)). Proposed helpers: `pytest-asyncio`, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
 
@@ -85,6 +87,77 @@ How it works ([T013](../tasks/T013-live-smoke-test.md)):
 - Live test modules put `PYTEST_DONT_REWRITE` in their docstring, so a failed `assert` shows its hand-written message and never the values it compared. Write messages with structure and counts only ("row 3: courseId is not a number").
 - `tests/live/test_live_courses.py` calls `list_courses` through an in-process MCP client on the dev-mode server and checks the heading, the table header and each row (numeric course ID, the heading's season ID, Active `yes` or `no (status)`). Later tasks add their own live tests here.
 - `tests/unit/test_live_guard.py` checks these guards on a fake live folder.
+
+## Reading benchmark
+
+Planned in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-reading-quality.md) R1, R2 and R14, [D14](../tdr/D14-compact-complete-file-reading.md)). T083 fills in the real commands and script location (its open questions).
+
+- **Fixture mode:** synthetic course files of every type, read through the dev server on `FakeCms`:
+  - lecture slides as PDF (animation build steps, repeated headers, a formula page) and PowerPoint;
+  - a scanned PDF and a lab-sheet PDF;
+  - a Word assignment, an Excel sheet and a ZIP;
+  - an 18-file fake course with lectures, labs and sheets.
+
+  A simulated reader follows each footer's next call until "End of file". Per file, per type and for the course, it records pages, calls, tokens per call and in total (characters ÷ 4 and a real tokenizer), coverage after the first call and at the end, and time. A small subset runs in CI, with no time thresholds.
+- **Lossless check:** every normalised non-empty line of the stored text must appear in the output of a full read, including a header block shown once. Final coverage below 100% fails the test, so no change can lose content.
+- **Server mode:** the same reader against a running server, either local (`mcp-giu stdio`, your own account from the git-ignored `.env`) or the production server (logged in through the OAuth flow). It reads the files you name, twice, to show a cold and a warm cache. It prints numbers only: no file text, titles, course names or credentials, and it writes nothing to the repository.
+- **Baseline:** T083 and the [load test](#load-test) are run on current `main` before any optimisation. The results are committed (with the commit, date and machine) and reported to the owner.
+- **Before/after rule:** every M10 optimisation PR ([T101](../tasks/T101-worker-priority-chunked-ocr.md), [T084](../tasks/T084-compact-page-text.md) to [T087](../tasks/T087-mcp-prompts.md)) reruns the benchmark and the load test. The PR includes before/after tables against the baseline and updates the committed results. Final coverage must stay 100%. T087's PR ends with a summary comparing the full baseline with the end result.
+
+## Load test
+
+Planned in M10 ([T102](../tasks/T102-concurrency-load-test.md), [P10](../prd/P10-file-reading-quality.md) R14, [D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)). T102 fills in the real command, scenario size and delays (its open questions).
+
+- **Setup:** one `web` and one `worker` process, as in production ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)), with `FakeCms` serving about 20 fake students and several courses built from the benchmark fixtures. It **never contacts the real CMS**, and the real limits stay on (the 5 requests/s global CMS cap, the per-user limit, the 20-second extraction wait).
+- **Scenario:** students act at once with a fixed random seed. They mix cached reads and first-time reads (download, extraction and OCR) across shared and separate courses, and follow footers until "End of file".
+- **Reports:**
+  - p50 and p95 latency for cached and first-time reads;
+  - `still_processing` answers;
+  - worker queue wait and run time by job kind;
+  - time until all files are ready;
+  - requests that waited for or were refused by the CMS cap;
+  - web and worker CPU and memory.
+
+  It prints numbers only.
+- **When:** in the baseline, then in every M10 optimisation PR with a before/after table. CI runs a 3-student check that the run completes, with no time thresholds; the full run is manual.
+
+## Real-world reading check
+
+A manual check of how an assistant reads real course files: lectures, labs, assignments and sheets. The owner runs it on their own machine with their own CMS account. **Its record never goes in the repository**: real course content, names and answers stay on the owner's machine. PRs report numbers only, with course names replaced ("Course A").
+
+When: once on the baseline, then after each M10 optimisation PR lands ([T101](../tasks/T101-worker-priority-chunked-ocr.md), [T084](../tasks/T084-compact-page-text.md) to [T087](../tasks/T087-mcp-prompts.md)), and again after a deployment if wanted.
+
+Setup:
+
+- Server: the local dev server (`mcp-giu stdio`, [dev-setup](dev-setup.md#stdio-dev-mode)) or the production server. Write down which, and the commit or release it runs.
+- The same client and model every time, and a new chat for each prompt.
+- A course with at least 10 lecture files and some labs or sheets. Run each prompt twice when you want to see a cold and a warm cache (the first run downloads and extracts files).
+
+Prompts, the same wording every time:
+
+1. "Summarize all the materials of <course>." (for example the Machine Learning course)
+2. "Explain lecture 4 of <course>."
+3. "Explain lab 2 of <course>."
+4. After [T087](../tasks/T087-mcp-prompts.md): the `summarize_course` prompt with `depth: standard` for the same course.
+
+Record for each run:
+
+| Field | How |
+|---|---|
+| Date, server (local or production), commit, client and model | By hand |
+| Wall time | From sending the prompt to the end of the last reply (including any "continue" replies) |
+| Tool calls | Count by tool name, from the client's tool-call list, and the number of `still_processing` answers |
+| Pages read vs total | Per file, from the `read_file` footers (pages returned against the file's total) |
+| Answer length | Words in the answer, and the number of files with their own section |
+| Coverage line | The answer's "Read N/M files" line (after T087), checked against the course |
+| Cache | Cold or warm |
+
+A run passes the [P10](../prd/P10-file-reading-quality.md) goals when:
+
+- every file was read to "End of file";
+- the summary has one section per file, of about the expected length;
+- the coverage line matches the course;
+- wall time and tool calls are no worse than the baseline.
 
 ## CI
 

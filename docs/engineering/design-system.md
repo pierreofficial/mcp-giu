@@ -278,6 +278,41 @@ M11 ([P11](../prd/P11-student-portal.md) R5). `get_my_schedule` shows the timeta
 - The Time column is the portal's own time for the period; it is left out when the page shows no time for any class that day.
 - A day with no classes is one line: `No classes on Sunday.` or `No classes tomorrow (Wednesday).` Friday says so without reading the portal.
 - A timetable with no classes at all says `Your timetable is empty: the portal shows no classes this semester.`
+### File reading quality (planned, M10)
+
+Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)); not built yet. Until each task lands, [Chunking](#chunking), [Pages and slides](#pages-and-slides) and [Errors](#errors) describe the current output. It applies to every course file (lectures, labs, tutorials, assignments, sheets, exams) and every supported type. Open thresholds and wording are open questions in the tasks.
+
+- **Compact, lossless text** ([T084](../tasks/T084-compact-page-text.md)): a multi-page `read_file` drops only true noise, with a rule per type. Every non-empty line of the stored text still appears, and a coverage test enforces it.
+  - **PDF and PowerPoint:**
+    - header and footer lines (in the first or last 2 lines of a page, on at least 60% and at least 3 pages) are shown once;
+    - animation build steps are folded into their fullest page (`### Pages 5–8 (build steps, fullest shown)`), only when no image is lost;
+    - empty and closing pages are listed on one line (`_Pages 12, 30: no text._`);
+    - a PDF page with broken math gets `_Formula — use view_page for the exact form._`;
+    - PowerPoint keeps speaker notes and tables.
+  - **Word:** whitespace and empty pages collapsed; body text is never removed.
+  - **Excel:** fully empty rows and columns and trailing empty cells are dropped, and a sheet's header row is repeated once per chunk. Every non-empty cell is kept.
+  - **Text and code:** whitespace only, with indentation kept.
+  - **ZIP inner files and archive files:** follow their own type.
+
+  A single-page read is never compacted. This happens at read time, so stored text, fingerprints and search are unchanged.
+- **Token budget** ([T085](../tasks/T085-token-budgeted-chunks.md)): each `read_file` call holds about 10,000 tokens (characters ÷ 4) of compact text instead of 20 pages, ending at a page boundary. The footer says how much was read and whether the file is finished:
+
+  ```markdown
+  ---
+  Read pages 1–23 of 60 (38%). Not the end of the file. Next: `read_file(course=2617, season=70, contentId=1234, pages="24-60")`
+  ```
+
+  The last chunk ends `Read pages 41–60 of 60. End of file: all 60 pages read.` Other tools keep their footers.
+- **Actionable `still_processing`** ([T085](../tasks/T085-token-budgeted-chunks.md)): the message says the file has not been read, to read the ready files first and come back with the given call, and never to answer as if it had been read.
+- **Partial reads** ([T101](../tasks/T101-worker-priority-chunked-ocr.md)): while OCR is pending, `read_file` returns the pages that have text and lists the others on one line, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`. Pages are never silently missing.
+- **`outline`** ([T086](../tasks/T086-outline-tool.md)):
+  - for a course, every file of every type by week, with `contentId`, item type, state (ready, processing, not downloaded), size, estimated tokens and calls to read, plus the `sync(course=…, include_files=true)` call for files not downloaded;
+  - for a file of any type, one line per page, slide or sheet part with its title, build groups and markers, and the totals.
+- **Incomplete search** ([T086](../tasks/T086-outline-tool.md)): with a `course`, `search` adds `_4 files in this course are not read yet; results may be incomplete._` when some of its files are not ready.
+- **Prompts** ([T087](../tasks/T087-mcp-prompts.md)): server-written study prompts (`summarize_course`, `explain_file`, `exam_prep`, `quiz_me`, `whats_new`, `cheat_sheet`, `flashcards`, `catch_up`, `study_plan`, `assignment_guide`, `connect_topics`) for any course material, each with an optional `language` (`ar` or `en`).
+  - They tell the assistant to call `outline` first, read each file to "End of file", keep a length per file and continue over several replies.
+  - Completeness rule: no final answer until every file reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read.
+  - The server instructions and the `read_file` and `outline` descriptions carry the same short guidance for clients without prompts. No CMS content is put into a prompt.
 
 ### Freshness
 

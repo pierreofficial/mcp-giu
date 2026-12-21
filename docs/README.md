@@ -24,6 +24,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [P07](prd/P07-student-login-and-onboarding.md) | Student login and onboarding | Approved |
 | [P08](prd/P08-privacy-and-trust.md) | Privacy and trust | Approved |
 | [P09](prd/P09-student-archive.md) | Student archive | Approved |
+| [P10](prd/P10-file-reading-quality.md) | File reading quality | Approved |
 | [P11](prd/P11-student-portal.md) | Student portal | Draft |
 
 ## Technical decision records (TDRs)
@@ -43,6 +44,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D11](tdr/D11-hosting-region-and-provider.md) | Hosting region and provider | Accepted (region) / Superseded by D15 (provider) |
 | [D12](tdr/D12-keep-originals-render-on-demand.md) | Keep original downloads and render pages on demand | Accepted |
 | [D13](tdr/D13-student-archive-import.md) | Student archive imported once into the shared pipeline | Accepted |
+| [D14](tdr/D14-compact-complete-file-reading.md) | Compact, complete file reading: measure first, lossless compaction, token-budgeted chunks, worker priority, outline and prompts | Accepted |
 | [D15](tdr/D15-azure-container-apps-hosting.md) | Azure Container Apps and Postgres Flexible Server hosting | Accepted |
 | [D16](tdr/D16-portal-access.md) | Portal access: vault credentials, GET-only first, read-only postbacks open | Accepted |
 
@@ -55,14 +57,14 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [data-model.md](engineering/data-model.md) | Proposed Postgres tables |
 | [security.md](engineering/security.md) | Threat model, vault, login protection, allow-list, logging rules, lockout |
 | [design-system.md](engineering/design-system.md) | Login, consent and privacy page UI; MCP tool output conventions |
-| [testing.md](engineering/testing.md) | Test layers, fixtures, isolation tests, live smoke tests, CI |
+| [testing.md](engineering/testing.md) | Test layers, fixtures, isolation tests, live smoke tests, reading benchmark, CI |
 | [operations.md](engineering/operations.md) | Environments, deploy, monitoring, alerts, backups, kill switch, known risks |
 | [roadmap.md](engineering/roadmap.md) | Milestones M1 to M12 with "done when" |
 | [dev-setup.md](engineering/dev-setup.md) | Planned development workflow (filled in during M1) |
 
 ## Tasks
 
-The plan is split into tasks `T001` to `T100`, listed with their status and GitHub issue in [tasks/README.md](tasks/README.md). Each task has What, Why, How, testable acceptance criteria, blockers and open questions. A task with any open question stays `Blocked` until the question is answered and recorded in the task. Task statuses are defined in the [tasks README](tasks/README.md#statuses).
+The plan is split into tasks `T001` to `T102`, listed with their status and GitHub issue in [tasks/README.md](tasks/README.md). Each task has What, Why, How, testable acceptance criteria, blockers and open questions. A task with any open question stays `Blocked` until the question is answered and recorded in the task. Task statuses are defined in the [tasks README](tasks/README.md#statuses).
 
 Each task also has a GitHub issue in the private [MCP GIU project](https://github.com/users/pierreofficial/projects/4), with its milestone, `area:`/`type:` labels and "blocked by" dependencies. The task file holds the details; the issue holds the user story, summary, status and PR link ([source of truth](tasks/README.md#github-issues-and-project)).
 

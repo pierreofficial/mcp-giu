@@ -179,6 +179,11 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T080](T080-archive-duplicate-hiding.md) | [#81](https://github.com/pierreofficial/mcp-giu/issues/81) | Hide archive files that duplicate CMS files | Done | Hide archive files that duplicate a CMS file. |
 | [T081](T081-search-archive-tool.md) | [#82](https://github.com/pierreofficial/mcp-giu/issues/82) | search_archive tool | Done | search_archive tool with labelled hits that tells the AI to prefer the CMS. |
 | [T082](T082-archive-file-reading.md) | [#83](https://github.com/pierreofficial/mcp-giu/issues/83) | Reading and viewing archive files | Done | Read or view an archive file after a search_archive hit. |
+| [T083](T083-reading-benchmark.md) | [#179](https://github.com/pierreofficial/mcp-giu/issues/179) | Reading benchmark and coverage test | Blocked | Measure tokens, calls, time and lossless coverage of reading every file type (lectures, labs, Word, Excel, ZIP); commit the baseline. |
+| [T084](T084-compact-page-text.md) | [#180](https://github.com/pierreofficial/mcp-giu/issues/180) | Compact, lossless page text | Blocked | Per-type compaction at read time (repeated headers, build steps, empty pages and cells), with 100% line coverage. |
+| [T085](T085-token-budgeted-chunks.md) | [#181](https://github.com/pierreofficial/mcp-giu/issues/181) | Token-budgeted chunks and a clear progress footer | Blocked | Chunk read_file by about 10,000 tokens with a "read N of M pages" footer and an actionable still_processing. |
+| [T086](T086-outline-tool.md) | [#182](https://github.com/pierreofficial/mcp-giu/issues/182) | outline tool and incomplete-search notice | Blocked | List every course file with its state and size, or a file's pages; search says when files aren't read yet. |
+| [T087](T087-mcp-prompts.md) | [#183](https://github.com/pierreofficial/mcp-giu/issues/183) | MCP prompts and server reading guidance | Blocked | Study prompts for any material (summarize_course, explain_file, …) with a completeness rule and coverage line. |
 | [T088](T088-portal-client.md) | [#186](https://github.com/pierreofficial/mcp-giu/issues/186) | Portal client and session | Done | NTLM portal client with the vault credentials, GET / bootstrap, browser User-Agent, closed-service detection and shared limits. |
 | [T089](T089-portal-allow-list.md) | [#187](https://github.com/pierreofficial/mcp-giu/issues/187) | Portal allow-list and deny list | Done | Deny-by-default GET-only portal gate with a hard deny list (credential pages, buttons, uploads, other hosts). |
 | [T090](T090-get-my-schedule.md) | [#188](https://github.com/pierreofficial/mcp-giu/issues/188) | get_my_schedule tool | Done | The student's weekly timetable from the portal, or one day of it. |
@@ -192,3 +197,16 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T098](T098-get-attendance-detail.md) | [#196](https://github.com/pierreofficial/mcp-giu/issues/196) | get_attendance_detail tool | Done | Per-session attendance for one course (postback). |
 | [T099](T099-get-transcript.md) | [#197](https://github.com/pierreofficial/mcp-giu/issues/197) | get_transcript tool | Done | Transcript and GPA for one year, or the pending evaluations that lock it (grade access, postback). |
 | [T100](T100-get-previous-semester-grades.md) | [#198](https://github.com/pierreofficial/mcp-giu/issues/198) | get_previous_semester_grades tool | Done | Grades from a past semester (grade access, two chained postbacks). |
+| [T101](T101-worker-priority-chunked-ocr.md) | [#226](https://github.com/pierreofficial/mcp-giu/issues/226) | Worker job priority and chunked OCR | Blocked | Claim extract before OCR before render, OCR in 5-page batches, and partial reads that list pages still waiting for OCR. |
+| [T102](T102-concurrency-load-test.md) | [#225](https://github.com/pierreofficial/mcp-giu/issues/225) | Concurrency load test | Blocked | Repeatable 20-student load test against a fake CMS: latency, queue wait, time to ready, CMS cap, CPU and memory. |
+
+## M10 order
+
+M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 1) measures first and optimises after:
+
+1. **Measure:** [T083](T083-reading-benchmark.md) (reading benchmark and coverage test), then [T102](T102-concurrency-load-test.md) (load test).
+2. **Baseline report:** both run on current `main`; the results are committed and reported to the owner before any optimisation starts.
+3. **Optimise**, each PR with before/after tables from the same T083 and T102 runs:
+   - [T101](T101-worker-priority-chunked-ocr.md) is independent of the stack and can land first;
+   - [T084](T084-compact-page-text.md) → [T085](T085-token-budgeted-chunks.md) → [T086](T086-outline-tool.md) → [T087](T087-mcp-prompts.md) run as a dependent PR stack. T087 also waits for T101.
+4. **Final summary:** T087's PR compares the full baseline with the end result.

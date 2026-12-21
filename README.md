@@ -38,8 +38,11 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_transcript` | The student's transcript (courses, grades, credit hours) and GPA for one study year, the latest by default; while it is locked, the evaluations still to do. Only with grade access ([T099](docs/tasks/T099-get-transcript.md)) |
 | `get_attendance_detail` | Each session of one course on the student portal, attended or absent, with absences by session type and the course's warning level |
 | `get_previous_semester_grades` | The student's grades from a past semester: a season's courses and midterm results, or one course's quiz and assignment grades, from the student portal (read-only season and course selections). Only with grade access ([T100](docs/tasks/T100-get-previous-semester-grades.md)) |
+| `outline` (planned, M10) | Every file of a course by week with its state (ready, being read, not downloaded) and size, or a file's pages, slides or sheets with their titles, so the AI can plan before reading |
 
-Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), and [P09](docs/prd/P09-student-archive.md) for the student archive.
+Planned in M10, for every course file (lectures, labs, assignments, sheets): compact lossless text, token-budgeted `read_file` chunks, partial reads while OCR runs, and study prompts such as `summarize_course`, `explain_file` and `quiz_me` ([P10](docs/prd/P10-file-reading-quality.md)).
+
+Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), [P09](docs/prd/P09-student-archive.md) for the student archive, and [P10](docs/prd/P10-file-reading-quality.md) for file reading quality.
 
 ## Documentation
 
