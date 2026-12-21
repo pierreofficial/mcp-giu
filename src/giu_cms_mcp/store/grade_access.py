@@ -1,9 +1,10 @@
-"""Grade access: the student's opt-in to grade tools (T093, D16 decision 7).
+"""Grade access: whether grade tools may read the student's grades (T093, D16 7).
 
-Off by default. The login page's unchecked "Let my assistant read my grades" box
-sets `users.grade_access_at` when ticked, and each sign-in sets or clears it, so
-the latest sign-in decides for every AI app of the student (T093 Q1). No MCP tool
-can change it (Q2): the assistant can't turn it on by itself.
+Off unless a sign-in sends the "Let my assistant read my grades" box ticked. The
+login page shows the box ticked (T109) and the student can untick it; the
+submitted box sets `users.grade_access_at` when ticked, and each sign-in sets or
+clears it, so the latest sign-in decides for every AI app of the student (T093
+Q1). No MCP tool can change it (Q2): the assistant can't turn it on by itself.
 
 Grade results are cached per user only, for `GRADES_TTL`, under keys starting
 with `GRADES_KEY_PREFIX` (Q4). Turning access off deletes them

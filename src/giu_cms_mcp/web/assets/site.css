@@ -208,7 +208,7 @@ input[aria-invalid="true"] {
   font-weight: 700;
 }
 
-/* The grades opt-in (T093): the box beside its label, the hint under the label. */
+/* The grades box (T093, T109): the box beside its label, the hint under the label. */
 .checkbox-field {
   display: grid;
   grid-template-columns: auto 1fr;
