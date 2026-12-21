@@ -126,20 +126,41 @@ Built in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-
 
 ## Load test
 
-Planned in M10 ([T102](../tasks/T102-concurrency-load-test.md), [P10](../prd/P10-file-reading-quality.md) R14, [D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)). The script is `tests/benchmark/load.py` (`uv run python tests/benchmark/load.py`). The full run uses 20 students, 4 courses of 18 files and fake CMS delays of 0.3 s per response and 2.3 s per login. CI runs only a 3-student check ([T102](../tasks/T102-concurrency-load-test.md) Q1–Q4).
+Built in M10 ([T102](../tasks/T102-concurrency-load-test.md), [P10](../prd/P10-file-reading-quality.md) R14, [D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)). The script is `tests/benchmark/load.py`. The full run uses 20 students, 4 courses of 18 files and fake CMS delays of 0.3 s per response and 2.3 s per login ([D11](../tdr/D11-hosting-region-and-provider.md)). CI runs only a 3-student check ([T102](../tasks/T102-concurrency-load-test.md) Q1–Q4).
 
-- **Setup:** one `web` and one `worker` process, as in production ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)), with `FakeCms` serving about 20 fake students and several courses built from the benchmark fixtures. It **never contacts the real CMS**, and the real limits stay on (the 5 requests/s global CMS cap, the per-user limit, the 20-second extraction wait).
-- **Scenario:** students act at once with a fixed random seed. They mix cached reads and first-time reads (download, extraction and OCR) across shared and separate courses, and follow footers until "End of file".
-- **Reports:**
-  - p50 and p95 latency for cached and first-time reads;
-  - `still_processing` answers;
-  - worker queue wait and run time by job kind;
-  - time until all files are ready;
-  - requests that waited for or were refused by the CMS cap;
-  - web and worker CPU and memory.
+```bash
+# The full run, about 5 minutes; needs the dev Postgres (dev-setup.md)
+DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db> uv run python tests/benchmark/load.py
 
-  It prints numbers only.
-- **When:** in the baseline, then in every M10 optimisation PR with a before/after table. CI runs a 3-student check that the run completes, with no time thresholds; the full run is manual.
+# Add the run to the T102 section of docs/engineering/reading-benchmark.md, newest first,
+# and keep every call made in a JSON file
+uv run python tests/benchmark/load.py --write --json /tmp/load.json
+
+# The CI check by hand: 3 students, small files
+uv run pytest tests/integration/test_load_benchmark.py
+```
+
+- **Setup:** one `web` and one `worker` process, as in production ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)), and the driver in the script's own process.
+  - The script creates a throwaway database `<db>_load`, migrates it and drops it at the end, so the `DATABASE_URL` user needs `CREATEDB`. Files go to a temporary folder.
+  - The web process is the hosted server (`create_hosted_server`) with a `FakeCms` per student (`fake.student01` to `fake.student20`) and one for the warm-up account. Bearer tokens are fixed per student, so there is no OAuth login.
+  - The real limits stay on: the 5 requests/s global CMS cap, the per-user limit and the 20-second extraction wait. The worker is the real `mcp-giu worker` loop.
+  - It **never contacts the real CMS**. All three processes refuse every name lookup and connection that isn't this machine and count the attempts; the report's last row must be 0.
+- **Scenario** (`tests/benchmark/load_scenario.py`), the same for the same `--seed`:
+  - Each course has 18 synthetic files, 3 a week: 2 scanned PDFs (images only, so they need OCR), then PDFs, PowerPoints, Word files, long PDFs, Excel sheets and ZIPs in turn.
+  - Before the measured run, a warm-up account reads the last 4 files of each course, so they are cached. It isn't measured.
+  - Each student takes 2 courses (so courses are shared) and arrives at a random time within `--spread` seconds. They call `list_courses`, `get_course` for both courses and then read 3 files, with a pause of 1–5 s before each call. About half the reads are cached; the first-time reads take each course's files once, scanned PDFs first.
+  - Readers follow each footer's `Next:` call until "End of file". A `still_processing` answer is retried after 5 s, the same call it names (the message gives no wait time).
+- **Options:** `--students`, `--courses`, `--files-per-course`, `--reads`, `--spread`, `--seed`, `--scanned-pages`, `--long-pages`, `--cms-delay`, `--login-delay`, `--workers`. The defaults are the full run.
+- **Reading the numbers** (times in seconds):
+  - *Cached read calls* and *First-time read calls*: every `read_file` call, including footer and retry calls. A first-time call that waits the full 20 s and answers `still_processing` counts too.
+  - *Other calls*: `list_courses` and `get_course`. The first call of each student includes its CMS login.
+  - *First-time file: first call until readable*: from a student's first call for a file until a call returned its text.
+  - *Job queue wait* and *run*, by kind (`extract`, `ocr`, …), from the `jobs` table: queued to claimed, and claimed to done.
+  - *Time until every file read is `ready`*, and *until the job queue is empty*: from the start of the students' run.
+  - *CMS requests*: every request the fake CMS answered, NTLM handshake legs included; *fresh logins* in brackets. The cap rows count the requests that went through the global cap (the handshake legs don't): how many waited and how long, and how many it refused.
+  - *CPU*: percent of one core, summed over the process and its children, so it can pass 100. *Memory*: resident memory of the same. Both are sampled each second.
+  - It prints numbers only: no file text, titles, course names or credentials.
+- **When:** in the baseline, then in every M10 optimisation PR with a before/after table. CI runs the 3-student check that the run completes, stays on this machine, makes the planned calls in order and reports numbers only, with no time thresholds. The full run is manual.
 
 ## Real-world reading check
 
