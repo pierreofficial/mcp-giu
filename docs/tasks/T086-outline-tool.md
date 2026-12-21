@@ -1,7 +1,7 @@
 ---
 id: T086
 title: outline tool and incomplete-search notice
-status: Ready
+status: In Progress
 milestone: M10
 related_prds: [P10, P04, P02, P05]
 related_decisions: [D14, D06]
