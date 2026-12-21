@@ -1,12 +1,12 @@
 ---
 id: T103
 title: Website scaffold and deploy pipeline
-status: Ready
+status: In Review
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
 depends_on: []
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/244"
 issue: 231
 ---
 
@@ -36,7 +36,7 @@ Every other website task needs a project to write into and a pipeline to ship it
 2. Put the server address in one constant `SERVER_URL` (D17 decision 2.4), set to production's current `*.azurecontainerapps.io` address.
 3. Add `site/public/staticwebapp.config.json` with the headers, the 404 page and the redirects from D17 decision 1.3. Check that the CSP allows Starlight's Pagefind search with `'self'` only.
 4. Add to `infra/`:
-   - the Static Web App `swa-unimcp-prod`, Free plan, West Europe (check the region list at deploy time);
+   - the Static Web App `swa-unimcp-prod`, Free plan, West Europe (check the region list at deploy time; West Europe refused new Static Web Apps on 2026-12-21, so it is in East US 2);
    - the identity `id-unimcp-site-deploy`, federated with the GitHub environment `website`, with Contributor on the Static Web App only.
    Add both to the [Azure resources](../engineering/operations.md#azure-resources) table. The owner applies it with the existing `infra.yml` workflow.
 5. Add `.github/workflows/site.yml` per D17 decision 5:

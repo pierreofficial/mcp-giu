@@ -16,6 +16,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
 | `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`), `unimcp-worker` (no ingress, only `database-url`, no `GIU_*`) and the manual job `unimcp-migrate` (`alembic upgrade head`) |
 | `modules/alerts.bicep` | Action group `ag-unimcp-prod` (email), the log alert on `event == "alert"` (created with `skipQueryValidation`, see [Troubleshooting](#troubleshooting)) and the file share size alert |
+| `modules/site.bicep` | The website ([D17](../docs/tdr/D17-static-website-on-azure-static-web-apps.md)): Static Web App `swa-unimcp-prod` (Free, `siteLocation`, East US 2) and its deploy identity `id-unimcp-site-deploy` with two federated credentials for the `website` environment (`github-website`, `github-website-ids`) and Contributor on the Static Web App only. The role assignment needs the owner, like the foundation's |
 
 `<suffix>` is five characters derived from the resource group and the location, so names stay the same on every deployment to that region and never collide with a deleted vault or workspace in another region.
 
@@ -24,8 +25,9 @@ The workflows that use it:
 - `.github/workflows/ci.yml` (job `publish`): on each push to `main`, after every check has passed, pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>`.
 - `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker`. Run it by hand with an older SHA to roll back.
 - `.github/workflows/infra.yml` (manual): what-if of this folder against production, then deploys it if `apply` is ticked.
+- `.github/workflows/site.yml`: builds `site/` and deploys it to `swa-unimcp-prod` as `id-unimcp-site-deploy` in the `website` environment ([operations: website](../docs/engineering/operations.md#website)). Skipped until the repository variable `SITE_AZURE_CLIENT_ID` is set ([Website](#website)).
 
-Both deploy workflows are skipped until the repository variable `AZURE_CLIENT_ID` is set (step 8 below).
+Both server deploy workflows are skipped until the repository variable `AZURE_CLIENT_ID` is set (step 9 below).
 
 ## Owner setup, in order
 
@@ -87,6 +89,14 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
 If `foundation` fails partway, fix the cause and run it again. Once the Key Vault exists, the generated Postgres password is stored there as `postgres-admin-password`, even when the deployment fails. A later run with no server yet reuses that stored value, so the server always gets the password in Key Vault. "No server" means no server with the exact name the template uses (`infra/postgres-name.bicep` gives it); another server in the resource group doesn't count.
 
 Then the checks in T064 step 11 and the Claude web check in step 12, with the owner's own CMS account only.
+
+### Website
+
+Done for production on 2026-12-21 ([T103](../docs/tasks/T103-website-scaffold-and-deploy.md)). To redo it, for example in a new resource group:
+
+1. Deploy `main.bicep` as the subscription owner with `deployRoleAssignments=true` (as `foundation` does), so the Contributor role on the Static Web App is assigned. The `infra.yml` workflow can't assign roles.
+2. **Settings → Environments → New environment `website`:** no required reviewers (the site deploys on merge, T103 Q2). Pull requests deploy previews from it, so leave *Deployment branches* open.
+3. **Settings → Secrets and variables → Actions → Variables:** add `SITE_AZURE_CLIENT_ID`, the `siteDeployClientId` output of the deployment. It turns the site's deploy jobs on. No deployment token goes into GitHub: the workflow reads it at run time.
 
 ## Region
 

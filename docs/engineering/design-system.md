@@ -149,9 +149,11 @@ The public website for students ([P12](../prd/P12-public-website.md), [D17](../t
 
 Set by [T104](../tasks/T104-landing-page-and-site-design.md) from the confirmed concept and recorded here: colour palette (light and dark), type pairing (self-hostable fonts, for example SIL OFL), type scale, spacing scale, radii, shadows, and motion durations and easings. They live in one CSS file in `site/` and are mapped onto Starlight's theme variables. They are separate from the server pages' [tokens](#tokens).
 
+Until then, [T103](../tasks/T103-website-scaffold-and-deploy.md) set the brand's base in `site/src/styles/tokens.css`: the Ink & Lapis palette (Ink `#0E1630`, Lapis `#2F42D8`, Lapis-light `#97A3FF`, Paper `#F6F5F1`) and Inter, self-hosted, whose optical-size axis gives Inter Display at heading sizes ([brand guidelines](../brand/brand-guidelines.md) sections 4 and 5). `site/src/styles/starlight.css` maps them onto Starlight's dark (Ink) and light (Paper) themes.
+
 ### Performance budget
 
-Checked in CI on the landing page and one docs page, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
+Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
 
 | Metric | Budget |
 |---|---|

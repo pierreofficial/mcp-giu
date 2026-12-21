@@ -7,6 +7,7 @@ This folder holds everything we know and have decided about `mcp-giu` before and
 | [`prd/`](prd/) | Product requirements documents (PRDs), numbered `P01`, `P02`, ... | *What* do we build, for whom, and how do we know it works? |
 | [`tdr/`](tdr/) | Technical decision records (TDRs), numbered `D01`, `D02`, ... (D = Decision) | *How* do we build it, and why this way and not another? |
 | [`engineering/`](engineering/) | Living engineering docs | How does the system fit together, and how do we work on it? |
+| [`brand/`](brand/) | The [brand guidelines](brand/brand-guidelines.md): logo, co-brand with GIU, colour and type | How does the product look, and how may the GIU co-brand be used? |
 | [`tasks/`](tasks/) | Focused units of work, numbered `T001`, `T002`, ... | *What exactly* do we build next, and when is it done? |
 
 Decision records use the `D` prefix so their IDs never clash with task IDs (`TXXX`).
