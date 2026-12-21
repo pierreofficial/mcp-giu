@@ -87,7 +87,7 @@ Content, top to bottom:
 2. **What it can do:** "Read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen."
 3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
 4. **Form:** username, password, primary button "Connect", and a secondary "Cancel" that sends the student back to the AI app (`access_denied`).
-   - Below the password, an **unticked** checkbox "Let my assistant read my grades" with the hint "Your AI app can then read your grades from the student portal; to turn this off, connect again without ticking it." It sets grade access for the student, so the latest sign-in decides; it stays ticked when the form is shown again after an error ([T093](../tasks/T093-get-midterm-results.md)).
+   - Below the password, a checkbox "Let my assistant read my grades", **ticked** when the page opens, with the hint "Your AI app can then read your grades from the student portal. Untick it to keep your grades private; to turn this off later, connect again without ticking it." The student can untick it (opt-out); grade access is on only if the box is ticked when the form is sent. It sets grade access for the student, so the latest sign-in decides; when the form is shown again after an error, the box keeps the state the student sent ([T093](../tasks/T093-get-midterm-results.md), pre-ticked since [T109](../tasks/T109-tool-annotations-grades-default.md)).
 5. **Privacy line:** "Content you ask about is sent to your AI provider." Link to the privacy page.
 6. **Footer.**
 
@@ -116,7 +116,7 @@ Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). It lives on th
 5. Shared file cache: lecture files are processed once and reused for students whose course page links them.
 6. Student archive (M9, [P08](../prd/P08-privacy-and-trust.md) D11): files the owner imports from their own folder (mainly past exams and quizzes) are shared with every student, labelled "student archive, may be outdated". The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents. A file removed from the folder is deleted at the next re-import.
 7. How to disconnect and delete your data.
-   - Grades (M11, [P08](../prd/P08-privacy-and-trust.md) D12): read from the student portal and cached for 30 minutes, only for the student and only with grade access, the "Let my assistant read my grades" box at sign-in. Signing in again without it turns access off and deletes the cached grades ([T093](../tasks/T093-get-midterm-results.md)).
+   - Grades (M11, [P08](../prd/P08-privacy-and-trust.md) D12): read from the student portal and cached for 30 minutes, only for the student and only with grade access, the "Let my assistant read my grades" box at sign-in. The box is ticked when the sign-in page opens and the student can untick it; say this plainly. Signing in again without it turns access off and deletes the cached grades ([T093](../tasks/T093-get-midterm-results.md), [T109](../tasks/T109-tool-annotations-grades-default.md)).
 8. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
 9. Last updated date.
 
@@ -179,6 +179,12 @@ Build sessions use agent skills, each with one role so their tastes don't confli
 Tool results are read by an AI, then summarised for the student. They should be compact, predictable and easy to cite.
 
 Every tool builds its output with the shared helpers in `src/giu_cms_mcp/tools/output.py` ([T015](../tasks/T015-tool-output-helpers.md)): `heading`, `table`, `escape_markdown`, `code`, `inline_id`, `tool_call`, `chunk_footer`, `cached_line`, `compose`, `error_text`, `tool_error` and `cms_errors`.
+
+### Annotations
+
+Every tool is registered with MCP tool annotations from `src/giu_cms_mcp/tools/annotations.py` ([T109](../tasks/T109-tool-annotations-grades-default.md)): `@server.tool(annotations=READ_ONLY)`. All tools are read-only: `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`, since a repeated call with the same arguments has no further effect. `openWorldHint` is `true` for tools that read the CMS or the student portal (`READ_ONLY`) and `false` for `search` and `search_archive`, which only read the server's own index and archive (`READ_ONLY_LOCAL`). The cache, search index, sync progress and "seen" markers the server keeps for itself don't count as changes.
+
+Clients use the hints for their approval prompts: Claude lists the tools under "Read-only tools", where the student can choose "Always allow" once, and ChatGPT treats them as read actions. The approval stays the client's and the student's: the server can't approve a call itself. A test fails if a registered tool has no annotations or isn't read-only (`tests/unit/test_tool_annotations.py`).
 
 ### Format
 
