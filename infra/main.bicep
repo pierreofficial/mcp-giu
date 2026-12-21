@@ -34,6 +34,9 @@ param deployApps bool = true
 @description('Create role assignments. Needs Owner or User Access Administrator: only the owner deploys with true; the workflow identity is Contributor.')
 param deployRoleAssignments bool = false
 
+@description('With deployRoleAssignments: give each app\'s identity read access to its own Key Vault secrets (T066 F2). Those secrets must exist, so the bootstrap\'s first run passes false.')
+param grantSecretAccess bool = deployApps
+
 @secure()
 @description('Postgres administrator password. Only when the server is created; empty on later deploys.')
 param postgresAdminPassword string = ''
@@ -170,8 +173,12 @@ module keyVault 'modules/keyvault.bicep' = {
   params: {
     location: location
     vaultName: 'kv-${prefix}-${environmentName}-${suffix}'
-    identityName: 'id-${prefix}-apps-${environmentName}'
+    webIdentityName: 'id-${prefix}-web-${environmentName}'
+    workerIdentityName: 'id-${prefix}-worker-${environmentName}'
+    migrateIdentityName: 'id-${prefix}-migrate-${environmentName}'
+    workspaceId: environment.outputs.workspaceId
     deployRoleAssignments: deployRoleAssignments
+    grantSecretAccess: grantSecretAccess
     ownerPrincipalId: ownerPrincipalId
     tags: tags
   }
@@ -235,7 +242,9 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     migrateJobName: migrateJobName
     environmentId: environment.outputs.environmentId
     storageName: environment.outputs.storageName
-    appsIdentityId: keyVault.outputs.appsIdentityId
+    webIdentityId: keyVault.outputs.webIdentityId
+    workerIdentityId: keyVault.outputs.workerIdentityId
+    migrateIdentityId: keyVault.outputs.migrateIdentityId
     vaultUri: keyVault.outputs.vaultUri
     image: '${imageRepository}:${imageTag}'
     publicUrl: effectivePublicUrl

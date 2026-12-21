@@ -1,6 +1,11 @@
 // The web and worker container apps and the migrate job (D15 component mapping).
-// web gets the CMS-facing variables and the HMAC key; worker and migrate get only
-// DATABASE_URL (D09: the worker refuses to start with any GIU_* variable).
+// web gets the CMS-facing variables and the HMAC key; worker gets only DATABASE_URL
+// (D09: the worker refuses to start with any GIU_* variable); migrate gets
+// DATABASE_URL and APP_DB_PASSWORD.
+//
+// Each runs as its own identity, which can read only its own secrets (T066 F2). web
+// and worker connect as the DML-only role (Key Vault secret database-url-app); only
+// migrate gets the admin login, and the app role's password to set it up (T066 F3).
 
 param location string
 param webAppName string
@@ -8,7 +13,9 @@ param workerAppName string
 param migrateJobName string
 param environmentId string
 param storageName string
-param appsIdentityId string
+param webIdentityId string
+param workerIdentityId string
+param migrateIdentityId string
 param vaultUri string
 param image string
 param publicUrl string
@@ -37,23 +44,20 @@ var fileStoreDir = '/data/files'
 // SMB has no Unix owners: every file shows these; the image runs as uid 10001 (D15).
 var mountOptions = 'uid=10001,gid=10001,dir_mode=0750,file_mode=0640'
 
-var identity = {
+func identityOf(id string) object => {
   type: 'UserAssigned'
   userAssignedIdentities: {
-    '${appsIdentityId}': {}
+    '${id}': {}
   }
 }
 
-var databaseUrlSecret = {
-  name: 'database-url'
-  keyVaultUrl: '${vaultUri}secrets/database-url'
-  identity: appsIdentityId
-}
-
-var hmacKeySecret = {
-  name: 'hmac-key'
-  keyVaultUrl: '${vaultUri}secrets/hmac-key'
-  identity: appsIdentityId
+// An ACA secret read from Key Vault with the app's own identity. The ACA name stays
+// database-url for every app (scripts/backup-restore-check.sh uses the migrate job's);
+// the Key Vault secret behind it differs.
+func vaultSecret(name string, vaultUri string, vaultSecretName string, identityId string) object => {
+  name: name
+  keyVaultUrl: '${vaultUri}secrets/${vaultSecretName}'
+  identity: identityId
 }
 
 var filesVolume = {
@@ -72,7 +76,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
   name: webAppName
   location: location
   tags: tags
-  identity: identity
+  identity: identityOf(webIdentityId)
   properties: {
     environmentId: environmentId
     workloadProfileName: 'Consumption'
@@ -87,8 +91,8 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
       }
       secrets: [
-        databaseUrlSecret
-        hmacKeySecret
+        vaultSecret('database-url', vaultUri, 'database-url-app', webIdentityId)
+        vaultSecret('hmac-key', vaultUri, 'hmac-key', webIdentityId)
       ]
     }
     template: {
@@ -167,7 +171,7 @@ resource worker 'Microsoft.App/containerApps@2024-03-01' = {
   name: workerAppName
   location: location
   tags: tags
-  identity: identity
+  identity: identityOf(workerIdentityId)
   properties: {
     environmentId: environmentId
     workloadProfileName: 'Consumption'
@@ -175,7 +179,7 @@ resource worker 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       // No ingress, and no reference to hmac-key.
       secrets: [
-        databaseUrlSecret
+        vaultSecret('database-url', vaultUri, 'database-url-app', workerIdentityId)
       ]
     }
     template: {
@@ -215,7 +219,7 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
   name: migrateJobName
   location: location
   tags: tags
-  identity: identity
+  identity: identityOf(migrateIdentityId)
   properties: {
     environmentId: environmentId
     workloadProfileName: 'Consumption'
@@ -228,7 +232,8 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
         replicaCompletionCount: 1
       }
       secrets: [
-        databaseUrlSecret
+        vaultSecret('database-url', vaultUri, 'database-url-admin', migrateIdentityId)
+        vaultSecret('app-db-password', vaultUri, 'app-db-password', migrateIdentityId)
       ]
     }
     template: {
@@ -236,10 +241,10 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
         {
           name: 'migrate'
           image: image
+          // The migrations, then the app role unimcp_app (store/app_role.py).
           command: [
-            'alembic'
-            'upgrade'
-            'head'
+            'mcp-giu'
+            'migrate'
           ]
           resources: {
             cpu: json('0.5')
@@ -247,6 +252,7 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
           }
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            { name: 'APP_DB_PASSWORD', secretRef: 'app-db-password' }
           ]
         }
       ]
