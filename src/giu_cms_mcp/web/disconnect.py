@@ -34,6 +34,7 @@ from uuid import UUID
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import Response
 
+from giu_cms_mcp.cms.client import canonical_username
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.web.login import (
@@ -147,8 +148,13 @@ class DisconnectPage(FormPage):
             logger.info("disconnect_input_too_long")
             state.errors.append(FormError(self._text["wrong_credentials"]))
             return self._form(cookie, state)
+        account = canonical_username(username)
+        if account is None:
+            logger.info("disconnect_username_rejected")
+            state.errors.append(FormError(self._text["wrong_credentials"]))
+            return self._form(cookie, state)
 
-        attempt = LoginAttempt(Secret(username), self._client_ip(request))
+        attempt = LoginAttempt(Secret(account), self._client_ip(request))
         self._checking.add(token_hash)
         try:
             return await self._disconnect(cookie, state, attempt, password)

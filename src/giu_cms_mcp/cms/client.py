@@ -41,6 +41,26 @@ _blocked_lock = threading.Lock()
 _blocked_count = 0
 
 
+def canonical_username(username: str) -> str | None:
+    """The CMS account name in one form, or None when it can't be a GIU account.
+
+    `jane` and `GIUAS\\jane` sign in to the same account (`_ntlm_auth` adds the
+    domain), so the login limiter, the vault and "disconnect all" must see them as
+    one username. Strips spaces and a leading `GIUAS\\` (any case). Another domain,
+    a second backslash, a slash or a control character gives None, without a CMS
+    request.
+    """
+    name = username.strip()
+    domain, backslash, rest = name.partition("\\")
+    if backslash:
+        if domain.casefold() != NTLM_DOMAIN.casefold():
+            return None
+        name = rest.strip()
+    if not name or any(c in "\\/" or ord(c) < 32 or ord(c) == 127 for c in name):
+        return None
+    return name
+
+
 def blocked_request_count() -> int:
     """How many requests the allow-list has blocked in this process (T062 alerts on it)."""
     with _blocked_lock:

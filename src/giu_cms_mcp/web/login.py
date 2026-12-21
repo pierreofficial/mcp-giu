@@ -12,7 +12,9 @@
    another site) is refused, so nobody else can complete or cancel the sign-in.
 3. On "Connect", asks the attempt limiter (`LoginLimiter`, T055), then checks the
    username and password with one CMS login: one NTLM authentication, never retried,
-   because a retried 401 can lock the student's university account.
+   because a retried 401 can lock the student's university account. The username is
+   first put in one form (`canonical_username`: `GIUAS\\jane` is `jane`), so every
+   way of typing it counts toward the same limit and the same student.
 4. On success, hands the username and NT hash to the vault (`ConnectionVault`,
    `giu_cms_mcp.auth.vault.NtHashVault`, T054), which stores them encrypted with a
    new connection key and returns the connection, and completes the authorization:
@@ -58,7 +60,12 @@ from giu_cms_mcp.auth.oauth import (
     PendingAuthorization,
     new_connection_key,
 )
-from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, CmsAuthError, CmsClient
+from giu_cms_mcp.cms.client import (
+    DEFAULT_TIMEOUT_SECONDS,
+    CmsAuthError,
+    CmsClient,
+    canonical_username,
+)
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
@@ -636,8 +643,15 @@ class LoginPage(FormPage):
             logger.info("login_input_too_long", extra={"client_id": pending.client_id})
             state.errors.append(FormError(self._text["wrong_credentials"]))
             return self._form(pending, cookie, state)
+        account = canonical_username(username)
+        if account is None:
+            logger.info(
+                "login_username_rejected", extra={"client_id": pending.client_id}
+            )
+            state.errors.append(FormError(self._text["wrong_credentials"]))
+            return self._form(pending, cookie, state)
 
-        attempt = LoginAttempt(Secret(username), self._client_ip(request))
+        attempt = LoginAttempt(Secret(account), self._client_ip(request))
         binding.checking = True
         try:
             return await self._sign_in(
