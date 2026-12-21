@@ -35,15 +35,18 @@ def engine(migrated_engine: Engine) -> Iterator[Engine]:
 
 @pytest.fixture
 def outputs(engine: Engine, tmp_path: Path) -> dict[str, str]:
-    results = asyncio.run(
-        run_fixtures(
-            engine,
-            FileStore(tmp_path / "files"),
-            Tokenizer(enabled=False),
-            only=FIXTURES,
+    """The full read of each fixture once it is `ready`. The first read can be
+    partial while its OCR batches run (T101), so each is read a second time."""
+    for _ in range(2):
+        results = asyncio.run(
+            run_fixtures(
+                engine,
+                FileStore(tmp_path / "files"),
+                Tokenizer(enabled=False),
+                only=FIXTURES,
+            )
         )
-    )
-    assert all(result.final.complete for result in results)
+        assert all(result.final.complete for result in results)
     return {result.fixture.name: "\n".join(result.read.outputs) for result in results}
 
 

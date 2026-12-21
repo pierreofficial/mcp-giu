@@ -61,7 +61,8 @@ More worker containers or a bigger worker were rejected: there is 1 vCPU and ext
    - It returns the requested pages at once. Pages with text are shown as usual.
    - Pages still waiting are listed on one line in the chunk, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`, never silently missing.
    - For pending embedded images, the line names the page: `_Page 4: image text still being read._`
-   - The footer of the last chunk says the file is not complete yet and gives the call to read the pending pages again.
+   - The footer of the last chunk ([T085](T085-token-budgeted-chunks.md)) says which pages are still being read and gives the call to read them again: ``End of file, but pages 7, 9 are still being read: read them again later with `read_file(..., pages="7-9")`.`` A ZIP's listing names its files still in OCR with their calls.
+   - [T086](T086-outline-tool.md)'s `outline` shows the same: a course lists the file as `processing (2 pages still waiting for OCR)`, and the file outline lists its readable pages, the pending ones on one line (`- Pages 7, 9: _(OCR pending)_`) and the call to outline it again.
 
    A file whose extraction hasn't finished still gets `still_processing` ([T085](T085-token-budgeted-chunks.md) makes that message actionable). `view_page` renders a pending page from the original as today, and search covers the text read so far.
 5. **Measure.** Rerun [T102](T102-concurrency-load-test.md) and [T083](T083-reading-benchmark.md). Add the before/after table to the PR (queue wait by job kind, first-time read p50 and p95, `still_processing` count, time until all files are ready), and update the recorded results.
