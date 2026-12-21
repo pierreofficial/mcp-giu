@@ -116,6 +116,7 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "get_group_chat",
         "read_file",
         "view_page",
+        "outline",
         "search",
         "sync",
         "search_archive",
