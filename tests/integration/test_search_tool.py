@@ -9,15 +9,24 @@ from uuid import uuid4
 
 import pytest
 from fake_cms import FakeCms, Page
-from file_reading import COURSE, PDF_URL, ZIP_URL, FakeClock, reader, serve
-from generated_files import FakePage, make_pdf
+from file_reading import (
+    COURSE,
+    PDF_URL,
+    PPTX_URL,
+    ZIP_URL,
+    FakeClock,
+    reader,
+    serve,
+)
+from generated_files import FakePage, FakeSlide, make_pdf, make_pptx, make_zip
 from mcp.types import CallToolResult
 from sqlalchemy import Engine, insert, text
-from tool_harness import HTML, call, dev_server, fixture
+from tool_harness import HTML, MemoryCache, call, dev_server, fixture
 from tool_harness import text as result_text
 
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
+from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.search import SearchDoc, SearchIndex
@@ -256,3 +265,80 @@ def test_course_keeps_one_courses_hits_in_any_season(
     assert "`contentId: 1`" in output and "`contentId: 3`" in output
     assert "`contentId: 2`" not in output
     assert output.endswith("Showing hits 1\N{EN DASH}2 of 2. End of results."), output
+
+
+# Files not read yet (P10 R8, T086) ---------------------------------------------
+
+UNREAD = (
+    "_2 files in this course are not read yet; results may be incomplete. Read "
+    "them with `read_file` or run "
+    "`sync(course=2617, season=70, include_files=true)`._"
+)
+
+
+def reading_server(
+    fake_cms: FakeCms, engine: Engine, tmp_path: Path, cache: MemoryCache | None
+) -> GiuServer:
+    store = FileStore(tmp_path / "files")
+    return dev_server(
+        fake_cms,
+        file_reader=reader(engine, store, FakeClock(engine, store)),
+        search_index=SearchIndex(engine, local_user=DEV_CACHE_USER_ID),
+        cache=cache,
+    )
+
+
+def test_a_course_with_files_not_read_yet_says_results_may_be_incomplete(
+    fake_cms: FakeCms, engine: Engine, tmp_path: Path
+) -> None:
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Dijkstra's algorithm")])})
+    server = reading_server(fake_cms, engine, tmp_path, MemoryCache())
+    ok(call(server, "read_file", contentId=5001, **COURSE))
+    fake_cms.requests.clear()
+
+    hits = ok(call(server, "search", query="dijkstra", course=2617))
+    none = ok(call(server, "search", query="kruskal", course=2617))
+
+    # The course page lists the PDF (read), a ZIP and a PPTX (not read), a
+    # video and an item without a file.
+    blocks = hits.split("\n\n")
+    assert blocks[2].startswith("_Searched what has been read so far: ")
+    assert blocks[3] == UNREAD
+    assert blocks[4] == "### 1. Lecture 9 slides"
+    assert none.split("\n\n")[3:] == [
+        UNREAD,
+        (
+            "No results in this course among what has been read. Read the files "
+            "not read yet (above), then search again, or try other words or other "
+            "forms of a word (matching is exact)."
+        ),
+    ]
+    assert [r.url for r in fake_cms.requests if "CourseViewStn" in r.url] == []
+
+
+def test_the_notice_is_absent_when_every_file_is_read_or_the_page_is_not_cached(
+    fake_cms: FakeCms, engine: Engine, tmp_path: Path
+) -> None:
+    serve(
+        fake_cms,
+        {
+            PDF_URL: make_pdf([FakePage("Dijkstra's algorithm")]),
+            ZIP_URL: make_zip([("lab5/notes.txt", b"Fake notes")]),
+            PPTX_URL: make_pptx([FakeSlide("Fake tutorial", ["A bullet"])]),
+        },
+    )
+    cached = reading_server(fake_cms, engine, tmp_path, MemoryCache())
+    for content_id in (5001, 5002, 4990):
+        ok(call(cached, "read_file", contentId=content_id, **COURSE))
+
+    every_file_read = ok(call(cached, "search", query="dijkstra", course=2617))
+    no_hits = ok(call(cached, "search", query="kruskal", course=2617))
+    no_cache = reading_server(fake_cms, engine, tmp_path, None)
+    page_not_cached = ok(call(no_cache, "search", query="dijkstra", course=2617))
+
+    for output in (every_file_read, no_hits, page_not_cached):
+        assert "not read yet" not in output
+    assert no_hits.endswith(
+        "No results in this course. Try other words or other forms of a word "
+        "(matching is exact), or open the course or file it may be in first."
+    )

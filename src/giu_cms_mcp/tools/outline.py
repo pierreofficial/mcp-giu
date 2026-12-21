@@ -28,7 +28,7 @@ from giu_cms_mcp.extract.pptx import NOTES_HEADING
 from giu_cms_mcp.extract.zip import is_zip
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.store.download import StoredFile, file_extension
+from giu_cms_mcp.store.download import StoredFile, file_extension, is_video
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.tools.compact import (
     CompactPage,
@@ -50,7 +50,6 @@ from giu_cms_mcp.tools.files import (
     format_video,
     heading_of,
     inner_arguments,
-    is_video,
     may_read,
     missing_inner_file,
     size_line,

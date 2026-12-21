@@ -135,6 +135,13 @@ def file_extension(url: str) -> str:
     return ext if _EXTENSION.fullmatch(ext) else ""
 
 
+def is_video(item: ContentItem) -> bool:
+    """Whether `item` is a video: a video link, or a file with a video extension."""
+    return item.video_url is not None or (
+        file_extension(item.file_url or "") in VIDEO_EXTENSIONS
+    )
+
+
 def upload_ids(url: str) -> tuple[int | None, int | None, int | None]:
     """`(course_id, season_id, week_id)` from an `/Uploads/{season}/{course}/{week}/`
     URL, or Nones when the URL doesn't have that form. Reused content keeps the IDs

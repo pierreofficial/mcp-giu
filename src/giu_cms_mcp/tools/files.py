@@ -55,11 +55,11 @@ from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.archive import ArchiveEntry
 from giu_cms_mcp.store.download import (
     UPLOADS_PREFIX,
-    VIDEO_EXTENSIONS,
     FileDownloadError,
     StoredFile,
     file_extension,
     find_item,
+    is_video,
     item_file_url,
     upload_ids,
 )
@@ -397,12 +397,6 @@ def _item_with_url(page: CoursePage, path: str) -> ContentItem | None:
                 if candidate is not None and unquote(candidate) == wanted:
                     return item
     return None
-
-
-def is_video(item: ContentItem) -> bool:
-    return item.video_url is not None or (
-        file_extension(item.file_url or "") in VIDEO_EXTENSIONS
-    )
 
 
 def _page_range(
