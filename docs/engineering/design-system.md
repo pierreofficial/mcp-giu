@@ -280,7 +280,7 @@ M11 ([P11](../prd/P11-student-portal.md) R5). `get_my_schedule` shows the timeta
 - A timetable with no classes at all says `Your timetable is empty: the portal shows no classes this semester.`
 ### File reading quality (planned, M10)
 
-Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)); not built yet. Until each task lands, [Chunking](#chunking), [Pages and slides](#pages-and-slides) and [Errors](#errors) describe the current output. It applies to every course file (lectures, labs, tutorials, assignments, sheets, exams) and every supported type. Open thresholds and wording are open questions in the tasks.
+Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)); not built yet. Until each task lands, [Chunking](#chunking), [Pages and slides](#pages-and-slides) and [Errors](#errors) describe the current output. It applies to every course file (lectures, labs, tutorials, assignments, sheets, exams) and every supported type. Thresholds and wording are decided in the tasks' Open questions (owner, 2026-12-21).
 
 - **Compact, lossless text** ([T084](../tasks/T084-compact-page-text.md)): a multi-page `read_file` drops only true noise, with a rule per type. Every non-empty line of the stored text still appears, and a coverage test enforces it.
   - **PDF and PowerPoint:**

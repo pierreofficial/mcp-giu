@@ -1,7 +1,7 @@
 ---
 id: T101
 title: Worker job priority and chunked OCR
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14, D09, D15]
@@ -77,13 +77,13 @@ More worker containers or a bigger worker were rejected: there is 1 vCPU and ext
 
 ## Blockers
 
-The baseline report ([T102](T102-concurrency-load-test.md)), and the open questions below.
+The baseline report ([T102](T102-concurrency-load-test.md)).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Batch size? Suggested: 5 items (pages or images) per OCR job, a constant `OCR_BATCH_SIZE`; T102 can tune it. | Open | |
-| Q2 | Time limit per batch and per file? Suggested: each batch gets the time left of the file's 5-minute total, tracked in the batch payload (`deadline_at` set when the first batch is queued, counted only while a batch of the file is running). A batch that would start with no time left fails its pages as today. | Open | |
-| Q3 | How are pending pages recorded? Suggested: derived from queued and running `ocr` jobs of the file (their payloads list the pages and images), so no new column is needed. Alternative: a boolean `file_pages.ocr_pending`. | Open | |
+| Q1 | Batch size? | Answered | 5 items (pages or images) per OCR job, a constant `OCR_BATCH_SIZE`; T102 can tune it (owner). (2026-12-21) |
+| Q2 | Time limit per batch and per file? | Answered | Each batch gets the time left of the file's 5-minute total, tracked in the batch payload (`deadline_at` set when the first batch is queued, counted only while a batch of the file is running). A batch that would start with no time left fails its pages as today (owner). (2026-12-21) |
+| Q3 | How are pending pages recorded? | Answered | Derived from queued and running `ocr` jobs of the file (their payloads list the pages and images), so no new column is needed (owner). (2026-12-21) |
 | Q4 | Priority of `render` against `ocr`? | Answered | Download and extract before OCR before rendering (owner). A `view_page` call waits at most one OCR batch. (2026-12-21) |

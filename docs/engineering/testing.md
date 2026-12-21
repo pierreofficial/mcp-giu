@@ -90,7 +90,7 @@ How it works ([T013](../tasks/T013-live-smoke-test.md)):
 
 ## Reading benchmark
 
-Planned in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-reading-quality.md) R1, R2 and R14, [D14](../tdr/D14-compact-complete-file-reading.md)). T083 fills in the real commands and script location (its open questions).
+Planned in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-file-reading-quality.md) R1, R2 and R14, [D14](../tdr/D14-compact-complete-file-reading.md)). The script is `tests/benchmark/reading.py` (`uv run python tests/benchmark/reading.py`, not collected by pytest), and results go to `docs/engineering/reading-benchmark.md` ([T083](../tasks/T083-reading-benchmark.md) Q1).
 
 - **Fixture mode:** synthetic course files of every type, read through the dev server on `FakeCms`:
   - lecture slides as PDF (animation build steps, repeated headers, a formula page) and PowerPoint;
@@ -106,7 +106,7 @@ Planned in M10 ([T083](../tasks/T083-reading-benchmark.md), [P10](../prd/P10-fil
 
 ## Load test
 
-Planned in M10 ([T102](../tasks/T102-concurrency-load-test.md), [P10](../prd/P10-file-reading-quality.md) R14, [D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)). T102 fills in the real command, scenario size and delays (its open questions).
+Planned in M10 ([T102](../tasks/T102-concurrency-load-test.md), [P10](../prd/P10-file-reading-quality.md) R14, [D14](../tdr/D14-compact-complete-file-reading.md#worker-autoscale-plan)). The script is `tests/benchmark/load.py` (`uv run python tests/benchmark/load.py`). The full run uses 20 students, 4 courses of 18 files and fake CMS delays of 0.3 s per response and 2.3 s per login. CI runs only a 3-student check ([T102](../tasks/T102-concurrency-load-test.md) Q1–Q4).
 
 - **Setup:** one `web` and one `worker` process, as in production ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)), with `FakeCms` serving about 20 fake students and several courses built from the benchmark fixtures. It **never contacts the real CMS**, and the real limits stay on (the 5 requests/s global CMS cap, the per-user limit, the 20-second extraction wait).
 - **Scenario:** students act at once with a fixed random seed. They mix cached reads and first-time reads (download, extraction and OCR) across shared and separate courses, and follow footers until "End of file".

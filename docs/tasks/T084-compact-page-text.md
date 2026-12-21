@@ -1,7 +1,7 @@
 ---
 id: T084
 title: Compact, lossless page text
-status: Blocked
+status: Ready
 milestone: M10
 related_prds: [P10, P04, P09]
 related_decisions: [D14, D13, D12]
@@ -96,7 +96,7 @@ Build steps, repeated headers and footers, empty slides and repeated spreadsheet
 
 ## Blockers
 
-The baseline report ([T102](T102-concurrency-load-test.md)), and the open questions below.
+The baseline report ([T102](T102-concurrency-load-test.md)).
 
 ## Open questions
 
@@ -104,6 +104,6 @@ The baseline report ([T102](T102-concurrency-load-test.md)), and the open questi
 |---|---|---|---|
 | Q1 | Repeated-line rule and closing-phrase list ([D14](../tdr/D14-compact-complete-file-reading.md) Q1)? | Answered | Only lines among the first or last 2 lines of a page, on at least 60% of pages and at least 3 pages, whitespace collapsed and digits masked. Closing phrases: "Questions?", "Any questions?", "Thank you", "Thanks", case and punctuation ignored (owner). (2026-12-21) |
 | Q2 | Cache the compacted file ([D14](../tdr/D14-compact-complete-file-reading.md) Q4)? | Answered | No cache unless compaction takes more than 50 ms for a 200-page file (owner). (2026-12-21) |
-| Q3 | Where are removed header and footer lines shown? Suggested: once under the file heading of each chunk, as `_On every page (shown once): CSEN 000 – Example Course · Dr. Example · Page n of 60_`, with masked digits shown as `n`. | Open | |
-| Q4 | Excel formulas: show the value, and the formula if cheap? Suggested: the value only, as stored today. Extraction reads cached values (`data_only`), so formula text would need a second load of the workbook and a change to stored text. That means an extraction version, a new fingerprint and re-extraction ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4), so it is not cheap. A cell whose formula was never calculated reads empty, as today. | Open | |
-| Q5 | Formula marker thresholds? Suggested: mark a PDF page when it has at least 20 non-space tokens and at least 30% of them are single characters or math symbols (`= + − × ÷ ^ _ ∑ ∫ √ ≤ ≥ ± ∂ ∞` and Greek letters). Check that F1's formula page is marked and no other fixture page is. | Open | |
+| Q3 | Where are removed header and footer lines shown? | Answered | Once under the file heading of each chunk, as `_On every page (shown once): CSEN 000 – Example Course · Dr. Example · Page n of 60_`, with masked digits shown as `n` (owner). (2026-12-21) |
+| Q4 | Excel formulas: show the value, and the formula if cheap? | Answered | The value only, as stored today. Extraction reads cached values (`data_only`), so formula text would need a second load of the workbook and a change to stored text. That means an extraction version, a new fingerprint and re-extraction ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4), so it is not cheap. A cell whose formula was never calculated reads empty, as today (owner). (2026-12-21) |
+| Q5 | Formula marker thresholds? | Answered | Mark a PDF page when it has at least 20 non-space tokens and at least 30% of them are single characters or math symbols (`= + − × ÷ ^ _ ∑ ∫ √ ≤ ≥ ± ∂ ∞` and Greek letters). Check that F1's formula page is marked and no other fixture page is (owner). (2026-12-21) |

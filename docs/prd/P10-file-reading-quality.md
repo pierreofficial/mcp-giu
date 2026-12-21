@@ -99,7 +99,7 @@ All students, especially:
 | Question | Owner / when to decide |
 |---|---|
 | Thresholds, budgets and `outline` details | Decided in [D14](../tdr/D14-compact-complete-file-reading.md#open-points) (owner, 2026-12-21) |
-| Smaller details left to each task (formula detection thresholds, Excel formula text, OCR batch time limit, how pending pages are tracked) | In the open questions of [T084](../tasks/T084-compact-page-text.md) and [T101](../tasks/T101-worker-priority-chunked-ocr.md) |
+| Smaller details left to each task (formula detection thresholds, Excel formula text, OCR batch time limit, how pending pages are tracked) | Decided in the tasks' Open questions, [T083](../tasks/T083-reading-benchmark.md) to [T087](../tasks/T087-mcp-prompts.md), [T101](../tasks/T101-worker-priority-chunked-ocr.md) and [T102](../tasks/T102-concurrency-load-test.md) (owner, 2026-12-21) |
 
 ## Related
 

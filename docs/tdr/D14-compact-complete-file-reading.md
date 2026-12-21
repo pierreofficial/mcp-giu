@@ -161,6 +161,8 @@ The owner decided these on 2026-12-21. The tasks record the same answers.
 | Q5 | Does a course outline download unread files? | No. It shows each file's state and suggests `sync(course=…, include_files=true)` | [T086](../tasks/T086-outline-tool.md) |
 | Q6 | Server-side LLM summaries | Rejected (option D) | [P10](../prd/P10-file-reading-quality.md#non-goals) |
 
+The smaller details were answered in each task on the same day (owner, 2026-12-21). Among them: Excel shows cached values only, with no formula text; OCR runs in batches of 5 items that share the file's 5-minute total; pending pages are derived from queued and running `ocr` jobs, with no new column. All of T083 to T087, T101 and T102 are `Ready`.
+
 ## Related
 
 - PRDs: [P10](../prd/P10-file-reading-quality.md), [P04](../prd/P04-file-reading.md), [P05](../prd/P05-search-and-sync.md), [P09](../prd/P09-student-archive.md)
