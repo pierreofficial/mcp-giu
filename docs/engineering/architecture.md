@@ -49,7 +49,7 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
+| `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login and consent page, disconnect pages, health check; `/privacy` redirects to the public website ([T107](../tasks/T107-server-links-to-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
 | `auth/` | The OAuth authorization server: clients, codes and tokens, which carry the per-connection vault key. Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | `tools/` | The 22 MCP tools: 12 CMS tools (`search_archive` from M9), 6 student portal tools from M11 (`get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_midterm_results`, `get_pending_evaluations`, `get_portal_service_status`) and `get_course_grades`, `get_transcript`, `get_attendance_detail` and `get_previous_semester_grades` from M12; `outline` and MCP prompts are planned in M10 ([D14](../tdr/D14-compact-complete-file-reading.md)). Each call receives a `UserContext` (user, connection, CMS and portal session handles) and nothing else. Grade tools check the student's grade access opt-in first ([T093](../tasks/T093-get-midterm-results.md)) |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
@@ -237,7 +237,7 @@ src/giu_cms_mcp/
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch
-  web/          app factory, routes (/mcp, OAuth, login, privacy, health at /healthz in health.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
+  web/          app factory, routes (/mcp, OAuth, login, privacy redirect, health at /healthz in health.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
   auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), login attempt limiter (login_limiter.py), token → UserContext
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive; portal: schedule, attendance_warnings, exam_seats, grades, evaluations, portal_service_status), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection

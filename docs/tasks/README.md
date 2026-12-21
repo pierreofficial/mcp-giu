@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M12 are described in the [roadmap](../engineering/roadmap.md).
+Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M13 are described in the [roadmap](../engineering/roadmap.md).
 
 Each task file has front matter (`id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr`, `issue`) and these sections, in order: **What**, **Why**, **How**, **Acceptance criteria**, **Blockers**, **Open questions**. New tasks start from [`_template.md`](_template.md). Tasks contain no assumptions: anything the plan and docs don't decide is an open question, and every answer is recorded in the task's Open questions table.
 
@@ -37,7 +37,7 @@ Every task has one GitHub issue, titled `TXXX: <task title>`, and that issue is 
 | GitHub issue | The user story, a short summary, the acceptance checklist, the open questions or blockers, and the PR link (the PR closes the issue). |
 | Project `Status` field | The status. It always matches the task's `status:` front matter. |
 
-Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M12: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
+Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M13: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
 
 **Who sets the status:**
 
@@ -166,9 +166,9 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T067](T067-make-repo-public.md) | [#68](https://github.com/pierreofficial/mcp-giu/issues/68) | Make the repository public | Done | Switch the repository to public after the security review passes. |
 | [T068](T068-domain-and-https.md) | [#69](https://github.com/pierreofficial/mcp-giu/issues/69) | Domain and HTTPS | Blocked | Own domain with an ACA managed certificate for production. |
 | [T069](T069-production-deployment.md) | [#70](https://github.com/pierreofficial/mcp-giu/issues/70) | Production deployment on Azure | Blocked | Mostly covered by T064 (production directly, deployed by SHA after approval); left: custom domain switch, extra alert channels, launch checklist. |
-| [T070](T070-privacy-and-risk-page.md) | [#71](https://github.com/pierreofficial/mcp-giu/issues/71) | Privacy and risk page | Blocked | Privacy page written with Egypt's PDPL 151/2020 and GDPR in mind. |
-| [T071](T071-student-guide.md) | [#72](https://github.com/pierreofficial/mcp-giu/issues/72) | Student guide | Blocked | Guide to adding the custom connector in Claude. |
-| [T072](T072-client-compatibility-check.md) | [#73](https://github.com/pierreofficial/mcp-giu/issues/73) | Client compatibility check | Ready | Check Claude mobile end-to-end, plus VS Code and Cursor. |
+| [T070](T070-privacy-and-risk-page.md) | [#71](https://github.com/pierreofficial/mcp-giu/issues/71) | Privacy, terms and risk pages on the website | Blocked | Privacy and terms pages on the public website, written with Egypt's PDPL 151/2020 and GDPR in mind; sets the support contact. |
+| [T071](T071-student-guide.md) | [#72](https://github.com/pierreofficial/mcp-giu/issues/72) | Get-started guides on the website | Blocked | Per-app guides on the website (Claude, ChatGPT, VS Code, Cursor, Claude Code) with screenshots, sign-in and disconnect. |
+| [T072](T072-client-compatibility-check.md) | [#73](https://github.com/pierreofficial/mcp-giu/issues/73) | Client compatibility check | Ready | Check Claude mobile end-to-end, plus Claude web and desktop, ChatGPT, VS Code, Cursor and Claude Code, for the guides. |
 | [T073](T073-beta-launch.md) | [#74](https://github.com/pierreofficial/mcp-giu/issues/74) | Beta launch | Blocked | A small beta group uses production before the public launch. |
 | [T074](T074-embedded-image-ocr.md) | [#75](https://github.com/pierreofficial/mcp-giu/issues/75) | OCR for large embedded images | Done | OCR large images in PDF pages with text, PPTX slides and DOCX files so their text is readable and searchable. |
 | [T075](T075-archive-storage.md) | [#76](https://github.com/pierreofficial/mcp-giu/issues/76) | Archive storage tables | Done | Storage for archive files, their metadata and their removal. |
@@ -199,7 +199,12 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T100](T100-get-previous-semester-grades.md) | [#198](https://github.com/pierreofficial/mcp-giu/issues/198) | get_previous_semester_grades tool | Done | Grades from a past semester (grade access, two chained postbacks). |
 | [T101](T101-worker-priority-chunked-ocr.md) | [#226](https://github.com/pierreofficial/mcp-giu/issues/226) | Worker job priority and chunked OCR | Ready | Claim extract before OCR before render, OCR in 5-page batches, and partial reads that list pages still waiting for OCR. |
 | [T102](T102-concurrency-load-test.md) | [#225](https://github.com/pierreofficial/mcp-giu/issues/225) | Concurrency load test | Ready | Repeatable 20-student load test against a fake CMS: latency, queue wait, time to ready, CMS cap, CPU and memory. |
-
+| [T103](T103-website-scaffold-and-deploy.md) | [#231](https://github.com/pierreofficial/mcp-giu/issues/231) | Website scaffold and deploy | Blocked | Astro + Starlight site in `site/`, a Static Web App in Bicep, and a GitHub Actions build, preview and deploy ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md)). |
+| [T104](T104-landing-page-and-site-design.md) | [#232](https://github.com/pierreofficial/mcp-giu/issues/232) | Landing page and site design | Blocked | High-end landing page with one animated demo, the site's design tokens, header and footer, built with pinned design skills. |
+| [T105](T105-generated-tools-reference.md) | [#233](https://github.com/pierreofficial/mcp-giu/issues/233) | Generated tools reference | Ready | Export the server's tools to JSON with a staleness test, and build the website's tools page from it. |
+| [T106](T106-example-prompts-and-faq.md) | [#234](https://github.com/pierreofficial/mcp-giu/issues/234) | Example prompts and FAQ | Ready | Prompts gallery with copy buttons and an FAQ ("Always allow", still processing, sign-in, disconnect, grades). |
+| [T107](T107-server-links-to-website.md) | [#235](https://github.com/pierreofficial/mcp-giu/issues/235) | Server links to the website | Ready | `SITE_URL` setting; login, consent and disconnect pages link the website; `/privacy` and `/` redirect to it. |
+| [T108](T108-website-custom-domain.md) | [#236](https://github.com/pierreofficial/mcp-giu/issues/236) | Website custom domain | Blocked | The site on the bare domain with `www` redirecting, and the server address switched to `mcp.<domain>`. |
 ## M10 order
 
 M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 1) measures first and optimises after:
@@ -210,3 +215,14 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
    - [T101](T101-worker-priority-chunked-ocr.md) is independent of the stack and can land first;
    - [T084](T084-compact-page-text.md) → [T085](T085-token-budgeted-chunks.md) → [T086](T086-outline-tool.md) → [T087](T087-mcp-prompts.md) run as a dependent PR stack. T087 also waits for T101.
 4. **Final summary:** T087's PR compares the full baseline with the end result.
+
+## M13 order
+
+M13 ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) builds the public website, where the privacy page and the student guide live:
+
+1. [T103](T103-website-scaffold-and-deploy.md) first: the site skeleton, the Static Web App and the deploy pipeline, on the free `*.azurestaticapps.net` address.
+2. [T104](T104-landing-page-and-site-design.md) starts with a first concept on a preview URL; the owner confirms the visual direction (T104 Q3) before the full build.
+3. In parallel after T103: [T105](T105-generated-tools-reference.md) (tools page), [T106](T106-example-prompts-and-faq.md) (prompts and FAQ) and [T070](T070-privacy-and-risk-page.md) (privacy and terms); then [T107](T107-server-links-to-website.md) points the server's pages to the privacy page.
+4. [T071](T071-student-guide.md) (guides) after T104 and the client results of [T072](T072-client-compatibility-check.md).
+5. [T108](T108-website-custom-domain.md) when the domain exists ([T068](T068-domain-and-https.md)); the server moves to `mcp.<domain>` before any student connects.
+6. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.

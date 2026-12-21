@@ -4,7 +4,7 @@ title: Domain and HTTPS
 status: Blocked
 milestone: M8
 related_prds: [P07]
-related_decisions: [D11, D15]
+related_decisions: [D11, D15, D17]
 depends_on: [T064]
 pr: ""
 issue: 69
@@ -12,7 +12,7 @@ issue: 69
 
 # T068: Domain and HTTPS
 
-**Related:** [P07](../prd/P07-student-login-and-onboarding.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)  
+**Related:** [P07](../prd/P07-student-login-and-onboarding.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)  
 **Engineering:** [operations: hosting](../engineering/operations.md#hosting)  
 **Depends on:** [T064](T064-staging-deployment.md)
 
@@ -36,22 +36,23 @@ There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployme
 **Owner steps:**
 
 1. Choose and buy the domain (Q1) from a registrar, paid by the owner.
-2. Host its DNS. Suggested: an Azure DNS zone in `rg-unimcp-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The registrar's own DNS also works, with the records below added by hand.
+2. Host its DNS in an Azure DNS zone in `rg-unimcp-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The website on the bare domain needs it: an apex `ALIAS` record to the Static Web App is an Azure DNS feature ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains), [T108](T108-website-custom-domain.md)).
 
 **Agent steps:**
 
-3. Use a subdomain for the server, for example `mcp.<domain>`, not the bare domain.
+3. Serve the server on `mcp.<domain>`, not the bare domain, which belongs to the public website ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains), owner, 2026-12-21).
    - A subdomain needs only a `CNAME` to the app's address plus a `TXT` record `asuid.mcp` holding the environment's domain verification ID.
    - The bare domain would need an `A` record to the environment's IP, which is not guaranteed static.
+   - The website's records on the bare domain and `www` are [T108](T108-website-custom-domain.md).
 4. Add custom-domain support to `infra/`:
    - an optional `customDomain` parameter;
    - the DNS records (if Azure DNS is used);
    - the managed certificate (`Microsoft.App/managedEnvironments/managedCertificates`, CNAME validation);
    - the hostname binding on the `web` app with SNI.
    The binding is two steps (add the hostname, then bind the certificate once it is issued), so the deployment runs in that order ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
-   - When the parameter is set, `PUBLIC_URL` becomes `https://<customDomain>`.
+   - When the parameter is set, `PUBLIC_URL` becomes `https://mcp.<domain>`.
    - HTTP redirects to HTTPS.
-   - Add HSTS on the login and privacy pages if [security](../engineering/security.md#infrastructure) still proposes it.
+   - Add HSTS on the login, consent and disconnect pages if [security](../engineering/security.md#infrastructure) still proposes it.
 5. Prove the flow on production with the final hostname, before the student launch:
    1. The certificate is issued and the page loads over HTTPS with a valid certificate.
    2. `/healthz` answers.
@@ -76,5 +77,5 @@ There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployme
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service, with `mcp.` as the server's subdomain. | Open | |
+| Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service (for example around `unimcp`). The website uses the bare domain and the server `mcp.` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)). | Open | |
 | Q2 | TLS: Caddy or the platform's certificates? | Answered | ACA's free managed certificate on the custom domain; production uses the free `azurecontainerapps.io` domain until then, with only the owner's account ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). (owner, 2026-12-20) |

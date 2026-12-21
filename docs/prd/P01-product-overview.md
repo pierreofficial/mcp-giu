@@ -2,7 +2,7 @@
 id: P01
 title: Product overview
 status: Approved
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 related_tdrs: [D01, D02, D03, D04, D08, D11]
 ---
 
@@ -40,7 +40,7 @@ Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-produ
 
 - **Writing to the CMS.** No posting in chat, rating, submitting, marking content as seen, or "Report an Issue".
 - **An official university service.** This is an independent student project. University IT is not contacted (accepted risk, see [operations](../engineering/operations.md#known-risks)).
-- **A separate app or website for browsing the CMS.** The only UI is the login, consent and privacy pages. The AI client is the interface.
+- **A separate app or website for browsing the CMS.** The only UI is the login, consent and disconnect pages, plus a public informational website (guides, privacy, [P12](P12-public-website.md)) that never shows CMS content. The AI client is the interface.
 - **Video transcription.** Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV); they are returned as links only and never downloaded.
 - **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
 - **Supporting other universities or CMSs.**
@@ -57,6 +57,7 @@ Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-produ
 | [P07](P07-student-login-and-onboarding.md) | Adding the connector, login, disconnect, password change | (OAuth flow) |
 | [P08](P08-privacy-and-trust.md) | What is stored, privacy page, risk disclosure | (pages and policy) |
 | [P09](P09-student-archive.md) | Shared student archive (past exams and quizzes) imported by the owner, CMS preferred (M9) | `search_archive` |
+| [P12](P12-public-website.md) | Public website: landing page, get-started guides, prompts, tools reference, privacy and terms (M13) | (static site) |
 
 ## Example questions the product must handle
 
