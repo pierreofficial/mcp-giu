@@ -228,6 +228,22 @@ class UserContext:
                 )
         return Cached(value, None)
 
+    async def peek_cached[T](
+        self, key: str, adapter: TypeAdapter[T]
+    ) -> Cached[T] | None:
+        """This user's cached value for `key`, or `None` without reading the CMS:
+        no cache, no entry, or an entry that no longer fits `adapter`."""
+        cache = self._cache
+        if cache is None:
+            return None
+        entry = await self._cache_get(cache, key)
+        if entry is None:
+            return None
+        try:
+            return Cached(adapter.validate_python(entry.payload), entry.age)
+        except ValidationError:
+            return None
+
     async def _cache_get(self, cache: CacheStore, key: str) -> CacheEntry | None:
         try:
             return await asyncio.to_thread(cache.get, self._user_id, key)

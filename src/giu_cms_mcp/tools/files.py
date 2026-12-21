@@ -35,6 +35,7 @@ semester (P09 R7).
 import base64
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, cast
 from urllib.parse import unquote
 
@@ -54,17 +55,18 @@ from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.archive import ArchiveEntry
 from giu_cms_mcp.store.download import (
     UPLOADS_PREFIX,
-    VIDEO_EXTENSIONS,
     FileDownloadError,
     StoredFile,
     file_extension,
     find_item,
+    is_video,
     item_file_url,
     upload_ids,
 )
 from giu_cms_mcp.store.reader import FileReader, StoredPage
 from giu_cms_mcp.store.render import render_type
 from giu_cms_mcp.tools.compact import (
+    CompactFile,
     chunk_units,
     compact,
     estimate_tokens,
@@ -162,10 +164,10 @@ def register(server: GiuServer) -> None:
             )
         wanted = _page_range(pages, slides)
         user = user_context(ctx, refresh=refresh)
-        target = await _find_any_target(
+        target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
-        if isinstance(target, Target) and _is_video(target.item):
+        if isinstance(target, Target) and is_video(target.item):
             return format_video(target)
         return await _read(reader, user, target, wanted, inner_path)
 
@@ -203,10 +205,10 @@ def register(server: GiuServer) -> None:
         if isinstance(page, bool) or page < 1:
             raise tool_error("not_found", "page must be a page number such as 7.")
         user = user_context(ctx, refresh=refresh)
-        target = await _find_any_target(
+        target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
-        if isinstance(target, Target) and _is_video(target.item):
+        if isinstance(target, Target) and is_video(target.item):
             return [TextContent(type="text", text=format_video(target))]
         return await _view(reader, user, target, page, inner_path)
 
@@ -245,7 +247,7 @@ class ArchiveTarget:
 type AnyTarget = Target | ArchiveTarget
 
 
-async def _find_any_target(
+async def find_any_target(
     reader: FileReader,
     user: UserContext,
     content_id: int | None,
@@ -320,7 +322,7 @@ async def _find_target(
         cached = await read_course_page(user, resolved.course, resolved.season)
     page = cached.value
     item = _find_item(page, content_id, path)
-    if cached.age is not None and (item is None or not await _may_read(user, item)):
+    if cached.age is not None and (item is None or not await may_read(user, item)):
         # Not on the cached copy, or its link not recorded for this user (a page
         # cached before T042): the item may be newer, and a fresh read records it.
         with cms_errors(course_not_found(resolved.course, resolved.season)):
@@ -336,7 +338,7 @@ async def _find_target(
     )
     see_items = f"Call {code(get_course)} to see its items and their contentIds."
     where = f"{course_name(resolved.course)} in this season"
-    if item is not None and not await _may_read(user, item):
+    if item is not None and not await may_read(user, item):
         # The same answer as for a file that isn't there (D06).
         item = None
     if item is None and path is None:
@@ -353,10 +355,10 @@ async def _find_target(
     return Target(resolved, page, item)
 
 
-async def _may_read(user: UserContext, item: ContentItem) -> bool:
+async def may_read(user: UserContext, item: ContentItem) -> bool:
     """Whether the user has an access record for the item's file (T042). Videos
     and items without a file are never downloaded, so they need none."""
-    if _is_video(item) or item.file_url is None:
+    if is_video(item) or item.file_url is None:
         return True
     return await user.can_read_file(item.file_url)
 
@@ -395,12 +397,6 @@ def _item_with_url(page: CoursePage, path: str) -> ContentItem | None:
                 if candidate is not None and unquote(candidate) == wanted:
                     return item
     return None
-
-
-def _is_video(item: ContentItem) -> bool:
-    return item.video_url is not None or (
-        file_extension(item.file_url or "") in VIDEO_EXTENSIONS
-    )
 
 
 def _page_range(
@@ -473,12 +469,12 @@ async def _downloaded(
         raise converted from None
 
 
-def _check_inner_path(stored: StoredFile, inner_path: str | None) -> None:
+def check_inner_path(stored: StoredFile, inner_path: str | None) -> None:
     if inner_path is not None and not is_zip(stored.ext):
         raise tool_error("not_found", "inner_path is only for files inside a ZIP.")
 
 
-def _missing_inner_file(target: AnyTarget) -> ToolError:
+def missing_inner_file(target: AnyTarget) -> ToolError:
     listing = target.call("read_file")
     return tool_error(
         "not_found",
@@ -496,14 +492,13 @@ async def _read(
 ) -> str:
     retry = target.call("read_file", **_retry_arguments(wanted, inner_path))
     stored = await _extracted(reader, user, target, retry)
-    _check_inner_path(stored, inner_path)
-    ext = file_extension(inner_path) if inner_path is not None else stored.ext
-    slides = ext in SLIDE_EXTENSIONS
+    check_inner_path(stored, inner_path)
+    slides = text_extension(stored, inner_path) in SLIDE_EXTENSIONS
     total = await reader.page_count(stored.id, inner_path or "")
     if total == 0:
         if inner_path is not None:
-            raise _missing_inner_file(target)
-        return compose(_heading(target, None), "_(this file has no text)_")
+            raise missing_inner_file(target)
+        return compose(heading_of(target, None), "_(this file has no text)_")
 
     first, stop = wanted if wanted is not None else (1, total)
     noun = "slides" if slides else "pages"
@@ -514,62 +509,128 @@ async def _read(
             f"ask for {noun} 1\N{EN DASH}{total} or fewer.",
         )
     stop = min(stop, total)
-    inner = inner_path or ""
     # A read of exactly one page is that page's own text, uncompacted (T084).
     single = wanted is not None and first == stop
-    if single and first > 1:
-        rows = await reader.pages(stored.id, inner, first, first)
+    text = await FileText.load(
+        reader, target, stored, inner_path, total, only=first if single else None
+    )
+    size = text.size_line() if first == 1 else ""
+    if single:
+        last = first
     else:
-        # Compaction needs the whole file: headers repeat across it (T084).
-        rows = await reader.pages(stored.id, inner, 1, total)
-    compacted = compact(rows, kind_of(ext))
-    by_number = {row.page_no: row for row in rows}
+        units = chunk_units(text.compacted, first, stop)
+        last = plan_chunk(units, text.fits(stop, size))
+    return text.output(first, last, stop, size, alone=single)
 
-    def view_call(page_no: int) -> str:
-        return target.call("view_page", **_inner(inner_path), page=page_no)
 
-    title = _heading(target, inner_path)
-    zip_hint = ""
-    if inner_path is None and is_zip(stored.ext):
-        example = target.call("read_file", inner_path="folder/file.pdf")
-        zip_hint = (
+@dataclass(frozen=True)
+class FileText:
+    """A stored file's (or inner file's) compacted text and how `read_file` shows
+    it. `outline` sizes files with it too, so its numbers match `read_file`'s."""
+
+    target: AnyTarget
+    stored: StoredFile
+    inner_path: str | None
+    total: int
+    rows: list[StoredPage]
+    compacted: CompactFile
+
+    @classmethod
+    async def load(
+        cls,
+        reader: FileReader,
+        target: AnyTarget,
+        stored: StoredFile,
+        inner_path: str | None,
+        total: int,
+        *,
+        only: int | None = None,
+    ) -> "FileText":
+        """The file's `total` pages, or only page `only` (for a read of one page
+        after the first, which is shown as stored)."""
+        inner = inner_path or ""
+        if only is not None and only > 1:
+            rows = await reader.pages(stored.id, inner, only, only)
+        else:
+            # Compaction needs the whole file: headers repeat across it (T084).
+            rows = await reader.pages(stored.id, inner, 1, total)
+        kind = kind_of(text_extension(stored, inner_path))
+        return cls(target, stored, inner_path, total, rows, compact(rows, kind))
+
+    @cached_property
+    def slides(self) -> bool:
+        return text_extension(self.stored, self.inner_path) in SLIDE_EXTENSIONS
+
+    @cached_property
+    def title(self) -> str:
+        return heading_of(self.target, self.inner_path)
+
+    @cached_property
+    def zip_hint(self) -> str:
+        if self.inner_path is not None or not is_zip(self.stored.ext):
+            return ""
+        example = self.target.call("read_file", inner_path="folder/file.pdf")
+        return (
             f"_(to read a file in this ZIP, call {code(example)} with its path "
             "from the listing)_"
         )
 
-    def output(start: int, end: int, until: int, size: str, alone: bool = False) -> str:
+    @cached_property
+    def by_number(self) -> dict[int, StoredPage]:
+        return {row.page_no: row for row in self.rows}
+
+    def view_call(self, page_no: int) -> str:
+        return self.target.call(
+            "view_page", **inner_arguments(self.inner_path), page=page_no
+        )
+
+    def output(
+        self, start: int, end: int, until: int, size: str, alone: bool = False
+    ) -> str:
         """The result for pages `start` to `end` of a read asking up to `until`;
         `alone` for one page, uncompacted."""
+        slides = self.slides
         if alone:
-            row = by_number.get(start)
-            blocks = [] if row is None else [_page(row, slides, view_call)]
+            row = self.by_number.get(start)
+            blocks = [] if row is None else [_page(row, slides, self.view_call)]
         else:
-            blocks = render_chunk(compacted, start, end, view_call, slides)
+            blocks = render_chunk(self.compacted, start, end, self.view_call, slides)
+        footer = _read_footer(
+            self.target, self.inner_path, slides, start, end, until, self.total
+        )
         return compose(
-            title,
+            self.title,
             size if start == 1 else "",
             *blocks,
-            zip_hint,
-            footer=_read_footer(target, inner_path, slides, start, end, until, total),
+            self.zip_hint,
+            footer=footer,
         )
 
-    def fits(until: int, size: str) -> Callable[[int, int], bool]:
-        return lambda start, end: fits_budget(output(start, end, until, size))
+    def fits(self, until: int, size: str) -> Callable[[int, int], bool]:
+        return lambda start, end: fits_budget(self.output(start, end, until, size))
 
-    size = ""
-    if first == 1:
-        widest = _size_line(total, 10**12, 10**9, slides)
-        whole = plan_chunks(compacted, 1, total, fits(total, widest))
+    def size(self) -> tuple[int, int]:
+        """About how many tokens reading the whole file takes, and in how many
+        `read_file` calls: the chunks a reader following the footers gets."""
+        widest = size_line(self.total, 10**12, 10**9, self.slides)
+        whole = plan_chunks(
+            self.compacted, 1, self.total, self.fits(self.total, widest)
+        )
         tokens = sum(
-            estimate_tokens(output(start, end, total, widest)) for start, end in whole
+            estimate_tokens(self.output(start, end, self.total, widest))
+            for start, end in whole
         )
-        size = _size_line(total, tokens, len(whole), slides)
-    if single:
-        last = first
-    else:
-        units = chunk_units(compacted, first, stop)
-        last = plan_chunk(units, fits(stop, size))
-    return output(first, last, stop, size, alone=single)
+        return tokens, len(whole)
+
+    def size_line(self) -> str:
+        """The first chunk's size line (T085 Q3)."""
+        tokens, calls = self.size()
+        return size_line(self.total, tokens, calls, self.slides)
+
+
+def text_extension(stored: StoredFile, inner_path: str | None) -> str:
+    """The extension of the text read: the inner file's in a ZIP, else the file's."""
+    return file_extension(inner_path) if inner_path is not None else stored.ext
 
 
 def _read_footer(
@@ -590,7 +651,7 @@ def _read_footer(
     if last < total:
         next_call = target.call(
             "read_file",
-            **_inner(inner_path),
+            **inner_arguments(inner_path),
             **{noun: f"{following[0]}-{following[1]}"},
         )
     every = f"all {total} {noun if total != 1 else noun[:-1]}"
@@ -606,16 +667,21 @@ def _read_footer(
     )
 
 
-def _size_line(total: int, tokens: int, calls: int, slides: bool) -> str:
+def size_line(total: int, tokens: int, calls: int, slides: bool) -> str:
     """The first chunk's size line (T085 Q3): `_60 pages, about 18,000 tokens:
     about 2 calls to read it all._`"""
+    size, calls_text = size_parts(total, tokens, calls, slides)
+    return Markdown(f"_{size}: {calls_text} to read it all._")
+
+
+def size_parts(total: int, tokens: int, calls: int, slides: bool) -> tuple[str, str]:
+    """`("60 pages, about 18,000 tokens", "about 2 calls")`, rounded as `read_file`
+    shows them (`outline` uses the same words, T086)."""
     noun = ("slide" if slides else "page") + ("" if total == 1 else "s")
     step = 1000 if tokens >= 1000 else 100
     rounded = max(step, round(tokens / step) * step)
     calls_text = "1 call" if calls == 1 else f"about {calls} calls"
-    return Markdown(
-        f"_{total} {noun}, about {rounded:,} tokens: {calls_text} to read it all._"
-    )
+    return f"{total} {noun}, about {rounded:,} tokens", calls_text
 
 
 async def _view(
@@ -639,15 +705,15 @@ async def _view_content(
     page_no: int,
     inner_path: str | None,
 ) -> list[TextContent | ImageContent]:
-    retry = target.call("view_page", **_inner(inner_path), page=page_no)
+    retry = target.call("view_page", **inner_arguments(inner_path), page=page_no)
     stored = await _extracted(reader, user, target, retry)
-    _check_inner_path(stored, inner_path)
+    check_inner_path(stored, inner_path)
     inner = inner_path or ""
     file_type = render_type(stored.ext, inner)
     noun = "slide" if file_type in SLIDE_EXTENSIONS else "page"
     total = await reader.page_count(stored.id, inner)
     if total == 0 and inner_path is not None:
-        raise _missing_inner_file(target)
+        raise missing_inner_file(target)
     if inner_path is None and is_zip(stored.ext):
         listing = target.call("read_file")
         raise tool_error(
@@ -685,7 +751,7 @@ async def _view_content(
         )
     if request.status == "not_found":
         raise tool_error("not_found", f"This file has no {noun} {page_no}.")
-    read = target.call("read_file", **_inner(inner_path))
+    read = target.call("read_file", **inner_arguments(inner_path))
     raise tool_error(
         "unsupported",
         "This file has no page images: only PDF pages, PowerPoint slides, Word "
@@ -725,7 +791,7 @@ async def _word_page(
             )
         )
     if not pictures:
-        read = target.call("read_file", **_inner(inner_path), pages=page_no)
+        read = target.call("read_file", **inner_arguments(inner_path), pages=page_no)
         content.append(
             TextContent(
                 type="text",
@@ -752,20 +818,20 @@ def _image_mime_type(data: bytes) -> str:
     return "image/jpeg" if data.startswith(JPEG_SIGNATURE) else "image/png"
 
 
-def _inner(inner_path: str | None) -> dict[str, Argument]:
+def inner_arguments(inner_path: str | None) -> dict[str, Argument]:
     return {} if inner_path is None else {"inner_path": inner_path}
 
 
 def _retry_arguments(
     wanted: tuple[int, int] | None, inner_path: str | None
 ) -> dict[str, Argument]:
-    arguments = _inner(inner_path)
+    arguments = inner_arguments(inner_path)
     if wanted is not None:
         arguments["pages"] = f"{wanted[0]}-{wanted[1]}"
     return arguments
 
 
-def _heading(target: AnyTarget, inner_path: str | None) -> str:
+def heading_of(target: AnyTarget, inner_path: str | None) -> str:
     if isinstance(target, ArchiveTarget):
         return _archive_heading(target, inner_path)
     item = target.item
@@ -844,7 +910,7 @@ def format_video(target: Target) -> str:
         else "Video (link only): open it from the course page in the CMS."
     )
     return compose(
-        _heading(target, None),
+        heading_of(target, None),
         shown,
         "_(videos are not downloaded or transcribed)_",
     )

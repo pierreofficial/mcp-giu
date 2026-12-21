@@ -315,6 +315,14 @@ Open: `read_file(course=2617, season=70, contentId=5001, pages=2)`
 
 A slide hit says `Slide n` and opens with `slides=n`; a file inside a ZIP adds its `inner_path`. A notification hit shows its `notificationId` and opens with `get_notification`.
 
+With a `course` whose page is cached, a line after the coverage line says how many of the course's files are not read yet (not downloaded, queued or still being read; videos and files that can't be read don't count), with hits or without ([T086](../tasks/T086-outline-tool.md), [P05](../prd/P05-search-and-sync.md) R5):
+
+```markdown
+_4 files in this course are not read yet; results may be incomplete. Read them with `read_file` or run `sync(course=2617, season=70, include_files=true)`._
+```
+
+With no hits, the message then says `No results in this course among what has been read. Read the files not read yet (above), then search again, or try other words or other forms of a word (matching is exact).` The line is absent when every file is read or the course page was never opened (the course page is never fetched for it).
+
 ### Student archive hits
 
 M9 ([P09](../prd/P09-student-archive.md)). Every `search_archive` hit, and any archive file output from `read_file` or `view_page`, carries the label "student archive, may be outdated" with the year or semester ("semester unknown" when the mapping has none). Each hit shows course, kind, year or semester, file and page, a snippet and its `archiveId` ([T081](../tasks/T081-search-archive-tool.md), [T082](../tasks/T082-archive-file-reading.md)). Example:
@@ -371,10 +379,39 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   The last chunk ends `Read pages 41–60 of 60. End of file: all 60 pages read.` Other tools keep their footers. Built: see [Chunking](#chunking).
 - **Actionable `still_processing`** ([T085](../tasks/T085-token-budgeted-chunks.md)): the message says the file has not been read, to read the ready files first and come back with the given call, and never to answer as if it had been read. Built: see [Errors](#errors).
 - **Partial reads** ([T101](../tasks/T101-worker-priority-chunked-ocr.md)): while OCR is pending, `read_file` returns the pages that have text and lists the others on one line, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`. Pages are never silently missing.
-- **`outline`** ([T086](../tasks/T086-outline-tool.md)):
-  - for a course, every file of every type by week, with `contentId`, item type, state (ready, processing, not downloaded), size, estimated tokens and calls to read, plus the `sync(course=…, include_files=true)` call for files not downloaded;
-  - for a file of any type, one line per page, slide or sheet part with its title, build groups and markers, and the totals.
-- **Incomplete search** ([T086](../tasks/T086-outline-tool.md)): with a `course`, `search` adds `_4 files in this course are not read yet; results may be incomplete._` when some of its files are not ready.
+- **`outline`** ([T086](../tasks/T086-outline-tool.md)), built. It never downloads or queues anything, and its pages, tokens and calls come from the same compaction and chunk planner as `read_file`, so they match what `read_file` returns.
+  - For a course (`outline(course, season?)`), every file item of every type by week (videos left out), with its number, title, item type, file type, `contentId` and state: `ready` with pages, estimated tokens and calls, `processing (still being read)`, `not downloaded` or `can't be read` with the reason. Files not downloaded get the `sync(course=…, include_files=true)` call and a count, and the totals by item type and state close the outline:
+
+    ```markdown
+    ## Outline of CSEN 401 – Example Programming Lab (`courseId: 2617`) in Winter 2026 (`seasonId: 70`, current)
+
+    ### Week 2026-11-30
+
+    - **11. Lecture 1 slides** (Lecture slides, PDF, `contentId: 6101`): ready, 40 pages, about 700 tokens, 1 call
+    - **14. Lecture 4 slides** (Lecture slides, PDF, `contentId: 6104`): not downloaded
+    …
+
+    18 files are not downloaded yet. Download them with `sync(course=2617, season=70, include_files=true)`.
+
+    21 files: 19 lecture slides, 1 project, 1 tutorial notes. 3 ready, 18 not downloaded.
+    ```
+
+  - For a file (`contentId`, `url` or `archiveId`, with `inner_path` as in `read_file`), one line per page, slide, Word page or sheet part with its number and title (the slide title, the sheet name and rows, or the first line left after removing header and footer lines, up to 80 characters), build groups as one line, image and OCR markers, pages with no text on one line, and the totals. A ZIP lists its inner files with their type, size and state:
+
+    ```markdown
+    ## 11. Lecture 1 slides (`contentId: 6101`)
+
+    _40 pages, about 700 tokens: 1 call to read it all._
+
+    - Page 1: Lecture: Topic 1
+    - Pages 2–5 (build steps): Build
+    - Page 12: Chart _(images, OCR)_
+    …
+    - _Pages 7, 19: no text. Page 40: "Questions?" only._
+    ```
+
+  - A file not downloaded yet says so with the `read_file` call that reads it. The OCR-pending page count of a file still being read comes with [T101](../tasks/T101-worker-priority-chunked-ocr.md).
+- **Incomplete search** ([T086](../tasks/T086-outline-tool.md)), built: with a `course`, `search` says how many of its files are not read yet. See [Search hits](#search-hits).
 - **Prompts** ([T087](../tasks/T087-mcp-prompts.md)): server-written study prompts (`summarize_course`, `explain_file`, `exam_prep`, `quiz_me`, `whats_new`, `cheat_sheet`, `flashcards`, `catch_up`, `study_plan`, `assignment_guide`, `connect_topics`) for any course material, each with an optional `language` (`ar` or `en`).
   - They tell the assistant to call `outline` first, read each file to "End of file", keep a length per file and continue over several replies.
   - Completeness rule: no final answer until every file reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read.

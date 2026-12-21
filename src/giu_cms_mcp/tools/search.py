@@ -15,7 +15,9 @@ that is. Group-chat messages are never indexed or searched.
 With a `course`, it is first resolved like `get_course` (one all-courses
 request, cached) and only that course's hits are kept, in any season. The
 search itself never calls the CMS; `refresh: true` only reads the course list
-again.
+again. If that course's page is cached and some of its files are not read yet
+(not downloaded, or still being read), the reply says so: its results may be
+incomplete (P10 R8, T086).
 """
 
 import re
@@ -24,6 +26,8 @@ from typing import Any
 from mcp.server.mcpserver import Context
 
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.store.download import is_video
+from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import (
     HIT_END,
     HIT_START,
@@ -32,7 +36,7 @@ from giu_cms_mcp.store.search import (
     SearchResults,
 )
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
-from giu_cms_mcp.tools.courses import course_name
+from giu_cms_mcp.tools.courses import cached_course_page, course_name
 from giu_cms_mcp.tools.output import (
     Argument,
     Markdown,
@@ -45,6 +49,7 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
+from giu_cms_mcp.user_context import UserContext
 
 MAX_QUERY_LENGTH = 500
 _SHOWN_CODES = 10
@@ -90,8 +95,9 @@ def register(server: GiuServer) -> None:
         Only what has been read so far is searched: course pages opened with
         get_course or get_announcements, notifications listed or opened, and
         files whose text was read with read_file. The reply says how much
-        that covers; open a course or file first to search it. Group-chat
-        messages are never searched.
+        that covers; open a course or file first to search it. With a
+        `course`, it also says how many of its files are not read yet, so its
+        results may be incomplete. Group-chat messages are never searched.
 
         10 hits are shown, skipping the first `offset`. When more match, the
         last line gives the exact call for the next ones; copy it as is.
@@ -106,7 +112,36 @@ def register(server: GiuServer) -> None:
             raise tool_error(
                 "unsupported", "Search is not available: this server has no database."
             )
-        return format_results(text, results, course=resolved, offset=offset)
+        unread = 0
+        reader = ctx.request_context.lifespan_context.file_reader
+        if resolved is not None and reader is not None:
+            unread = await unread_files(reader, user, resolved)
+        return format_results(
+            text, results, course=resolved, offset=offset, unread=unread
+        )
+
+
+async def unread_files(
+    reader: FileReader, user: UserContext, course: ResolvedCourse
+) -> int:
+    """How many file items on `course`'s cached page are not read yet: not
+    downloaded, or still being read. 0 if the page isn't cached (search never
+    reads the CMS)."""
+    page = await cached_course_page(user, course.course, course.season)
+    if page is None:
+        return 0
+    urls = [
+        item.file_url
+        for week in page.weeks
+        for item in week.items
+        if item.file_url is not None and not is_video(item)
+    ]
+    stored = await reader.stored_files(urls)
+    return sum(
+        1
+        for url in urls
+        if url not in stored or stored[url].status in ("queued", "processing")
+    )
 
 
 def query_text(value: str) -> str:
@@ -137,8 +172,10 @@ def format_results(
     *,
     course: ResolvedCourse | None = None,
     offset: int = 0,
+    unread: int = 0,
 ) -> str:
-    """One page of `results` with the coverage line and footer; see `search`."""
+    """One page of `results` with the coverage line and footer; see `search`.
+    `unread` is how many of `course`'s files are not read yet."""
     title = heading(Markdown(f"Search results for {code(query)}"))
     filters = ""
     if course is not None:
@@ -148,9 +185,10 @@ def format_results(
             f"({inline_id('courseId', found.course_id)}), any season._"
         )
     coverage = _coverage(results.coverage, course)
+    notice = _unread_notice(course, unread)
     total = results.total
     if total == 0:
-        return compose(title, filters, coverage, _no_hits(course))
+        return compose(title, filters, coverage, notice, _no_hits(course, unread))
     if not results.hits:
         raise tool_error(
             "not_found",
@@ -171,7 +209,7 @@ def format_results(
         end="End of results.",
     )
     hits = [_hit(offset + n, hit) for n, hit in enumerate(results.hits, start=1)]
-    return compose(title, filters, coverage, *hits, footer=footer)
+    return compose(title, filters, coverage, notice, *hits, footer=footer)
 
 
 def _hit(number: int, hit: SearchHit) -> str:
@@ -299,8 +337,36 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
-def _no_hits(course: ResolvedCourse | None) -> str:
+def _unread_notice(course: ResolvedCourse | None, unread: int) -> str:
+    """P10 R8: the course's files not read yet, so its results may be incomplete."""
+    if course is None or not unread:
+        return ""
+    sync = tool_call(
+        "sync",
+        course=course.course.course_id,
+        season=course.season.season_id,
+        include_files=True,
+    )
+    files = (
+        "1 file in this course is"
+        if unread == 1
+        else f"{unread} files in this course are"
+    )
+    them = "it" if unread == 1 else "them"
+    return (
+        f"_{files} not read yet; results may be incomplete. Read {them} with "
+        f"{code('read_file')} or run {code(sync)}._"
+    )
+
+
+def _no_hits(course: ResolvedCourse | None, unread: int = 0) -> str:
     where = " in this course" if course is not None else ""
+    if course is not None and unread:
+        return (
+            f"No results{where} among what has been read. Read the files not read "
+            "yet (above), then search again, or try other words or other forms of "
+            "a word (matching is exact)."
+        )
     return (
         f"No results{where}. Try other words or other forms of a word (matching is "
         "exact), or open the course or file it may be in first."

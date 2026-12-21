@@ -211,6 +211,17 @@ async def read_course_page(
     return await user.cached(key, ttl, _COURSE_PAGE, read)
 
 
+async def cached_course_page(
+    user: UserContext, course: Course, season: Season
+) -> CoursePage | None:
+    """`course`'s page in `season` from the user's cache, or `None` if it isn't
+    cached: never reads the CMS."""
+    found = await user.peek_cached(
+        course_page_key(course.course_id, season.season_id), _COURSE_PAGE
+    )
+    return None if found is None else found.value
+
+
 def history_markdown(announcements_html: str) -> str:
     """The announcements block as stored in the history: Markdown with headings from
     level 1, or empty when the block shows nothing."""

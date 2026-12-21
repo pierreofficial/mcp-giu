@@ -1,12 +1,12 @@
 ---
 id: T086
 title: outline tool and incomplete-search notice
-status: Ready
+status: In Review
 milestone: M10
 related_prds: [P10, P04, P02, P05]
 related_decisions: [D14, D06]
 depends_on: [T085]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/240"
 issue: 182
 ---
 
@@ -58,14 +58,15 @@ A search that says "No results" while half the course's files are unread mislead
 
 ## Acceptance criteria
 
-- [ ] A course outline for course C lists all 18 files, of every type, by week, with `contentId`, item type, file type and state. Ready files show pages, estimated tokens and calls. No request is sent to the fake CMS beyond the course page, and no job is queued (test).
-- [ ] With some files not downloaded, the outline names them as `not downloaded` and ends with the exact `sync(course=…, include_files=true)` call; a file still in OCR shows `processing` with its pending pages count (test).
-- [ ] A file outline works for every T083 fixture type (PDF, PowerPoint, Word, Excel, text, image, ZIP and an inner file) and an archive file (`archiveId`). It lists pages, slides, sheet parts or inner files with numbers and titles, build groups as one line, markers and totals (test).
-- [ ] A file the student may not see returns `not_found`, and the isolation suite covers `outline` (`test_every_registered_tool_has_an_isolation_case` passes).
-- [ ] The token and call numbers in an outline match what `read_file` then returns for the same file (test).
-- [ ] `search` with a `course` whose files are partly unread shows "N files in this course are not read yet; results may be incomplete", with hits and with no hits. With every file ready, the line is absent (test).
-- [ ] Benchmark: a before/after table of the tokens and calls needed to learn every file's size in course C. Before means `get_course` plus the first `read_file` chunk of each file; after means `outline`. Also the outline tokens for each fixture, with the recorded results updated.
-- [ ] README, architecture, design-system and [P05](../prd/P05-search-and-sync.md) R5 describe `outline` and the search notice.
+- [x] A course outline for course C lists all 18 files, of every type, by week, with `contentId`, item type, file type and state. Ready files show pages, estimated tokens and calls. No request is sent to the fake CMS beyond the course page, and no job is queued (test).
+- [x] With some files not downloaded, the outline names them as `not downloaded` and ends with the exact `sync(course=…, include_files=true)` call; a file still in OCR shows `processing` with its pending pages count (test).
+  - The pending pages count needs per-page OCR state, which comes with [T101](T101-worker-priority-chunked-ocr.md). Until then a file still being read shows `processing (still being read)` with no count.
+- [x] A file outline works for every T083 fixture type (PDF, PowerPoint, Word, Excel, text, image, ZIP and an inner file) and an archive file (`archiveId`). It lists pages, slides, sheet parts or inner files with numbers and titles, build groups as one line, markers and totals (test).
+- [x] A file the student may not see returns `not_found`, and the isolation suite covers `outline` (`test_every_registered_tool_has_an_isolation_case` passes).
+- [x] The token and call numbers in an outline match what `read_file` then returns for the same file (test).
+- [x] `search` with a `course` whose files are partly unread shows "N files in this course are not read yet; results may be incomplete", with hits and with no hits. With every file ready, the line is absent (test).
+- [x] Benchmark: a before/after table of the tokens and calls needed to learn every file's size in course C. Before means `get_course` plus the first `read_file` chunk of each file; after means `outline`. Also the outline tokens for each fixture, with the recorded results updated.
+- [x] README, architecture, design-system and [P05](../prd/P05-search-and-sync.md) R5 describe `outline` and the search notice.
 
 ## Blockers
 
