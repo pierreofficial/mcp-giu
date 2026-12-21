@@ -63,6 +63,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Blocked portal requests | `portal_request_blocked` (error) | `method`, `path`, `blocked_total` (portal requests blocked in this process since it started) |
 | Student portal requests: count, status and latency | `portal_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`, as for the CMS ([T088](../tasks/T088-portal-client.md)) |
 | Student portal requests that got no answer | `portal_request_failed` (warning) | `method`, `path`, `error_type`, `duration_ms` |
+| Requests refused by the global cap | `global_rate_limited` (warning) | `upstream` (`cms` or `portal`), `refused_total` (refused by that cap in this process since it started). Many of them mean the server is busy enough to [tune the cap](#rate-limits) |
 | Student portal 401s and closed services | `portal_auth_rejected` (warning), `portal_user_paused` (warning, field `seconds`), `portal_service_closed` (info) | `path` only: never the closed reason or a query string |
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
@@ -143,8 +144,8 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20, [T059](../tasks/T059-global-cms-cap.md)).
-- **Student portal:** portal requests share each student's CMS allowance, one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)). The global cap isn't built yet; when [T059](../tasks/T059-global-cms-cap.md) lands it must count portal requests too.
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20), enforced in the session pool since [T059](../tasks/T059-global-cms-cap.md) and set by `GIU_CMS_GLOBAL_RPS` ([dev-setup](dev-setup.md#environment-variables)). The global cap is checked after the per-user limit, so a request refused per user takes no global slot. A request over the cap waits up to 2 seconds for a slot; one that can't get a slot within 2 seconds returns `rate_limited` at once, without being sent, and logs `global_rate_limited`. The cap is global only while `web` runs one replica ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
+- **Student portal:** portal requests share each student's CMS allowance, one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)). They also pass a global cap of their own, 5 requests per second by default (`GIU_PORTAL_GLOBAL_RPS`), counted the same way and with the same 2-second wait ([T059](../tasks/T059-global-cms-cap.md)). It is separate from the CMS cap because the portal is another server; both leave from the same IP.
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 

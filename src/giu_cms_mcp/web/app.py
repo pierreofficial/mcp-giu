@@ -47,6 +47,7 @@ The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`,
 """
 
 import logging
+import math
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -74,6 +75,7 @@ from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
+from giu_cms_mcp.cms.rate_limiter import GLOBAL_REQUESTS_PER_SECOND, GlobalRateLimiter
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, load_settings
 from giu_cms_mcp.logs import configure_logging
@@ -117,6 +119,9 @@ MCP_PATH = "/mcp"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_PUBLIC_URL = "http://localhost:8000"
+# Web-only: the worker never talks to the CMS or the portal (D09).
+CMS_GLOBAL_RPS_VARIABLE = "GIU_CMS_GLOBAL_RPS"
+PORTAL_GLOBAL_RPS_VARIABLE = "GIU_PORTAL_GLOBAL_RPS"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1")
@@ -134,6 +139,11 @@ class WebSettings:
     """Scheme, host and port only, without a trailing slash: `https://mcp.example.com`."""
     trusted_proxies: tuple[Network, ...] = ()
     """The reverse proxies whose `X-Forwarded-For` gives the client IP (`client_ip`)."""
+    cms_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
+    """`GIU_CMS_GLOBAL_RPS`: CMS requests per second for the whole server (T059)."""
+    portal_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
+    """`GIU_PORTAL_GLOBAL_RPS`: student portal requests per second for the whole
+    server (T059)."""
 
     @property
     def resource_url(self) -> str:
@@ -142,7 +152,8 @@ class WebSettings:
 
 
 def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
-    """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL` and `GIU_TRUSTED_PROXIES`.
+    """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`,
+    `GIU_CMS_GLOBAL_RPS` and `GIU_PORTAL_GLOBAL_RPS`.
 
     The variables come from `environ`, by default the process environment.
 
@@ -154,8 +165,26 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
     public_url = _parse_public_url(env.get("PUBLIC_URL"))
     trusted_proxies = parse_trusted_proxies(env.get(TRUSTED_PROXIES_VARIABLE))
     return WebSettings(
-        host=host, port=port, public_url=public_url, trusted_proxies=trusted_proxies
+        host=host,
+        port=port,
+        public_url=public_url,
+        trusted_proxies=trusted_proxies,
+        cms_global_rps=_parse_rps(env, CMS_GLOBAL_RPS_VARIABLE),
+        portal_global_rps=_parse_rps(env, PORTAL_GLOBAL_RPS_VARIABLE),
     )
+
+
+def _parse_rps(env: Mapping[str, str], name: str) -> float:
+    value = env.get(name, "").strip()
+    if not value:
+        return GLOBAL_REQUESTS_PER_SECOND
+    try:
+        rate = float(value)
+    except ValueError:
+        rate = math.nan
+    if not 0 < rate < math.inf:
+        raise ConfigError(f"{name} must be a positive number of requests per second.")
+    return rate
 
 
 def _parse_port(value: str | None) -> int:
@@ -331,7 +360,15 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     # One pool for the process, so the login page and every disconnect can reset a
     # student's session.
     source = VaultCredentialSource(vault)
-    pool = SessionPool(source)
+    pool = SessionPool(
+        source,
+        global_limiter=GlobalRateLimiter(
+            per_second=settings.cms_global_rps, upstream="cms"
+        ),
+        portal_global_limiter=GlobalRateLimiter(
+            per_second=settings.portal_global_rps, upstream="portal"
+        ),
+    )
     disconnector = Disconnector(
         vault, on_disconnected=lambda user_id: pool.reset(str(user_id))
     )
