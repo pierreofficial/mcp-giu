@@ -1,12 +1,12 @@
 ---
 id: T098
 title: get_attendance_detail tool
-status: Blocked
+status: In Review
 milestone: M12
 related_prds: [P11]
 related_decisions: [D16]
 depends_on: [T096, T091]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/214"
 issue: 196
 ---
 
@@ -34,17 +34,17 @@ issue: 196
 
 ## Acceptance criteria
 
-- [ ] A course returns its sessions and absence counts from the fixture; unknown or ambiguous courses return `not_found` or `ambiguous` (tests).
-- [ ] The only POST sent is the allowed `DDL_Courses` selection (test).
-- [ ] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
+- [x] A course returns its sessions and absence counts from the fixture; unknown or ambiguous courses return `not_found` or `ambiguous` (tests).
+- [x] The only POST sent is the allowed `DDL_Courses` selection (test).
+- [x] A changed layout returns `layout_changed` (test); the isolation suite covers the tool.
 
 ## Blockers
 
-[T096](T096-portal-postback-rule.md) (and so the D16 postback decision), [T091](T091-get-attendance-warnings.md), and the open questions below.
+None. [T096](T096-portal-postback-rule.md) (the D16 postback rule) and [T091](T091-get-attendance-warnings.md) are done, and the open questions are answered.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Is attendance detail behind grade access? Suggested: no; it is attendance, like the warnings, and on by default. | Open | |
-| Q2 | Does the tool compute the absence percentage? Suggested: only if the page shows the total number of sessions; never guessed. | Open | |
+| Q1 | Is attendance detail behind grade access? Suggested: no; it is attendance, like the warnings, and on by default. | Answered | No: it is attendance, like the warnings, and on by default (coordinator, on the owner's behalf, 2026-12-21). |
+| Q2 | Does the tool compute the absence percentage? Suggested: only if the page shows the total number of sessions; never guessed. | Answered | Only if the page shows the total number of sessions; never guessed (coordinator, 2026-12-21). The recorded layout lists only the sessions held so far, so the tool gives counts and no percentage, and says why. |

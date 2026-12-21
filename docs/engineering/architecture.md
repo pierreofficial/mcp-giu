@@ -18,7 +18,7 @@ flowchart LR
     subgraph app["giu-cms-mcp (Docker, Europe)"]
         mcp["MCP endpoint /mcp<br/>Streamable HTTP"]
         oauth["OAuth server + login page<br/>/authorize /token /register"]
-        tools["tools/<br/>19 MCP tools"]
+        tools["tools/<br/>21 MCP tools"]
         cms["cms/ client<br/>sessions, allow-list,<br/>rate limits"]
         portal["portal/ client<br/>allow-list, kill switch"]
         parsers["parsers/"]
@@ -51,7 +51,7 @@ flowchart LR
 |---|---|
 | `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login page, privacy page, health check |
 | `auth/` | The OAuth authorization server: clients, codes and tokens, which carry the per-connection vault key. Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
-| `tools/` | The 20 MCP tools: 12 CMS tools (`search_archive` from M9), 6 student portal tools from M11 (`get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_midterm_results`, `get_pending_evaluations`, `get_portal_service_status`) and `get_course_grades` and `get_transcript` from M12. Each call receives a `UserContext` (user, connection, CMS and portal session handles) and nothing else. Grade tools check the student's grade access opt-in first ([T093](../tasks/T093-get-midterm-results.md)) |
+| `tools/` | The 21 MCP tools: 12 CMS tools (`search_archive` from M9), 6 student portal tools from M11 (`get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_midterm_results`, `get_pending_evaluations`, `get_portal_service_status`) and `get_course_grades`, `get_transcript` and `get_attendance_detail` from M12. Each call receives a `UserContext` (user, connection, CMS and portal session handles) and nothing else. Grade tools check the student's grade access opt-in first ([T093](../tasks/T093-get-midterm-results.md)) |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
 | `portal/` | M11: the student portal client (`PortalClient`, [T088](../tasks/T088-portal-client.md)), its deny-by-default GET-only allow-list ([T089](../tasks/T089-portal-allow-list.md)) and its own kill switch (`PORTAL_PAUSED`). Uses the student's vault credentials; the portal session lives in the `cms/` session pool |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |

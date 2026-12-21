@@ -105,6 +105,7 @@ def test_stdio_handshake_lists_tools_and_opens_no_network_socket(
         "get_pending_evaluations",
         "get_course_grades",
         "get_transcript",
+        "get_attendance_detail",
     ]
     assert "no network port" in stderr
     for secret in (USERNAME, PASSWORD):
