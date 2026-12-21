@@ -139,6 +139,20 @@ Fixed by the agent (2026-12-21):
   - it turns off MSYS path conversion, so `/subscriptions/...` scopes stay intact;
   - it passes Windows paths to `az`.
 
+Third attempt (owner, 2026-12-21), in Switzerland North: `foundation` failed in `postgres` with `SkuNotAvailable`. Throwaway creation runs isolated the cause:
+
+- B1ms without `--zone` was refused 4 out of 4 times, for PostgreSQL 18, 17 and 16.
+- With `--zone 1`, `2` or `3`, all three succeeded.
+- Without a zone, B2s in Switzerland North and B1ms in North Europe and UK South worked.
+
+Fixed by the agent (2026-12-21):
+
+- The Postgres server's availability zone is set explicitly: `postgresAvailabilityZone`, `'1'` in `production.bicepparam`. High availability stays off.
+- Rerunning `foundation` after a partial failure is safe:
+  - the generated Postgres password is stored in Key Vault even when the deployment fails;
+  - a rerun with no server yet reuses it, so the Key Vault secret always matches the server.
+- The preflight mentions the pinned zone.
+
 Waiting for the owner:
 
 - Owner steps 1–6 in Switzerland North, from the start, in the order of [`infra/README.md`](../../infra/README.md).

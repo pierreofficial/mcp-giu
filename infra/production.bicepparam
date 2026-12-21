@@ -9,6 +9,10 @@ param environmentName = 'prod'
 // Must match the resource group's location.
 param location = 'switzerlandnorth'
 
+// Postgres B1ms is only created with an explicit zone here (SkuNotAvailable without
+// one, 2026-12-21; D15 "Region").
+param postgresAvailabilityZone = '1'
+
 // The deploy workflow and the bootstrap script pass the image tag (commit SHA).
 param imageTag = readEnvironmentVariable('IMAGE_TAG', '')
 

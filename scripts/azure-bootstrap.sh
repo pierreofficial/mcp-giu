@@ -147,6 +147,8 @@ check_region() {
     log "warning: list-skus can show a SKU that creation then refuses (SkuNotAvailable) on \
 some offers, such as Visual Studio Enterprise; only creating a server proves the region \
 works (infra/README.md \"Region\")"
+    log "note: the template pins the Postgres availability zone (postgresAvailabilityZone in \
+$PARAM_FILE); on this offer B1ms requests without a zone were refused in switzerlandnorth"
     return 0
   fi
   reason="$(az_tsv postgres flexible-server list-skus -l "$LOCATION" --only-show-errors \
@@ -165,7 +167,9 @@ deploy() {
   local name="$1" owner
   shift
   require_alert_email
-  owner="$(az_tsv ad signed-in-user show --query id)"
+  # Checked explicitly: callers may run this under `||`, where set -e doesn't apply.
+  owner="$(az_tsv ad signed-in-user show --query id)" || die "could not read your user ID (az login?)"
+  [[ -n "$owner" ]] || die "could not read your user ID (az login?)"
   OWNER_PRINCIPAL_ID="$owner" ALERT_EMAIL="$ALERT_EMAIL" \
     az deployment group create -g "$RESOURCE_GROUP" -n "$name" \
     --parameters "$PARAM_FILE" \
@@ -211,7 +215,7 @@ cmd_identity() {
 }
 
 cmd_foundation() {
-  local server
+  local server vault status=0 password_file="$SECRET_DIR/postgres-admin-password"
   check_region
   server="$(az_tsv postgres flexible-server list -g "$RESOURCE_GROUP" --query '[0].name' 2>/dev/null || true)"
   if [[ -n "$server" ]]; then
@@ -219,10 +223,35 @@ cmd_foundation() {
     deploy foundation deployApps=false
     return 0
   fi
-  random_alnum >"$SECRET_DIR/postgres-admin-password"
-  log "deploying the foundation (creates Postgres with a new admin password)"
-  POSTGRES_ADMIN_PASSWORD="$(cat "$SECRET_DIR/postgres-admin-password")" deploy foundation deployApps=false
-  set_secret_from_file "$(vault_name)" postgres-admin-password "$SECRET_DIR/postgres-admin-password"
+
+  # No server yet. An earlier run that failed may have stored a password without
+  # creating the server; reuse it, so Key Vault always holds the password the server
+  # gets. Otherwise make a new one.
+  vault="$(vault_name 2>/dev/null || true)"
+  if [[ -n "$vault" ]] && secret_exists "$vault" postgres-admin-password; then
+    log "reusing postgres-admin-password from $vault (stored by an earlier run that created no server)"
+    az_tsv keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value |
+      tr -d '\n' >"$password_file"
+  else
+    random_alnum >"$password_file"
+  fi
+  [[ -s "$password_file" ]] || die "could not prepare the Postgres admin password"
+
+  log "deploying the foundation (creates Postgres with the admin password)"
+  POSTGRES_ADMIN_PASSWORD="$(cat "$password_file")" deploy foundation deployApps=false || status=$?
+
+  # Store the password even if the deployment failed: the server may have been
+  # created before another resource failed, and the password can't be read back.
+  vault="$(vault_name 2>/dev/null || true)"
+  if [[ -z "$vault" ]]; then
+    die "the foundation deployment failed before the Key Vault existed, so the Postgres password \
+could not be stored. If 'az postgres flexible-server list -g $RESOURCE_GROUP' shows a server, \
+reset its password (az postgres flexible-server update --admin-password) after fixing the cause \
+and store it as postgres-admin-password; otherwise just rerun foundation"
+  fi
+  set_secret_from_file "$vault" postgres-admin-password "$password_file"
+  [[ "$status" -eq 0 ]] || die "the foundation deployment failed (exit $status). The Postgres \
+password is saved in $vault, so after fixing the cause, rerunning foundation reuses it"
 }
 
 foundation_output() {

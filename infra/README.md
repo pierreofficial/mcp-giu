@@ -7,7 +7,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
 | `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
 | `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
-| `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>`: B1ms, PostgreSQL 18, 32 GiB, private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
+| `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>`: B1ms, PostgreSQL 18, 32 GiB, availability zone 1 (pinned), private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
 | `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, firewall open only to the ACA subnet |
 | `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection) and the apps' identity `id-unimcp-apps-prod` with Key Vault Secrets User |
 | `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
@@ -81,6 +81,8 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
 
 `scripts/azure-bootstrap.sh all <commit-sha>` runs steps 4–7 and 9 in one go. Every step can be run again: it keeps existing secrets and the Postgres password.
 
+If `foundation` fails partway, fix the cause and run it again. Once the Key Vault exists, the generated Postgres password is stored there as `postgres-admin-password`, even when the deployment fails. A later run with no server yet reuses that stored value, so the server always gets the password in Key Vault.
+
 Then the checks in T064 step 11 and the Claude web check in step 12, with the owner's own CMS account only.
 
 ## Region
@@ -107,8 +109,10 @@ A restricted region returns empty lists and a `reason`. A usable one lists `18` 
 **A pass is not proof.** On this offer `list-skus` can list a SKU that creation then refuses, so the script prints a warning when the check passes. Before moving to a new region, create a throwaway server there and delete it:
 
 ```sh
-az postgres flexible-server create -g <test-rg> -n <name> -l <region> --tier Burstable --sku-name Standard_B1ms --version 18 --public-access None --yes
+az postgres flexible-server create -g <test-rg> -n <name> -l <region> --tier Burstable --sku-name Standard_B1ms --version 18 --public-access None --zone 1 --yes
 ```
+
+**Pin the zone.** In Switzerland North, this subscription is refused B1ms (`SkuNotAvailable`) whenever no zone is given, but zones 1, 2 and 3 all work ([D15 "Region"](../docs/tdr/D15-azure-container-apps-hosting.md#region)). The template therefore always sets the server's zone with `postgresAvailabilityZone` (`'1'` in `production.bicepparam`). Test with the same `--zone` the template uses.
 
 To move to another region, set `location` in `production.bicepparam` and export the same value as `LOCATION`; the script refuses to run if they differ. Delete the old resource group first, or use a new `RESOURCE_GROUP`, since a resource group stays in its region.
 
@@ -140,6 +144,7 @@ Azure resource names use the generic short prefix **`unimcp`** (`rg-unimcp-prod`
 | `foundation` fails in `alerts` with `'where' operator: Failed to resolve table or column expression named 'ContainerAppConsoleLogs_CL'` | A new Log Analytics workspace has no `ContainerAppConsoleLogs_CL` table until the apps write their first log line, and Azure validates the alert query against the workspace | Fixed in `modules/alerts.bicep` with `skipQueryValidation: true`. The alert starts matching once the apps log |
 | `foundation` fails in `postgres` with `ParameterOutOfRange: The value of the 'Version' should be in: []` | The subscription may not create Postgres Flexible Server in that region (`OfferRestricted`) | Run `scripts/azure-bootstrap.sh preflight`, then pick a region that passes ([Region](#region)) |
 | `foundation` fails in `postgres` with `SkuNotAvailable` or `RegionalAllocationFailed`, although `preflight` passed | `list-skus` listed the SKU, but the offer or the region's capacity doesn't allow creating it | Pick a region where a test server could actually be created ([Region](#region)) |
+| `foundation` fails in `postgres` with `SkuNotAvailable` in Switzerland North | On this subscription, B1ms is refused there unless the request names an availability zone | Fixed: `postgresAvailabilityZone` pins zone 1. If zone 1 is refused too, try `'2'` or `'3'` in `production.bicepparam`, only before the server exists. Rerun `foundation`; it reuses the stored Postgres password |
 | Under Git Bash, `role assignment create` fails with a scope like `C:/Program Files/Git/subscriptions/...` | MSYS path conversion rewrote the scope | Use the current script, which turns conversion off; when running `az` by hand, `export MSYS_NO_PATHCONV=1` ([Git Bash](#running-from-git-bash-on-windows)) |
 | `foundation` fails because a Key Vault or Log Analytics name is taken | A deleted vault keeps its name for 90 days (purge protection), a workspace for 14 days | Names carry a suffix seeded with the resource group and location, so a new region or resource group gets new names. Don't reuse a deleted resource group's name in the same region within that time |
 
