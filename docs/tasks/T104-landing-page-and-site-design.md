@@ -1,7 +1,7 @@
 ---
 id: T104
 title: Landing page and site design
-status: Blocked
+status: Ready
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
@@ -52,7 +52,7 @@ The skills' licences cover the skill text only. Every runtime library is checked
 
 ### Steps
 
-1. **Concept first (answers Q3).** Work from the references (apple.com and the Dribbble shot "Ledgerline — B2B Finance Website Design"). Use `taste-skill` for the visual direction, `frontend-design` for art direction, and `impeccable` to shape it. Build a first concept: the landing hero with the demo and one docs page. Deploy it to a preview environment and send it to the owner. Don't build the rest until the owner confirms the direction.
+1. **Concept first (Q3).** Work from the references (apple.com and the Dribbble shot "Ledgerline — B2B Finance Website Design"). Use `taste-skill` for the visual direction, `frontend-design` for art direction, and `impeccable` to shape it. Build a first concept: the landing hero with the demo and one docs page. Deploy it to a preview environment and send it to the owner. Don't build the rest until the owner confirms the direction.
 2. **Tokens.** With `ui-ux-pro-max`, define colour, type, spacing, radius and motion tokens in one CSS file. Use self-hosted fonts with a licence that allows it (for example SIL OFL). Check the contrast of every text pair (WCAG 2.2 AA). Map the tokens to Starlight's CSS custom properties, so the docs pages match. Record the tokens in [design-system: website](../engineering/design-system.md#website).
 3. **Landing page** (custom Astro page, [P12](../prd/P12-public-website.md) R2), top to bottom:
    - the one-sentence pitch;
@@ -62,7 +62,7 @@ The skills' licences cover the skill text only. Every runtime library is checked
    - a link to the example prompts;
    - the footer.
 4. **The demo, the page's one animated moment.** A chat where a student asks for a revision sheet. Then `list_files` and `read_file` run ("Read pages 1–23 of 60…"), the CMS files flow to the AI, and the answer streams in.
-   - Content as decided in Q2.
+   - Made-up content, scripted in code (Q2): a plausible course, invented file names and answer, no real student data and no video file.
    - Built with GSAP and ScrollTrigger, timed and reviewed with Emil Kowalski's `choreograph` and `review-animations`.
    - With reduced motion or with JavaScript off, the final frame shows without motion. No layout shift while it plays (`fix-layout-shift`).
    - An optional Three.js accent only if it adds something: lazy-loaded, desktop with WebGL only, with a static fallback, and never on the LCP path (`threejs-skills`).
@@ -70,7 +70,7 @@ The skills' licences cover the skill text only. Every runtime library is checked
 6. **Header, footer and navigation.**
    - The footer has the privacy and terms links, the support contact ([T070](T070-privacy-and-risk-page.md) Q2) and "Independent student project, not affiliated with or endorsed by GIU."
    - The header links Get started, Prompts, Tools and FAQ.
-7. **Analytics** as decided in Q1.
+7. **No analytics** (Q1): no counting script, cookie or third-party request.
 8. **Review gate before merging:**
    - run `impeccable`'s critique, audit and polish, `animation-performance`, and `web-design-guidelines` on the landing page and one docs page, and fix what they find;
    - set the landing-page JavaScript budget from the concept (D17 suggests at most 120 KB compressed before Three.js) and record it in design-system;
@@ -78,7 +78,7 @@ The skills' licences cover the skill text only. Every runtime library is checked
 
 ## Acceptance criteria
 
-- [ ] The owner confirmed the direction from the first concept before the full build (Q3 answered).
+- [ ] The owner confirmed the direction from the first concept before the full build (Q3).
 - [ ] The landing page has every item in step 3, and the copy button copies `SERVER_URL`.
 - [ ] The demo plays once in view, shows its final frame with `prefers-reduced-motion: reduce` and with JavaScript off, and causes no layout shift.
 - [ ] Lighthouse mobile: performance, accessibility and best practices at least 90; LCP under 2.5 s; CLS under 0.1; landing JavaScript within the recorded budget (CI).
@@ -95,6 +95,6 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Does the site count visitors? Suggested: no analytics at all, which matches [P08](../prd/P08-privacy-and-trust.md) R10 and needs no cookie notice. Alternative: cookie-free counting from a self-hosted tool, which adds a service to run. | Open | |
-| Q2 | Is the demo's content made up or taken from a real session? Suggested: made up and scripted in code (a plausible course such as "CSEN 401", invented file names and answer). No real student data, no video file to load, and the text stays sharp and accessible. | Open | |
-| Q3 | Which final references and visual direction does the owner confirm? Suggested: the agent builds a first concept (the landing hero with the demo, and one docs page) from apple.com and "Ledgerline — B2B Finance Website Design", on a preview URL. The owner confirms or adjusts it, and adds any other references, before the full build. | Open | |
+| Q1 | Does the site count visitors? Suggested: no analytics at all, which matches [P08](../prd/P08-privacy-and-trust.md) R10 and needs no cookie notice. Alternative: cookie-free counting from a self-hosted tool, which adds a service to run. | Answered | No analytics for now. (owner, 2026-12-21) |
+| Q2 | Is the demo's content made up or taken from a real session? Suggested: made up and scripted in code (a plausible course such as "CSEN 401", invented file names and answer). No real student data, no video file to load, and the text stays sharp and accessible. | Answered | Made up and scripted in code, with no real student data. (owner, 2026-12-21) |
+| Q3 | Which final references and visual direction does the owner confirm? Suggested: the agent builds a first concept (the landing hero with the demo, and one docs page) from apple.com and "Ledgerline — B2B Finance Website Design", on a preview URL. The owner confirms or adjusts it, and adds any other references, before the full build. | Answered | As suggested: a first concept on a preview URL; the owner confirms or adjusts the visual direction before the full build. (owner, 2026-12-21) |

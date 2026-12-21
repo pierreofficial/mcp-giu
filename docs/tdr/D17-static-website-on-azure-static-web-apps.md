@@ -69,7 +69,7 @@ flowchart LR
 
 1. **Astro** with **Starlight** for the docs pages (get started, prompts, tools, privacy, terms, FAQ). Starlight gives the sidebar, search (Pagefind, built at build time, no external service), dark mode and accessible defaults. Node LTS and npm; the lockfile is committed.
 2. **The landing page is a custom Astro page**, not Starlight's default splash, so its design and its one animated moment are free. The docs pages use Starlight with a theme mapped to the same design tokens, so both feel like one site.
-3. **Folder:** `site/` in this repository, so a tool change and its docs land in the same PR. Its own `package.json`; the Python project is unchanged. (Confirmed or changed by [T103](../tasks/T103-website-scaffold-and-deploy.md) Q1.)
+3. **Folder:** `site/` in this repository, so a tool change and its docs land in the same PR. Its own `package.json`; the Python project is unchanged. (Confirmed by the owner, [T103](../tasks/T103-website-scaffold-and-deploy.md) Q1.)
 4. **Routes:** `/` (landing), `/get-started/` with one page per client, `/prompts/`, `/tools/`, `/privacy/`, `/terms/`, `/faq/`. The privacy page keeps the anchors the server links to (`#password`).
 5. **Every asset is self-hosted:** fonts (from npm packages, with their licence), images, GSAP and Three.js are bundled at build time. No CDN, no tracker, no third-party request from any page ([design-system](../engineering/design-system.md#website)).
 
@@ -82,14 +82,14 @@ flowchart LR
 
 1. A workflow `.github/workflows/site.yml` runs when `site/` (or `tools.json`) changes:
    - **On a pull request:** install, `astro check`, build, link check, and the budgets in [Design and motion](#design-and-motion). For PRs from branches in this repository it also deploys a preview environment (the Free plan has 3), so the owner can look at a change before merging; the preview is removed when the PR closes. PRs from forks only build.
-   - **On a push to `main`:** the same checks, then deploy to production. Whether this needs the owner's approval like the server's deploy is [T103](../tasks/T103-website-scaffold-and-deploy.md) Q2.
+   - **On a push to `main`:** the same checks, then deploy to production. Automatically, with no approval step: the site is static, holds no data, and every change is reviewed in its PR with a preview (owner, 2026-12-21, [T103](../tasks/T103-website-scaffold-and-deploy.md) Q2).
 2. **No stored deployment token.** The job logs in to Azure with OIDC (GitHub environment `website`, a new identity `id-unimcp-site-deploy` with Contributor on the Static Web App only), reads the deployment token at run time with `az staticwebapp secrets list`, masks it, and passes it to `Azure/static-web-apps-deploy` with `skip_app_build` after our own build.
 3. The server's `deploy.yml` and `ci.yml` don't change.
 4. The first deploy goes to the `*.azurestaticapps.net` address. The custom domain comes with T108.
 
 ### Design and motion
 
-The owner's visual goal (2026-12-21): **high-end, professional, with animation.** References: [apple.com](https://www.apple.com/) and the Dribbble shot ["Ledgerline — B2B Finance Website Design"](https://dribbble.com/shots/27858720-Ledgerline-B2B-Finance-Website-Design). The final references and direction are confirmed by the owner from a first concept, before the full build ([T104](../tasks/T104-landing-page-and-site-design.md) Q3).
+The owner's visual goal (2026-12-21): **high-end, professional, with animation.** References: [apple.com](https://www.apple.com/) and the Dribbble shot ["Ledgerline — B2B Finance Website Design"](https://dribbble.com/shots/27858720-Ledgerline-B2B-Finance-Website-Design). The owner confirms the final references and direction from a first concept on a preview URL, before the full build (owner, 2026-12-21, [T104](../tasks/T104-landing-page-and-site-design.md) Q3).
 
 **Agent skills the build sessions use** (owner decision), each with one role so their tastes don't conflict:
 
@@ -152,7 +152,7 @@ The skills are **not vendored** into this repository. A build session fetches ea
 
 | Option | Pros | Cons | Verdict |
 |---|---|---|---|
-| A: `site/` in this repository | A tool change and its docs ship in one PR; one place for issues | Node files in a Python repo; CI needs path filters | **Recommended** (T103 Q1) |
+| A: `site/` in this repository | A tool change and its docs ship in one PR; one place for issues | Node files in a Python repo; CI needs path filters | **Chosen** by the owner (T103 Q1) |
 | B: A separate repository | Clean separation | Tools JSON has to cross repositories; two places to review | Alternative |
 
 ## Consequences
@@ -189,8 +189,6 @@ The skills are **not vendored** into this repository. A build session fetches ea
 
 ## Open points
 
-- Repository folder and deploy gate: [T103](../tasks/T103-website-scaffold-and-deploy.md) Q1 and Q2.
-- Analytics, the demo's content and the final visual direction: [T104](../tasks/T104-landing-page-and-site-design.md) Q1–Q3.
 - The domain name: [T068](../tasks/T068-domain-and-https.md) Q1.
 
 ## Related

@@ -102,12 +102,13 @@ The public website (M13, [P12](../prd/P12-public-website.md), [D17](../tdr/D17-s
 |---|---|
 | Source | `site/` (Astro + Starlight), with the tools data `site/src/data/tools.json` exported by `scripts/export_tools.py` ([T105](../tasks/T105-generated-tools-reference.md)) |
 | Hosting | Azure Static Web Apps, Free plan: `swa-unimcp-prod` in `rg-unimcp-prod`, West Europe (Static Web Apps has no Switzerland North region; the site holds no personal data). No SLA: the MCP server keeps working when the site is down |
-| Build and deploy | `.github/workflows/site.yml`. Pull requests: build, checks and budgets, plus a preview environment for branches in this repository. `main`: deploy to production. OIDC login with the GitHub environment `website` and `id-unimcp-site-deploy`; the deployment token is read at run time, never stored |
+| Build and deploy | `.github/workflows/site.yml`. Pull requests: build, checks and budgets, plus a preview environment for branches in this repository. `main`: deploy to production automatically, with no approval step ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q2). OIDC login with the GitHub environment `website` and `id-unimcp-site-deploy`; the deployment token is read at run time, never stored |
 | Addresses | First the free `*.azurestaticapps.net` address; then the bare domain, with `www` redirecting to it ([T108](../tasks/T108-website-custom-domain.md)). The MCP server is on `mcp.<domain>` ([T068](../tasks/T068-domain-and-https.md)) |
 | Server link | The server's `SITE_URL` setting points to the website; its login, consent and disconnect pages link there and `/privacy` and `/` redirect there ([T107](../tasks/T107-server-links-to-website.md)) |
 | Certificates | Issued and renewed by Static Web Apps while the DNS records stay in place |
 
 Roll back by re-running the site workflow on an earlier commit of `main`. A website outage never affects students' connections.
+
 ## Monitoring
 
 | Signal | How |

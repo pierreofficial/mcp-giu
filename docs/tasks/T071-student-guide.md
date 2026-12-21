@@ -1,7 +1,7 @@
 ---
 id: T071
 title: Get-started guides on the website
-status: Blocked
+status: Ready
 milestone: M13
 related_prds: [P07, P12]
 related_decisions: [D02, D17]
@@ -37,7 +37,7 @@ Moved to M13 on 2026-12-21: the owner decided that the student guide lives on th
 ## How
 
 1. Use the results of [T072](T072-client-compatibility-check.md): which apps and plans work, and the exact menu names. Only apps that passed get a guide; the others are listed as "not supported yet" with the reason.
-2. One page per app, with numbered steps and screenshots (Q2). Every page shows the server address from the site's `SERVER_URL` constant, with a copy button, so the switch to `mcp.<domain>` ([T108](T108-website-custom-domain.md)) is one change.
+2. One page per app, with numbered steps and screenshots taken with the owner's account, course data made up or blurred (Q2). Every page shows the server address from the site's `SERVER_URL` constant, with a copy button, so the switch to `mcp.<domain>` ([T108](T108-website-custom-domain.md)) is one change.
 3. Build the VS Code and Cursor install buttons from `SERVER_URL` (`vscode:mcp/install?...` and Cursor's install link) and test them on both apps.
 4. End every guide with a first prompt that calls `list_courses`, and link the prompts page and the FAQ ([T106](T106-example-prompts-and-faq.md)).
 5. Add a short "Sign in" page with a screenshot of the login and consent page, the grade-access box, and links to the privacy page ([T070](T070-privacy-and-risk-page.md)).
@@ -54,11 +54,11 @@ Moved to M13 on 2026-12-21: the owner decided that the student guide lives on th
 
 ## Blockers
 
-- Needs the client results from [T072](T072-client-compatibility-check.md) and the site design from [T104](T104-landing-page-and-site-design.md).
+None. It starts once its dependencies are done: the client results from [T072](T072-client-compatibility-check.md) and the site design from [T104](T104-landing-page-and-site-design.md).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
 | Q1 | Where is the student guide published (a page on the server, the repository README, or elsewhere)? | Answered | On the public website, with the privacy page ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)). (owner, 2026-12-21) |
-| Q2 | Screenshots need a real account. Whose account, and what may they show? Suggested: the owner's account for the apps' own screens, cropped to the steps, and answers only on made-up data (a mock in the site, like the landing demo) so no real course, name or grade appears. | Open | |
+| Q2 | Screenshots need a real account. Whose account, and what may they show? Suggested: the owner's account for the apps' own screens, cropped to the steps, and answers only on made-up data (a mock in the site, like the landing demo) so no real course, name or grade appears. | Answered | The owner's account, with course data made up or blurred. (owner, 2026-12-21) |

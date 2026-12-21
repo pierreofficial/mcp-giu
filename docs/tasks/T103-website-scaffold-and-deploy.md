@@ -1,7 +1,7 @@
 ---
 id: T103
 title: Website scaffold and deploy pipeline
-status: Blocked
+status: Ready
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
@@ -20,7 +20,7 @@ issue: 231
 
 Create the empty website and the way it ships:
 
-- an Astro + Starlight project in the folder decided in Q1;
+- an Astro + Starlight project in `site/` (Q1);
 - the Static Web App in Bicep;
 - a GitHub Actions workflow that checks every PR, deploys a preview for PRs from this repository, and deploys `main` to production on the free `*.azurestaticapps.net` address.
 
@@ -42,7 +42,7 @@ Every other website task needs a project to write into and a pipeline to ship it
 5. Add `.github/workflows/site.yml` per D17 decision 5:
    - path filters on `site/**`, the workflow file and the tools JSON;
    - PR: `npm ci`, `astro check`, build, link check, then a preview deploy for branches in this repository;
-   - `main`: the same checks, then production, with the gate decided in Q2;
+   - `main`: the same checks, then production, automatically with no approval step (Q2), so the `website` environment has no required reviewer;
    - the deployment token read at run time through OIDC and `az staticwebapp secrets list`, masked, never stored;
    - before the owner sets up the identity (repository variable unset), the deploy steps skip without failing, like `deploy.yml`.
 6. Add the budget checks from [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion) (Lighthouse CI on a mobile profile against the built site, and a check that no page requests a third-party host). Until T104 they run against the placeholders.
@@ -53,7 +53,7 @@ Every other website task needs a project to write into and a pipeline to ship it
 
 - [ ] `npm ci && npm run build` in the site folder builds the placeholder site, and `astro check` passes.
 - [ ] A PR touching the site gets the checks; a PR from a branch in this repository gets a preview URL; a PR that touches only Python code doesn't run the site workflow.
-- [ ] A merge to `main` deploys the site to `https://<name>.azurestaticapps.net` (once the owner has applied the infrastructure), with the gate from Q2.
+- [ ] A merge to `main` deploys the site to `https://<name>.azurestaticapps.net` (once the owner has applied the infrastructure) automatically, with no approval step (Q2).
 - [ ] The response headers include the CSP, HSTS and `Referrer-Policy: no-referrer`; an unknown path returns the custom 404.
 - [ ] No deployment token is stored in GitHub secrets.
 - [ ] Lighthouse CI and the third-party request check run in the workflow.
@@ -66,5 +66,5 @@ Every other website task needs a project to write into and a pipeline to ship it
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Where does the site's code live? Suggested: `site/` in this repository, so a tool change and its docs land in one PR ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#options-considered)). Alternative: a separate repository. | Open | |
-| Q2 | Does a merge to `main` deploy the site automatically, or after the owner approves, like the server? Suggested: automatically. The site is static, holds no data, and every change is already reviewed in its PR with a preview. | Open | |
+| Q1 | Where does the site's code live? Suggested: `site/` in this repository, so a tool change and its docs land in one PR ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#options-considered)). Alternative: a separate repository. | Answered | `site/` in this repository. (owner, 2026-12-21) |
+| Q2 | Does a merge to `main` deploy the site automatically, or after the owner approves, like the server? Suggested: automatically. The site is static, holds no data, and every change is already reviewed in its PR with a preview. | Answered | Automatically on merge to `main`, with no approval step; pull requests get preview deploys. (owner, 2026-12-21) |

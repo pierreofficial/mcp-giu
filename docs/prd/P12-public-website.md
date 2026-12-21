@@ -83,9 +83,6 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 |---|---|
 | Operator name, contact channel and legal review of the privacy page | Owner, before M13 ([T070](../tasks/T070-privacy-and-risk-page.md) Q1–Q3) |
 | Domain name | Owner, before M13 ends ([T068](../tasks/T068-domain-and-https.md) Q1) |
-| Analytics: none, or privacy-friendly counting | Owner, before the landing page ([T104](../tasks/T104-landing-page-and-site-design.md) Q1) |
-| Final references and visual direction, from a first concept | Owner, before the full build ([T104](../tasks/T104-landing-page-and-site-design.md) Q3) |
-| Screenshots in the guides | Owner, before the guides ([T071](../tasks/T071-student-guide.md) Q2) |
 
 ### Decided (2026-12-21)
 
@@ -97,6 +94,12 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 | Language | English only |
 | Visual goal | High-end, professional, with animation; references apple.com and the Dribbble shot "Ledgerline — B2B Finance Website Design" ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion)) |
 | Order | Plan first, deploy after |
+| Code location | `site/` in this repository ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q1) |
+| Deploy | Automatically on merge to `main`, with no approval step; pull requests get previews ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q2) |
+| Analytics | None for now ([T104](../tasks/T104-landing-page-and-site-design.md) Q1) |
+| Demo content | Made up and scripted in code, no real student data ([T104](../tasks/T104-landing-page-and-site-design.md) Q2) |
+| Visual direction | The owner confirms it from a first concept on a preview URL, before the full build ([T104](../tasks/T104-landing-page-and-site-design.md) Q3) |
+| Guide screenshots | The owner's account, with course data made up or blurred ([T071](../tasks/T071-student-guide.md) Q2) |
 
 ## Related
 
