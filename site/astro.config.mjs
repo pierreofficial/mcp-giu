@@ -15,7 +15,8 @@ export default defineConfig({
 	},
 	vite: {
 		build: {
-			// Never inline assets as data: URLs, so img-src and font-src stay 'self'.
+			// Never inline our own assets as data: URLs, so font-src stays 'self'. img-src also allows
+			// data: only because Starlight and Pagefind ship their icons as data: SVGs in CSS.
 			assetsInlineLimit: 0,
 		},
 	},

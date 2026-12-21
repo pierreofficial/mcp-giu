@@ -50,7 +50,9 @@ site's own origin. Starlight emits a few small inline scripts (theme, search, si
 `style` attributes; `scripts/csp-hashes.mjs` hashes them after each build and writes the hashes
 into `dist/staticwebapp.config.json`, so the policy needs no `'unsafe-inline'`. The script fails
 the build on inline event handlers or `javascript:` URLs, which hashes cannot allow.
-`'wasm-unsafe-eval'` is there for Pagefind, the search index.
+`'wasm-unsafe-eval'` is there for Pagefind, the search index. `img-src` also allows `data:`,
+because Starlight and Pagefind draw their icons (search, close, result types) as `data:` SVGs in
+CSS; images can't run code, and `data:` makes no network request.
 
 Everything is self-hosted: fonts come from `@fontsource-variable/inter` and are bundled, and there
 are no analytics, CDNs or embeds. `check:third-party` keeps it that way.
