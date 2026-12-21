@@ -244,3 +244,64 @@ F2 lands close to the −36% that T084 expected once the second-call overhead wa
 - Cached reads, `web` CPU and `web` memory are unchanged. Planning a chunk takes a few milliseconds.
 - Two earlier pairs, run without the host CPU sampler, had T085 at 8–9 `still_processing` answers against 3–4, with `ocr` runs of 15.9–16.1 s against 12.0–13.6 s. The worker and OCR code is the same on both branches, and this pair, with the busier host on the T084 run, reversed the gap. So these differences follow host load, not T085.
 <!-- T085:end -->
+
+<!-- T086:begin -->
+## Course and file outline (T086): before and after
+
+`python tests/benchmark/planning.py` serves course C's 18 files on the fake course page, together with 3 file items of the page's own. It measures what it costs to learn the files' sizes and contents before reading them. Without `outline`, the only way is `get_course` and then the first `read_file` call of each file. With `outline`, one call on the course lists every file's state, pages, tokens and calls, and `outline` on a file lists its pages with their titles. The `outline` rows are skipped on code without the tool, so the same script runs before and after.
+
+- **Before:** T085 ([#238](https://github.com/pierreofficial/mcp-giu/pull/238)), `src/` at `211fda6`
+- **After:** T086, `src/` at `b603e1f`
+- **Date:** 2026-12-21
+- **Tokens:** characters ÷ 4 / tiktoken o200k_base
+
+### Course C (18 files)
+
+| | Calls | Tokens |
+|---|---|---|
+| Before: `get_course` + the first `read_file` call of each file | 19 | 15,076 / 19,019 |
+| After: `outline` on the course, files read | 1 | 691 / 954 (−95.4% / −95.0%) |
+| `outline` on the course, no file read yet | 1 | 512 / 666 |
+| `outline` on each of the 18 files (together) | 18 | 3,466 / 5,011 |
+
+The course outline never downloads anything. With no file read, it lists every file as `not downloaded` and gives the `sync(…, include_files=true)` call. Pages, tokens and calls in an outline come from the same sizing as `read_file`, so they match what reading then costs.
+
+### Per file (F1–F7): the first `read_file` call and the file's `outline`
+
+| File | First `read_file` call (tokens) | `outline` (tokens) |
+|---|---|---|
+| `lecture_builds.pdf` | 774 / 1,055 | 311 / 474 |
+| `lecture_builds.pptx` | 564 / 794 | 252 / 373 |
+| `lecture_scanned.pdf` | 398 / 534 | 175 / 245 |
+| `lab_sheet.pdf` | 273 / 334 | 145 / 192 |
+| `assignment.docx` | 5,366 / 4,596 | 228 / 288 |
+| `grades_sheet.xlsx` | 2,080 / 3,880 | 95 / 137 |
+| `lab_files.zip` | 156 / 223 | 148 / 217 |
+
+A file's `outline` is 40–55% of its first `read_file` call for the PDF and PowerPoint files, and about the same for a ZIP, whose first call is already a listing. For the Word and Excel files, whose text fills the call, it is about 4%: 5,366 → 228 and 2,080 → 95.
+
+### Reading benchmark (T083), no regression
+
+`python tests/benchmark/reading.py` on both sides gives the same pages, calls, tokens and line and marker coverage for every file; only the times differ. `read_file`'s output is unchanged: T086 only shares its sizing with `outline`.
+
+### Load test (T102), no regression
+
+`python tests/benchmark/load.py --seed 102`, with the T102 defaults (as in T084 above). Before (`211fda6`) and after (this branch) ran back to back on the same machine (AMD EPYC 7763, 16 logical CPUs, Windows 11, Python 3.12.10) on 2026-12-21, while other sessions shared the host. The scenario calls `list_courses`, `get_course` and `read_file`, so it checks the shared `read_file` path. Times are in seconds, p50 / p95 / max.
+
+| | Before (T085) | After (T086) |
+|---|---|---|
+| Cached read calls (30) | 0.11 / 0.23 / 0.78 | 0.12 / 0.23 / 0.78 |
+| First-time read calls (39) | 3.00 / 20.59 / 20.84 | 2.98 / 20.79 / 20.92 |
+| Other calls (60) | 0.82 / 2.41 / 2.70 | 0.82 / 2.55 / 2.69 |
+| First-time file: first call until readable (30) | 1.74 / 45.66 / 54.00 | 1.77 / 44.95 / 52.91 |
+| `extract` job: run (30) | 0.24 / 0.36 / 0.43 | 0.24 / 0.35 / 0.36 |
+| `ocr` job: run (8) | 15.86 / 17.25 / 17.40 | 16.00 / 17.34 / 17.60 |
+| Time until every file read is `ready` | 228.5 | 228.0 |
+| `still_processing` answers | 9 | 9 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `web` CPU %, average / peak | 4.2 / 29.8 | 3.9 / 22.4 |
+| `web` memory MB, average / peak | 202 / 205 | 202 / 205 |
+
+The differences are within run-to-run noise.
+<!-- T086:end -->
