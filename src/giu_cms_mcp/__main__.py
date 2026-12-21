@@ -6,6 +6,9 @@ with `--portal` it flips the student portal's own switch (T088).
 `mcp-giu archive import [--dry-run] [--yes] <folder>` is the admin's student archive
 import (T077). It is run by the operator inside the server container; no tool or page
 reaches it.
+
+`mcp-giu migrate` applies the migrations and sets up the app's DML-only database role
+(the production migrate job, T066 F3).
 """
 
 import argparse
@@ -26,6 +29,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("web", help="hosted mode, MCP over Streamable HTTP")
     commands.add_parser("worker", help="the background worker")
     commands.add_parser("stdio", help="dev mode, one account from the environment")
+    commands.add_parser(
+        "migrate",
+        help="admin: apply the migrations, then the app role if APP_DB_PASSWORD is set",
+    )
     archive = commands.add_parser("archive", help="admin: the student archive")
     archive_commands = archive.add_subparsers(dest="action", required=True)
     archive_import = archive_commands.add_parser(
@@ -70,6 +77,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from giu_cms_mcp.dev import main as dev_main
 
         return dev_main()
+
+    if args.process == "migrate":
+        from giu_cms_mcp.store.migrate import main as migrate_main
+
+        return migrate_main()
 
     if args.process == "archive":
         from giu_cms_mcp.archive.importer import main as import_main
