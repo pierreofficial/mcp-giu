@@ -6,6 +6,8 @@
  * and the animation only changes opacity and transforms inside space that is already laid
  * out (no layout shift). The content is invented (Q2): no real course data or student.
  */
+
+import { toolHref } from '../../tool-links';
 ---
 
 <figure class="demo" data-demo-root aria-labelledby="demo-caption">
@@ -23,20 +25,20 @@
 			<li class="calls">
 				<ul>
 					<li class="call" data-demo-step data-demo-call>
-						<code class="call-name">outline</code>
+						<a class="call-name" href={toolHref('outline')}><code>outline</code></a>
 						<span class="call-target">CSEN 401 Computer Programming Lab</span>
 						<span class="call-result"><span class="num">9</span> weeks, <span class="num">21</span> files</span>
 						<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>
 					</li>
 					<li class="call" data-demo-step data-demo-call>
-						<code class="call-name">read_file</code>
+						<a class="call-name" href={toolHref('read_file')}><code>read_file</code></a>
 						<span class="call-target">Lecture 7 · Inheritance and Polymorphism.pdf</span>
 						<span class="call-result">Read pages 1–<span class="num" data-demo-count>23</span> of 60</span>
 						<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>
 						<span class="meter" aria-hidden="true"><span class="meter-fill meter-23-60" data-demo-meter="0.3833"></span></span>
 					</li>
 					<li class="call" data-demo-step data-demo-call>
-						<code class="call-name">read_file</code>
+						<a class="call-name" href={toolHref('read_file')}><code>read_file</code></a>
 						<span class="call-target">Lecture 8 · Exceptions.pdf</span>
 						<span class="call-result">Read pages 1–<span class="num" data-demo-count>18</span> of 18</span>
 						<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>
@@ -169,6 +171,18 @@
 		font-family: var(--font-mono);
 		font-size: 0.75rem;
 		color: var(--lapis-light);
+		text-decoration: none;
+	}
+	.call-name code {
+		font: inherit;
+		color: inherit;
+		background: none;
+		padding: 0;
+	}
+	.call-name:hover,
+	.call-name:focus-visible {
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 	.call-target {
 		overflow: hidden;
