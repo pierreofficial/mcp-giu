@@ -22,11 +22,41 @@ The CMS has no API, so no assistant can reach it directly.
 
 | Audience | Use |
 |---|---|
-| **GIU students** (primary) | Use the hosted server from Claude web, mobile or desktop as a custom connector, or from any client that supports remote MCP with OAuth |
+| **GIU students** (primary) | Use the hosted server from Claude web, mobile or desktop as a custom connector, or from any client that supports remote MCP with OAuth ([Supported apps](#supported-apps)) |
 | **The developer** | Runs a local dev mode over stdio with their own account to build and test. Not a product audience |
 | **The owner (admin)** | Imports their local archive folder (past exams and quizzes, notes, thesis and internship material) for all students and re-imports it each semester ([P09](P09-student-archive.md)) |
 
 Production is the **hosted** server ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)). Local mode is for development and testing only.
+
+## Supported apps
+
+Checked in M8 ([T072](../tasks/T072-client-compatibility-check.md), 2026-12-21). The website guides ([T071](../tasks/T071-student-guide.md)) are written from these tables. `<URL>` is the production MCP address (`https://<host>/mcp`).
+
+**Source:** "Works" is the owner's own test (the owner tested these apps before T072 and confirmed it on 2026-12-21; production ran image `3043842` when this was recorded, before the read-only tool annotations of T109 ([#243](https://github.com/pierreofficial/mcp-giu/pull/243))). Plans, menu names and approval options come from each app's official docs on 2026-12-21 and were not observed step by step. Sign-in was also checked on the server: Dynamic Client Registration plus `/authorize` with each app's callback address reaches the GIU login page.
+
+| App | Works | Plan needed | How to add the server |
+|---|---|---|---|
+| Claude web | Yes | Free (one custom connector), Pro, Max. On Team or Enterprise only an Owner can add custom connectors | claude.ai → **Customize** → **Connectors** → **+ Add** → **Add custom connector** → paste `<URL>` → **Continue** → name it → **Add** → **Connect** → GIU login page. In a chat: **+** → **Connectors** to turn it on |
+| Claude desktop | Yes | As Claude web | Same menus as Claude web. A connector added on the web also shows up in the desktop app |
+| Claude mobile | Yes (M8 check) | As Claude web | Add the connector once on claude.ai (web), then use it in the app: **+** → **Connectors**. Claude connects from Anthropic's cloud, so nothing is installed on the phone |
+| ChatGPT | Yes | Business, Enterprise or Edu (full). Plus and Pro through developer mode. Not on Free | chatgpt.com → **Settings** → **Apps** → **Advanced settings** → turn on **Developer mode** → **Create** (newer layout: **Plugins** → **+** → **Add custom MCP server**) → paste `<URL>`, authentication **OAuth** → confirm the warning → GIU login page. In a chat: **+** → **Developer mode** → pick the app |
+| VS Code | Yes | GitHub Copilot (the free plan is enough) | One-click install link, or Command Palette → **MCP: Add Server** → **HTTP** → paste `<URL>` → name `giu` → **Global** → start the server → **Allow** the sign-in → GIU login page. Use in Copilot Chat (Agent mode) |
+| Cursor | Yes | Hobby (free) or any paid plan | One-click install link, or **Cursor Settings** → **Tools & MCP** → **New MCP Server** (adds `"giu": {"url": "<URL>"}` to `mcp.json`) → **Connect** → GIU login page |
+| Claude Code | Yes | Pro, Max, or an API (Console) account | `claude mcp add --transport http giu <URL>` → start `claude` → `/mcp` → `giu` → **Authenticate** → GIU login page |
+| Gemini app (web and mobile) | Yes | Free. Google limits custom apps to personal Google accounts (not school accounts), age 18+, **in the US**, English, with Gemini Apps History on. Most GIU students in Egypt can't add it yet | gemini.google.com (computer) → **Settings** → **Connected Apps** → under **Custom apps**, **Add a custom app** → paste `<URL>` → **Next** → GIU login page. Then available in the Gemini mobile app too. In a chat, type `@` and pick the app |
+| Gemini CLI | Yes | Free with a personal Google account | `npm install -g @google/gemini-cli` → `gemini mcp add --scope user --transport http giu <URL>` → start `gemini` → `/mcp auth giu` → GIU login page → `/mcp list` shows the tools. Gemini Code Assist agent mode in VS Code reads the same `~/.gemini/settings.json` |
+
+| App | Approvals ("Always allow") | Sign-in notes |
+|---|---|---|
+| Claude web, desktop, mobile | The approval prompt offers **Allow once** and **Always allow**. Per-tool permissions are also in the connector's settings. After T109, Claude groups the tools under read-only tools | OAuth with Dynamic Client Registration from Anthropic's cloud. The login page shows `claude.ai` as the app being connected |
+| ChatGPT | Tools without `readOnlyHint` count as write actions and ask for confirmation each time. After T109 the read tools should run without asking | OAuth with Dynamic Client Registration from OpenAI's cloud (`chatgpt.com` callback) |
+| VS Code | The **Allow** button has **Allow in this Session**, **Allow in this Workspace** and **Always Allow** | Browser sign-in through a local callback (`127.0.0.1`) or `vscode.dev/redirect` |
+| Cursor | Approvals are set in **Cursor Settings** → **Agents** (auto-run, allowlist of MCP tools) | Browser sign-in, callback `cursor://anysphere.cursor-mcp/oauth/callback` |
+| Claude Code | **Yes, and don't ask again** remembers a tool; `"permissions": {"allow": ["mcp__giu__*"]}` in settings allows all of them | Browser sign-in through a local callback (`localhost`) |
+| Gemini app | Gemini asks for confirmation only for write actions | OAuth with Dynamic Client Registration from Google's cloud (`oauth-redirect.googleusercontent.com`) |
+| Gemini CLI | The confirmation prompt has "always allow" options; `"trust": true` on the server in `settings.json` skips every confirmation | Browser sign-in through a local callback (`http://localhost:<port>/oauth/callback`). Our server doesn't advertise the RFC 9207 `iss` parameter, which the CLI accepts |
+
+**Re-check after T109 is deployed:** the approval column for Claude (read-only grouping and **Always allow** for the whole group), ChatGPT (read tools without confirmation), Gemini app (no confirmation for read tools) and, if they use `readOnlyHint`, VS Code and Cursor.
 
 ## Goals
 
@@ -85,7 +115,7 @@ Exact numeric targets for latency and login success are set during the beta.
 
 ## Acceptance criteria
 
-- [ ] A student can add the server URL as a custom connector in Claude (web, mobile, desktop), log in once and use every tool in P02–P06.
+- [x] A student can add the server URL as a custom connector in Claude (web, mobile, desktop), log in once and use every tool in P02–P06. (Owner-confirmed in M8, [T072](../tasks/T072-client-compatibility-check.md).)
 - [ ] Every request the server sends to the CMS is on the read-only allow-list.
 - [ ] Two students using the server at the same time never see each other's data.
 - [ ] The privacy and risk page is live before the first beta student connects.
@@ -97,7 +127,7 @@ Exact numeric targets for latency and login success are set during the beta.
 | Hosting provider (Europe) | Decided: Azure Container Apps ([D15](../tdr/D15-azure-container-apps-hosting.md)) |
 | Domain name | Before M8 |
 | Which students form the beta group | Before M8 |
-| Whether VS Code and Cursor work as clients | Checked in M8 |
+| Whether VS Code and Cursor work as clients | Decided: both work, as do ChatGPT, Claude Code and Gemini ([Supported apps](#supported-apps), [T072](../tasks/T072-client-compatibility-check.md)) |
 
 ## Related
 
