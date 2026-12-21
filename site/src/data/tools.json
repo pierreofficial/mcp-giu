@@ -1,0 +1,1044 @@
+{
+  "tools": [
+    {
+      "name": "get_announcements",
+      "title": null,
+      "description": "Read the announcements section of every current course, or of one course.\n\n        Leave `course` out to get every course of the current season in one\n        call, each under its own heading with its courseId; dropped courses\n        are left out. With `course` left out, `season` is \"current\" (default)\n        or a seasonId such as 70 for every course of that season.\n\n        `course` is a course code (\"CSEN 401\"), part of its name\n        (\"programming\") or its courseId (2617); then only that course is\n        read. With a course, `season` is a seasonId or \"current\"; leave it out\n        to use the latest season with that course. If several courses match,\n        the reply lists them: ask the student which one, then call again with\n        its courseId and seasonId.\n\n        Each section is the course's announcements block as staff wrote it,\n        converted to Markdown as-is (headings, lists, links and tables kept),\n        or \"No announcements.\" when it is empty. Read it for quiz dates,\n        deadlines, office hours and links. If one course's page can't be\n        read, its section holds the error and the other courses are still\n        shown. Course pages are cached like get_course's; a cached result\n        says how old it is, and refresh: true reads the CMS again.\n\n        Each section first says what changed in the announcements since the\n        student last looked (dated, one line per change, table changes per\n        row), or that nothing changed. Tracking starts the first time the\n        student reads a course, so there is nothing to compare with then.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_attendance_detail",
+      "title": null,
+      "description": "Show the student's attendance in one course, session by session, from\n        the student portal.\n\n        course is a course code (such as CSEN 401) or part of the course's name,\n        as listed on the portal's attendance page. The reply lists each session\n        recorded so far with its date, type (lecture, tutorial, practical, ...)\n        and whether the student attended or was absent, the number of absences\n        per session type, and the course's attendance warning level if it has\n        one (3 means dropped from the course). The portal doesn't show the\n        course's total number of sessions, so there is no absence percentage;\n        don't compute one. An unknown course returns not_found and several\n        matches return ambiguous, each listing the portal's courses.\n\n        The result is cached for 30 minutes; a cached result says how old it is,\n        and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "type": "string"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_attendance_warnings",
+      "title": null,
+      "description": "List the courses where the student has an attendance warning, from the\n        student portal.\n\n        Each row has the course code, its name, the warning level and what the\n        level means: 1 is a first warning, 2 a second warning, and 3 means the\n        student is dropped from the course (more than 25% absence). With no\n        warnings, the reply says so. The portal updates within about an hour of\n        the teacher entering attendance.\n\n        The result is cached for 30 minutes; a cached result says how old it is,\n        and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_course",
+      "title": null,
+      "description": "Open one course: its announcements, then its weeks and their items.\n\n        `course` is a course code (\"CSEN 401\"), part of its name\n        (\"programming\") or its courseId (2617). `season` is a seasonId such\n        as 70 or \"current\"; leave it out to use the latest season with that\n        course, including a previous one (the reply says which). If several\n        courses match, the reply lists them: ask the student which one, then\n        call again with its courseId and seasonId from that list or from\n        list_courses.\n\n        Returns the course announcements as Markdown first, then each week in\n        the CMS's order, headed by its start date, with its announcement,\n        description and items. Each item has its number, title, type, file\n        name and type, description, links and contentId, the ID that names\n        the item in later calls. A video item gives its link only; videos are\n        never downloaded or transcribed. A page is cached for 30 minutes (7\n        days for a previous season); a cached result says how old it is, and\n        refresh: true reads the CMS again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_course_grades",
+      "title": null,
+      "description": "Get the student's quiz and assignment grades for one course, from\n        the GIU student portal: each item with its type, name, grade and who\n        graded it.\n\n        course is a course code (such as CSEN 401) or part of the course name,\n        as listed on the portal's grades page; several matching courses return\n        the candidates. For the midterm percentage of every course at once, use\n        get_midterm_results instead.\n\n        Grades are only read if the student turned grade access on when they\n        connected; otherwise the reply says how to turn it on, and nothing is\n        read. Results are cached for 30 minutes; a cached result says how old\n        it is, and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "type": "string"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": true
+    },
+    {
+      "name": "get_exam_seats",
+      "title": null,
+      "description": "List the student's published exams with hall and seat, from the student portal.\n\n        Use it for \"where is my exam tomorrow?\", \"which hall and seat do I\n        have?\" or \"when is my next exam?\". Each row has the exam's date (as\n        the portal shows it, with the ISO date YYYY-MM-DD in brackets when it\n        parses), day, start and end time, course and season, hall, seat and\n        exam type (such as Midterm or Final). Rows are sorted by date, then\n        start time.\n\n        Outside exam periods no seats are published; the result says so. The\n        full exam timetable for every course isn't on the portal: it is\n        announced on the CMS. The result is cached for an hour; a cached\n        result says how old it is, and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_group_chat",
+      "title": null,
+      "description": "Read a course's group chat on the CMS, newest messages first.\n\n        Each message has its sender (as the CMS shows the name), date and\n        time, postId and text. A deleted message says so.\n\n        `course` is a course code (\"CSEN 401\"), part of its name or its\n        courseId (2617). `season` is a seasonId or \"current\"; leave it out to\n        use the latest season with that course. If several courses match, the\n        reply lists them: ask the student which one, then call again with its\n        courseId and seasonId.\n\n        `limit` messages are shown (default 50, at most 200). `before` is a\n        postId: only messages older than it are shown. When older messages\n        may exist, the last line gives the exact call for them; copy it as is.\n\n        Messages are cached for 5 minutes; a cached result says how old it\n        is, and refresh: true reads the CMS again.\n\n        Read-only: this never posts, replies or deletes.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_midterm_results",
+      "title": null,
+      "description": "List the student's midterm results: each course with its midterm\n        percentage, from the GIU student portal.\n\n        Grades are only read if the student turned grade access on when they\n        connected; otherwise the reply says how to turn it on, and nothing is\n        read. Results are cached for 30 minutes; a cached result says how old\n        it is, and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": true
+    },
+    {
+      "name": "get_my_schedule",
+      "title": null,
+      "description": "Read the student's class timetable from the GIU student portal.\n\n        Leave `day` out for the whole week (Saturday to Thursday), one table\n        per day with each class's period, time, course, room, group and type\n        (Lecture, Lab or Tutorial); free periods are left out. `day` is\n        \"today\", \"tomorrow\" (both in Cairo time), or a weekday name in English\n        (\"Tuesday\") or Arabic (\"الثلاثاء\") for that day only. The portal shows\n        course names, not codes.\n\n        The timetable is cached for 6 hours; pass `refresh: true` for a fresh copy.\n        ",
+      "inputSchema": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_notification",
+      "title": null,
+      "description": "Show one CMS notification in full: title, summary, flag and details.\n\n        `id` is the notification's notificationId, as `get_notifications`\n        shows it (`notificationId: 50123` means id=50123). The summary is the\n        notification's type as the CMS names it, such as \"Announcement\"; the\n        flag is how the CMS marks it, such as \"Normal\". The details are\n        converted to Markdown as-is, with their links and tables.\n\n        Reading a notification doesn't mark it as seen on the CMS. A\n        notification is cached for 24 hours; a cached result says how old it\n        is, and refresh: true reads the CMS again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_notifications",
+      "title": null,
+      "description": "List the student's CMS notifications, newest first, as a table.\n\n        Each row has its date and time (as the CMS shows them), type, title,\n        course (with courseId and seasonId), who posted it and its\n        notificationId. Types are as the CMS names them, such as \"Content\"\n        (new material), \"Week\" (a new week) and \"Announcement\" (an\n        announcement was added or changed).\n\n        Filters, all optional and combined: `course` is a course code\n        (\"CSEN 401\"), part of its name or its courseId (if several courses\n        match, the reply lists them: ask the student which one, then call\n        again with its courseId); `since` is a date, YYYY-MM-DD, keeping\n        notifications from that day on; `type` keeps one type, such as\n        \"Announcement\" (any letter case).\n\n        `limit` rows are shown (default 20), skipping the first `offset`\n        matching rows. When more rows match, the last line gives the exact\n        call for the next ones; copy it as is. The feed is cached for 10\n        minutes; a cached result says how old it is, and refresh: true reads\n        the CMS again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_pending_evaluations",
+      "title": null,
+      "description": "List the staff and course evaluations the student still has to do.\n\n        Reads the student portal's evaluation pages and returns the names of\n        the staff members and courses still to evaluate. The portal keeps the\n        transcript locked until every staff evaluation is done, so call this\n        when the student asks why they can't see their transcript or what they\n        still have to evaluate. Outside the evaluation period the reply says\n        evaluations are not open now, with the portal's reason. This tool only\n        reads: the student does the evaluations themselves on the portal. The\n        result is cached for 15 minutes; a cached result says how old it is,\n        and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_portal_service_status",
+      "title": null,
+      "description": "Say whether seasonal student-portal services are open, as a table.\n\n        Services (`service` names): \"change-group\", \"summer-language-courses\",\n        \"electives\", \"major-declaration\", \"thesis-topic-upload\",\n        \"summer-registration\", \"exam-excuse\" (both \"exam-excuse-final\" and\n        \"exam-excuse-midterm\") and \"remarking\". When the student asks about one\n        service, pass its name: that reads one page. Leaving `service` out\n        checks all of them, which can take two calls when other requests were\n        just made; services not checked yet say so.\n\n        Each row is Open, Closed (with the portal's own reason, such as a date\n        it closed or a message that it isn't available), Unknown (the page\n        loaded but its state can't be read) or Not checked. Open means the\n        portal shows the service's page; the student may still not be eligible\n        (Details gives what the page says, such as \"No Courses Found\"). This\n        only reads the pages: nothing is submitted.\n\n        Each answer is cached for 15 minutes; a cached result says how old it\n        is, and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "get_previous_semester_grades",
+      "title": null,
+      "description": "Show the student's grades from a past semester, from the GIU student\n        portal's previous-semester grades page.\n\n        season is the semester as the portal names it, such as \"Winter 2025\"\n        (part of the name is enough if only one season matches). With course\n        (a course code or part of its name, as the portal lists it), returns\n        that course's graded items (quizzes, assignments) with their grades.\n        Without course, lists the season's courses with their midterm\n        percentages, to pick a course from. An unknown season or course\n        returns the ones the portal offers.\n\n        Grades are only read if the student turned grade access on when they\n        connected; otherwise the reply says how to turn it on, and nothing is\n        read. Results are cached for 30 minutes; a cached result says how old\n        it is, and refresh: true reads the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "season": {
+            "type": "string"
+          },
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "season"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": true
+    },
+    {
+      "name": "get_transcript",
+      "title": null,
+      "description": "Show the student's transcript for one study year: each course with\n        its grade and credit hours, and the GPA when the portal shows it, from\n        the GIU student portal.\n\n        year is a study year like \"2024-2025\"; without it, the latest study\n        year is shown, and the reply lists the other years. The portal locks\n        the transcript until the student's pending staff evaluations are done;\n        then the reply says so and lists them. Grades are only read if the\n        student turned grade access on when they connected; otherwise the reply\n        says how to turn it on, and nothing is read. Results are cached for 30\n        minutes; a cached result says how old it is, and refresh: true reads\n        the portal again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": true
+    },
+    {
+      "name": "list_courses",
+      "title": null,
+      "description": "List the student's courses, by default in the current season.\n\n        `season` is \"current\" (default), \"all\" for every season including\n        previous ones, or a seasonId such as 70 for that season only.\n        Returns Markdown tables with each course's code, name, courseId,\n        seasonId and whether it is active (a dropped course shows as not\n        active; it says nothing about the season). With \"all\", seasons come\n        newest first, each with its title, and the current one is marked.\n        Use the courseId and seasonId to open a course, including one from a\n        previous season. Call this first when the student mentions a course\n        or asks what they're taking. The lists are cached for 24 hours; a\n        cached result says how old it is, and refresh: true reads the CMS again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": "current"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "outline",
+      "title": null,
+      "description": "Plan before reading: what a course's files are, or what is in one file.\n\n        With only `course` (courseId, code or name, as in get_course) and, if\n        needed, `season`: every file of the course by week, with its contentId,\n        item type (lecture, lab, sheet, …), file type and state. Ready files\n        show their pages, estimated tokens and the read_file calls needed.\n        Files not downloaded yet are listed with the exact sync call that\n        downloads them; nothing is downloaded by outline itself. Start here to\n        summarise or revise a whole course, and read every file it lists with\n        read_file until \"End of file\". Don't write the final answer before\n        then: read the others while one is still being read, then return to\n        it, and end with a coverage line counting the files by kind (\"Read\n        18/18 files: 11 lectures, 5 labs, 2 sheets.\"), naming any file that\n        couldn't be read. Cite page or slide numbers, and call view_page only\n        for diagrams and formulas that matter.\n\n        With a file, named as in read_file (contentId with its course, its CMS\n        file link url, or a search_archive archiveId; inner_path for a file\n        inside a ZIP): one line per page or slide with its title, per sheet\n        part for Excel, or per inner file for a ZIP, with image, OCR and\n        formula markers, and the file's size and read_file calls. refresh: true\n        reads the course page again instead of its cached copy.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "contentId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "archiveId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "inner_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "overview",
+      "title": null,
+      "description": "What's new in the student's current courses over the last `days` days\n        (default 7), in one call. Use it for \"what's new this week?\".\n\n        Four parts, across all current courses:\n\n        1. Notifications from the period, newest first, each linked to where\n           it is: \"New Lab 5 manual → Week 2026-11-30 → contentId: 1234\".\n           One that can't be linked ends with its notificationId instead.\n        2. Unseen content: per course, how many items the student hasn't\n           opened, and the unseen items of the period's weeks with their\n           week and contentId.\n        3. What changed in each course's announcements since the student last\n           looked, as dated diffs. Showing them marks them seen.\n        4. Each course's announcements as staff wrote them, and the week\n           announcements of the period's weeks. Read them for upcoming quiz\n           dates, deadlines and changes: the server doesn't pick them out.\n\n        `days` is a whole number from 1 to 365. If one part can't be read,\n        its error is shown in its place and the others are still returned.\n        Pages are cached like get_course's and get_notifications'; a cached\n        result says how old it is, and refresh: true reads the CMS again.\n        ",
+      "inputSchema": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "type": "integer"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "read_file",
+      "title": null,
+      "description": "Read a course file's text: PDF, PowerPoint, Word, Excel, text, code,\n        images (by OCR) and ZIP archives.\n\n        Name the file by `contentId` (from get_course) together with its\n        `course` (courseId, code or name, as in get_course) and, if needed,\n        `season`; or by its CMS file link `url` (`/Uploads/...`); or, for a\n        student archive file, by the `archiveId` of a search_archive hit alone\n        (exactly one of contentId, url and archiveId). Archive output starts\n        with the label \"student archive, may be outdated\" and its year or\n        semester: tell the student, and prefer the CMS when it has the same\n        material.\n        Returns Markdown with `### Page n` (or `### Slide n` for PowerPoint)\n        before each page, about 10,000 tokens per call. The first call starts\n        with the file's size, and the footer says how much was read and gives\n        the exact call for the next pages: keep calling it until the footer\n        says \"End of file\" to cover the whole file. `pages` (or `slides`)\n        picks a range such as \"21-40\" or a single page such as 7; a range\n        larger than the budget is cut, and the next call continues it. With\n        neither, reading starts at page 1.\n        A page with images says so: call view_page to see it.\n        Nothing is left out, but lines repeated at the top or bottom of most\n        pages are shown once at the start, animation build steps are folded\n        into their fullest page, and empty pages share one line; read a single\n        page to see it exactly as stored.\n        A ZIP returns its listing; read a file inside it with `inner_path`\n        (its path from the listing). A video item returns its link only;\n        videos are never downloaded or transcribed. A file still being read\n        returns still_processing: it has not been read, so read the other\n        files first, then call it again, and never answer as if it had been\n        read. refresh: true reads the course page again instead of its cached\n        copy.\n\n        To read course files: call outline first, read each file until \"End of\n        file\", cite page or slide numbers, and call view_page only for\n        diagrams and formulas that matter. Completeness rule, for an answer\n        that covers several files: don't write the final answer until every\n        file reached \"End of file\"; read the others while one is still being\n        read, then return to it; end with a coverage line counting the files\n        by kind (\"Read 18/18 files: 11 lectures, 5 labs, 2 sheets.\") and name\n        any file that couldn't be read, and why.\n        ",
+      "inputSchema": {
+        "properties": {
+          "contentId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "archiveId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "slides": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "inner_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "search",
+      "title": null,
+      "description": "Search the student's CMS content: announcements, course items,\n        notifications and the text of course files, best matches first.\n\n        `query` is words to find, in any letter case; \"quoted words\" must\n        appear together, `or` between words finds either, and -word leaves\n        out hits with that word. Words are matched exactly (no stemming), so\n        try other forms of a word if nothing is found. `course` (optional)\n        keeps one course's hits, in any season: a course code (\"CSEN 401\"),\n        part of its name or its courseId (if several courses match, the reply\n        lists them: ask the student which one, then call again with its\n        courseId).\n\n        Each hit says where it is (course with courseId and seasonId, week,\n        contentId, page or slide of a file, or notificationId), shows a short\n        snippet with the matching words in bold, and gives the exact call\n        that opens it, such as read_file with its pages; copy it as is.\n\n        Only what has been read so far is searched: course pages opened with\n        get_course or get_announcements, notifications listed or opened, and\n        files whose text was read with read_file. The reply says how much\n        that covers; open a course or file first to search it. With a\n        `course`, it also says how many of its files are not read yet, so its\n        results may be incomplete. Group-chat messages are never searched.\n\n        10 hits are shown, skipping the first `offset`. When more match, the\n        last line gives the exact call for the next ones; copy it as is.\n        ",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "search_archive",
+      "title": null,
+      "description": "Search the student archive: past exams, quizzes, notes, course\n        material, theses and internship reports that students shared, best\n        matches first. The archive may be outdated: prefer the CMS (search,\n        get_course, read_file) and use the archive mainly for past exams and\n        quizzes, or when the CMS has nothing on the topic. Archive hits are\n        never in search results, only here.\n\n        `query` is words to find, in any letter case; \"quoted words\" must\n        appear together, `or` between words finds either, and -word leaves\n        out hits with that word. Words are matched exactly (no stemming).\n        `course` (optional) keeps one course's archive files, from any year:\n        a course code (\"CSEN 401\"), part of its name or its courseId (if\n        several courses match, the reply lists them: ask the student which\n        one, then call again with its courseId). `kind` (optional) keeps one\n        kind: exam, quiz, notes, course_material, thesis or internship.\n\n        Only the archive files of the student's own CMS courses (any season)\n        are searched, plus thesis and internship material. Each hit shows the\n        file, course, kind, year or semester, page or slide, a snippet with\n        the matching words in bold, its archiveId, and the label \"student\n        archive, may be outdated\": tell the student it may be outdated. To\n        read more of a hit's file, call read_file or view_page with its\n        archiveId.\n\n        10 hits are shown, skipping the first `offset`. When more match, the\n        last line gives the exact call for the next ones; copy it as is.\n        ",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "sync",
+      "title": null,
+      "description": "Pre-fetch the student's courses so search covers all of them, and\n        show the sync's progress.\n\n        By default syncs every active course of the current season: each\n        course page, its announcements and items. `course` (a code, part of a\n        name or a courseId) syncs one course; `season` (\"current\" or a\n        seasonId such as 70) syncs that season's courses. include_files: true\n        also downloads every course file (never videos) so their text becomes\n        searchable; this takes longer. Only call this when the student asks to\n        sync or to search everything.\n\n        A sync works for a short while in each call, then pauses and goes on\n        during the student's next tool calls. Call sync again with the same\n        arguments to see progress (it doesn't start the work again). Returns a\n        table of the courses with their page and file progress, and whether\n        the sync is done or paused.\n        ",
+      "inputSchema": {
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "include_files": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "view_page",
+      "title": null,
+      "description": "See one page of a course file as an image: a PDF page or a PowerPoint\n        slide (`page` is the slide number), or a PNG or JPG file (page 1).\n        For a Word file, returns every picture on that page as a separate image.\n\n        Name the file as in read_file: by `contentId` with its `course` (and,\n        if needed, `season`), by its CMS file link `url`, or by the `archiveId`\n        of a search_archive hit alone; add `inner_path` for a file inside a ZIP.\n        An archive page comes after the label \"student archive, may be\n        outdated\" and its year or semester. Use it for the pages read_file\n        marks as having images, when a diagram, chart or picture matters. A page\n        that takes more than about 20 seconds to draw returns still_processing:\n        call again a few seconds later. refresh: true reads the course page\n        again instead of its cached copy.\n        ",
+      "inputSchema": {
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "contentId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "archiveId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "course": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "inner_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    }
+  ]
+}

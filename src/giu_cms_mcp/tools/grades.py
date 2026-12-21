@@ -38,6 +38,17 @@ GRADE_ACCESS_OFF = (
     "connector and tick the grades box."
 )
 NO_MIDTERM_RESULTS = "No midterm results are published yet."
+GRADE_TOOLS = frozenset(
+    {
+        "get_course_grades",
+        "get_midterm_results",
+        "get_previous_semester_grades",
+        "get_transcript",
+    }
+)
+"""The tools that call `grade_access_on`: the website's tools reference marks
+them "needs grade access" (T105). `tests/unit/test_grade_tools.py` keeps this
+list equal to the tools whose module calls `grade_access_on`."""
 _RESULTS = TypeAdapter(list[MidtermResult])
 
 

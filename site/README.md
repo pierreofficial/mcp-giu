@@ -35,6 +35,9 @@ CI (`.github/workflows/site.yml`) runs all of these on every pull request that t
 | `src/config.ts` | Constants shared by pages, e.g. the MCP server URL. |
 | `src/pages/index.astro` | The landing page (built out in T104). |
 | `src/content/docs/` | The docs pages, Markdown or MDX. |
+| `src/pages/tools.astro` | The tools reference (`/tools/`), a Starlight page built from `src/data/`. |
+| `src/data/tools.json` | The MCP server's tools, exported by `uv run python scripts/export_tools.py` from the repo root; never edit it by hand. A Python test fails when it is stale. |
+| `src/data/tool-groups.ts` | Which group each tool is listed under on `/tools/`. The build fails on a tool without a group, so add a new tool here. |
 | `src/components/` | Starlight overrides (Footer) and site components (Disclaimer). |
 | `src/styles/tokens.css` | Brand tokens: palette and type (`docs/brand/brand-guidelines.md`). |
 | `src/styles/starlight.css` | Starlight's theme mapped onto the tokens, dark and light. |
