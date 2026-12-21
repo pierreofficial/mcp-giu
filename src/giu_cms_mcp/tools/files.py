@@ -157,6 +157,15 @@ def register(server: GiuServer) -> None:
         files first, then call it again, and never answer as if it had been
         read. refresh: true reads the course page again instead of its cached
         copy.
+
+        To read course files: call outline first, read each file until "End of
+        file", cite page or slide numbers, and call view_page only for
+        diagrams and formulas that matter. Completeness rule, for an answer
+        that covers several files: don't write the final answer until every
+        file reached "End of file"; read the others while one is still being
+        read, then return to it; end with a coverage line counting the files
+        by kind ("Read 18/18 files: 11 lectures, 5 labs, 2 sheets.") and name
+        any file that couldn't be read, and why.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
