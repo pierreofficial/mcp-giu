@@ -117,7 +117,7 @@ Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). It lives on th
 6. Student archive (M9, [P08](../prd/P08-privacy-and-trust.md) D11): files the owner imports from their own folder (mainly past exams and quizzes) are shared with every student, labelled "student archive, may be outdated". The owner removes personal data (names, IDs, grades) before import; the importer doesn't scan file contents. A file removed from the folder is deleted at the next re-import.
 7. How to disconnect and delete your data.
    - Grades (M11, [P08](../prd/P08-privacy-and-trust.md) D12): read from the student portal and cached for 30 minutes, only for the student and only with grade access, the "Let my assistant read my grades" box at sign-in. The box is ticked when the sign-in page opens and the student can untick it; say this plainly. Signing in again without it turns access off and deletes the cached grades ([T093](../tasks/T093-get-midterm-results.md), [T109](../tasks/T109-tool-annotations-grades-default.md)).
-8. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (open: to be set before launch).
+8. Your rights (Egypt PDPL 151/2020, GDPR) and a contact address (the e-mail in `site/src/config.ts`, decided in [T070](../tasks/T070-privacy-and-risk-page.md) Q2).
 9. Last updated date.
 
 ### Disconnect pages

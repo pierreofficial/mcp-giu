@@ -1,0 +1,207 @@
+---
+title: Privacy
+description: What GIU MCP stores, why, for how long, what goes to your AI provider, and how to delete your data.
+lastUpdated: 2026-12-21
+---
+
+import LegalFacts from '../../components/LegalFacts.astro';
+import { DISCONNECT_URL, ISSUES_URL, OPERATOR, SUPPORT_EMAIL } from '../../config';
+
+{/* The heading texts set the anchors (#password, #grades, ...). The MCP server's pages link to
+    them, so don't rename a heading without updating those links (T107). */}
+
+<LegalFacts />
+
+GIU MCP lets your AI assistant read your GIU CMS and student portal for you. To do that it has to
+log in as you, so this page explains, in plain words, what it keeps, why, for how long, and how
+to delete it.
+
+## Who runs this
+
+GIU MCP is run by {OPERATOR}, as an independent student project. It is **not** an official
+university service. It isn't affiliated with or endorsed by the German International University
+(GIU), and the university wasn't asked before it was built. See the [terms of use](/terms/).
+
+Your data is used only to answer the requests your AI assistant makes for you. It isn't sold,
+used for ads, or shared with anyone else.
+
+### Read-only
+
+The service only **reads**. It can't post, delete, rate or mark anything as seen on the CMS or the
+student portal. Every request it sends is checked against a fixed list of allowed read requests,
+and anything else is blocked before it leaves the server.
+
+## What we store
+
+"Until your data is deleted" means until your last connection is removed: you disconnect your
+last AI app, you use [Disconnect all devices](#all-devices), or none of your connections has
+been used for 90 days. Then everything in the first table is deleted at once.
+
+**About you, only for you.** No other student can see any of this.
+
+<div class="data-table">
+
+| What | Why | How long |
+| --- | --- | --- |
+| Your university username, only as a keyed hash (a one-way code made with a secret server key). The plain username is only inside the encrypted password form below | To recognise you when you sign in again | Until your data is deleted |
+| An encrypted form of your password (its NT hash), with your username, one per AI app you connect. [How this works](#password) | To log in to the CMS and the student portal for you | Until you disconnect that AI app, or 90 days without use |
+| Your connections: which AI app is connected, when it was last used, and its sign-in tokens, stored only as hashes | To let your AI app in, and to expire unused connections | Sign-in codes 5 minutes, access tokens 1 hour, refresh tokens 90 days. A connection lasts until you disconnect it or 90 days without use |
+| Copies of CMS pages you asked about, as the parsed result (not the raw page): course list, course pages and their announcements, notifications, and group-chat messages | To answer faster and send fewer requests to the CMS | Course list 24 hours. Course pages 30 minutes (past semesters 7 days). Notifications 10 minutes, one notification's details 24 hours. Group chat 5 minutes. Then deleted |
+| Announcement history: each version of a course's announcements your requests fetched | To tell you what changed since you last looked | Until your data is deleted |
+| A search index of your course announcements, course items and notifications. Group-chat messages and posters' names are never indexed | To let your assistant search your courses | Until your data is deleted. Updated when your course pages are read |
+| Which course files your course pages showed you | So you can only read files your own course pages link to | Until your data is deleted |
+| Where your last `sync` stopped | To resume it on your next request | Until your data is deleted |
+| Student portal pages you asked about: timetable, attendance, pending evaluations, exam seats and which portal services are open | To answer faster and send fewer requests to the portal | Timetable 6 hours. Attendance 30 minutes. Exam seats 1 hour. Evaluations and service status 15 minutes. Then deleted |
+| Your grades: midterm results, quiz and assignment grades, previous semesters and transcript. Only with grade access. [Your choice](#grades) | To answer questions about your grades | 30 minutes. Deleted at once when you turn grade access off |
+| Whether grade access is on, and since when | So grade tools know whether they may read your grades | Until you sign in again (each sign-in sets it) or your data is deleted |
+
+</div>
+
+**Not linked to you.**
+
+<div class="data-table">
+
+| What | Why | How long |
+| --- | --- | --- |
+| Sign-in attempts: a keyed hash of the username and of the IP address, the time and the result | To stop password guessing and protect your university account from lockouts | About 1 hour |
+| Service logs: events such as "a tool was called" with its duration and result. They never contain passwords, password forms, tokens, usernames, IP addresses, or the content of messages, announcements or files | To keep the service running and find bugs | 30 days |
+| AI app registrations: the name and return address an AI app sends when it first connects (for example "Claude") | So the app can sign students in | Kept. No personal data |
+| Lecture files and their text and page images. [Shared files](#shared-files) | So each file is downloaded and read once, for every student who has it | Kept |
+| The student archive. [Student archive](#student-archive) | Past exams and quizzes for every student | Until it is removed from the archive |
+
+</div>
+
+While you use the service, your logged-in CMS and portal sessions are kept in the server's memory
+only, never on disk, and are lost when the server restarts.
+
+The website you're reading uses no cookies, no analytics and no third-party scripts. It remembers
+your light or dark theme choice in your own browser only. The sign-in and disconnect pages on the
+server set only the cookies they need: one that ties the form to your browser, and your language
+if you choose one.
+
+### Where it's hosted
+
+The server, its database and its files are on Microsoft Azure in Switzerland North (Zurich), in
+Europe. The website itself only holds public pages, no personal data.
+
+### Backups
+
+The database and the file store are backed up automatically, in the same region. Backups are
+kept for **7 days**, then deleted. So after your data is deleted, a copy can stay in a backup for
+up to 7 more days. The password forms in a backup are encrypted and useless without your AI app's
+token ([see Password](#password)).
+
+## Password
+
+We **don't** store your password. When you sign in, the server turns it into its NT hash, the
+form that GIU's login system (NTLM) uses, and forgets the password. The plain password is never
+stored, logged or written anywhere.
+
+The NT hash, with your username, is encrypted (AES-256-GCM) with a key that is made for that one
+connection and handed to your AI app inside its sign-in token. **The server doesn't keep the
+key.** Without your AI app's token, the encrypted form in our database can't be read, not even by
+us.
+
+The risk, plainly: an NT hash can be used to log in to university services, like the password
+itself. That would need **both** a copy of our database **and** your AI app's token to be stolen.
+To keep the risk small:
+
+- Disconnect apps you no longer use ([how](#disconnect-and-delete)). A connection unused for 90
+  days is deleted on its own.
+- Changing your university password makes every stored form useless. On the next request the
+  CMS rejects it, and the server ends all your connections and deletes their stored forms. It
+  doesn't try again, so it can't lock your account.
+
+## Your AI provider
+
+Whatever your assistant reads through GIU MCP is sent to **your AI provider**, the company behind
+the app you connect: for example Anthropic for Claude, OpenAI for ChatGPT, GitHub for Copilot in
+VS Code, or Anysphere for Cursor. That includes course content, your grades if grade access is on,
+and **group-chat messages, which contain other students' names**.
+
+What the provider does with it is under **its** terms and privacy policy, which you agreed to when
+you signed up. We don't control it. Only ask your assistant about what you're happy to share with
+that provider.
+
+## Shared files
+
+Lecture files are downloaded once, and their text and page images are kept and reused for every
+student whose own course page links the same file. Lecture files contain course material, not
+data about you.
+
+You can only read a file if its link appeared in one of **your** course pages, read with your own
+CMS login. The record of which files you may read is yours and is deleted with your data. The
+shared files are kept, since they hold no personal data and other students use them.
+
+## Student archive
+
+The student archive holds past exams, quizzes and notes that {OPERATOR} imports from their own
+folder. It is shared with every student and labelled "student archive, may be outdated".
+
+Personal data (names, student IDs, grades) is removed from these files **before** they are
+imported; the importer doesn't scan their contents. A file removed from the folder is deleted from
+the archive, with its text, page images and original, the next time the archive is imported. If
+you find personal data in an archive file, [tell us](#contact) and it will be removed.
+
+## Disconnect and delete
+
+### One AI app
+
+Remove GIU MCP from your AI app (remove the connector, or log out of it). If the app tells our
+server, its connection is deleted at once, with that app's encrypted password form and tokens.
+Your other AI apps keep working.
+
+Not every app tells the server. If you're not sure, use "Disconnect all devices" below, or wait:
+a connection unused for 90 days is deleted on its own.
+
+### All devices
+
+The <a href={DISCONNECT_URL}>Disconnect all devices</a> page ends every connection,
+for example if you lost your phone. Sign in with your university username and password, and the
+server deletes **all your data**: every connection, encrypted password form and token, your
+cached pages and grades, announcement history, search index and file records. Only the shared
+files and the student archive stay, since they aren't about you.
+
+When your last connection goes, for any reason, the same full deletion happens.
+
+### Grades
+
+Grade access is **on by default**. On the sign-in page, the box **"Let my assistant read my
+grades"** is **ticked when the page opens**. If you leave it ticked, your AI app can read your
+grades from the student portal: midterm results, quiz and assignment grades, previous semesters
+and your transcript.
+
+**You can untick it.** Then grade tools don't read the portal or the cache, and your grades never
+reach your AI provider through GIU MCP.
+
+The **latest sign-in decides, for all your AI apps.** To turn grade access off later, connect any
+AI app again and untick the box: access turns off and your cached grades are **deleted at once**.
+To turn it on again, sign in with the box ticked. Your assistant can't turn it on by itself; no
+tool can change it.
+
+Grades are cached for 30 minutes, only for you, and never shared.
+
+## Your rights
+
+GIU MCP is written with Egypt's Personal Data Protection Law (Law No. 151 of 2020) and the EU's
+General Data Protection Regulation (GDPR) in mind: one clear purpose, only the data that purpose
+needs, and fixed time limits. This page is not legal advice or a certification.
+
+You can ask:
+
+- what data is held about you, and for a copy of it;
+- to correct it;
+- to delete it (or do it yourself with [Disconnect all devices](#all-devices));
+- to stop its use, which means disconnecting, since the service can't work without it.
+
+E-mail <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Because your username is stored
+only as a hash, you may be asked to confirm the request from your university account. You can also
+complain to the data protection authority where you live.
+
+## Contact
+
+- **Privacy and data deletion:** <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+- **Bugs and questions:** <a href={ISSUES_URL}>GitHub Issues</a>. Issues are public: never post
+  your username, password, grades or anything from the CMS there.
+
+If this page changes in a way that matters, the date at the top changes too.

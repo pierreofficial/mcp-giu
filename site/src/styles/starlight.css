@@ -42,3 +42,41 @@ h2,
 h3 {
 	letter-spacing: -0.01em;
 }
+
+/* The privacy page's data tables (T070): on a phone each row becomes a card, with the column
+   names as labels, instead of three columns a few words wide. */
+@media (max-width: 50rem) {
+	.sl-markdown-content .data-table :is(table, tbody, tr, td) {
+		display: block;
+		inline-size: 100%;
+	}
+	.sl-markdown-content .data-table thead {
+		display: none;
+	}
+	.sl-markdown-content .data-table tr {
+		margin-block: 0 0.75rem;
+		padding: 0.5rem 0.875rem;
+		border: 1px solid var(--sl-color-hairline);
+		border-radius: 0.5rem;
+		background: none;
+	}
+	.sl-markdown-content .data-table td {
+		padding: 0.25rem 0;
+		border: 0;
+	}
+	.sl-markdown-content .data-table td::before {
+		display: block;
+		font-size: var(--sl-text-sm);
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+	.sl-markdown-content .data-table td:nth-child(1)::before {
+		content: 'What';
+	}
+	.sl-markdown-content .data-table td:nth-child(2)::before {
+		content: 'Why';
+	}
+	.sl-markdown-content .data-table td:nth-child(3)::before {
+		content: 'How long';
+	}
+}
