@@ -1,0 +1,123 @@
+---
+title: Example prompts
+description: Things to ask your AI assistant once GIU MCP is connected, with a copy button for each.
+---
+
+import PromptCard from '../../components/PromptCard.astro';
+
+Copy a prompt, paste it into your AI app with GIU MCP connected, and change the course to one of yours. Your assistant picks the tools itself; each prompt lists the [tools](/tools/) it will likely use.
+
+The course codes and names on this page, such as DEMO 201, are made up. Ask the first prompt below to see your own.
+
+## Start here
+
+<PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
+
+## Revision
+
+<PromptCard
+	prompt="Make me a revision sheet for DEMO 201 from all of its lecture slides: the key definitions, formulas and one worked example per lecture."
+	tools={['outline', 'read_file', 'view_page']}
+/>
+
+<PromptCard
+	prompt="Write 10 practice questions from the Lab 4 manual of DEMO 305, with the answers at the end."
+	tools={['get_course', 'read_file']}
+/>
+
+<PromptCard
+	prompt="Find past DEMO 201 exams in the student archive and quiz me on the topics that come up most."
+	tools={['search_archive', 'read_file']}
+/>
+
+<PromptCard
+	prompt="Explain the diagram on slide 12 of this week's DEMO 110 lecture step by step."
+	tools={['get_course', 'view_page']}
+/>
+
+## Deadlines
+
+<PromptCard
+	prompt="What's due this week across all my courses? List quizzes, assignments and deadlines with their dates."
+	tools={['overview']}
+/>
+
+<PromptCard
+	prompt="What changed in the DEMO 305 announcements since I last looked?"
+	tools={['get_announcements']}
+/>
+
+<PromptCard
+	prompt="Which CMS notifications did I get since Sunday, and what do they say?"
+	tools={['get_notifications', 'get_notification']}
+/>
+
+<PromptCard
+	prompt="Is the exam excuse request open on the student portal right now?"
+	tools={['get_portal_service_status']}
+/>
+
+## Summaries
+
+<PromptCard
+	prompt="Summarise the Week 5 lecture of DEMO 201 in one page, and keep the formulas."
+	tools={['get_course', 'read_file']}
+/>
+
+<PromptCard
+	prompt="What have people said in the DEMO 305 group chat in the last two days? Just the important bits."
+	tools={['get_group_chat']}
+/>
+
+<PromptCard
+	prompt="Give me a short summary of what's new in each of my courses this week."
+	tools={['overview']}
+/>
+
+<PromptCard
+	prompt="Sync all my courses including their files, then find every slide that mentions normalisation and explain it."
+	tools={['sync', 'search', 'read_file']}
+/>
+
+## Schedule and attendance
+
+<PromptCard prompt="What classes do I have today, at what time and in which rooms?" tools={['get_my_schedule']} />
+
+<PromptCard prompt="Do I have any attendance warnings?" tools={['get_attendance_warnings']} />
+
+<PromptCard
+	prompt="How many DEMO 201 tutorials have I missed so far?"
+	tools={['get_attendance_detail']}
+/>
+
+<PromptCard
+	prompt="Where is my next exam: which day, which hall and which seat?"
+	tools={['get_exam_seats']}
+/>
+
+## Grades
+
+These prompts need grade access: you allow it with the grades box when you sign in. See [how to turn grade access on or off](/faq/#grade-access).
+
+<PromptCard prompt="What are my midterm results?" tools={['get_midterm_results']} />
+
+<PromptCard prompt="Show my transcript for this study year, with my GPA if it's shown." tools={['get_transcript']} />
+
+<PromptCard
+	prompt="Show my quiz and assignment grades in DEMO 305."
+	tools={['get_course_grades']}
+/>
+
+<PromptCard
+	prompt="Why can't I see my transcript? Which evaluations do I still have to do?"
+	tools={['get_transcript', 'get_pending_evaluations']}
+/>
+
+<PromptCard
+	prompt="What were my grades in DEMO 110 last semester?"
+	tools={['get_previous_semester_grades']}
+/>
+
+## Prompts in your app's menu
+
+Some apps list ready-made prompts from a server in a menu. GIU MCP doesn't offer any yet, so type or paste the prompts on this page instead.
