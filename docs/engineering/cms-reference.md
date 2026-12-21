@@ -310,10 +310,11 @@ The student portal (`portal.giu-uni.de`, M11) has its own gate, decided in [D16]
 | `/GIUb/EXTStudent/GroupSchedule_m.aspx` | `AccountAccess.aspx`, anything under `/WWW/AdmissionApplication/` |
 | `/GIUb/EXTStudent/ClassAttendance_ViewStudentAttendance_b.aspx` | `Integration/AssessmentIntegration.aspx` |
 | `/GIUb/EXTStudent/CheckGrade_m.aspx`, `ViewExamSeat_m.aspx` | A query or body field naming a button or submit (`btnSubmit`, `Buttonremove`, `btnUpload`, `Commit`, `Register`, `Pay Now`, `Print`) |
-| `/GIUb/EXTStudent/EvaluateStaff_m.aspx`, `EvaluateCourse_m.aspx` | Any postback (`__VIEWSTATE`, `__EVENTTARGET` and the other CMS postback fields), any `__` or `$` field |
+| `/GIUb/EXTStudent/EvaluateStaff_m.aspx`, `EvaluateCourse_m.aspx` | Any postback (`__VIEWSTATE`, `__EVENTTARGET` and the other CMS postback fields), any `__` or `$` field, except the exact [read-only postbacks](#student-portal-read-only-postbacks) |
+| `/GIUb/EXTStudent/Transcript_m.aspx`, `CheckGradePreviousSemester_m.aspx` (read before a postback, [T096](../tasks/T096-portal-postback-rule.md)) | |
 | Service pages for [T095](../tasks/T095-get-portal-service-status.md), all under `/GIUb/EXTStudent/`: `ChangeGroupRequest_m.aspx`, `SummerLanguageCoursesRegistration_m.aspx`, `Electives/StudentElevtivesSelection.aspx`, `MajorDeclarationV2.aspx`, `UploadThesisTopicFile_m.aspx`, `Summer/Registration_m.aspx`, `ExamExcuseFinal.aspx`, `ExamExcuse_m.aspx`, `StudentRemarkingRequest.aspx` | Any multipart body or `multipart/*` content type |
 | | `/WWW/SystemMessage.aspx` (the reason is read from the redirect's `Location`) and every other page |
-| | Every method but GET; a GET with a body |
+| | Every method but GET (except the read-only postbacks); a GET with a body |
 | | Any host other than `portal.giu-uni.de`, including `assessment.giu-uni.de` |
 
 How it matches:
@@ -346,6 +347,40 @@ Quirks:
 - **Other failures:** any status other than `200` or a redirect, no answer, or more than 5 redirects raise `PortalUnavailableError` (`portal_unavailable`).
 - **Every hop is checked:** the client runs the portal `check_request`, the portal kill switch and the CMS kill switch before each request, each redirect hop and each NTLM leg.
 - **Logs:** `portal_request` (method, path, status, duration) for every request, `portal_request_failed` (error type only), `portal_auth_rejected`, `portal_service_closed`, `portal_session_restarted`, `portal_too_many_redirects` and `portal_user_paused`, all with the path only: never a query string, the closed reason, a page body, a username or a hash.
+
+## Student portal: read-only postbacks
+
+Decided in [D16](../tdr/D16-portal-access.md) (decision 10, option C) and built in [T096](../tasks/T096-portal-postback-rule.md). The detail pages show their data only after a dropdown is chosen; the page posts itself back (`onchange` `__doPostBack`). The portal allow-list lets through only these exact postbacks, all under `/GIUb/EXTStudent/`:
+
+| Page | Dropdown (`__EVENTTARGET`) | Only after | Tool |
+|---|---|---|---|
+| `CheckGrade_m.aspx` | `ctl00$ContentPlaceHolder1$smCrsLst` | a GET | [T097](../tasks/T097-get-course-grades.md) |
+| `ClassAttendance_ViewStudentAttendance_b.aspx` | `DDL_Courses` | a GET | [T098](../tasks/T098-get-attendance-detail.md) |
+| `Transcript_m.aspx` | `ctl00$ContentPlaceHolder1$stdYrLst` | a GET | [T099](../tasks/T099-get-transcript.md) |
+| `CheckGradePreviousSemester_m.aspx` | `ctl00$ContentPlaceHolder1$ddl_season` | a GET | [T100](../tasks/T100-get-previous-semester-grades.md) |
+| `CheckGradePreviousSemester_m.aspx` | `ctl00$ContentPlaceHolder1$smCrsLst` | the season postback on the same page | [T100](../tasks/T100-get-previous-semester-grades.md) |
+
+**The body.** Exactly these fields, URL-encoded (`application/x-www-form-urlencoded`), no query string: `__EVENTTARGET` (the dropdown), an empty `__EVENTARGUMENT`, `__VIEWSTATE`, `__VIEWSTATEGENERATOR` and `__EVENTVALIDATION` as served on the page just read, and the dropdown with one of its `<option>` values. The pages also carry `__LASTFOCUS`, `__PREVIOUSPAGE` and other hidden fields (`H_AlertText`, `hdnStdAppSsnId`, `hdnFirstChecks`); they are never sent. The supervised check of 2026-12-21 found the portal accepts this minimal body on every page.
+
+**The client** (`PortalClient.select(path, target, value)` and `select_steps(path, steps)` in [`portal/client.py`](../../src/giu_cms_mcp/portal/client.py); tools call `await ctx.portal_select(path, (target, value), ...)`):
+
+- Reads the page with GET first, in the same session, and builds the body from that page only (`read_postback_form` in [`portal/forms.py`](../../src/giu_cms_mcp/portal/forms.py)). The chained course step reuses the page the season postback just returned, so it sends no GET; any other request in between (a GET, another page's postback) means the step is refused.
+- `value` may be a function that picks one of the `Option(value, text)`s, so a tool can choose by the option's text.
+- A value that is not one of the dropdown's options raises `PortalSelectionError` (`not_found`), and a disabled dropdown (`disabled` or class `aspNetDisabled`) raises `PortalSelectionLocked` (`service_closed`). Neither sends the POST.
+- A pair that isn't listed, a query string, or the chained step without the step before it is refused before any request: counted, logged and alerted like any blocked request.
+- The POST never follows a redirect: `SystemMessage.aspx` is `service_closed` with the portal's reason, a redirect to `/` or `Default.aspx` (session expired) marks the session for a new bootstrap and, like any other redirect or status, is `portal_unavailable` (logged as `portal_postback_redirected`). A 401 is handled like any portal 401.
+- **Cost:** the POST is one request against the per-user limit and one slot of the global portal cap, like a GET. A selection costs two requests (GET and POST), the chained one three; a refused value or a locked dropdown costs only the GET.
+
+**The gate** (`check_request(..., postback=grant)` in [`portal/allow_list.py`](../../src/giu_cms_mcp/portal/allow_list.py)): the client hands over a `PostbackGrant` built from the page it read (its path, the postback that produced it, its state values and its enabled dropdowns' option values), for the POST and its NTLM legs only. The deny list runs first and still wins: denied page names anywhere, a button or submit name in any field name or in any value other than the three state fields (their random base64 often contains `btn`), multipart, method-override and upgrade headers. Then the POST passes only if the pair is listed, the grant is for that page and step, the field set is exactly the one above, each field appears once, `__EVENTARGUMENT` is empty, the state fields equal the page's, and the value is one of that dropdown's enabled options. A grant on a GET, or any other method, is blocked. Without a grant every postback field is blocked, as before.
+
+### Detail pages (structure only)
+
+Seen in the supervised check of 2026-12-21 with the owner's account (one GET and one selection per page, minimal bodies, no `SystemMessage.aspx` redirect). Every page has `__EVENTTARGET`, `__EVENTARGUMENT`, `__LASTFOCUS` (not on the transcript), `__VIEWSTATE`, `__VIEWSTATEGENERATOR`, `__PREVIOUSPAGE` and `__EVENTVALIDATION`, and the form posts to `./<page>.aspx`. The synthetic copies are served by `FakePortal.serve_detail_pages()` in `tests/fake_portal.py`.
+
+- **Course grades (`CheckGrade_m.aspx`).** Dropdown `select#ContentPlaceHolder1_smCrsLst` (name `ctl00$ContentPlaceHolder1$smCrsLst`): a placeholder with an empty value ("Choose a Course"), then one option per course with a 4-digit value and text shaped like `XXX-XXXXX.Course Name`. After the postback, `tr#ContentPlaceHolder1_nttTr` holds a `table` (`border=1`) whose first row is the header, as `td` cells with `strong` text: **Quiz/Assignment**, **Element Name**, **Grade**, **Prof./Lecturer/TA**. Only the header row was seen live, so the data rows are assumed to be four `td` cells. The midterm table `ContentPlaceHolder1_midDg` and `ContentPlaceHolder1_countLbl` are on the page before and after the postback.
+- **Attendance per session (`ClassAttendance_ViewStudentAttendance_b.aspx`).** Dropdown `select#DDL_Courses` (name `DDL_Courses`): placeholder value `0` ("[Choose Course]"), then one option per course with a 6-digit value and text shaped like `Season YYYY - CODE NNN - Course Name`. The page has an extra hidden field `H_AlertText`. After the postback, `table#DG_StudentCourseAttendance` follows the warnings table (`DG_AbsenceReport`, still there): a header row of `td` cells **RowNumber**, **Attendance**, **SessionDsc** (`#E7E7FF` on `#4A3C8C`), then one row per session: a number, `Attended` or `Absent`, and a description shaped like `L01 - CODE 101 - Course Name L - 1XX P001 Practical @YYYY.MM.DD - Regular - Slot1 - 1h`.
+- **Transcript (`Transcript_m.aspx`).** Dropdown `select#ContentPlaceHolder1_stdYrLst` (name `ctl00$ContentPlaceHolder1$stdYrLst`): placeholder with an empty value ("Choose a study year"), then one option per study year with a 2-digit value and text `YYYY-YYYY`. Seen **disabled** (class `aspNetDisabled`) while the student had staff evaluations pending: `span#ContentPlaceHolder1_msgLbl` says "You have not evaluated the following staff members..." and names them. The page also has `choiceTbl`, `declareTR`, `lblAction`, `msgLbl2`, `Label1` and the hidden `hdnStdAppSsnId` and `hdnFirstChecks`. No postback was sent to the disabled dropdown, so **the result layout is unknown**: the fake portal's `table#ContentPlaceHolder1_transcriptGrid` (Course, Grade, Credit Hours) is a placeholder, and [T099](../tasks/T099-get-transcript.md) must check the real one live once the dropdown is enabled.
+- **Previous-semester grades (`CheckGradePreviousSemester_m.aspx`).** Step 1: dropdown `select#ContentPlaceHolder1_ddl_season` (name `ctl00$ContentPlaceHolder1$ddl_season`): placeholder with an empty value ("Choose Season"), then one option per season with a 2-digit value and text like `Winter YYYY`. After it, the page shows `ContentPlaceHolder1_stdNmLbl`, `ContentPlaceHolder1_countLbl`, `ContentPlaceHolder1_midDg` and the course dropdown `ctl00$ContentPlaceHolder1$smCrsLst`. Step 2 (the course) was **not verified live**: both seasons tried had no courses. It is assumed to show the same grade table as `CheckGrade_m.aspx`, which is what the fake portal serves; [T100](../tasks/T100-get-previous-semester-grades.md) checks it live.
 
 ## Student portal: exam seats (`ViewExamSeat_m.aspx`)
 
@@ -384,7 +419,7 @@ Quirks:
 - **Table `ContentPlaceHolder1_midDg`:** a header row of `td` cells (not `th`), **Course** and **Percentage**, then one row of two `td` cells per course. Columns are found by header text, not position.
 - **Course:** the portal's full course label, parts joined by ` - `. Shown as is.
 - **Percentage:** a decimal with no `%` sign (four decimals). Shown rounded to two decimals with a `%`. An empty cell means not published yet; anything else that isn't a number is `layout_changed`.
-- **Course list `ContentPlaceHolder1_smCrsLst`** (a placeholder option, then the courses) and `ContentPlaceHolder1_countLbl`: the list's postback shows one course's detailed grades (M12). It is not used here: the plain GET is enough.
+- **Course list `ContentPlaceHolder1_smCrsLst`** (a placeholder option, then the courses) and `ContentPlaceHolder1_countLbl`: the list's postback shows one course's detailed grades ([read-only postbacks](#student-portal-read-only-postbacks), [T097](../tasks/T097-get-course-grades.md)). It is not used here: the plain GET is enough.
 - **Empty state (not seen live):** a table with only its header row, or no table on a page whose course list has no course, means no results are published yet. No table on any other page is `layout_changed`.
 - **Closed:** the page redirects to the system message page like the other services, which is `service_closed`.
 
@@ -396,7 +431,7 @@ Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pendi
 - Staff: `select#ContentPlaceHolder1_stfIdLst` (name `ctl00$ContentPlaceHolder1$stfIdLst`), labelled "Staff:". Course: `select#ContentPlaceHolder1_crsIdLst`, labelled "Current Course Names:".
 - The first option is a placeholder with an empty value ("Choose Staff Member", "Choose Course"). Every other option is one staff member or course: a numeric value and the name as text. Staff options give the name only, not the course.
 - With nothing pending the dropdown holds only the placeholder. A missing dropdown, a missing placeholder, or an option without a value or a name is `layout_changed`.
-- Choosing an option posts the page back (`onchange` `__doPostBack`) to open the evaluation form. That postback and the form's submit are blocked by the deny list, so the tool only reads the options.
+- Choosing an option posts the page back (`onchange` `__doPostBack`) to open the evaluation form. That postback is not on the [read-only postback](#student-portal-read-only-postbacks) list and the form's submit is blocked by the deny list, so the tool only reads the options.
 - Outside the evaluation period the portal redirects to `SystemMessage.aspx`; the tool reports "not open now" with the portal's reason and doesn't cache that result.
 
 ## Politeness
@@ -414,3 +449,6 @@ Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pendi
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |
 | Portal **evaluation** dropdowns are assumed to list only what is not yet evaluated, so a finished evaluation leaves the list. Not checked live, because that needs a submission. Check after an evaluation is done; [T094](../tasks/T094-get-pending-evaluations.md) | M11 |
+| Portal **transcript result** layout: the study-year dropdown was disabled (staff evaluations pending), so no postback was sent and the result was never seen. The fake portal's `ContentPlaceHolder1_transcriptGrid` is a placeholder. Check it live once the dropdown is enabled and update the fake and the parser; [T099](../tasks/T099-get-transcript.md) | M12 |
+| Portal **previous-semester course step**: the seasons tried had no courses, so step 2 and its grade table were never seen. Assumed to match `CheckGrade_m.aspx`; check live; [T100](../tasks/T100-get-previous-semester-grades.md) | M12 |
+| Portal **course grade rows**: only the header of the grade table under `ContentPlaceHolder1_nttTr` was seen live. Rows are assumed to be four `td` cells; check live; [T097](../tasks/T097-get-course-grades.md) | M12 |

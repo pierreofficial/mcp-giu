@@ -16,7 +16,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M8 | Production launch | Not started |
 | M9 | Student archive | Not started (can start any time after M5) |
 | M11 | Student portal | In progress (D16 accepted 2026-12-20) |
-| M12 | Student portal details | Blocked (needs the D16 postback decision and M11) |
+| M12 | Student portal details | In progress (D16 read-only postbacks accepted 2026-12-21) |
 
 ```mermaid
 flowchart LR
@@ -165,4 +165,4 @@ Can start any time after M6 (vault and consent page); the tools also work in dev
 - Only the exact, reviewed dropdown selections can be sent, with no button or other field, and tests prove every other POST is blocked.
 - Each tool answers its user story from synthetic fixtures built after one supervised layout check.
 
-Blocked until the owner decides whether read-only postbacks are allowed ([D16](../tdr/D16-portal-access.md#read-only-postbacks-open-needed-before-m12), recommended: a strict per-page allow-list). If they are not, M12 is dropped. PRD: [P11](../prd/P11-student-portal.md).
+The owner accepted read-only postbacks on 2026-12-21 ([D16](../tdr/D16-portal-access.md#read-only-postbacks-accepted-option-c), decision 10: a strict per-page allow-list of exact dropdown postbacks); [T096](../tasks/T096-portal-postback-rule.md) builds the rule, the tools build on it. PRD: [P11](../prd/P11-student-portal.md).
