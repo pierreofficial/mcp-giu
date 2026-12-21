@@ -144,6 +144,18 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
+module backup 'modules/backup.bicep' = {
+  name: 'backup'
+  params: {
+    location: location
+    vaultName: 'rsv-${prefix}-${environmentName}'
+    policyName: '${prefix}-files-daily'
+    storageAccountName: storage.outputs.accountName
+    shareName: storage.outputs.shareName
+    tags: tags
+  }
+}
+
 module keyVault 'modules/keyvault.bicep' = {
   name: 'keyvault'
   params: {
@@ -217,6 +229,7 @@ output postgresFqdn string = postgres.outputs.fqdn
 output postgresAdminLogin string = postgresAdminLogin
 output databaseName string = postgres.outputs.databaseName
 output storageAccountName string = storage.outputs.accountName
+output backupVaultName string = backup.outputs.vaultName
 output publicUrl string = effectivePublicUrl
 output webAppName string = webAppName
 output workerAppName string = workerAppName
