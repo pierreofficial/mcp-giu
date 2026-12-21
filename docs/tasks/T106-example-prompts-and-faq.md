@@ -1,12 +1,12 @@
 ---
 id: T106
 title: Example prompts and FAQ
-status: Ready
+status: In Review
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
 depends_on: [T103]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/251"
 issue: 234
 ---
 
@@ -50,10 +50,10 @@ Write two website pages:
 
 ## Acceptance criteria
 
-- [ ] `/prompts/` has at least three prompts for each group in step 1, each with a working, labelled copy button and links to its tools.
-- [ ] `/faq/` answers every question in step 2, each with an anchor.
-- [ ] No real student data, real names or real CMS content on either page.
-- [ ] The grade prompts are marked "needs grade access" and link to the FAQ answer about it.
+- [x] `/prompts/` has at least three prompts for each group in step 1, each with a working, labelled copy button and links to its tools.
+- [x] `/faq/` answers every question in step 2, each with an anchor.
+- [x] No real student data, real names or real CMS content on either page.
+- [x] The grade prompts are marked "needs grade access" and link to the FAQ answer about it.
 
 ## Blockers
 

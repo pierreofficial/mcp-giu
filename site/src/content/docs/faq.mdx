@@ -1,0 +1,126 @@
+---
+title: FAQ
+description: Answers to the questions students ask most about GIU MCP, from approving tool calls to signing in, disconnecting and grade access.
+---
+
+import { DISCONNECT_URL, ISSUES_URL, SUPPORT_EMAIL } from '../../config';
+
+{/* Each question has a short, stable anchor (such as #grade-access) that the guides and the server link to. Keep it when you reword the question. */}
+
+<span id="approve-every-tool-call"></span>
+
+## My assistant asks me to approve every tool call
+
+Every GIU MCP tool only reads. None of them posts, deletes, submits or marks anything as seen on the CMS or the student portal. The server marks each tool as read-only (the MCP `readOnlyHint` annotation), and your app uses that, with your own settings, to decide when to ask. The server never approves a call itself: the choice stays with you, in your app.
+
+To stop the prompts, allow the tools once in your app:
+
+- **Claude** (web, desktop and mobile): choose **Always allow** when it asks. Claude lists GIU MCP's tools as read-only tools, and you can also set their permissions in the connector's settings.
+- **ChatGPT**: read-only tools count as read actions, which shouldn't need a confirmation each time. In the ChatGPT desktop app, the server's approval mode in its MCP settings decides; the `writes` mode asks only for tools that aren't read-only.
+- **VS Code**: on the **Allow** button, pick **Allow in this Session**, **Allow in this Workspace** or **Always Allow**.
+- **Cursor**: in **Cursor Settings** → **Agents**, turn on auto-run or add the GIU MCP tools to the MCP allowlist.
+- **Claude Code**: answer **Yes, and don't ask again**, or allow every GIU MCP tool with `"permissions": {"allow": ["mcp__giu__*"]}` in your settings (if you named the server `giu`, as in the [guide](/get-started/claude-code/)).
+- **Gemini app**: Gemini asks only before actions that change something, so read-only tools shouldn't need approving.
+- **Gemini CLI**: pick one of the "always allow" options when it asks, or set `"trust": true` on the server in `settings.json` to skip every confirmation.
+
+Menu names come from each app's documentation and can change.
+
+<span id="still-processing"></span>
+
+## It says a file is still being read
+
+The server reads course files in the background: it pulls out their text and recognises the text of scanned pages (OCR). A long or scanned file can take a few minutes the first time anyone opens it. Until then:
+
+- `read_file` replies that the file is still being read and **hasn't been read yet**. Your assistant shouldn't answer as if it had read it: it should read the files that are ready first, try that file again, and tell you which file is missing if it's still not ready.
+- If only some pages are still waiting for OCR, the other pages can already be read, and the reply says which pages to read again later.
+- `view_page` may say the page is being drawn as an image: ask again a few seconds later.
+- `outline` marks files that are still being read, and `sync` says when files are still being read before they become searchable.
+
+What to do: wait a few minutes and ask again, for example "Try reading the Week 5 lecture again". Or ask your assistant to work with the pages it already has and to tell you what's missing.
+
+<span id="sign-in-failed"></span>
+
+## "Sign-in failed" or "Too many attempts"
+
+The sign-in page shows one of these messages:
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| Wrong username or password. | The CMS didn't accept them. | Use the GIU username and password you use for the CMS, then try again. |
+| Too many attempts. Try again in … | Too many failed attempts: 5 for one username in 15 minutes, or 20 attempts from one network in an hour. After each failed attempt, the next one has to wait a little longer (1, 2, 4, then 8 seconds). | Wait for the time shown, then try again. |
+| The CMS isn't responding. Try again later. | The university's CMS didn't answer. | Try again later. |
+| Still checking your last attempt. Wait a moment, then try again. | Your previous attempt is still being checked. | Wait a moment, then press **Connect** again. |
+| This sign-in link has expired | The sign-in link is no longer valid: it was open too long or was already used. | Go back to your AI app and connect again. |
+| This sign-in was started in another browser | The link was opened in a different browser from the one that started the sign-in, or the browser blocked the page's cookie. | Go back to your AI app and connect again, in the browser you want to use. |
+| Something went wrong | Nothing was saved. | Go back to your AI app and connect again. |
+
+**The server can't lock your university account.** The limits above are checked before anything is sent to the CMS, and each attempt sends your password to the CMS at most once. Once the CMS says a password is wrong, the server never tries it again. See [what the server stores about your password](/privacy/#password).
+
+<span id="password-changed"></span>
+
+## I changed my university password
+
+Your connections stop working: the sign-in the server stored is for your old password. The first time the CMS refuses it, the server stops using it for all your connections and never sends it again, so this can't lock your account. Your assistant then says the connection is no longer valid, or that the CMS rejected your username or password.
+
+Connect again in each AI app you use (reconnect the connector, or remove it and add it again) and sign in with your new password. The [get started guides](/get-started/) show where the connector is in each app.
+
+<span id="disconnect"></span>
+
+## How do I disconnect?
+
+**One app:** remove the GIU MCP connector, or log out of it, in that app. When the app tells the server, that app's connection and the encrypted form of your password it used are deleted at once. Your other apps keep working.
+
+**Every app at once, for example after losing your phone:** open <a href={DISCONNECT_URL}>Disconnect all devices</a> on the server and enter your GIU username and password. It has the same attempt limits as the sign-in page. It ends every connection and deletes your stored data: your account on the server, every connection with its encrypted password form and its sign-in tokens, and everything kept about you. Then remove the connector from your apps.
+
+**What is deleted when:**
+
+- When your last connection ends (removed in your app, "Disconnect all devices", or unused), all your personal data on the server is deleted.
+- A connection you don't use for 90 days is deleted, even if you never remove it.
+- Course files the server has read are kept in a shared cache for every student of the course. They hold nothing about you.
+
+More in the [privacy page](/privacy/).
+
+<span id="grade-access"></span>
+
+## How do I turn grade access on or off?
+
+When you sign in, the page has a box: **Let my assistant read my grades**. It is ticked when the page opens, and you can untick it to keep your grades private.
+
+The latest sign-in decides, for every AI app you use:
+
+- **To turn it off,** connect again in any of your apps and untick the box. Grades the server had kept for you (for up to 30 minutes) are deleted.
+- **To turn it on,** connect again and leave the box ticked.
+
+While it's off, the grade tools (`get_midterm_results`, `get_course_grades`, `get_transcript` and `get_previous_semester_grades`) read nothing and say that grade access is off. Your assistant can't turn it on: only you can, when you sign in.
+
+<span id="official"></span>
+
+## Is this an official GIU service?
+
+No. GIU MCP is an unofficial, independent student project, and it isn't affiliated with GIU. It reads the CMS and the student portal with your own sign-in, and it only reads. See the [privacy page](/privacy/) and the [terms of use](/terms/).
+
+<span id="which-apps"></span>
+
+## Which apps work?
+
+These apps were checked with GIU MCP:
+
+- **Claude** on the web, desktop and mobile: [guide](/get-started/claude/).
+- **ChatGPT**, including the Free plan: [guide](/get-started/chatgpt/).
+- **Gemini app** on the web and mobile (it worked from Egypt; it needs a personal Google account and you must be 18 or older), and **Gemini CLI**.
+- **VS Code** with GitHub Copilot: [guide](/get-started/vscode/).
+- **Cursor**: [guide](/get-started/cursor/).
+- **Claude Code**: [guide](/get-started/claude-code/).
+
+**On a phone:** you add the connector once, then it appears in the app on your phone. You don't need a computer: open claude.ai or chatgpt.com in Chrome or Safari on your phone and add the connector in **Settings**, as you would on a computer (on claude.ai: **Settings** → **Connectors**). It then shows up in the Claude or ChatGPT app by itself.
+
+The full results, with plans and menus for each app, are in the [compatibility check](https://github.com/pierreofficial/mcp-giu/blob/main/docs/prd/P01-product-overview.md#supported-apps).
+
+<span id="contact"></span>
+
+## Who do I contact?
+
+- **Privacy questions, or to have your data deleted:** email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+- **Something doesn't work:** open an issue on <a href={ISSUES_URL}>GitHub</a>.
+
+Never send your password to anyone, including us.
