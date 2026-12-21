@@ -1,7 +1,7 @@
 ---
 id: T083
 title: Reading benchmark and coverage test
-status: Ready
+status: In Progress
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14, D07]
