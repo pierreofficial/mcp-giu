@@ -595,6 +595,32 @@ def test_a_stored_file_needs_the_callers_own_access_record(world: World) -> None
     assert b.requests_to(PDF_URL) == 0
 
 
+@covers("outline")
+def test_outline_shows_only_the_callers_own_course_and_files(
+    world: World, pair: tuple[Student, Student]
+) -> None:
+    first, second = pair
+    assert first.notes in world.own(first, "read_file", contentId=5001, **COURSE)
+    assert first.notes in world.own(first, "outline", contentId=5001, **COURSE)
+
+    course = world.own(second, "outline", **COURSE)
+    by_url = world.call(second, "outline", url=first.pdf_url, **COURSE)
+    other_course = world.call(
+        second, "outline", course=first.other_course, season=SEASON
+    )
+
+    # The first student's file is ready; the second student's own is not.
+    assert "`contentId: 5001`): not downloaded" in course
+    assert by_url.is_error
+    assert NOT_ON_PAGE in result_text(by_url)
+    assert first.notes not in result_text(by_url)
+    assert other_course.is_error
+    assert "**Error `not_found`:**" in result_text(other_course)
+    assert first.marker not in result_text(other_course)
+    assert second.requests_to(first.pdf_url) == 0
+    assert second.requests_to(second.pdf_url) == 0
+
+
 @covers("search")
 def test_search_finds_only_the_callers_own_content(
     world: World, pair: tuple[Student, Student]
