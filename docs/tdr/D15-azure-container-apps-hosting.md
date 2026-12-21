@@ -306,7 +306,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 | Postgres storage | 32 GiB provisioned | about 4 | same |
 | Postgres backup storage | Free up to 100 % of provisioned storage (32 GiB); 7-day retention stays under it | 0 | same |
 | Azure Files | Standard, LRS, pay-as-you-go; a few GiB used at first, plus transactions | 1–3 | [Azure Files pricing](https://azure.microsoft.com/en-us/pricing/details/storage/files/) |
-| Azure Files backup | Azure Backup protected-instance fee for one small share, plus snapshot storage ([T065](../tasks/T065-daily-backups.md)) | about 1–5 (to confirm in the calculator) | [Azure Backup pricing](https://learn.microsoft.com/en-us/azure/backup/azure-backup-pricing) |
+| Azure Files backup | Azure Backup snapshot tier for one share (vault `rsv-unimcp-prod`, [T065](../tasks/T065-daily-backups.md)): protected-instance fee 5.50 USD a month for a share under 250 GB (Azure retail prices API, Switzerland North, 2026-12-21). Snapshots are incremental and billed in the storage account at the share's rate (0.07 USD per GiB-month); originals never change, so they add next to nothing | about 5.50 | [Azure Backup pricing](https://learn.microsoft.com/en-us/azure/backup/azure-backup-pricing) |
 | Key Vault | Standard, a few thousand reads | < 0.10 | Key Vault pricing |
 | Log Analytics | Under the free 5 GB per billing account, with a daily cap | 0 | [Azure Monitor pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/) |
 | Private DNS zone (Postgres private access) | One zone | about 0.50 | Azure DNS pricing |

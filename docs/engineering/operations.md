@@ -270,10 +270,72 @@ The student portal (M11) has its own switch, decided in [T088](../tasks/T088-por
 
 ## Backups
 
-- Daily Postgres backup: Flexible Server automatic backups, kept 7 days, with point-in-time restore ([T065](../tasks/T065-daily-backups.md)). Vault entries in backups stay useless without the students' tokens.
-- The file share (originals, page images, archive files) is backed up daily with Azure Backup snapshots, kept 7 days ([T065](../tasks/T065-daily-backups.md)).
-- A restore is tested before the student launch, into a new server so production is untouched ([T065](../tasks/T065-daily-backups.md)).
-- A student's deletion request removes their rows from the live database; backups age out within the retention window, which the privacy page states.
+Production backups, kept 7 days in Switzerland North ([T065](../tasks/T065-daily-backups.md)). Both are defined in Bicep (`infra/modules/postgres.bicep`, `infra/modules/backup.bicep`, `infra/modules/storage.bicep`).
+
+| What | How | Kept | Where | Cost |
+|---|---|---|---|---|
+| Postgres (`psql-unimcp-prod-<suffix>-r3`): users, vault, cache, jobs, settings | Flexible Server automatic backups: a daily full snapshot plus transaction logs, so any second of the window can be restored (point-in-time restore, PITR). Locally redundant; geo-redundant backup is off and can only be turned on when a server is created | 7 days | The server's backup storage, same region | Free up to the provisioned 32 GiB; about 11 MB used on 2026-12-21 |
+| File share `files` on `stunimcpprod<suffix>` (`/data/files`: CMS originals, page images, archive files) | Azure Backup, snapshot tier: vault `rsv-unimcp-prod`, policy `unimcp-files-daily`, one share snapshot a day at 02:00 UTC | 7 days | Share snapshots in the storage account, registered in the vault | 5.50 USD a month protected-instance fee, plus changed data at 0.07 USD per GiB-month ([D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)) |
+| The share itself | Share soft delete: a deleted share can be undeleted | 14 days (Azure Backup sets 14 when it protects a share) | Storage account | Only if a share is deleted |
+
+Notes:
+
+- Vault entries in backups stay useless without the students' tokens ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)).
+- Azure Backup put a **CanNotDelete lock** (`AzureBackupProtectionLock`) on the storage account. It blocks deleting the storage account and the resource group until the owner removes it ([infra](../../infra/README.md#backups)).
+- The storage firewall lets trusted Azure services in (`bypass: AzureServices`) so Azure Backup can take and restore snapshots. Everything else still comes only from the Container Apps subnet.
+- Snapshots are crash-consistent copies of the share at that moment. Originals are content-addressed and never change, so a restored original matches its name.
+
+### Restoring Postgres
+
+PITR always creates a **new** server; the live one is untouched. Pick a time inside the last 7 days (UTC); the earliest is `az postgres flexible-server show -g rg-unimcp-prod -n <server> --query backup.earliestRestoreDate`.
+
+```sh
+az postgres flexible-server restore -g rg-unimcp-prod \
+  -n psql-unimcp-restore-<yyyymmdd> --source-server psql-unimcp-prod-<suffix>-r3 \
+  --restore-time 2026-12-21T19:35:20Z --zone 1
+```
+
+- Pin `--zone 1`: without a zone this subscription is refused B1ms in Switzerland North ([infra: Region](../../infra/README.md#region)).
+- The new server keeps the source's network (private access in the Postgres subnet), admin login and password, so `database-url` works with only the host changed.
+- Check it with `scripts/backup-restore-check.sh postgres <new server>`. It runs one execution of `unimcp-migrate` with the host swapped (writes nothing) and prints `alembic current`, `alembic heads` and the row count of every table on both servers, then exits non-zero unless the restored server is at head.
+- To **use** the restored data, the simplest way is to copy the needed rows back into the live server. Switching production to the new server means pointing the Key Vault secret `database-url` at it and restarting the apps, and also making the template target it: restore under the next revision name (`psql-unimcp-prod-<suffix>-r4`) and set `postgresServerNameRevision` to `r4` in `production.bicepparam`, or the next infra deployment keeps targeting the old server ([infra](../../infra/README.md)). This switch has not been tested.
+- Delete a server that was only a test: `az postgres flexible-server delete -g rg-unimcp-prod -n <new server> --yes`. A B1ms server costs about 0.03 USD an hour while it exists.
+
+### Restoring files
+
+List the recovery points, then restore whole folders or single files from one. Item-level restore to a folder on the same share:
+
+```sh
+az backup recoverypoint list -g rg-unimcp-prod --vault-name rsv-unimcp-prod \
+  -c "storagecontainer;Storage;rg-unimcp-prod;stunimcpprod<suffix>" -i files \
+  --backup-management-type AzureStorage --workload-type AzureFileShare -o table
+
+az backup restore restore-azurefiles -g rg-unimcp-prod --vault-name rsv-unimcp-prod \
+  -c "storagecontainer;Storage;rg-unimcp-prod;stunimcpprod<suffix>" -i files \
+  --rp-name <recovery point> --restore-mode AlternateLocation \
+  --target-storage-account stunimcpprod<suffix> --target-file-share files \
+  --target-folder restore-<yyyymmdd> --resolve-conflict Overwrite \
+  --source-file-type File --source-file-path originals/<sha256>.<ext>
+```
+
+- The files land directly in the target folder (`/data/files/restore-<yyyymmdd>/<sha256>.<ext>`). Use `--source-file-type Directory` for a folder, or `--restore-mode OriginalLocation` (no target options) to put files back in place.
+- A whole-share restore: `az backup restore restore-azurefileshare` with the same container, item and recovery point, `--restore-mode OriginalLocation --resolve-conflict Overwrite`.
+- Check them with `scripts/backup-restore-check.sh hash originals/<file> restore-<yyyymmdd>/<file>`: SHA-256 from inside the worker, since the firewall keeps the share closed to other networks. An original's hash must equal its file name.
+- Move the files where they belong, then remove the scratch folder from the worker: `az containerapp exec -n unimcp-worker -g rg-unimcp-prod --command "rm -r /data/files/restore-<yyyymmdd>"`.
+- A deleted share: undelete it within 14 days (`az storage share-rm restore`), before restoring from a snapshot.
+
+### Restores and deleted students
+
+A student's deletion request removes their rows from the live database. Backups keep those rows until they age out, at most 7 days later, which the privacy page's retention window covers ([P08](../prd/P08-privacy-and-trust.md)). If a restore brings back data from before a deletion, the deletion must be done again on the restored data before it goes live. Check the deletion requests made since the restore point.
+
+### Restore test
+
+Run on production on 2026-12-21, into temporary targets ([T065](../tasks/T065-daily-backups.md)):
+
+- **Postgres:** PITR to 19:35:20 UTC into `psql-unimcp-restoretest-kdjza` took **7 min 11 s** (to `Ready`). The check (execution `unimcp-migrate-shctfhu`, about 2 min) showed `alembic current` 0016 (head) = `alembic heads`, and the row counts of all 17 public tables equal to production (for example `files` 26, `file_pages` 931, `search_docs` 74, `jobs` 49). The server was then deleted.
+- **Files:** item-level restore of one PDF and one ZIP original from the first recovery point to `restore-test-20261221` took **33 s** (backup job). Their SHA-256 matched the originals and their content-addressed names. The scratch folder was then removed. There were no page images yet (rendered on demand, [D12](../tdr/D12-keep-originals-render-on-demand.md)); a page image restores the same way.
+
+Repeat the test after any change to the backup setup, and before the student launch if the setup changed since.
 
 ## Student archive import
 
