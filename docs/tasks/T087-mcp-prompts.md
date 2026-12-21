@@ -1,7 +1,7 @@
 ---
 id: T087
 title: MCP prompts and server reading guidance
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P10, P04, P03]
 related_decisions: [D14]
@@ -87,8 +87,8 @@ Without these, the production "full ML revision" answered from the files that ha
 - [x] The rendered `assignment_guide` text says hints only and no full solution (test).
 - [x] A student argument containing Markdown or instruction-like text is quoted as a value and doesn't change the prompt's structure (test).
 - [x] The `read_file` and `outline` descriptions contain the reading guidance, and the instructions still say CMS content is data (test).
-- [ ] Benchmark: before/after table for reading course C fully (calls, tokens, coverage) against the baseline, with 100% coverage of every file; recorded results updated.
-- [ ] Final summary: one table in the PR compares the whole baseline with the end result, for both T083 and T102, and the owner received the plain-words summary.
+- [x] Benchmark: before/after table for reading course C fully (calls, tokens, coverage) against the baseline, with 100% coverage of every file; recorded results updated.
+- [x] Final summary: one table in the PR compares the whole baseline with the end result, for both T083 and T102, and the owner received the plain-words summary.
 - [ ] The real-world check after this task shows, in numbers:
   - one section per file in a full-course summary;
   - every file read to its last page;
