@@ -1,9 +1,10 @@
 """Fixture mode: the benchmark on the synthetic fixtures (T083).
 
 The dev server runs in-process on `FakeCms` and a Postgres database, with the worker's
-jobs run while a tool waits (as `tests/file_reading.py` does). F1-F7 are served in
-week 1 of a fake course page and course C's 18 files in week 2; each file is read
-fully by the simulated reader, then checked against its stored page text.
+jobs run while a tool or the reader waits (as `tests/file_reading.py` does). F1-F7
+are served in week 1 of a fake course page and course C's 18 files in week 2; each
+file is read fully by the simulated reader, then checked against its stored page
+text.
 """
 
 from collections.abc import Sequence
@@ -31,6 +32,7 @@ from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker import ocr
 
 SINGLE = "F1-F7"
 UNLIMITED = 1_000_000
@@ -78,17 +80,18 @@ def groups() -> list[tuple[str, list[CourseItem]]]:
 
 
 def fixture_server(
-    engine: Engine, store: FileStore, cms: FakeCms
+    engine: Engine, store: FileStore, cms: FakeCms, clock: FakeClock | None = None
 ) -> tuple[GiuServer, list[tuple[str, list[CourseItem]]]]:
     """The in-process dev server on `cms`, serving every fixture on one course
-    page, and the fixtures by group."""
+    page, and the fixtures by group. `clock` runs the worker's jobs while a tool
+    or the reader waits (a new one by default)."""
     placed = groups()
     serve_course(cms, [items for _, items in placed])
     # No per-student CMS limit: the fake CMS is local, and a limit hit would stop a
     # read part-way through the course.
     server = dev_server(
         cms,
-        file_reader=reader(engine, store, FakeClock(engine, store)),
+        file_reader=reader(engine, store, clock or FakeClock(engine, store)),
         rate_limiter=RateLimiter(per_minute=UNLIMITED, burst=UNLIMITED),
     )
     return server, placed
@@ -103,10 +106,28 @@ async def run_fixtures(
 ) -> list[FileResult]:
     """Read every fixture fully on an in-process dev server on `engine` and `store`
     (whose `files` and `file_pages` should hold none of them yet). `only` limits
-    the run to the fixtures with those names."""
+    the run to the fixtures with those names. A file's OCR batches share one
+    child, as in the worker; code before T101 has one OCR job per file."""
+    process = ocr.OcrProcess() if hasattr(ocr, "OcrProcess") else None
+    clock = FakeClock(engine, store, ocr_process=process)
     server, placed = fixture_server(
-        engine, store, cms if cms is not None else fake_cms()
+        engine, store, cms if cms is not None else fake_cms(), clock
     )
+    try:
+        return await _read_fixtures(server, placed, engine, tokenizer, clock, only)
+    finally:
+        if process is not None:
+            process.close()
+
+
+async def _read_fixtures(
+    server: GiuServer,
+    placed: list[tuple[str, list[CourseItem]]],
+    engine: Engine,
+    tokenizer: Tokenizer,
+    clock: FakeClock,
+    only: Sequence[str],
+) -> list[FileResult]:
     results = []
     async with Client(server) as client:
         for group, items in placed:
@@ -118,6 +139,7 @@ async def run_fixtures(
                     client.call_tool,
                     {**COURSE, "contentId": item.content_id},
                     tokenizer,
+                    clock.sleep,
                 )
                 stored = stored_documents(engine, item.url)
                 markers = fixture.markers

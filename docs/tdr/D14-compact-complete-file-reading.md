@@ -79,6 +79,7 @@ We make file reading compact, **lossless** and complete at read time, without ch
    `still_processing` becomes actionable. It tells the assistant to read the ready files first, come back to this file, and never answer as if it had been read. The compacted file is not cached unless the benchmark shows compaction above 50 ms for a 200-page file.
 6. **A responsive worker** ([T101](../tasks/T101-worker-priority-chunked-ocr.md)):
    - Jobs get a priority: `extract` before `ocr` before `render`. `claim_job` orders by priority, then `run_after`, then `id`.
+     - Clarified (2026-12-21, [T101](../tasks/T101-worker-priority-chunked-ocr.md) Q5): `render` is claimed before `ocr` (`extract` 0, `render` 1, `ocr` 2). Every `render` job is queued by a waiting `view_page` call, so a `view_page` call waits at most the one OCR batch already running.
    - OCR is split into small jobs of about 5 pages (or images) each instead of one per file, so a new `extract` job never waits more than one small OCR batch.
    - While OCR is pending, `read_file` returns the pages that already have text at once. It lists the pages still waiting, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`, so they are never silently missing.
    - Still one worker container with 1 vCPU.

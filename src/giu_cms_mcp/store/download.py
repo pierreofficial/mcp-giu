@@ -38,7 +38,7 @@ from sqlalchemy.dialects.postgresql import insert
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.store.files import files
-from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.jobs import queue_job
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import UserContext
 
@@ -382,10 +382,8 @@ def _insert_file(connection: Connection, url: str, original: Original) -> Stored
         existing = _select_file(connection, url)
         assert existing is not None
         return existing
-    connection.execute(
-        insert(jobs).values(
-            kind="extract", file_id=row.id, payload={"path": original.path}
-        )
+    queue_job(
+        connection, kind="extract", file_id=row.id, payload={"path": original.path}
     )
     connection.commit()
     logger.info(

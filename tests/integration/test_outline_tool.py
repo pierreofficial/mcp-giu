@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 from archive_rows import add_archive_file
 from fake_cms import FakeCms, Page
-from file_reading import COURSE, PDF_URL, ZIP_URL, FakeClock, reader, serve
+from file_reading import (
+    COURSE,
+    PDF_URL,
+    ZIP_URL,
+    FakeClock,
+    reader,
+    run_remaining_jobs,
+    serve,
+)
 from generated_files import (
     FakePage,
     FakeSheet,
@@ -120,6 +128,7 @@ def test_course_c_is_listed_by_week_with_states_and_the_sync_call(
     tools = server(fake_cms, engine, store)
     for item in (lecture, grades, lab4, broken):
         call(tools, "read_file", contentId=item.content_id, **COURSE)
+    run_remaining_jobs(engine, store)
     slow = by_name["c_lecture7.pptx"]
     call(
         server(fake_cms, engine, store, worker=False),
@@ -242,6 +251,7 @@ def test_a_pdf_outline_has_a_line_per_page_with_build_steps_grouped(
     serve(fake_cms, {PDF_URL: build_pdf()})
     tools = server(fake_cms, engine, store)
     ok(call(tools, "read_file", contentId=5001, **COURSE))
+    run_remaining_jobs(engine, store)
     fake_cms.requests.clear()
 
     output = ok(call(tools, "outline", contentId=5001, **COURSE))
@@ -276,6 +286,7 @@ def test_slides_word_excel_text_and_image_outlines(
         serve(fake_cms, {url: data}, swap=url)
         tools = server(fake_cms, engine, store)
         ok(call(tools, "read_file", contentId=5001, **COURSE))
+        run_remaining_jobs(engine, store)
         return ok(call(tools, "outline", contentId=5001, **COURSE))
 
     pptx = outline_of(
@@ -305,6 +316,44 @@ def test_slides_word_excel_text_and_image_outlines(
 
     png = outline_of("png", text_image_file("FAKE IMAGE TEXT", "png"))
     assert "- Page 1: `GIU_2617_70_9001_20261130120000.png`" in png
+
+
+def test_a_file_with_ocr_pending_is_outlined_in_part(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pdf = make_pdf(
+        [
+            FakePage("Fake typed heading\nFake typed point"),
+            FakePage("Fake scanned exam question", scanned=True),
+            FakePage("Fake answer heading\nFake typed answer"),
+            FakePage("Fake scanned answer", scanned=True),
+        ]
+    )
+    serve(fake_cms, {PDF_URL: pdf})
+    tools = server(fake_cms, engine, store)
+    ok(call(tools, "read_file", contentId=5001, **COURSE))
+
+    course = ok(call(tools, "outline", **COURSE))
+    file = ok(call(tools, "outline", contentId=5001, **COURSE))
+
+    assert item_line(course, 5001).endswith(
+        ": processing (2 pages still waiting for OCR)"
+    )
+    assert file.split("\n\n")[3].splitlines() == [
+        "- Page 1: Fake typed heading",
+        "- Page 3: Fake answer heading",
+        "- Pages 2, 4: _(OCR pending)_",
+    ]
+    assert (
+        "_Still being read: pages 2, 4 are waiting for OCR. Call "
+        "`outline(course=2617, season=70, contentId=5001)` again later for their "
+        "titles._"
+    ) in file
+
+    run_remaining_jobs(engine, store)
+    file = ok(call(tools, "outline", contentId=5001, **COURSE))
+    assert "pending" not in file and "Still being read" not in file
+    assert "- Page 2: Fake scanned exam question _(images, OCR)_\n" in file
 
 
 def test_a_zip_outline_lists_its_files_and_an_inner_file_has_its_pages(
@@ -342,6 +391,24 @@ def test_a_zip_outline_lists_its_files_and_an_inner_file_has_its_pages(
     assert "- Page 1: Fake solution\n- Page 2: Fake tests" in solution
     assert missing.is_error
     assert "**Error `not_found`:** No readable file" in result_text(missing)
+
+
+def test_a_zip_listing_names_its_files_with_ocr_pending(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    photo = text_image_file("FAKE BOARD PHOTO", "png")
+    typed = make_pdf([FakePage("Fake typed sheet")])
+    serve(
+        fake_cms,
+        {ZIP_URL: make_zip([("lab5/board.png", photo), ("lab5/typed.pdf", typed)])},
+    )
+    tools = server(fake_cms, engine, store)
+    ok(call(tools, "read_file", contentId=5002, **COURSE))
+
+    listing = ok(call(tools, "outline", contentId=5002, **COURSE))
+
+    assert "): 1 page, OCR pending\n" in listing
+    assert "): 1 page\n" in listing
 
 
 def test_an_archive_file_outline_by_archive_id(

@@ -5,10 +5,10 @@ image, so its page's `image_path` is the original's path (T035). A ZIP's own pag
 its listing, and each inner file's pages are stored under its `inner_path`; an inner PNG
 or JPG is written to the volume once (`inner/<sha256>.<ext>`) as its page image (T036).
 Pages with no text layer (T031) and pages with large embedded images (T074), including
-the page of a PNG or JPG file, which is one large image, are queued in one `ocr` job for
-the file, and the file stays `processing` until OCR is done;
-otherwise it becomes `ready`. Any failure marks the file `failed` with a message that
-is safe to store.
+the page of a PNG or JPG file, which is one large image, are queued as `ocr` jobs of at
+most `OCR_BATCH_SIZE` pages or images each (T101), and the file stays `processing`
+until its last batch is done; otherwise it becomes `ready`. Any failure marks the file
+`failed` with a message that is safe to store.
 """
 
 import hashlib
@@ -20,9 +20,15 @@ from sqlalchemy import Engine, delete, func, insert, update
 from giu_cms_mcp.extract import ExtractError, Page, extract_file, is_image
 from giu_cms_mcp.extract.zip import extension, is_zip, read_zip
 from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
-from giu_cms_mcp.store.jobs import Job, jobs
+from giu_cms_mcp.store.jobs import Job, jobs, queue_job
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError, safe_error
+from giu_cms_mcp.worker.ocr import OCR_TIMEOUT_SECONDS
+
+# Pages or images per `ocr` job, so that a new `extract` job never waits for more than
+# one small batch (T101 Q1).
+OCR_BATCH_SIZE = 5
+SUPERSEDED_ERROR = "Superseded by a new extraction of the file."
 
 
 def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
@@ -82,29 +88,12 @@ def save_pages(
     pages: list[Page],
     image_paths: Mapping[tuple[str, int], str] | None = None,
 ) -> None:
-    """Replace the file's pages, queue OCR for pages with no text layer, and record
-    the page count and status, in one transaction. `image_paths` gives the volume
-    path of pages whose image already exists, keyed by `(inner_path, page_no)`."""
+    """Replace the file's pages, queue OCR batches for pages with no text layer or
+    with large images, and record the page count and status, in one transaction.
+    `image_paths` gives the volume path of pages whose image already exists, keyed by
+    `(inner_path, page_no)`."""
     image_paths = image_paths or {}
-    ocr_pages = [
-        {"inner_path": page.inner_path, "page_no": page.page_no}
-        for page in pages
-        if page.needs_ocr
-    ]
-    ocr_images = [
-        {
-            "inner_path": page.inner_path,
-            "page_no": page.page_no,
-            "count": page.large_images,
-        }
-        for page in pages
-        if page.large_images
-    ]
-    payload: dict[str, list[dict[str, Any]]] = {}
-    if ocr_pages:
-        payload["pages"] = ocr_pages
-    if ocr_images:
-        payload["images"] = ocr_images
+    batches = ocr_batches(pages)
     with engine.begin() as connection:
         connection.execute(delete(file_pages).where(file_pages.c.file_id == file_id))
         if pages:
@@ -123,24 +112,69 @@ def save_pages(
                     for page in pages
                 ],
             )
-        if payload:
-            # One job per file, so the per-file OCR time budget covers all its pages
-            # and images.
-            connection.execute(
-                insert(jobs).values(kind="ocr", file_id=file_id, payload=payload)
+        # Batches of an earlier extraction would read pages that no longer exist.
+        connection.execute(
+            update(jobs)
+            .where(
+                jobs.c.file_id == file_id,
+                jobs.c.kind == "ocr",
+                jobs.c.status == "queued",
             )
+            .values(status="failed", error=SUPERSEDED_ERROR)
+        )
+        for batch in batches:
+            queue_job(connection, kind="ocr", file_id=file_id, payload=batch)
         connection.execute(
             update(files)
             .where(files.c.id == file_id)
             .values(
-                status="processing" if payload else "ready",
+                status="processing" if batches else "ready",
                 # The duplicate check (T080) uses the text of `ready` files only.
-                text_sha256=None if payload else page_text_sha256(file_id),
+                text_sha256=None if batches else page_text_sha256(file_id),
                 page_count=page_count(pages),
                 error=None,
                 extracted_at=func.now(),
             )
         )
+
+
+def ocr_batches(pages: list[Page]) -> list[dict[str, Any]]:
+    """The payloads of the `ocr` jobs for `pages`: pages with no text layer first, then
+    large images, each in page order, at most `OCR_BATCH_SIZE` items per job.
+
+    A page's images stay in one job, as one `images` entry with their `count`, so its
+    text is built as when one job read the whole file; a page with more images than
+    `OCR_BATCH_SIZE` gets a job of its own. Each job starts with the file's whole OCR
+    time limit in `ocr_seconds_left`; the `ocr` job takes the time each batch used off
+    the batches still queued (T101 Q2).
+    """
+    items: list[tuple[str, dict[str, Any], int]] = [
+        ("pages", {"inner_path": page.inner_path, "page_no": page.page_no}, 1)
+        for page in pages
+        if page.needs_ocr
+    ]
+    items += [
+        (
+            "images",
+            {
+                "inner_path": page.inner_path,
+                "page_no": page.page_no,
+                "count": page.large_images,
+            },
+            page.large_images,
+        )
+        for page in pages
+        if page.large_images
+    ]
+    batches: list[dict[str, Any]] = []
+    size = 0
+    for key, item, weight in items:
+        if not batches or size + weight > OCR_BATCH_SIZE:
+            batches.append({"ocr_seconds_left": OCR_TIMEOUT_SECONDS})
+            size = 0
+        batches[-1].setdefault(key, []).append(item)
+        size += weight
+    return batches
 
 
 def page_count(pages: list[Page]) -> int:

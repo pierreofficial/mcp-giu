@@ -2,6 +2,7 @@
 (T039, T040), with the worker's jobs run while the tools wait on a fake clock."""
 
 import asyncio
+from typing import TYPE_CHECKING
 
 from fake_cms import FakeCms, Page
 from sqlalchemy import Engine
@@ -14,6 +15,10 @@ from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 
+if TYPE_CHECKING:
+    # Only for its type, so the benchmarks can run on code before T101.
+    from giu_cms_mcp.worker.ocr import OcrProcess
+
 PDF_URL = "/Uploads/70/2617/9001/GIU_2617_70_9001_20261130120000.pdf"
 ZIP_URL = "/Uploads/70/2617/9001/GIU_2617_70_9001_20261130123000.zip"
 PPTX_URL = "/Uploads/70/2617/9000/GIU_2617_70_9000_20261123090000.pptx"
@@ -22,12 +27,23 @@ COURSE = {"course": 2617, "season": 70}
 
 class FakeClock:
     """The time the file tools see. Each wait runs the next worker job, if any, so
-    extraction happens while a tool waits, as with a real worker."""
+    extraction happens while a tool waits, as with a real worker. With
+    `ocr_process`, a file's OCR batches share one child, as in the worker (T101)."""
 
-    def __init__(self, engine: Engine, store: FileStore, worker: bool = True) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        store: FileStore,
+        worker: bool = True,
+        ocr_process: "OcrProcess | None" = None,
+    ) -> None:
         self.now = 0.0
         self.waits: list[float] = []
-        self._handlers = job_handlers(engine, store)
+        self._handlers = (
+            job_handlers(engine, store)
+            if ocr_process is None
+            else job_handlers(engine, store, ocr_process)
+        )
         self._engine = engine
         self._worker = worker
 
@@ -39,6 +55,14 @@ class FakeClock:
         if self._worker:
             await asyncio.to_thread(run_one, self._engine, "worker-a", self._handlers)
         self.now += seconds
+
+
+def run_remaining_jobs(engine: Engine, store: FileStore) -> None:
+    """Run every queued job, as the worker does after `read_file` returned (for
+    example a file's OCR batches, T101)."""
+    handlers = job_handlers(engine, store)
+    while run_one(engine, "worker-a", handlers):
+        pass
 
 
 def reader(engine: Engine, store: FileStore, clock: FakeClock) -> FileReader:

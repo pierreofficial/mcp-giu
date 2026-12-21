@@ -127,7 +127,6 @@ ACCEPTED_TYPES = DOCUMENT_TYPES | TEXT_TYPES | CODE_TYPES | IMAGE_TYPES | ZIP_TY
 
 # Archive originals share the CMS layout on the volume (T075 Q1).
 ORIGINALS_FOLDER = "originals"
-EXTRACT_JOB = "extract"
 
 UNSUPPORTED_TYPE = "unsupported file type"
 SYMLINK = "symbolic link, not followed"
@@ -953,7 +952,7 @@ def import_file(
             if created:
                 queue_job(
                     connection,
-                    kind=EXTRACT_JOB,
+                    kind="extract",
                     file_id=file_id,
                     payload={"path": original},
                 )
