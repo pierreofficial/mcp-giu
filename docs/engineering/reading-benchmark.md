@@ -81,6 +81,42 @@ machine.
 
 <!-- T102 runs, newest first -->
 
+### 2026-12-21 20:58 UTC, `31f875b`
+
+Machine: AMD EPYC 7763 64-Core Processor, 16 logical CPUs, 64 GB RAM, Windows 11, Python 3.12.10.
+
+Scenario: 20 students, 4 courses of 18 files, 3 reads each (30 cached, 30 first-time), arrivals over 240 s, seed 102, scanned PDFs of 6 pages, long PDFs of 45 pages; CMS delay 0.3 s, login 2.3 s; 1 worker. Run time 229.7 s.
+
+| Seconds | n | p50 | p95 | max |
+|---|---:|---:|---:|---:|
+| Cached read calls | 30 | 0.16 | 0.37 | 0.66 |
+| First-time read calls | 80 | 0.23 | 12.73 | 15.91 |
+| Other calls | 60 | 0.83 | 2.41 | 2.58 |
+| First-time file: first call until readable | 30 | 1.86 | 15.47 | 15.91 |
+| First-time file: first call until the full text | 30 | 2.94 | 56.78 | 63.7 |
+| `extract` job: queue wait | 30 | 1.29 | 14.88 | 15.38 |
+| `extract` job: run | 30 | 0.21 | 0.38 | 0.41 |
+| `ocr` job: queue wait | 16 | 16.56 | 48.67 | 48.99 |
+| `ocr` job: run | 16 | 7.84 | 16.42 | 16.91 |
+
+| Measure | Value |
+|---|---:|
+| Time until every file read is `ready` | 228.4 s |
+| Time until the job queue is empty | 228.4 s |
+| `still_processing` answers | 0 |
+| Partial answers read again (`still being read`) | 50 |
+| Other error answers | none |
+| Failed jobs | 0 |
+| CMS requests (fresh logins) | 150 (20) |
+| Requests that waited for the 5/s cap | 0 of 110, 0.0 s in all, max 0.0 s |
+| Requests the cap refused (`global_rate_limited`) | 0 |
+| Per-user `rate_limited` refusals | 0 |
+| `web` CPU, % of one core: average, peak | 4.8, 27.9 |
+| `web` memory, MB: average, peak | 204, 206 |
+| `worker` CPU, % of one core: average, peak | 213.7, 865.1 |
+| `worker` memory, MB: average, peak | 340, 962 |
+| Connections that would have left the machine | 0 |
+
 ### 2026-12-21 18:58 UTC, `351b574`
 
 Machine: AMD EPYC 7763 64-Core Processor, 16 logical CPUs, 64 GB RAM, Windows 11, Python 3.12.10.
@@ -391,3 +427,100 @@ T101 claims `extract` jobs before `render` and `ocr` jobs, splits a file's OCR i
 - The first call on a file with OCR is 3.5 to 10 times faster, and the lecture PDFs whose images go through OCR answer in under a second with 95 to 97% of their lines. The full text takes about as long as before (+0.5 s for the scanned PDFs).
 - Each pending batch costs one more call, which reads the pending pages' chunk again: course C takes 31 calls and 17,135 tokens, against 24 and 15,084 (+13.6%). Coverage stays 100% for every file, with no errors. Files without OCR are unchanged.
 <!-- T101:end -->
+
+<!-- T087:begin -->
+## Study prompts and reading guidance (T087): before and after, and the M10 summary
+
+T087 adds the study prompts and the reading guidance in the server instructions and the `read_file` and `outline` descriptions. It changes no reading code, so `read_file` and `outline` answer exactly as on `main`.
+
+- **Baseline:** `main` before M10, at `47e43cd` (`src/` at `cd444ea`); the T083 and T102 baselines were measured on this code.
+- **Before T087:** `main` at `882a0ea` (T084, T085, T086, T101 and T102 merged)
+- **After:** T087, `src/` at `d02c158`
+- **Date:** 2026-12-21. Every pair below ran back to back on the same machine (AMD EPYC 7763, 16 logical CPUs, 64 GB RAM, Windows 11, Python 3.12.10), with the same Postgres, while other sessions shared the host. PyMuPDF 2.2 on every side.
+- **Tokens:** characters ÷ 4 / tiktoken o200k_base
+
+### Course C read fully, the `summarize_course` plan
+
+`python tests/benchmark/planning.py` now also follows the `summarize_course` plan on course C, in a scratch database of its own so no file has been read yet: `outline` on the course, then every file read to "End of file", with the lossless checker of `reading.py`. The plan reads each file directly, since `read_file` downloads it on demand; the prompt's `sync` call for files not downloaded is not counted.
+
+| Course C (18 files, 326 pages) | Calls | Tokens | Line coverage | Marker coverage |
+|---|---|---|---|---|
+| Baseline: every file read fully (T083, `47e43cd`) | 33 | 19,377 / 25,477 | 100% | 100% |
+| Before T087: every file read fully (`882a0ea`) | 31 | 17,135 / 21,696 | 100% | 100% |
+| After: the `summarize_course` plan (outline, then every file) | 32 | 17,647 / 22,362 (−8.9% / −12.2% against the baseline) | 1711/1711 (100%) | 781/781 (100%) |
+
+The plan costs the course outline (1 call, 512 / 666 tokens) on top of reading every file, and every file of every kind reaches "End of file". The other planning rows are the same on `main` and on T087.
+
+### Reading benchmark (T083), no regression
+
+`python tests/benchmark/reading.py` on `882a0ea` and on T087 gives the same pages, calls, tokens and line and marker coverage for every file; only the times differ (course C 14.84 s against 14.67 s). The recorded T083 section above is this run.
+
+### Load test (T102), no regression
+
+`python tests/benchmark/load.py --seed 102` with the T102 defaults, `882a0ea` and then T087. Times are in seconds, p50 / p95 / max.
+
+| | Before (`882a0ea`) | After (T087) |
+|---|---|---|
+| Cached read calls (30) | 0.14 / 0.18 / 0.28 | 0.16 / 0.37 / 0.66 |
+| First-time read calls | 0.30 / 7.53 / 11.08 (72) | 0.23 / 12.73 / 15.91 (80) |
+| First-time file: first call until readable (30) | 1.54 / 9.50 / 11.08 | 1.86 / 15.47 / 15.91 |
+| First-time file: first call until the full text (30) | 1.54 / 43.94 / 50.56 | 2.94 / 56.78 / 63.70 |
+| `extract` job: run (30) | 0.24 / 0.35 / 0.38 | 0.21 / 0.38 / 0.41 |
+| `ocr` job: run (16) | 7.21 / 14.39 / 15.13 | 7.84 / 16.42 / 16.91 |
+| Time until every file read is `ready` | 228.5 | 228.4 |
+| `still_processing` answers | 0 | 0 |
+| Partial answers read again (`still being read`) | 42 | 50 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `worker` CPU %, average | 195.0 | 213.7 |
+
+T087 changes no code on this path. The gap follows host load: the `ocr` runs of the same OCR code took longer, and an earlier T087 run with the host at 65% CPU before it started was slower still (readable p95 25.7 s, 3 `still_processing` answers), while the T087 run in the baseline pair below was the fastest of all (readable p95 7.1 s).
+
+### Final summary of M10: the baseline against the end result
+
+**Reading (T083)**, every fixture read from page 1 to "End of file". Baseline `47e43cd`, end result T087; the two ran back to back. Tokens and calls are the same on every run; times depend on the machine.
+
+| | Calls, baseline → end | Tokens, baseline → end | Change | Coverage | Time (s), baseline → end |
+|---|---|---|---|---|---|
+| lecture PDF (7 files, 230 pages) | 14 → 14 | 8,654 / 12,206 → 6,828 / 9,341 | −21.1% / −23.5% | 100% → 100% | 51.47 → 4.57 |
+| lecture PPTX (5 files, 126 pages) | 9 → 5 | 3,680 / 5,499 → 2,389 / 3,352 | −35.1% / −39.0% | 100% → 100% | 4.19 → 2.66 |
+| scanned lecture PDF (2 files, 11 pages) | 2 → 5 | 575 / 794 → 947 / 1,276 | +64.7% / +60.7% | 100% → 100% | 21.72 → 6.50 |
+| lab sheet PDF (4 files, 21 pages) | 4 → 4 | 1,010 / 1,337 → 997 / 1,233 | −1.3% / −7.8% | 100% → 100% | 1.57 → 2.22 |
+| Word assignment (2 files) | 2 → 2 | 10,697 / 9,140 → 10,732 / 9,190 | +0.3% / +0.5% | 100% → 100% | 1.51 → 1.96 |
+| Excel sheet (2 files) | 2 → 2 | 4,284 / 8,004 → 4,160 / 7,760 | −2.9% / −3.0% | 100% → 100% | 0.88 → 0.88 |
+| ZIP (3 files) | 12 → 12 | 1,437 / 1,965 → 1,638 / 2,238 | +14.0% / +13.9% | 100% → 100% | 5.68 → 4.81 |
+| **Course C (18 files, 326 pages)** | 33 → 31 | 19,377 / 25,477 → 17,135 / 21,696 | **−11.6% / −14.8%** | 100% → 100% | 62.04 → 14.67 |
+| Course C with the `summarize_course` plan | 33 → 32 | 19,377 / 25,477 → 17,647 / 22,362 | −8.9% / −12.2% | 100% → 100% | |
+
+- Lecture slides cost a fifth to a third fewer tokens (T084's compact text, T085's chunks), and the PowerPoint files need 5 calls instead of 9.
+- A scanned PDF answers its first call at once with the pages that are ready and is read again for the pages still in OCR (T101). That costs 3 more calls and about 370 more tokens on 11 pages, and the full text arrives sooner (6.5 s against 21.7 s here).
+- A ZIP costs 14% more in the same 12 calls: each call's header and footer are about 17 tokens longer. Word, Excel and lab sheets are within 3% (chars ÷ 4).
+- Before reading, one `outline` call (512 tokens) now lists a course's files with their pages, tokens and calls, instead of `get_course` and a first `read_file` call of each file (about 15,000 tokens, T086).
+
+**Load test (T102)**, 20 students and 1 worker, seed 102. Baseline `47e43cd` and the end result T087 ran back to back. Times are in seconds, p50 / p95 / max.
+
+| | Baseline (`47e43cd`) | End result (T087) |
+|---|---|---|
+| Cached read calls | 0.11 / 0.22 / 0.28 (48) | 0.12 / 0.20 / 0.23 (30) |
+| First-time read calls | 1.50 / 20.50 / 20.53 (41) | 0.22 / 4.69 / 13.33 (65) |
+| Other calls (60) | 0.82 / 2.42 / 2.50 | 0.78 / 2.38 / 2.48 |
+| First-time file: first call until readable (30) | 1.50 / 45.13 / 51.47 | 1.49 / 7.14 / 13.33 |
+| First-time file: first call until the full text (30) | 1.50 / 45.13 / 51.47 | 1.52 / 38.92 / 44.33 |
+| `extract` job: queue wait (30) | 1.18 / 19.64 / 35.51 | 0.96 / 6.80 / 12.34 |
+| `ocr` job: run | 14.90 / 16.91 / 17.69 (8) | 6.65 / 12.27 / 12.42 (16) |
+| Time until every file read is `ready` | 228.3 | 227.9 |
+| `still_processing` answers | 9 | 0 |
+| Partial answers read again (`still being read`) | none | 35 |
+| Errors, failed jobs, refusals | none | none |
+| CMS requests (fresh logins) | 150 (20) | 150 (20) |
+| `web` CPU %, average / peak | 3.9 / 24.6 | 3.5 / 25.4 |
+| `web` memory MB, average / peak | 203 / 206 | 204 / 207 |
+| `worker` memory MB, average / peak | 330 / 962 | 308 / 958 |
+
+- A first-time read no longer waits up to 20 s for OCR (p95 20.5 s → 4.7 s), and no student gets a `still_processing` answer. A new file is readable in 7 s at p95 instead of 45 s.
+- The full text of a scanned file still waits for OCR (p95 39 s against 45 s): OCR runs in batches behind other students' `extract` jobs, on purpose (T101).
+- CMS traffic, the web process and memory are unchanged. The 30 cached files take 30 calls instead of 48, since T085's chunks fit a long file in fewer calls.
+- Another baseline and `main` pair on the same host (`47e43cd`, then `882a0ea`) gave the same picture: first-time read p95 20.44 → 5.85 s, readable p95 31.35 → 10.58 s, `still_processing` 4 → 0.
+
+In plain words: an assistant now reads a whole course for about 12–15% fewer tokens with nothing missed, lecture slides cost a fifth to a third less, a student opening a new file waits seconds instead of up to 20 s, nobody is told "still processing" any more, and the study prompts make the assistant read every file to the end before it answers and say what it covered.
+<!-- T087:end -->
