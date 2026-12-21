@@ -13,8 +13,9 @@ from benchmark.load_scenario import Sizes, make_plan
 from sqlalchemy import Engine
 
 LOAD = Path(__file__).resolve().parents[1] / "benchmark" / "load.py"
-# Seed 108 at 3 students reads 3 long PDFs, so the readers follow `Next:` footers.
-SIZES = Sizes(students=3, spread=5, seed=108, scanned_pages=1, long_pages=25)
+# Seed 108 at 3 students reads 3 long PDFs. At 600 pages they pass one read_file chunk
+# of about 10,000 tokens (T085), so the readers follow `Next:` footers.
+SIZES = Sizes(students=3, spread=5, seed=108, scanned_pages=1, long_pages=600)
 # Prefixes of every synthetic title, file word, course code and name, username and
 # password in the scenario.
 PRIVATE = ("Loaditem", "loadword", "Loadcourse", "LOAD 0", "fake.", "Fake-Load")
