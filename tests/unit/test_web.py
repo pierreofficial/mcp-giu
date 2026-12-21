@@ -198,6 +198,32 @@ def test_rejects_a_host_other_than_the_public_one(fake_cms: FakeCms) -> None:
     assert response.status_code == 421
 
 
+def test_over_https_every_response_has_hsts(fake_cms: FakeCms) -> None:
+    https = WebSettings(public_url="https://mcp.example.com")
+    server = create_hosted_server(
+        https,
+        token_verifier=StaticTokens(resource=https.resource_url),
+        source=NoCredentials(),
+        pool_factory=fake_pool_factory(fake_cms),
+    )
+
+    with serve(create_web_app(https, server)) as url:
+        responses = [
+            httpx2.get(f"{url}/.well-known/oauth-protected-resource/mcp"),
+            httpx2.post(f"{url}/mcp", json=PING, headers=MCP_HEADERS),
+            httpx2.get(f"{url}/no-such-page"),
+        ]
+    with serve(create_web_app(SETTINGS, hosted_server(fake_cms))) as url:
+        plain = httpx2.get(f"{url}/.well-known/oauth-protected-resource/mcp")
+
+    assert [r.status_code for r in responses] == [200, 401, 404]
+    for response in responses:
+        assert response.headers.get_list("strict-transport-security") == [
+            "max-age=31536000"
+        ]
+    assert "strict-transport-security" not in plain.headers
+
+
 def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
     source = RecordingSource()
     server = hosted_server(fake_cms, source)
@@ -364,6 +390,8 @@ def test_web_process_sets_up_logging_and_the_kill_switch_before_serving(
     assert switch.forced
     # uvicorn logs through the JSON handler, not its own.
     assert cast(dict[str, object], calls[2][1])["log_config"] is None
+    # No `server: uvicorn` banner.
+    assert cast(dict[str, object], calls[2][1])["server_header"] is False
 
 
 def free_port() -> int:

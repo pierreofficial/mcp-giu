@@ -67,6 +67,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from giu_cms_mcp.auth.client_auth import replace_client_authenticator
 from giu_cms_mcp.auth.disconnect import Disconnector
@@ -340,7 +341,42 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     app.add_middleware(
         RegistrationRateLimit, client_ip=ClientIp(settings.trusted_proxies)
     )
+    if urlsplit(settings.public_url).scheme == "https":
+        app.add_middleware(StrictTransportSecurity)
     return app
+
+
+HSTS_HEADER = b"max-age=31536000"
+"""One year, this host only: other apps share `*.azurecontainerapps.io`."""
+
+
+class StrictTransportSecurity:
+    """ASGI middleware: adds `Strict-Transport-Security` to every HTTP response.
+
+    Only added when `PUBLIC_URL` is https, so browsers never send a student's
+    password to this host over plain HTTP, even from an `http://` link.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_with_hsts(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [
+                    (name, value)
+                    for name, value in message.get("headers", [])
+                    if name.lower() != b"strict-transport-security"
+                ]
+                headers.append((b"strict-transport-security", HSTS_HEADER))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._app(scope, receive, send_with_hsts)
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
@@ -439,13 +475,14 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     # No access log: it would hold client IPs (docs/engineering/security.md#logging-rules).
     # No uvicorn proxy headers: only `ClientIp` reads X-Forwarded-For, and only from
     # GIU_TRUSTED_PROXIES. No uvicorn log config: its lines go through the JSON
-    # handler above like every other library's.
+    # handler above like every other library's. No `server: uvicorn` header (T066).
     uvicorn.run(
         app,
         host=settings.host,
         port=settings.port,
         access_log=False,
         proxy_headers=False,
+        server_header=False,
         log_config=None,
     )
     return 0
