@@ -116,3 +116,41 @@ Scenario: 20 students, 4 courses of 18 files, 3 reads each (30 cached, 30 first-
 | Connections that would have left the machine | 0 |
 
 <!-- T102:end -->
+
+<!-- T084:begin -->
+## Compact page text (T084): before and after
+
+The same fixture-mode run (`python tests/benchmark/reading.py`) on the T084 branch, compared with the T083 baseline above. Compaction happens at read time, so stored text is unchanged. Coverage is checked by the same lossless checker (`tests/benchmark/lossless.py`).
+
+- **Before:** T083 baseline, `src/` at `cd444ea`
+- **After:** T084 ([#229](https://github.com/pierreofficial/mcp-giu/pull/229)), `src/` as merged
+- **Date:** 2026-12-21
+- **Tokens:** characters ÷ 4 / tiktoken o200k_base
+
+### Per type
+
+| Type | Files | Before (tokens) | After (tokens) | Change | Line / marker coverage after |
+|---|---|---|---|---|---|
+| lecture PDF | 7 | 8,654 / 12,206 | 5,094 / 6,996 | −41.1% / −42.7% | 100% / 100% |
+| lecture PPTX | 5 | 3,680 / 5,499 | 2,646 / 3,737 | −28.1% / −32.0% | 100% / 100% |
+| scanned lecture PDF | 2 | 575 / 794 | 566 / 762 | −1.6% / −4.0% | 100% / 100% |
+| lab sheet PDF | 4 | 1,010 / 1,337 | 929 / 1,141 | −8.0% / −14.7% | 100% / 100% |
+| Word assignment | 2 | 10,697 / 9,140 | 10,697 / 9,140 | 0% / 0% | 100% / 100% |
+| Excel sheet | 2 | 4,284 / 8,004 | 4,124 / 7,710 | −3.7% / −3.7% | 100% / 100% |
+| ZIP | 3 | 1,437 / 1,965 | 1,437 / 1,962 | 0% / −0.2% | 100% / 100% |
+| **course C (18 files)** | 18 | 19,377 / 25,477 | 15,484 / 19,487 | −20.1% / −23.5% | 100% / 100% |
+
+### Build-step lectures (T084 criterion: ≥ 40% fewer tokens)
+
+| File | Before (tokens) | After (tokens) | Change |
+|---|---|---|---|
+| `lecture_builds.pdf` (F1) | 1,454 / 2,043 | 849 / 1,163 | −41.6% / −43.1% |
+| `lecture_builds.pptx` (F2) | 862 / 1,287 | 633 / 896 | −26.6% / −30.4% |
+
+F1 meets the target. F2 doesn't. What's left in F2 is:
+- per-slide headings;
+- the footer lines that the lossless checker counts as content on slides with speaker notes and on the closing slide;
+- the file heading and shown-once block repeated in the second `read_file` call.
+
+T085's token-budgeted chunks should remove most of the second-call overhead. Word is unchanged because Word headers and footers aren't extracted yet.
+<!-- T084:end -->

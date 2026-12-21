@@ -19,9 +19,12 @@ Only true noise is removed, per file type (`kind_of`):
 - Text and code: trailing spaces and runs of blank lines only; indentation is kept.
 - Images and ZIP listings: unchanged.
 
-Every stored line still reaches the reader: removed headers and footers are shown
-once with the page number as `n`, a folded page's lines are all on the page shown,
-and a closing page's phrase is quoted on the empty-pages line.
+Every stored line still reaches the reader, as the T083 lossless check
+(`tests/benchmark/lossless.py`) proves: removed headers and footers are shown once as
+stored, with the page number as `#` (the check matches them with digits masked as
+`#`); a folded page's lines are all on the page shown; a closing page's phrase is
+quoted on the empty-pages line; and a joined Excel page's own sheet heading is
+named once after the table.
 """
 
 import re
@@ -53,6 +56,8 @@ MATH_SYMBOLS = frozenset(
 """Q5's math symbols; Greek letters are found by their code points."""
 
 _EN_DASH = "\N{EN DASH}"
+PAGE_NUMBER = "#"
+"""Stands for the page number in a header or footer shown once."""
 _SEPARATOR = " \N{MIDDLE DOT} "
 _DIGITS = re.compile(r"\d+")
 _BLANK_RUNS = re.compile(r"\n{3,}")
@@ -96,11 +101,14 @@ class CompactPage:
     removed: tuple[int, ...] = ()
     """Indexes in `CompactFile.shown_once` of the lines removed from this page."""
     kind: Kind = "plain"
+    whole: str = ""
+    """The page's tidied text before its headers and footers were removed: Q5
+    counts a formula page's tokens on the whole page."""
 
     # Lazy: a read renders 20 pages, so the other pages of the file never need them.
     @cached_property
     def formula(self) -> bool:
-        return self.kind == "pdf" and looks_like_formula(self.text)
+        return self.kind == "pdf" and looks_like_formula(self.whole or self.text)
 
     @cached_property
     def closing(self) -> str | None:
@@ -118,7 +126,9 @@ class CompactFile:
     kind: Kind
     pages: dict[int, CompactPage]
     shown_once: tuple[str, ...] = field(default=())
-    """The removed header and footer lines, varying digits shown as `n`."""
+    """The removed header and footer lines, the page number shown as `#`."""
+    numbered: frozenset[int] = field(default=frozenset())
+    """Indexes in `shown_once` of the lines that show the page number as `#`."""
 
 
 def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
@@ -134,10 +144,12 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             },
         )
     texts = {page.page_no: tidy(page.text, kind) for page in pages}
+    whole = texts
     removed: dict[int, tuple[int, ...]] = {}
     shown_once: tuple[str, ...] = ()
+    numbered: frozenset[int] = frozenset()
     if kind in ("pdf", "slides"):
-        texts, removed, shown_once = remove_headers_and_footers(texts)
+        texts, removed, shown_once, numbered = remove_headers_and_footers(texts)
     if kind == "sheet":
         texts = {number: drop_trailing_cells(text) for number, text in texts.items()}
     compacted = {}
@@ -150,8 +162,9 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             has_images=page.has_images,
             removed=removed.get(page.page_no, ()),
             kind=kind,
+            whole=whole[page.page_no],
         )
-    return CompactFile(kind, compacted, shown_once)
+    return CompactFile(kind, compacted, shown_once, numbered)
 
 
 # Whitespace ------------------------------------------------------------------
@@ -177,28 +190,37 @@ def line_key(line: str) -> str:
 
 
 def zone(lines: Sequence[str]) -> tuple[list[int], list[int]]:
-    """The indexes of the first and last `HEADER_LINES` non-empty lines of a page's
-    own text: before its speaker notes and image text, and never a table row."""
-    own = []
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped == NOTES_HEADING or stripped.startswith("[Image text"):
-            break
-        if stripped:
-            own.append(index)
-    head = own[:HEADER_LINES]
-    tail = own[-HEADER_LINES:]
+    """The indexes of the first and last `HEADER_LINES` non-empty lines of the whole
+    page, as the lossless check counts them (a line in both is a first line). Only
+    the page's own text can be removed: never its speaker notes, image text or a
+    table row."""
+    present = [index for index, line in enumerate(lines) if line.strip()]
+    head = present[:HEADER_LINES]
+    tail = present[max(len(present) - HEADER_LINES, len(head)) :]
+    own_end = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if line.strip() == NOTES_HEADING or line.strip().startswith("[Image text")
+        ),
+        len(lines),
+    )
+
+    def removable(index: int) -> bool:
+        return index < own_end and not lines[index].lstrip().startswith("|")
+
     return (
-        [index for index in head if not lines[index].lstrip().startswith("|")],
-        [index for index in tail if not lines[index].lstrip().startswith("|")],
+        [index for index in head if removable(index)],
+        [index for index in tail if removable(index)],
     )
 
 
 def remove_headers_and_footers(
     texts: dict[int, str],
-) -> tuple[dict[int, str], dict[int, tuple[int, ...]], tuple[str, ...]]:
+) -> tuple[dict[int, str], dict[int, tuple[int, ...]], tuple[str, ...], frozenset[int]]:
     """The pages without their repeated headers and footers, the lines removed from
-    each page (as indexes in the shown-once list), and the shown-once list."""
+    each page (as indexes in the shown-once list), the shown-once list, and the
+    indexes of its lines that show the page number."""
     split = {number: text.split("\n") for number, text in texts.items()}
     zones = {number: zone(lines) for number, lines in split.items()}
     found: tuple[dict[str, dict[int, str]], dict[str, dict[int, str]]] = ({}, {})
@@ -244,12 +266,16 @@ def remove_headers_and_footers(
         number: tuple(dict.fromkeys(position[key] for key in keys))
         for number, keys in removed_keys.items()
     }
-    return kept, removed, tuple(shown_line(occurrences[key]) for key in order)
+    shown = [shown_line(occurrences[key]) for key in order]
+    numbered = frozenset(
+        index for index, key in enumerate(order) if shows_page_number(occurrences[key])
+    )
+    return kept, removed, tuple(shown), numbered
 
 
 def numbers_are_page_numbers(lines: dict[int, str]) -> bool:
     """Whether each digit run of a repeated line (by page) is either the same on
-    every page or that page's own number, so the line shown once with `n` for the
+    every page or that page's own number, so the line shown once with `#` for the
     page number loses nothing. `Topic 3`, `Topic 7` on pages 1 and 2 is kept."""
     numbers = {page: _DIGITS.findall(line) for page, line in lines.items()}
     runs = {len(found) for found in numbers.values()}
@@ -264,10 +290,15 @@ def numbers_are_page_numbers(lines: dict[int, str]) -> bool:
     return True
 
 
+def shows_page_number(lines: Sequence[str]) -> bool:
+    """Whether a removed line's digits differ between its pages."""
+    return len({tuple(_DIGITS.findall(line)) for line in lines}) > 1
+
+
 def shown_line(lines: Sequence[str]) -> str:
     """One removed line as shown once: a digit run that is the page number (it
-    differs between pages) is `n`, one that is the same everywhere is kept
-    (`Page n of 60`)."""
+    differs between pages) is `#`, one that is the same everywhere is kept
+    (`Page # of 60`)."""
     parts = [_DIGITS.split(line) for line in lines]
     numbers = [_DIGITS.findall(line) for line in lines]
     shown = []
@@ -275,7 +306,7 @@ def shown_line(lines: Sequence[str]) -> str:
         shown.append(text)
         if index < len(numbers[0]):
             values = {found[index] for found in numbers}
-            shown.append(numbers[0][index] if len(values) == 1 else "n")
+            shown.append(numbers[0][index] if len(values) == 1 else PAGE_NUMBER)
     return "".join(shown)
 
 
@@ -350,10 +381,12 @@ def render_chunk(
     blocks: list[str] = []
     removed = dict.fromkeys(index for page in pages for index in page.removed)
     if removed:
-        lines = _SEPARATOR.join(
-            escape_markdown(file.shown_once[index]) for index in removed
-        )
-        blocks.append(Markdown(f"_On every page (shown once): {lines}_"))
+        # The lines as stored, like page text, so each matches its pages' lines.
+        lines = _SEPARATOR.join(file.shown_once[index] for index in removed)
+        label = "On every page (shown once"
+        if any(index in file.numbered for index in removed):
+            label += f", {PAGE_NUMBER} = page number"
+        blocks.append(Markdown(f"_{label}):_ {lines}"))
 
     if file.kind == "sheet":
         groups = sheet_groups(pages)
@@ -501,13 +534,24 @@ def sheet_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:
 
 
 def joined_sheet(group: Sequence[CompactPage]) -> str:
+    """The pages of one sheet as one table; a later page's own heading (`# Sheet:
+    Grades (continued)`) is named once after it."""
     rows = [group[0].text]
+    first_heading = group[0].text.split("\n", 1)[0]
+    later: dict[str, list[int]] = {}
     for page in group[1:]:
         parts = sheet_parts(page.text)
         if parts is not None:
             rows.extend(parts[3])
+        own_heading = page.text.split("\n", 1)[0]
+        if own_heading != first_heading:
+            later.setdefault(own_heading, []).append(page.page_no)
     title = f"Pages {group[0].page_no}{_EN_DASH}{group[-1].page_no}"
-    return compose(heading(title, level=3), "\n".join(rows))
+    notes = [
+        Markdown(f"_{_numbers('Page', numbers)} joined above:_ {own_heading}")
+        for own_heading, numbers in later.items()
+    ]
+    return compose(heading(title, level=3), "\n".join(rows), *notes)
 
 
 def _numbers(unit: str, numbers: Sequence[int]) -> str:

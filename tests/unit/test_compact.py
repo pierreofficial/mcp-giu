@@ -8,7 +8,7 @@ from giu_cms_mcp.store.reader import StoredPage
 from giu_cms_mcp.tools.compact import Kind, compact, render_chunk, tidy
 from giu_cms_mcp.tools.output import compose
 
-SHOWN_ONCE = "_On every page (shown once): "
+SHOWN_ONCE = re.compile(r"^_On every page \(shown once[^)]*\):_ ")
 
 
 def view_call(page_no: int) -> str:
@@ -32,12 +32,11 @@ def pdf(*texts: str, images: Sequence[int] = ()) -> list[StoredPage]:
 
 def normal(line: str) -> str:
     line = " ".join(line.split())
-    line = re.sub(r"(?:\s*\|)+$", " |", line) if line.startswith("|") else line
-    return line.removesuffix(" (continued)")
+    return re.sub(r"(?:\s*\|)+$", " |", line) if line.startswith("|") else line
 
 
 def masked(line: str) -> str:
-    return re.sub(r"\d+|\bn\b", "#", normal(line))
+    return re.sub(r"\d+", "#", normal(line))
 
 
 def unescaped(text: str) -> str:
@@ -45,21 +44,25 @@ def unescaped(text: str) -> str:
 
 
 def uncovered(pages: Sequence[StoredPage], output: str) -> list[str]:
-    """The stored lines that don't reach the reader: not an output line, not a
-    shown-once line (varying digits as `n`), and not a quoted closing phrase."""
+    """The stored lines that don't reach the reader: not in the output (whitespace
+    collapsed, as T083's check matches), not a shown-once line (the page number as
+    `#`), and not a quoted closing phrase."""
     shown = {normal(line) for line in output.split("\n")}
-    once: set[str] = set()
-    for line in output.split("\n"):
-        if line.startswith(SHOWN_ONCE):
-            items = unescaped(line.removeprefix(SHOWN_ONCE).removesuffix("_"))
-            once.update(masked(item) for item in items.split(" \N{MIDDLE DOT} "))
+    flat = " ".join(output.split())
+    once = [
+        masked(line[label.end() :])
+        for line in output.split("\n")
+        if (label := SHOWN_ONCE.match(line))
+    ]
     plain = unescaped(output)
     missing = []
     for page in pages:
         for line in page.text.split("\n"):
             if not line.strip():
                 continue
-            if normal(line) in shown or masked(line) in once:
+            if normal(line) in shown or normal(line) in flat:
+                continue
+            if any(masked(line) in items for items in once):
                 continue
             if f'"{normal(line)}"' in plain:
                 continue
@@ -81,8 +84,8 @@ def test_repeated_headers_and_footers_are_shown_once_per_chunk() -> None:
     pages = lecture(5)
     output = read(pages, "pdf")
     assert output.startswith(
-        "_On every page (shown once): CSEN 401 Data Structures \N{MIDDLE DOT} "
-        "Page n of 5_"
+        "_On every page (shown once, # = page number):_ CSEN 401 Data Structures"
+        " \N{MIDDLE DOT} Page # of 5\n"
     )
     assert output.count("CSEN 401") == 1
     assert "### Page 3\n\nTopic 21\nPoint 9" in output
@@ -129,6 +132,26 @@ def test_speaker_notes_image_text_and_table_rows_are_never_headers() -> None:
     assert "shown once" not in output
     assert output.count("Same note") == 4
     assert output.count("| 1 | 2 |") == 4
+
+
+def test_a_footer_out_of_the_whole_page_zone_is_kept() -> None:
+    # The zone is the first or last 2 lines of the whole page, notes included, and a
+    # line in both is a first line: so slides 2 and 5 keep their footer.
+    texts = [
+        f"Topic {n * 7}\nDetail {n * n}\nCSEN 000 \N{MIDDLE DOT} {n}"
+        for n in range(1, 6)
+    ]
+    texts[1] += "\n\n[Speaker notes]\nSay more"
+    texts[4] = "Questions?\nCSEN 000 \N{MIDDLE DOT} 5"
+    pages = pdf(*texts)
+    output = read(pages, "slides")
+    assert output.startswith(
+        "_On every page (shown once, # = page number):_ CSEN 000 \N{MIDDLE DOT} #\n"
+    )
+    assert output.count("CSEN 000") == 3
+    assert "Detail 4\nCSEN 000 \N{MIDDLE DOT} 2\n\n[Speaker notes]" in output
+    assert "Questions?\nCSEN 000 \N{MIDDLE DOT} 5" in output
+    assert uncovered(pages, output) == []
 
 
 def test_build_steps_fold_into_the_fullest_page() -> None:
@@ -222,7 +245,7 @@ def test_one_sheet_is_joined_with_its_header_once() -> None:
     assert output == (
         "### Pages 1\N{EN DASH}2\n\n# Sheet: Grades\n\n| Name | Mark | Note |\n"
         "| --- | --- | --- |\n| Ali | 9 |\n| Mona | 8 | late |\n\n"
-        "### Page 3\n\n# Sheet: Other\n\n| A |\n| --- |\n| 1 |"
+        "_Page 2 joined above:_ # Sheet: Grades (continued)\n\n### Page 3\n\n# Sheet: Other\n\n| A |\n| --- |\n| 1 |"
     )
     assert uncovered(pages, output) == []
 

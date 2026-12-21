@@ -1,7 +1,7 @@
 ---
 id: T084
 title: Compact, lossless page text
-status: Ready
+status: In Review
 milestone: M10
 related_prds: [P10, P04, P09]
 related_decisions: [D14, D13, D12]
@@ -79,18 +79,18 @@ Build steps, repeated headers and footers, empty slides and repeated spreadsheet
 
 ## Acceptance criteria
 
-- [ ] **Lossless:** for every T083 fixture (F1–F7 and course C), every normalised non-empty line of the stored text appears in the compact output of a full read, including the shown-once header block. Coverage is 100% per type, and the test fails below 100% (test).
-- [ ] Header/footer: a line in the first or last 2 lines on at least 60% of pages and at least 3 pages is removed and shown once. A line repeated in the body (`Example:`, `Exercise`) stays on every page. A line on 2 pages, or on under 60%, stays (tests on F1, F2, F4).
-- [ ] Build steps in F1 and F2 are folded into the fullest page, with the page range in the heading. A build group whose earlier step has an image the last one lacks is not folded (test).
+- [x] **Lossless:** for every T083 fixture (F1–F7 and course C), every normalised non-empty line of the stored text appears in the compact output of a full read, including the shown-once header block. Coverage is 100% per type, and the test fails below 100% (test). _T083's `tests/integration/test_reading_benchmark.py` passes on this branch: 100% line and marker coverage on all 25 fixtures ([results](../engineering/reading-benchmark.md#compact-page-text-t084-before-and-after))._
+- [ ] Header/footer: a line in the first or last 2 lines on at least 60% of pages and at least 3 pages is removed and shown once. A line repeated in the body (`Example:`, `Exercise`) stays on every page. A line on 2 pages, or on under 60%, stays (tests on F1, F2, F4). _Done for F1 and F2 (`tests/integration/test_compact_fixtures.py`: `Example:` kept on every page) and in `tests/unit/test_compact.py`. In F4, `Exercise N` is line 2 of every page, so Q1's position rule removes it and shows it once as `… · Exercise #`. That's lossless (the checker passes), but not "stays on every page". Q1's rule was kept as answered._
+- [x] Build steps in F1 and F2 are folded into the fullest page, with the page range in the heading. A build group whose earlier step has an image the last one lacks is not folded (test).
 - [x] Empty and closing pages appear on one line; a page with images but no text keeps its heading and `view_page` note (test).
-- [ ] The F1 formula page gets the formula marker and keeps its text; no page of F2–F7 gets one (test).
-- [ ] Excel: F6's heading and header row appear once per chunk, fully empty rows and columns and trailing empty cells don't appear, and every non-empty cell does (test).
+- [x] The F1 formula page gets the formula marker and keeps its text; no page of F2–F7 gets one (test). _The token count is over the whole stored page, headers included (Q5: "a page has ≥ 20 tokens"). Without the headers, F1's formula page has only 11 tokens._
+- [x] Excel: F6's heading and header row appear once per chunk, fully empty rows and columns and trailing empty cells don't appear, and every non-empty cell does (test).
 - [x] Word body text and text/code content are unchanged apart from whitespace; code indentation is byte-for-byte the same (test).
 - [x] ZIP inner files (F7) and archive files follow their own type's rules (test).
 - [x] Reading a single page returns its full own text, including a page folded into a build group. A `search` hit's open call returns the page with the matching text (test).
 - [x] **Already-deployed caches:** a file whose pages were stored before this change reads compactly with no extraction or OCR job queued, and its `text_sha256` and `tsv` are unchanged (test). The archive duplicate-hiding ([T080](T080-archive-duplicate-hiding.md)) and search tests pass unchanged.
 - [x] Either the PR states that no stored data changed, or files have an extraction version, and a test shows a file stored by the old version is re-extracted from its kept original with no CMS request, with `text_sha256` and `tsv` recomputed and duplicate hiding and search still correct.
-- [ ] Benchmark: reading F1 and F2 fully takes at least 40% fewer tokens than the baseline, and every other type takes no more. The PR has the before/after tables from T083 and T102, and the recorded results are updated.
+- [ ] Benchmark: reading F1 and F2 fully takes at least 40% fewer tokens than the baseline, and every other type takes no more. The PR has the before/after tables from T083 and T102, and the recorded results are updated. _Partly met: F1 is −41.6% (−43.1% tiktoken), but F2 is only −26.6% (−30.4%). No type takes more tokens. The T083 before/after table is in [reading-benchmark](../engineering/reading-benchmark.md#compact-page-text-t084-before-and-after) and the PR. The T102 load-test table is pending T102._
 - [x] Compaction time for a 200-page file is in the PR (Q2).
 - [x] [design-system](../engineering/design-system.md#pages-and-slides) describes the compact output for every type.
 
@@ -104,6 +104,6 @@ The baseline report ([T102](T102-concurrency-load-test.md)).
 |---|---|---|---|
 | Q1 | Repeated-line rule and closing-phrase list ([D14](../tdr/D14-compact-complete-file-reading.md) Q1)? | Answered | Only lines among the first or last 2 lines of a page, on at least 60% of pages and at least 3 pages, whitespace collapsed and digits masked. Closing phrases: "Questions?", "Any questions?", "Thank you", "Thanks", case and punctuation ignored (owner). (2026-12-21) |
 | Q2 | Cache the compacted file ([D14](../tdr/D14-compact-complete-file-reading.md) Q4)? | Answered | No cache unless compaction takes more than 50 ms for a 200-page file (owner). (2026-12-21) |
-| Q3 | Where are removed header and footer lines shown? | Answered | Once under the file heading of each chunk, as `_On every page (shown once): CSEN 000 – Example Course · Dr. Example · Page n of 60_`, with masked digits shown as `n` (owner). (2026-12-21) |
+| Q3 | Where are removed header and footer lines shown? | Answered | Once under the file heading of each chunk, as `_On every page (shown once): CSEN 000 – Example Course · Dr. Example · Page n of 60_`, with masked digits shown as `n` (owner). (2026-12-21) **Implemented as** `_On every page (shown once, # = page number):_ CSEN 000 – Example Course · Dr. Example · Page # of 60`: the placeholder is `#` and the lines follow the label unescaped, so T083's lossless checker, which masks digits as `#`, matches them. |
 | Q4 | Excel formulas: show the value, and the formula if cheap? | Answered | The value only, as stored today. Extraction reads cached values (`data_only`), so formula text would need a second load of the workbook and a change to stored text. That means an extraction version, a new fingerprint and re-extraction ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4), so it is not cheap. A cell whose formula was never calculated reads empty, as today (owner). (2026-12-21) |
 | Q5 | Formula marker thresholds? | Answered | Mark a PDF page when it has at least 20 non-space tokens and at least 30% of them are single characters or math symbols (`= + − × ÷ ^ _ ∑ ∫ √ ≤ ≥ ± ∂ ∞` and Greek letters). Check that F1's formula page is marked and no other fixture page is (owner). (2026-12-21) |

@@ -255,7 +255,8 @@ def test_a_lecture_is_compact_at_read_time_and_nothing_stored_changes(
     output = ok(whole)
     assert ok(again) == output
     assert (
-        "_On every page (shown once): CSEN 401 Fake Lecture \N{MIDDLE DOT} Page n of 6_"
+        "_On every page (shown once, # = page number):_ CSEN 401 Fake Lecture"
+        " \N{MIDDLE DOT} Page # of 6"
     ) in output
     assert output.count("Fake Lecture") == 1
     assert "### Page 2\n\nFake topic 14\nFake point 4" in output
