@@ -1,6 +1,6 @@
 # Security review before production (T066)
 
-The report of the AI security review of [T066](../tasks/T066-security-review.md), run on 2026-12-21 on `main` at `fc2e1da`, against the production stack in `rg-unimcp-prod` (switzerlandnorth). There is no staging environment (owner decision, [D15 open points](../tdr/D15-azure-container-apps-hosting.md#open-points)), so production is the only environment and the review ran against it before the student launch.
+The report of the AI security review of [T066](../tasks/T066-security-review.md), run on 2026-12-21 on `main` at `fc2e1da` and brought up to `882a0ea` (the T109, T072 and T065 changes read as a diff), against the production stack in `rg-unimcp-prod` (switzerlandnorth). There is no staging environment (owner decision, [D15 open points](../tdr/D15-azure-container-apps-hosting.md#open-points)), so production is the only environment and the review ran against it before the student launch.
 
 **Result:** no critical or high finding. Three medium findings: one fixed in this PR, two that need the owner (identities and Postgres roles). The low findings are fixed where the fix is small, and the others are recorded with a proposed fix for the owner to accept or schedule.
 
@@ -113,6 +113,8 @@ Ranked by severity. **Fixed** means fixed in the T066 pull request, with tests. 
 - The owner's work e-mail is in the author field of early commits. It is the owner's own address and was chosen by the owner; commits now use the GitHub no-reply address. Accepted, no rewrite of public history.
 - The tests are copied into the image (the image job runs them). They hold only fake data. Accepted.
 - The worker can read vault ciphertext from Postgres but can't decrypt it without a client's token ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). By design.
+- Backups (T065) widened two settings: the storage firewall lets trusted Azure services in (`bypass: AzureServices`, `infra/modules/storage.bicep:31`) so Azure Backup can take snapshots, and the Recovery Services vault `rsv-unimcp-prod` accepts public networks (`infra/modules/backup.bicep:41`). Trusted services still need a role or the account key, and the snapshot-tier vault holds no data. Accepted.
+- The grades box on the login page is now ticked by default (T109), so a student who doesn't untick it lets every AI app read their grades. It is an owner product decision, not a defect: the box is visible, unticking it deletes the cached grades, and no tool can turn it on. Recorded for the privacy page ([T070](../tasks/T070-privacy-and-risk-page.md)).
 
 ## Verified as expected
 
