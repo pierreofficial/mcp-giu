@@ -53,6 +53,7 @@ from giu_cms_mcp.parsers.notifications import Notification
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.store.cache import UNSEEN_KEY, UNSEEN_TTL
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.announcements import (
     changes_since_last_looked,
     changes_summary,
@@ -97,7 +98,7 @@ _UNSEEN = TypeAdapter(UnseenContent)
 def register(server: GiuServer) -> None:
     """Add the overview tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def overview(
         ctx: Context[ServerState, Any],
         days: int = DEFAULT_DAYS,

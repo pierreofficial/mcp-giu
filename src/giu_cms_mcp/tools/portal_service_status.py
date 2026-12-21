@@ -28,6 +28,7 @@ from giu_cms_mcp.cms.rate_limiter import RateLimitedError
 from giu_cms_mcp.parsers.portal_service import PageState, open_page_state
 from giu_cms_mcp.portal.client import PortalServiceClosed
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import (
     Markdown,
     compose,
@@ -119,7 +120,7 @@ class ServiceStatus:
 def register(server: GiuServer) -> None:
     """Add the portal service status tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_portal_service_status(
         ctx: Context[ServerState, Any],
         service: str | None = None,

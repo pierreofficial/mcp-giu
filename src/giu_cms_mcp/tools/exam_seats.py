@@ -21,6 +21,7 @@ from pydantic import TypeAdapter
 
 from giu_cms_mcp.parsers.exam_seats import EXAM_SEATS_PATH, ExamSeat, parse_exam_seats
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import compose, heading, portal_errors, table
 from giu_cms_mcp.user_context import Cached, UserContext
 
@@ -38,7 +39,7 @@ _SEATS = TypeAdapter(list[ExamSeat])
 def register(server: GiuServer) -> None:
     """Add the exam seats tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_exam_seats(
         ctx: Context[ServerState, Any], refresh: bool = False
     ) -> str:

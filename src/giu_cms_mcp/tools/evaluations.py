@@ -28,6 +28,7 @@ from giu_cms_mcp.parsers.portal_evaluations import (
 )
 from giu_cms_mcp.portal.client import PortalServiceClosed
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import (
     Markdown,
     compose,
@@ -75,7 +76,7 @@ class _NotCached(Exception):
 def register(server: GiuServer) -> None:
     """Add `get_pending_evaluations` to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_pending_evaluations(
         ctx: Context[ServerState, Any], refresh: bool = False
     ) -> str:

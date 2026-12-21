@@ -33,6 +33,7 @@ from giu_cms_mcp.parsers.announcements import announcements_markdown
 from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.announcements import SinceLastLooked
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
     ResolvedCourse,
@@ -57,7 +58,7 @@ from giu_cms_mcp.user_context import UserContext
 def register(server: GiuServer) -> None:
     """Add the announcements tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_announcements(
         ctx: Context[ServerState, Any],
         course: str | int | None = None,

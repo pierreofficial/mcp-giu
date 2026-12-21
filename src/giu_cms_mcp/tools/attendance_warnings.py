@@ -25,6 +25,7 @@ from giu_cms_mcp.parsers.attendance_warnings import (
     parse_attendance_warnings,
 )
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.output import compose, heading, portal_errors, table
 from giu_cms_mcp.user_context import Cached, UserContext
 
@@ -44,7 +45,7 @@ _WARNINGS = TypeAdapter(list[AttendanceWarning])
 def register(server: GiuServer) -> None:
     """Add the attendance warnings tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_attendance_warnings(
         ctx: Context[ServerState, Any], refresh: bool = False
     ) -> str:

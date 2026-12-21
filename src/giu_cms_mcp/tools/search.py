@@ -35,6 +35,7 @@ from giu_cms_mcp.store.search import (
     SearchHit,
     SearchResults,
 )
+from giu_cms_mcp.tools.annotations import READ_ONLY_LOCAL
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
 from giu_cms_mcp.tools.courses import cached_course_page, course_name
 from giu_cms_mcp.tools.output import (
@@ -67,7 +68,7 @@ _BLOCK_START = re.compile(r"^(?:[#>+=-]|\d+[.)])")
 def register(server: GiuServer) -> None:
     """Add the search tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY_LOCAL)
     async def search(
         ctx: Context[ServerState, Any],
         query: str,

@@ -62,6 +62,7 @@ from giu_cms_mcp.store.sync import (
     SyncState,
     SyncStore,
 )
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
     read_all_courses,
@@ -103,7 +104,7 @@ _locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDict
 def register(server: GiuServer) -> None:
     """Add the `sync` tool to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def sync(
         ctx: Context[ServerState, Any],
         course: str | int | None = None,

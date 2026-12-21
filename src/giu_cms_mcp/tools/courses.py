@@ -55,6 +55,7 @@ from giu_cms_mcp.store.cache import (
     PAST_COURSE_PAGE_TTL,
     course_page_key,
 )
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
     ResolvedCourse,
@@ -88,7 +89,7 @@ _SEE_SEASONS = Markdown(
 def register(server: GiuServer) -> None:
     """Add the course tools to `server`."""
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def list_courses(
         ctx: Context[ServerState, Any],
         season: str | int = "current",
@@ -127,7 +128,7 @@ def register(server: GiuServer) -> None:
             f"You have no courses in season {wanted}. {_SEE_SEASONS}",
         )
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     async def get_course(
         ctx: Context[ServerState, Any],
         course: str | int,
