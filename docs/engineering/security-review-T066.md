@@ -4,6 +4,8 @@ The report of the AI security review of [T066](../tasks/T066-security-review.md)
 
 **Result:** no critical or high finding. Three medium findings: one fixed in this PR, two that need the owner (identities and Postgres roles). The low findings are fixed where the fix is small, and the others are recorded with a proposed fix for the owner to accept or schedule.
 
+**Update (2026-12-21):** the owner approved F2, F3 with F9, F6, F7, F10 and Q4, and accepted F8; Q3 (cutting the worker's outbound internet) was declined. They are done in the follow-up PR and in Azure and GitHub, see [Owner decisions](#owner-decisions-2026-12-21). The "Status" column shows the state after it.
+
 ## Scope and method
 
 | Area | What was done |
@@ -20,16 +22,16 @@ Ranked by severity. **Fixed** means fixed in the T066 pull request, with tests. 
 
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| F1 | Medium | Two forms of a username (`jane`, `GIUAS\jane`) were treated as two students | Fixed |
-| F2 | Medium | The worker's identity can read every Key Vault secret, `hmac-key` included | Owner |
-| F3 | Medium | Every app connects to Postgres as the server admin | Owner (T066 step 5) |
+| F1 | Medium | Two forms of a username (`jane`, `GIUAS\jane`) were treated as two students | Fixed; UPN form too (Q4) |
+| F2 | Medium | The worker's identity can read every Key Vault secret, `hmac-key` included | Fixed (applied; apps switch after the merge) |
+| F3 | Medium | Every app connects to Postgres as the server admin | Fixed (role created; apps switch after the merge) |
 | F4 | Low | No HSTS header; `server: uvicorn` banner | Fixed |
-| F5 | Low | LibreOffice could fetch URLs and files a PPTX links to | Fixed; egress is Owner (T066 step 5) |
-| F6 | Low | GitHub repository settings: no branch protection, Dependabot off, admin bypass | Owner |
-| F7 | Low | No diagnostic logs for Key Vault, Postgres and storage | Owner (cost) |
-| F8 | Low | Key Vault accepts connections from public networks | Owner (accept) |
-| F9 | Low | Postgres TLS without certificate verification (`sslmode=require`) | Owner (accept) |
-| F10 | Low | Base images pinned by tag, not by digest | Owner |
+| F5 | Low | LibreOffice could fetch URLs and files a PPTX links to | Fixed; worker keeps outbound internet (Q3 declined) |
+| F6 | Low | GitHub repository settings: no branch protection, Dependabot off, admin bypass | Fixed in part (applied); rest owner |
+| F7 | Low | No diagnostic logs for Key Vault, Postgres and storage | Fixed for Key Vault (applied); Postgres and storage accepted |
+| F8 | Low | Key Vault accepts connections from public networks | Accepted |
+| F9 | Low | Postgres TLS without certificate verification (`sslmode=require`) | Fixed (with F3) |
+| F10 | Low | Base images pinned by tag, not by digest | Fixed; updates by hand |
 | F11 | Info | `/privacy` is linked from the login page but returns 404 | Launch blocker, [T070](../tasks/T070-privacy-and-risk-page.md) |
 | F12 | Info | Other observations, each accepted with its reason | Recorded |
 
@@ -42,7 +44,7 @@ Ranked by severity. **Fixed** means fixed in the T066 pull request, with tests. 
 
 **Fix.** `canonical_username` (`src/giu_cms_mcp/cms/client.py:44`) strips a leading `GIUAS\` (any case) and surrounding spaces, and refuses a name of another domain, an empty name, a `\` or `/` left over, or a control character. Login (`web/login.py:646`) and disconnect (`web/disconnect.py:151`) use it before the limiter, the vault and the CMS; a refused name gets the usual "wrong username or password" answer without a CMS request. Tests: `test_the_domain_prefix_names_the_same_student` and `test_a_username_that_cant_be_a_giu_account_is_refused_without_a_cms_request` in `tests/unit/test_login_page.py` and `tests/unit/test_disconnect_page.py`.
 
-**Open.** The UPN form (`jane@giu-uni.de`) is still passed as typed; whether to map it is [T066 Q4](../tasks/T066-security-review.md#open-questions).
+**Open → done.** The UPN form (`jane@giu-uni.de`) maps to `jane` too since the owner's [Q4](../tasks/T066-security-review.md#open-questions) answer; see [Owner decisions](#owner-decisions-2026-12-21).
 
 ### F2 (Medium, owner): the worker's identity can read `hmac-key`
 
@@ -115,6 +117,30 @@ Ranked by severity. **Fixed** means fixed in the T066 pull request, with tests. 
 - The worker can read vault ciphertext from Postgres but can't decrypt it without a client's token ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)). By design.
 - Backups (T065) widened two settings: the storage firewall lets trusted Azure services in (`bypass: AzureServices`, `infra/modules/storage.bicep:31`) so Azure Backup can take snapshots, and the Recovery Services vault `rsv-unimcp-prod` accepts public networks (`infra/modules/backup.bicep:41`). Trusted services still need a role or the account key, and the snapshot-tier vault holds no data. Accepted.
 - The grades box on the login page is now ticked by default (T109), so a student who doesn't untick it lets every AI app read their grades. It is an owner product decision, not a defect: the box is visible, unticking it deletes the cached grades, and no tool can turn it on. Recorded for the privacy page ([T070](../tasks/T070-privacy-and-risk-page.md)).
+
+## Owner decisions (2026-12-21)
+
+The owner answered [T066 Q2 to Q5](../tasks/T066-security-review.md#open-questions) on 2026-12-21. Approved: F2, F3 with F9, F6, F7 (Key Vault only), F10 and Q4. Accepted as they are: F8. Declined: Q3, because the worker downloads the files it extracts from the CMS and so needs outbound internet. What was done:
+
+| # | Decision | Code (follow-up PR) | Applied in Azure or GitHub before the merge |
+|---|---|---|---|
+| F2 | One identity per app, each reading only its own secrets | `infra/modules/keyvault.bicep`: `id-unimcp-web-prod`, `id-unimcp-worker-prod`, `id-unimcp-migrate-prod`, and *Key Vault Secrets User* at **secret** scope: web `database-url-app` and `hmac-key`; worker `database-url-app`; migrate `database-url-admin` and `app-db-password`. `infra/modules/apps.bicep` gives each app its identity. `grantSecretAccess` (default: when the apps are deployed) keeps the role assignments out of the deploy identity's runs. | Deployment `t066-keyvault` (`infra/modules/keyvault.bicep` only; its what-if showed only creations, and no change to the vault or the owner's role): the three identities and five role assignments exist. The old `id-unimcp-apps-prod` and its vault-wide role stay until the [cleanup](../engineering/operations.md#switching-to-per-app-identities-and-the-app-role-t066). |
+| F3 | `migrate` keeps the admin; `web` and `worker` use a DML-only role | `store/app_role.py`: `ensure_app_role` creates or updates `unimcp_app` with `LOGIN` only, `SELECT, INSERT, UPDATE, DELETE` on the tables, `USAGE, SELECT` on the sequences, the same by default on tables later migrations create, and nothing on `alembic_version`. The password reaches Postgres as a SCRAM verifier, not in plain text. `mcp-giu migrate` (`store/migrate.py`) runs the Alembic upgrade and then `ensure_app_role` when `APP_DB_PASSWORD` is set. The app needs no more: it creates nothing at runtime, and it locks with `pg_advisory_xact_lock` only. Tests: `tests/integration/test_app_role.py` (the role can read and change rows, can't create, drop or truncate a table or read `alembic_version`, and gets rights on a table created later), `tests/unit/test_app_role_settings.py`, `tests/unit/test_entrypoint.py`. | Key Vault secrets `database-url-admin`, `app-db-password` (random) and `database-url-app`, made from `database-url` without printing a value. The role `unimcp_app` was created in production by a one-off run of the `migrate` job with the same code, and checked: it logs in over `verify-full`, sees the 17 tables with DML only, can take the advisory lock, and is refused `CREATE TABLE` and `alembic_version`. The temporary job secrets were removed after it. |
+| F9 | `sslmode=verify-full` against the right CA | The Dockerfile writes `/etc/ssl/azure-postgres-roots.pem` with the three roots [Azure Database for PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/security-tls) uses (DigiCert Global Root G2, Microsoft RSA and ECC Root 2017), from Debian's store; CI checks it holds three certificates. Both URLs end with `sslmode=verify-full&sslrootcert=/etc/ssl/azure-postgres-roots.pem`. | Both new URLs verified from the production network (TLS 1.3). |
+| F6 | Required CI on `main`, Dependabot alerts, SHA pinning | None: `ci.yml` has no path filter, so docs-only and `site/`-only pull requests run the same checks and aren't blocked. | Dependabot alerts on. Ruleset `main: CI must pass` (id 30156628) on the default branch: the checks "Lint, format and type check", "Tests with Postgres" and "Docker image and tests inside it" must pass; no force push or deletion; no review or pull request required and no bypass, so the owner's squash merges go through once CI is green. Actions must be pinned to a full commit SHA (`sha_pinning_required`); every workflow already is. |
+| F7 | Key Vault audit logs only | `keyvault.bicep`: diagnostic setting `audit-to-log-analytics`, category `AuditEvent`, to the existing workspace. | Applied with `t066-keyvault`. Postgres and storage logs: not added (cost), accepted. |
+| F8 | Accept | None. | None. The vault takes RBAC tokens only; public network access stays on. |
+| F10 | Base images by digest | `python:3.12-slim-trixie@sha256:d3483490…` and `uv:0.13.15@sha256:9e1afff0…`. | None. The repository has no Dependabot version updates or Renovate, so nothing bumps the digests: update them by hand, or the owner adds a `dependabot.yml` (below). |
+| Q4 | Map `jane@giu-uni.de` to `jane` | `canonical_username` strips a trailing `@giu-uni.de` (any case), after `GIUAS\`; `jane@x@giu-uni.de` and `GIUAS\jane@giu-uni.de@giu-uni.de` are refused; another `@` domain is passed as typed. Tests in `tests/unit/test_login_page.py` and `tests/unit/test_disconnect_page.py`. | None. Only `giu-uni.de`, the university's domain (the CMS and portal hosts), is mapped. The CMS then gets `GIUAS\jane` as for the other forms, so this assumes `jane@giu-uni.de` is the UPN of the account `GIUAS\jane`; no live login with the UPN form was made. |
+| Q3 | Declined | None. | None. The worker keeps outbound internet; it has no CMS credentials and decks lose their external links (F5). |
+
+The apps switch to the new identities, secrets and role only when the owner runs the Infra workflow after the merge, in the order in [operations](../engineering/operations.md#switching-to-per-app-identities-and-the-app-role-t066): merge, Deploy (the new image, still on the old configuration), Infra what-if and apply, check, then the cleanup a week later. Until then production runs as before. After the switch, a rollback can only go to images from this merge onward.
+
+Still for the owner:
+
+- **Cleanup (deletions):** the vault-wide *Key Vault Secrets User* role of `id-unimcp-apps-prod`, the identity itself, and the secret `database-url`.
+- **Dependabot security updates** (pull requests for vulnerable dependencies) and a `.github/dependabot.yml` for version updates of `docker` (the digests) and `github-actions` (the SHA pins). Not turned on: not part of the decision.
+- **The rest of F6:** `can_admins_bypass: false` on the `production` environment, and allowing only GitHub-owned and verified actions.
 
 ## Verified as expected
 

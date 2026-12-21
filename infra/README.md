@@ -12,9 +12,9 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>-r3` (the `-r3` comes from `postgresServerNameRevision`): B1ms, PostgreSQL 18, 32 GiB, availability zone 1 (pinned), private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
 | `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, share soft delete 14 days, firewall open only to the ACA subnet and trusted Azure services (Azure Backup) |
 | `modules/backup.bicep` | Recovery Services vault `rsv-unimcp-prod` (LRS), policy `unimcp-files-daily` (a share snapshot a day at 02:00 UTC, kept 7 days) and the share `files` protected under it ([Backups](#backups)) |
-| `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection) and the apps' identity `id-unimcp-apps-prod` with Key Vault Secrets User |
+| `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection, `AuditEvent` logs to Log Analytics) and one identity per app, `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod`, each with Key Vault Secrets User on its own secrets only: web `database-url-app` and `hmac-key`, worker `database-url-app`, migrate `database-url-admin` and `app-db-password` (T066 F2). The role assignments need the owner (`deployRoleAssignments` and `grantSecretAccess`, which the `secrets` step sets) |
 | `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
-| `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`), `unimcp-worker` (no ingress, only `database-url`, no `GIU_*`) and the manual job `unimcp-migrate` (`alembic upgrade head`) |
+| `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`), `unimcp-worker` (no ingress, only the app database URL, no `GIU_*`) and the manual job `unimcp-migrate` (`mcp-giu migrate`: the migrations as the admin, then the DML-only role `unimcp_app` that web and worker connect as). Each uses its own identity; the container secret is still called `database-url` |
 | `modules/alerts.bicep` | Action group `ag-unimcp-prod` (email), the log alert on `event == "alert"` (created with `skipQueryValidation`, see [Troubleshooting](#troubleshooting)) and the file share size alert |
 | `modules/site.bicep` | The website ([D17](../docs/tdr/D17-static-website-on-azure-static-web-apps.md)): Static Web App `swa-unimcp-prod` (Free, `siteLocation`, East US 2) and its deploy identity `id-unimcp-site-deploy` with two federated credentials for the `website` environment (`github-website`, `github-website-ids`) and Contributor on the Static Web App only. The role assignment needs the owner, like the foundation's |
 
@@ -54,7 +54,7 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
    scripts/azure-bootstrap.sh identity
    ```
 
-6. **Foundation and secrets:** network, Postgres, storage, Key Vault, Log Analytics, environment and alerts, with the role assignments Contributor can't make. Then the Key Vault secrets `postgres-admin-password`, `hmac-key` and `database-url` (with `?sslmode=require`). The values are generated on your machine, go straight to Key Vault, and are never printed:
+6. **Foundation and secrets:** network, Postgres, storage, Key Vault, Log Analytics, environment and alerts, with the role assignments Contributor can't make. Then the Key Vault secrets `postgres-admin-password`, `hmac-key`, `database-url-admin` (the admin, for `migrate`), `app-db-password` and `database-url-app` (the role `unimcp_app`, for web and worker), both URLs with `?sslmode=verify-full` against the Azure roots in the image; then each app's identity gets read access to its own secrets. The values are generated on your machine, go straight to Key Vault, and are never printed:
 
    ```sh
    scripts/azure-bootstrap.sh foundation   # runs the region check again first

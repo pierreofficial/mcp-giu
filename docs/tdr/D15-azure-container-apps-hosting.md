@@ -20,7 +20,7 @@ What we deploy, from [`docker-compose.yml`](../../docker-compose.yml) and the [`
 - **One image** (`python:3.12-slim-trixie` plus headless LibreOffice, RapidOCR with ONNX Runtime, PyMuPDF), running as user uid `10001`. It runs as:
   - `mcp-giu web`: MCP over Streamable HTTP, OAuth and the login page on port 8000. It is the only process that talks to the CMS.
   - `mcp-giu worker`: extraction, OCR and rendering. It has no CMS credentials and refuses to start if any `GIU_*` variable is set ([D09](D09-web-owns-cms-worker-has-no-credentials.md)).
-  - `alembic upgrade head` (`migrate`), which runs once before a new version starts.
+  - `mcp-giu migrate` (`migrate`), which runs once before a new version starts: `alembic upgrade head`, then the DML-only app role ([T066](../engineering/security-review-T066.md#owner-decisions-2026-12-21)).
 - **Postgres** holds everything except files ([D05](D05-postgres-storage-and-search.md)). Local dev and CI use `postgres:18`.
 - **A shared file store** at `/data/files` (`FILE_STORE_DIR`), mounted read-write by web and worker ([D12](D12-keep-originals-render-on-demand.md), [D13](D13-student-archive-import.md)):
   - original downloads (kept, [D12](D12-keep-originals-render-on-demand.md));
@@ -117,8 +117,8 @@ Azure resource names use the generic short prefix **`unimcp`** (for example `rg-
 |---|---|---|
 | `app` (web) | ACA **container app** `unimcp-web`, external HTTPS ingress, target port 8000 | Command `mcp-giu web`. 0.5 vCPU and 1 GiB to start. **min 1, max 1 replica** (see [Scale](#scale-and-sizing)). Env: `DATABASE_URL`, `GIU_HMAC_KEY` (secrets); `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`, `FILE_STORE_DIR` (plain). Probes as in [operations](../engineering/operations.md#health-endpoint): readiness and startup on `GET /healthz` (timeout 3 s or more), liveness TCP on 8000 |
 | `worker` | ACA **container app** `unimcp-worker`, **no ingress** | Command `mcp-giu worker`. 1 vCPU and 2 GiB to start (OCR and LibreOffice). min 1, max 1 replica. Env: `DATABASE_URL` (secret) and `FILE_STORE_DIR` only. It gets **no `GIU_*` variable and no reference to the `GIU_HMAC_KEY` secret**; the worker refuses to start otherwise (D09) |
-| `migrate` | ACA **job** `unimcp-migrate`, manual trigger | Same image, command `alembic upgrade head`, env `DATABASE_URL` only. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
-| `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required: `DATABASE_URL` ends in `?sslmode=require`. Automatic backups ([T065](../tasks/T065-daily-backups.md)). Pinned to availability zone 1 ([Region](#region)). No high availability at launch |
+| `migrate` | ACA **job** `unimcp-migrate`, manual trigger | Same image, command `mcp-giu migrate` (the Alembic upgrade as the admin, then the DML-only role `unimcp_app`, [T066](../engineering/security-review-T066.md#owner-decisions-2026-12-21)), env `DATABASE_URL` (admin) and `APP_DB_PASSWORD`. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
+| `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required and verified: `DATABASE_URL` ends in `?sslmode=verify-full&sslrootcert=/etc/ssl/azure-postgres-roots.pem` (the Azure roots, bundled in the image; T066 F9). Automatic backups ([T065](../tasks/T065-daily-backups.md)). Pinned to availability zone 1 ([Region](#region)). No high availability at launch |
 | `filestore` volume | **Azure Files** SMB share in a StorageV2 account (Standard, LRS), mounted at `/data/files` in `web` and `worker` | Environment storage definition with read-write access. Mount options set the owner to uid/gid `10001`. Details under [Azure Files](#azure-files-for-the-file-store) |
 | `.env` secrets | **Key Vault** (Standard), read by the apps through a user-assigned managed identity | ACA secrets are Key Vault references ([Secrets](#secrets)) |
 | (none) | **Log Analytics** workspace for the environment's console logs, plus the alert rule and action group from [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time) | Daily cap and 30-day retention ([Logs](#logs-and-monitoring)) |
@@ -177,16 +177,19 @@ All of it lives in one resource group per environment. Production, the only envi
 
 | Secret | Where | Read by |
 |---|---|---|
-| `DATABASE_URL` (holds the Postgres password) | Key Vault secret `database-url` | `web`, `worker`, `migrate` |
+| `DATABASE_URL` for `web` and `worker` (the DML-only role `unimcp_app`, `sslmode=verify-full`) | Key Vault secret `database-url-app` | `web`, `worker` |
+| `DATABASE_URL` for `migrate` (the admin login, `sslmode=verify-full`) | Key Vault secret `database-url-admin` | `migrate` |
+| `APP_DB_PASSWORD` (`unimcp_app`'s password, the one in `database-url-app`) | Key Vault secret `app-db-password` | `migrate` |
 | `GIU_HMAC_KEY` | Key Vault secret `hmac-key` | `web` only |
 | Postgres admin password | Key Vault secret `postgres-admin-password` | Nobody at runtime; used to create the server |
 | Storage account key | Not stored by us; Bicep passes it to the environment's storage definition | ACA platform (the mount) |
 
 - **Key Vault over plain ACA secrets.** ACA secrets can be references to Key Vault ([manage secrets](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets)), read through a user-assigned managed identity with the *Key Vault Secrets User* role. The deploy workflow never sees the values.
   - The vault has soft delete and **purge protection**. `GIU_HMAC_KEY` must outlive the database ([dev-setup](../engineering/dev-setup.md#environment-variables)): losing it makes every student a new user.
-  - The vault also keeps versions and an access log.
+  - The vault also keeps versions, and its access log (`AuditEvent`) goes to Log Analytics.
   - It costs a few cents a month.
-- The worker app's template references only `database-url`, so the HMAC key never reaches it.
+- **One identity per app, scoped to secrets** ([T066](../engineering/security-review-T066.md#owner-decisions-2026-12-21) F2). `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` each have *Key Vault Secrets User* on the secrets in the "Read by" column only, so code in the worker can't read `hmac-key` or the admin URL even through its identity.
+- The worker app's template references only `database-url-app`, so the HMAC key never reaches it.
 - **Who sets the values:** the owner puts the values in Key Vault once, with `az keyvault secret set` from their own machine. They never go in the repository, the workflow or the logs.
 - **Generating them:** the HMAC key comes from the command in [dev-setup](../engineering/dev-setup.md#environment-variables). The Postgres password is letters and digits only ([dev-setup](../engineering/dev-setup.md#environment-variables)).
 
@@ -409,13 +412,13 @@ Answered since this decision (owner, 2026-12-21, [T064](../tasks/T064-staging-de
 | Keep a staging environment running after production starts | No staging environment |
 | NAT gateway for a static outbound IP | Not now; only if the CMS throttles or blocks us ([T069](../tasks/T069-production-deployment.md) Q1) |
 | Which CMS accounts are the test accounts | The owner's own CMS account only, for now ([T064](../tasks/T064-staging-deployment.md) Q1) |
+| Separate Postgres roles for migrations and the app (least privilege) | Yes (owner, 2026-12-21, [T066](../tasks/T066-security-review.md) Q2): `migrate` keeps the admin, `web` and `worker` use the DML-only `unimcp_app`, both over `verify-full` ([report](../engineering/security-review-T066.md#owner-decisions-2026-12-21)) |
 
 Still open:
 
 | Point | Needed before |
 |---|---|
 | Switch the Azure Files mount to managed-identity authentication when it is generally available | After T069 |
-| Separate Postgres roles for migrations and the app (least privilege): proposed in the [T066 report](../engineering/security-review-T066.md#f3-medium-owner-every-app-connects-to-postgres-as-the-server-admin), owner decides in [T066 Q2](../tasks/T066-security-review.md#open-questions) | T069 |
 | Domain name ([T068](../tasks/T068-domain-and-https.md)) | T068 |
 
 ## Related

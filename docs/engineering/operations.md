@@ -41,9 +41,27 @@ flowchart LR
 
 - **Image:** on each push to `main`, after the checks, tests and image tests pass, CI pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>` (`.github/workflows/ci.yml`, job `publish`). No `latest` tag.
 - **Deploy** (`.github/workflows/deploy.yml`, GitHub environment `production`, Azure login by OIDC): after the owner approves, it runs the `migrate` job with the new tag and waits for it to succeed, updates `web` and waits until its new revision is ready and `https://<web address>/healthz` returns 200, then updates `worker`. If any step fails the run fails and `web` stays on, or is put back on, the previous image. Before the owner sets up Azure (repository variable `AZURE_CLIENT_ID` unset) the workflow skips without failing.
-- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job. They are not undone on a rollback, so each one must keep working with the previous image.
+- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job (`mcp-giu migrate`: the upgrade, then the app role `unimcp_app` with the password from `app-db-password`). They are not undone on a rollback, so each one must keep working with the previous image.
 - **Infrastructure:** `infra/main.bicep` with `infra/production.bicepparam`, applied by the manual workflow `.github/workflows/infra.yml` (what-if, then apply when `apply` is ticked) or by `scripts/azure-bootstrap.sh`. The owner's first-time steps are in [`infra/README.md`](../../infra/README.md).
-- **Secrets** (database URL, HMAC key) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
+- **Secrets** (database URLs, HMAC key) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
+
+### Switching to per-app identities and the app role (T066)
+
+Once, after the T066 follow-up PR ([security review: owner decisions](security-review-T066.md#owner-decisions-2026-12-21)) is merged. Before the merge the agent already created, in production: the Key Vault secrets `database-url-admin`, `app-db-password` and `database-url-app`; the Postgres role `unimcp_app` (with that password, checked over `verify-full`: it can read and change rows, can't create tables or read `alembic_version`); the identities `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` with their secret-scoped roles; and the Key Vault audit log setting. The apps still run as before, so nothing changes until step 3. The order matters: the new configuration needs the new image (the `mcp-giu migrate` command and the CA bundle), so the image goes first.
+
+1. Merge the PR and wait for CI to publish `ghcr.io/pierreofficial/mcp-giu:<merge SHA>`.
+2. **Deploy:** approve the `production` run of `deploy.yml` for that SHA. It runs `migrate` (still `alembic upgrade head` as the admin), then updates `web` (checks `/healthz`) and `worker`, all with the old identity and secret. Wait for it to succeed.
+3. **Infra:** run `infra.yml` without `apply`, approve, and read the what-if. Expect `unimcp-web`, `unimcp-worker` and `unimcp-migrate` to change identity and secrets (`database-url` now points at `database-url-app`, or `database-url-admin` for `migrate`), and `unimcp-migrate` to get the command `mcp-giu migrate` and `APP_DB_PASSWORD`. It must not delete anything. Then run it again with `apply` and approve. `web` and `worker` get new revisions; the old `web` revision serves until the new one is ready, so there is no downtime.
+4. **Check:** `https://<web address>/healthz` answers 200; `az containerapp logs show -n unimcp-worker -g rg-unimcp-prod --tail 50` shows no database error; `az containerapp job start -n unimcp-migrate -g rg-unimcp-prod` succeeds (its log ends with `app_role_ready`); `az containerapp show -n unimcp-web -g rg-unimcp-prod --query identity` names `id-unimcp-web-prod` only.
+5. **Clean up** (owner, a week later, deletions): the vault-wide *Key Vault Secrets User* assignment of `id-unimcp-apps-prod`, then the identity `id-unimcp-apps-prod`, then the secret `database-url` (`az keyvault secret delete`; purge protection keeps it recoverable for 90 days).
+
+Rollback:
+
+- **Before step 3** nothing has switched; roll back the image as usual.
+- **After step 3**, `deploy.yml` can roll back only to images from this merge onward: an older image has no `mcp-giu migrate` and no CA bundle, so the run fails at `migrate` and leaves `web` and `worker` as they are. Don't set an older image on `web` or `worker` by hand either; it can't open the database.
+- **To undo the switch** (until step 5): revert the PR's `infra/` changes on `main`, run Infra with `apply`, then roll back the image. The old identity, its vault-wide role and `database-url` are still there.
+
+Rotating the app role's password: put the new password in `app-db-password` and the matching URL in `database-url-app` (same password), run `az containerapp job start -n unimcp-migrate -g rg-unimcp-prod`, then restart `web` and `worker` (`az containerapp revision restart -n <app> -g rg-unimcp-prod --revision <active revision>`). New connections fail with the old password between the job and the restart, so do it in a quiet hour.
 
 ### Azure resources
 
@@ -55,8 +73,8 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Apps and job | `unimcp-web` (external ingress, port 8000), `unimcp-worker` (no ingress), job `unimcp-migrate` |
 | Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>-r3`, database `unimcp` |
 | Storage account and share | `stunimcpprod<sfx>`, share `files` |
-| Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url`, `hmac-key`, `postgres-admin-password`) |
-| Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
+| Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url-app`, `database-url-admin`, `app-db-password`, `hmac-key`, `postgres-admin-password`; `database-url` until the [T066 switch](#switching-to-per-app-identities-and-the-app-role-t066) is cleaned up). Access is logged to Log Analytics (`AuditEvent`) |
+| Identities | `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` (each reads only its own secrets, [Secrets](../tdr/D15-azure-container-apps-hosting.md#secrets)); `id-unimcp-apps-prod` (the shared identity before T066, until it is deleted); `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
 | Website ([Website](#website)) | Static Web App `swa-unimcp-prod` (Free, East US 2: West Europe refused new Static Web Apps on 2026-12-21; the site is static and holds no personal data); identity `id-unimcp-site-deploy` (Switzerland North; GitHub Actions, federated with `environment:website` under both the name-based and the immutable-ID subject, Contributor on the Static Web App only) |
@@ -300,9 +318,9 @@ az postgres flexible-server restore -g rg-unimcp-prod \
 ```
 
 - Pin `--zone 1`: without a zone this subscription is refused B1ms in Switzerland North ([infra: Region](../../infra/README.md#region)).
-- The new server keeps the source's network (private access in the Postgres subnet), admin login and password, so `database-url` works with only the host changed.
+- The new server keeps the source's network (private access in the Postgres subnet), roles (the admin login and `unimcp_app`) and passwords, so `database-url-admin` and `database-url-app` work with only the host changed. `verify-full` still passes: each server's certificate names its own host.
 - Check it with `scripts/backup-restore-check.sh postgres <new server>`. It runs one execution of `unimcp-migrate` with the host swapped (writes nothing) and prints `alembic current`, `alembic heads` and the row count of every table on both servers, then exits non-zero unless the restored server is at head.
-- To **use** the restored data, the simplest way is to copy the needed rows back into the live server. Switching production to the new server means pointing the Key Vault secret `database-url` at it and restarting the apps, and also making the template target it: restore under the next revision name (`psql-unimcp-prod-<suffix>-r4`) and set `postgresServerNameRevision` to `r4` in `production.bicepparam`, or the next infra deployment keeps targeting the old server ([infra](../../infra/README.md)). This switch has not been tested.
+- To **use** the restored data, the simplest way is to copy the needed rows back into the live server. Switching production to the new server means pointing the Key Vault secrets `database-url-admin` and `database-url-app` at it and restarting the apps, and also making the template target it: restore under the next revision name (`psql-unimcp-prod-<suffix>-r4`) and set `postgresServerNameRevision` to `r4` in `production.bicepparam`, or the next infra deployment keeps targeting the old server ([infra](../../infra/README.md)). This switch has not been tested.
 - Delete a server that was only a test: `az postgres flexible-server delete -g rg-unimcp-prod -n <new server> --yes`. A B1ms server costs about 0.03 USD an hour while it exists.
 
 ### Restoring files
