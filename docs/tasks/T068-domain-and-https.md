@@ -24,12 +24,12 @@ Buy the production domain and make the infrastructure able to serve production o
 - a custom hostname on Azure Container Apps;
 - ACA's free managed certificate.
 
-Staging keeps its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). [T069](T069-production-deployment.md) binds the domain to the production app.
+There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployment.md)). Production starts on its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)), used only by the owner, and moves to the custom domain before the student launch ([T069](T069-production-deployment.md)). In `infra/production.bicepparam` that is the `publicUrl` parameter plus the binding below.
 
 ## Why
 
 - Students add the server URL as a custom connector, so it needs a stable HTTPS domain that we own.
-- `PUBLIC_URL` is the OAuth issuer and the only `Host` accepted on `/mcp`. Changing it after launch breaks every student's connection, so production must start on its final domain.
+- `PUBLIC_URL` is the OAuth issuer and the only `Host` accepted on `/mcp`. Changing it after launch breaks every student's connection, so production moves to its final domain before any student connects. Only the owner's own connection has to be added again.
 
 ## How
 
@@ -52,11 +52,11 @@ Staging keeps its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure
    - When the parameter is set, `PUBLIC_URL` becomes `https://<customDomain>`.
    - HTTP redirects to HTTPS.
    - Add HSTS on the login and privacy pages if [security](../engineering/security.md#infrastructure) still proposes it.
-5. Prove the flow on staging with a temporary hostname, for example `staging.<domain>`:
+5. Prove the flow on production with the final hostname, before the student launch:
    1. The certificate is issued and the page loads over HTTPS with a valid certificate.
    2. `/healthz` answers.
    3. The OAuth metadata shows the custom issuer.
-   4. Remove the hostname, so staging returns to its free address.
+   4. The owner adds the connector again with the new address.
 6. Document in [operations: hosting](../engineering/operations.md#hosting):
    - the domain and DNS records;
    - that managed certificates renew themselves while the `CNAME` points at the app, and break if it is removed.
@@ -65,7 +65,7 @@ Staging keeps its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure
 
 - [ ] The domain is bought and its DNS is set up, with no personal data in public WHOIS (registrar privacy on).
 - [ ] `infra/` can bind a custom domain with an ACA managed certificate and sets `PUBLIC_URL` from it.
-- [ ] The flow was proven on staging: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain.
+- [ ] The flow was proven on production before the student launch: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain.
 - [ ] operations names the domain, the records and the renewal condition.
 
 ## Blockers
@@ -77,4 +77,4 @@ Staging keeps its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure
 | # | Question | Status | Answer |
 |---|---|---|---|
 | Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service, with `mcp.` as the server's subdomain. | Open | |
-| Q2 | TLS: Caddy or the platform's certificates? | Answered | ACA's free managed certificate on the custom domain; staging uses the free `azurecontainerapps.io` domain until then ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). (owner, 2026-12-20) |
+| Q2 | TLS: Caddy or the platform's certificates? | Answered | ACA's free managed certificate on the custom domain; production uses the free `azurecontainerapps.io` domain until then, with only the owner's account ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). (owner, 2026-12-20) |

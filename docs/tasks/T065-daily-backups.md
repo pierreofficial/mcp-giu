@@ -42,13 +42,13 @@ Set up daily backups, kept for 7 days in Germany West Central, with a tested res
    - Azure Backup for Azure Files on the share, with a **daily snapshot policy kept 7 days**. Snapshots stay in the storage account and are billed there.
    - Turn on **soft delete for file shares** (7 days) on the storage account, so a deleted share can be recovered.
    - Confirm the backup cost in the [pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) and record it in D15.
-3. **Test a Postgres restore on staging:**
+3. **Test a Postgres restore on production** (into a new server, so the live one is untouched):
    1. Restore the server to a point in time into a **new** server (`az postgres flexible-server restore`). PITR always creates a new server.
    2. Connect with the migration image, run `alembic current` and check it is at head.
    3. Count rows in a few tables against the source.
    4. Delete the new server.
    Write down how long the restore took.
-4. **Test a file restore on staging:**
+4. **Test a file restore on production:**
    1. Restore one page image and one original from a snapshot to a scratch folder on the share (Azure portal or `az backup restore restore-azurefiles`).
    2. Compare their SHA-256 with the originals.
    3. Delete the scratch folder.
@@ -63,7 +63,7 @@ Set up daily backups, kept for 7 days in Germany West Central, with a tested res
 
 ## Acceptance criteria
 
-- [ ] Postgres backup retention is 7 days, and a point-in-time restore to a new server was tested on staging with migrations at head.
+- [ ] Postgres backup retention is 7 days, and a point-in-time restore to a new server was tested on production (into a new server) with migrations at head.
 - [ ] The file share has a daily backup policy with 7-day retention and share soft delete, and a file restore was tested with matching hashes.
 - [ ] Both are defined in `infra/` (Bicep), not only clicked in the portal.
 - [ ] operations describes the backups, the restore steps and the test results.

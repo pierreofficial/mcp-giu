@@ -143,13 +143,13 @@ As a safety net the formatter writes a `Secret` as `***` and bytes as their size
 
 ## Secrets management
 
-- Server secrets (signing keys, HMAC key for username and IP hashes, database URL) come from Azure Key Vault in staging and production ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)), and from a local `.env` (git-ignored) in dev.
+- Server secrets (signing keys, HMAC key for username and IP hashes, database URL) come from Azure Key Vault in production ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)), and from a local `.env` (git-ignored) in dev.
 - Never commit secrets. `.env` files are in `.gitignore` from M1.
 - Rotate the HMAC key only with a migration plan (it keys `users.username_key`).
 
 ## Infrastructure
 
-- HTTPS only, with automatic TLS: Azure Container Apps terminates TLS with a free managed certificate, first on the `*.azurecontainerapps.io` address (staging), then on our own domain (production, [T068](../tasks/T068-domain-and-https.md)). Proposed: HSTS on the login and privacy pages.
+- HTTPS only, with automatic TLS: Azure Container Apps terminates TLS with a free managed certificate, first on the `*.azurecontainerapps.io` address, then on our own domain before the student launch ([T068](../tasks/T068-domain-and-https.md)). Proposed: HSTS on the login and privacy pages.
 - Postgres is not exposed publicly.
 - Proposed (M7): the worker runs without outbound network access (on Azure Container Apps this needs a VNet with a NAT gateway or firewall, see [D15](../tdr/D15-azure-container-apps-hosting.md#networking-and-outbound-ip); until then it has no CMS credentials and no ingress), and with a read-only filesystem except the image volume.
 - Daily backups; vault entries in backups stay useless without tokens.

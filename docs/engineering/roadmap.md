@@ -107,16 +107,16 @@ The M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-ques
 
 ## M7: Production hardening
 
-**Scope:** global CMS cap, kill switch, structured logs without secrets, metrics and alerts, health check, backups, staging deployment.
+**Scope:** global CMS cap, kill switch, structured logs without secrets, metrics and alerts, health check, backups, deployment on Azure (production directly, no separate staging; owner, 2026-12-21).
 
 **Done when:**
-- Staging runs the full flow from Claude web.
+- Production runs the full flow from Claude web, with only the owner's account.
 
-Hosting decided: Azure Container Apps in Germany West Central ([D15](../tdr/D15-azure-container-apps-hosting.md)); global cap 5 requests per second ([T059](../tasks/T059-global-cms-cap.md)). Staging needs the owner's subscription and test accounts ([T064](../tasks/T064-staging-deployment.md)). See [operations](operations.md).
+Hosting decided: Azure Container Apps in Germany West Central ([D15](../tdr/D15-azure-container-apps-hosting.md)); global cap 5 requests per second ([T059](../tasks/T059-global-cms-cap.md)). The deployment needs the owner's Azure subscription; the test account is the owner's own CMS account ([T064](../tasks/T064-staging-deployment.md)). See [operations](operations.md).
 
 ## M8: Production launch
 
-**Scope:** security review, then make the repo public; domain + HTTPS, production deployment, student guide ("add custom connector"), privacy and risk page; check VS Code and Cursor.
+**Scope:** security review, then make the repo public; domain + HTTPS, production launch (the deployment itself is built in M7, [T064](../tasks/T064-staging-deployment.md)), student guide ("add custom connector"), privacy and risk page; check VS Code and Cursor.
 
 **Done when:**
 - It works end to end from the **Claude mobile app**.

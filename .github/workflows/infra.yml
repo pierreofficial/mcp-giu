@@ -1,0 +1,77 @@
+# Applies infra/ changes to production by hand (T064, D15 "Infrastructure as code").
+#
+# Always shows a what-if first. With apply ticked it then deploys infra/main.bicep with
+# infra/production.bicepparam. The apps keep the image they run now; role assignments
+# are left alone (the deploy identity is only Contributor, so scripts/azure-bootstrap.sh
+# makes them, run by the owner).
+#
+# Skipped until the owner has done the Azure setup (infra/README.md).
+name: Infra
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Deploy after the what-if (otherwise only the what-if runs)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  infra:
+    name: What-if and apply
+    if: vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Keep the running image
+        run: |
+          image="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)"
+          tag="${image##*:}"
+          if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::web runs '$image', not a commit SHA tag"
+            exit 1
+          fi
+          echo "IMAGE_TAG=$tag" >>"$GITHUB_ENV"
+
+      - name: What-if
+        run: >-
+          az deployment group what-if
+          -g "$RESOURCE_GROUP"
+          --name "infra-${GITHUB_RUN_ID}"
+          --parameters infra/production.bicepparam
+          --result-format FullResourcePayloads
+
+      - name: Apply
+        if: inputs.apply
+        run: >-
+          az deployment group create
+          -g "$RESOURCE_GROUP"
+          --name "infra-${GITHUB_RUN_ID}"
+          --parameters infra/production.bicepparam
+          -o none

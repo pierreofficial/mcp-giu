@@ -9,7 +9,7 @@
 | Docker Desktop (Windows, with WSL 2) or Docker Engine | Builds and runs the app image (LibreOffice lives in the image) and, from [T003](../tasks/T003-docker-compose-dev.md), Postgres |
 | `uv` | Python 3.12 and dependency management. `uv sync` installs Python 3.12 if it is missing. The app talks to Postgres through SQLAlchemy Core (not the ORM) with the psycopg 3 driver, and Alembic manages the schema ([T004](../tasks/T004-database-access-and-migrations.md)). The dev group includes ruff and mypy for checks |
 | Git and GitHub CLI (`gh`) | Branches and PRs |
-| An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against staging |
+| An MCP client for manual testing | Claude Desktop or VS Code (stdio dev mode); later, Claude web against the deployed server |
 
 ## Workflow
 
@@ -205,7 +205,7 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.
-- Server secrets for hosted mode (`GIU_HMAC_KEY`) come from Azure Key Vault in staging and production ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)).
+- Server secrets for hosted mode (`GIU_HMAC_KEY`) come from Azure Key Vault in production ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)).
 
 ## Rules while developing
 

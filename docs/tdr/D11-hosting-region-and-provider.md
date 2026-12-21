@@ -72,7 +72,7 @@ The feasibility results table above (2026-12-19).
 | Domain name | M8 ([T068](../tasks/T068-domain-and-https.md)) |
 
 Resolved (2026-12-20, [D15](D15-azure-container-apps-hosting.md)):
-- Hosting provider: Azure Container Apps and Postgres Flexible Server, Germany West Central. Staging uses the free `azurecontainerapps.io` domain; the custom domain is bought before production.
+- Hosting provider: Azure Container Apps and Postgres Flexible Server, Germany West Central. Production starts on the free `azurecontainerapps.io` domain, without a separate staging (owner, 2026-12-21); the custom domain is bought before the student launch.
 
 ## Related
 

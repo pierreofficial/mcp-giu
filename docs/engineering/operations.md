@@ -7,8 +7,9 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
 | Environment | Where | Accounts | Purpose |
 |---|---|---|---|
 | `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
-| `staging` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-staging`, free `*.azurecontainerapps.io` address ([T064](../tasks/T064-staging-deployment.md)) | Test accounts | Same image as production; full OAuth flow from Claude web |
-| `production` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-prod`, own domain ([T069](../tasks/T069-production-deployment.md)) | All GIU students (beta group first) | The public service |
+| `production` | Azure Container Apps, Germany West Central, resource group `rg-mcp-giu-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
+
+There is no separate staging environment (owner, 2026-12-21). The Bicep takes the environment name as a parameter, so one can be added later.
 
 ## Hosting
 
@@ -20,25 +21,78 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
   - Key Vault for secrets;
   - Log Analytics for logs and alerts;
   - Bicep for the infrastructure, deployed by GitHub Actions with OIDC.
-- **Domain:** staging uses the free `*.azurecontainerapps.io` HTTPS address. Production gets its own domain, bought before M8, with ACA's free managed certificate ([T068](../tasks/T068-domain-and-https.md)).
-- **Scale:** one `web` and one `worker` replica. OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
-- **Cost:** about 55–80 USD a month per environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A subscription budget alert warns the owner. Students' AI usage is on their own AI accounts.
+- **Domain:** production starts on the free `*.azurecontainerapps.io` HTTPS address. It gets its own domain before the student launch, with ACA's free managed certificate ([T068](../tasks/T068-domain-and-https.md)).
+- **Scale:** one `web` and one `worker` replica, both always on (the worker's minimum is a Bicep parameter). OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
+- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
 
 ## Deployment
 
+Production is the only deployed environment: the owner chose on 2026-12-21 to go straight to production without a separate staging environment ([T064](../tasks/T064-staging-deployment.md)). The owner's approval on the GitHub `production` environment is the gate before each deploy.
+
 ```mermaid
 flowchart LR
-    PR[PR merged to main] --> CI[GitHub Actions: test + build image]
-    CI --> STG[Deploy to staging]
-    TAG[Release tag] --> PROD[Deploy to production]
-    CI -.same image.-> PROD
+    PR[PR merged to main] --> CI[CI: checks, tests, image]
+    CI --> PUB[Push ghcr.io/pierreofficial/mcp-giu:SHA]
+    PUB --> OK{Owner approves<br/>production environment}
+    OK --> MIG[migrate job]
+    MIG --> WEB[Update web, wait for /healthz]
+    WEB --> WRK[Update worker]
 ```
 
-- GitHub Actions builds the image on each merge and deploys to staging.
-- Production deploys by tag.
-- Database migrations (Alembic) run before the new version starts, as the `migrate` Container Apps job.
-- Secrets (server signing keys, HMAC key, database URL) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
+- **Image:** on each push to `main`, after the checks, tests and image tests pass, CI pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>` (`.github/workflows/ci.yml`, job `publish`). No `latest` tag.
+- **Deploy** (`.github/workflows/deploy.yml`, GitHub environment `production`, Azure login by OIDC): after the owner approves, it runs the `migrate` job with the new tag and waits for it to succeed, updates `web` and waits until its new revision is ready and `https://<web address>/healthz` returns 200, then updates `worker`. If any step fails the run fails and `web` stays on, or is put back on, the previous image. Before the owner sets up Azure (repository variable `AZURE_CLIENT_ID` unset) the workflow skips without failing.
+- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job. They are not undone on a rollback, so each one must keep working with the previous image.
+- **Infrastructure:** `infra/main.bicep` with `infra/production.bicepparam`, applied by the manual workflow `.github/workflows/infra.yml` (what-if, then apply when `apply` is ticked) or by `scripts/azure-bootstrap.sh`. The owner's first-time steps are in [`infra/README.md`](../../infra/README.md).
+- **Secrets** (database URL, HMAC key) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
 
+### Azure resources
+
+All in resource group `rg-mcp-giu-prod`, Germany West Central. `<sfx>` is a short suffix Bicep derives from the resource group.
+
+| Resource | Name |
+|---|---|
+| Container Apps environment (Consumption) | `cae-mcp-giu-prod`, with storage `files` mounted at `/data/files` |
+| Apps and job | `web` (external ingress, port 8000), `worker` (no ingress), job `migrate` |
+| Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-mcp-giu-prod-<sfx>`, database `mcp_giu` |
+| Storage account and share | `stmcpgiuprod<sfx>`, share `files` |
+| Key Vault | `kv-mcp-giu-prod-<sfx>` (secrets `database-url`, `giu-hmac-key`) |
+| Identities | `id-mcp-giu-apps-prod` (apps read secrets), `id-mcp-giu-deploy-prod` (GitHub Actions, federated with `environment:production`) |
+| Network | `vnet-mcp-giu-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
+| Logs and alerts | `log-mcp-giu-prod`, action group `ag-mcp-giu-prod`, log alert `alert-mcp-giu-prod-alert-line`, file share size alert |
+
+### Commands
+
+```sh
+RG=rg-mcp-giu-prod
+# Address and current image
+az containerapp show -n web -g $RG --query "{url: properties.configuration.ingress.fqdn, image: properties.template.containers[0].image}"
+# Roll back web and worker to an earlier image (or run deploy.yml by hand with that SHA)
+az containerapp update -n web -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
+az containerapp update -n worker -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
+# Revisions and logs
+az containerapp revision list -n web -g $RG -o table
+az containerapp logs show -n web -g $RG --tail 100
+# Kill switch (see below)
+az containerapp exec -n web -g $RG --command "mcp-giu kill-switch on"
+```
+
+### Caches and state across deploys
+
+- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user and global rate limiters live in memory. After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of limits.
+- **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)).
+- **Kept for good:** the shared file cache (originals and page images) on the Azure Files share. It only grows; see [file cache size](#file-cache-size).
+
+### File cache size
+
+The share quota is the Bicep parameter `fileShareQuotaGiB` (100 GiB). A metric alert emails the owner when the share uses more than `fileShareAlertGiB` (50 GiB). Check the size with:
+
+```sh
+az storage share-rm show -g rg-mcp-giu-prod --storage-account <storage account> -n files --expand stats --query shareUsageBytes
+```
+
+### Measured results
+
+Still to do, on production before the beta launch ([T064](../tasks/T064-staging-deployment.md) step 11): cold start, CMS round trip and NTLM login from the ACA environment, one large PDF extraction and render, peak worker memory, the Postgres version actually created, and the alert channels.
 ## Monitoring
 
 | Signal | How |
@@ -94,7 +148,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 
 #### Wiring the channels at deploy time
 
-Not done yet: it is set up with staging on Azure ([D15](../tdr/D15-azure-container-apps-hosting.md#logs-and-monitoring), [T064](../tasks/T064-staging-deployment.md)). The app side is done; the platform needs:
+Bicep creates the log alert and an action group with the email receiver ([D15](../tdr/D15-azure-container-apps-hosting.md#logs-and-monitoring), [T064](../tasks/T064-staging-deployment.md)); the other channels are not done yet. The app side is done; the platform needs:
 
 1. **Logs collected.** The platform keeps the containers' stderr in a searchable log store (on Azure Container Apps, a Log Analytics workspace).
 2. **One log alert rule:** "any log line whose `event` is `alert`", checked every 5 minutes, firing on one result or more, with the lines' `rule`, `count`, `process` and extra fields in the notification. For example, in Azure Monitor (Log Analytics):
@@ -113,7 +167,7 @@ Not done yet: it is set up with staging on Azure ([D15](../tdr/D15-azure-contain
    - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets.
    - **WhatsApp:** the same relay, calling the WhatsApp Business Cloud API (or Twilio's WhatsApp API). Business-initiated messages need an approved message template.
    - Keep every token (bot, WhatsApp, SMS provider) in Key Vault, never in the repo or the image.
-4. **Test on staging** ([launch checklist](#launch-checklist)): turn the [kill switch](#flipping-it) on and call any tool that reads the CMS. The process logs a `kill_switch_on` alert when it sees the switch; confirm every channel receives it, then turn the switch off.
+4. **Test on production before the beta launch** ([launch checklist](#launch-checklist)): turn the [kill switch](#flipping-it) on and call any tool that reads the CMS. The process logs a `kill_switch_on` alert when it sees the switch; confirm every channel receives it, then turn the switch off.
 
 On another provider the shape is the same: a log alert on `event == "alert"`, its own email and SMS notifications, and a webhook relay for Telegram and WhatsApp.
 
@@ -156,7 +210,7 @@ One setting pauses **all** CMS traffic, for example if the university asks.
 - Stored as the `cms_paused` row of the `settings` table ([data-model](data-model.md#settings)), with an environment variable override (`CMS_PAUSED`) so it works even if the database is unhealthy.
 - While on: no CMS request leaves the server, including logins. The CMS client checks the switch before every request, each NTLM handshake leg and each redirect hop included ([T060](../tasks/T060-kill-switch.md)). Tools return `cms_paused` ("The service is paused for now and isn't contacting the CMS. Try again later."); cached data may still be served (proposed). The login page shows "This service is paused" ([T053](../tasks/T053-login-page.md)).
 - Turning it on is logged, and each process that sees it on sends a `kill_switch_on` [alert](#alerts) to the maintainers.
-- Test it on staging before launch.
+- Test it on production before the beta launch, with only the owner's account.
 
 ### Flipping it
 
@@ -202,7 +256,7 @@ The student portal (M11) has its own switch, decided in [T088](../tasks/T088-por
 
 - Daily Postgres backup: Flexible Server automatic backups, kept 7 days, with point-in-time restore ([T065](../tasks/T065-daily-backups.md)). Vault entries in backups stay useless without the students' tokens.
 - The file share (originals, page images, archive files) is backed up daily with Azure Backup snapshots, kept 7 days ([T065](../tasks/T065-daily-backups.md)).
-- Restores are tested on staging before launch.
+- A restore is tested before the student launch, into a new server so production is untouched ([T065](../tasks/T065-daily-backups.md)).
 - A student's deletion request removes their rows from the live database; backups age out within the retention window, which the privacy page states.
 
 ## Student archive import
@@ -336,7 +390,7 @@ From the plan. Only the beta will tell.
 | The CMS may slow down or block one IP serving hundreds of students (only 10 logins were tested) | Global request cap, shared file cache, one reused session per user, beta before the public launch |
 | The university notices the traffic and blocks the server or objects. **Decided: IT is not contacted**, so there is no prior approval (accepted risk) | Kill switch, polite rate limits, read-only allow-list, small beta first |
 | The CMS changes its HTML | Parser checks and alerts, synthetic fixtures make fixes quick |
-| The volume grows, because original downloads are kept ([D12](../tdr/D12-keep-originals-render-on-demand.md)) | Monitor disk use; move files to object storage when needed ([D05](../tdr/D05-postgres-storage-and-search.md#open-points)) |
+| The volume grows, because original downloads are kept ([D12](../tdr/D12-keep-originals-render-on-demand.md)) | A metric alert on the share's size ([file cache size](#file-cache-size)); move files to object storage when needed ([D05](../tdr/D05-postgres-storage-and-search.md#open-points)) |
 
 ## Launch checklist
 
@@ -346,8 +400,8 @@ Before making the repo public and opening production (M8):
 - [ ] Full git history scanned for secrets and personal data; fixtures confirmed synthetic.
 - [ ] Repository made public only after the two items above.
 - [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought; HTTPS working.
-- [ ] Production deployed by tag; backups running; a restore tested.
-- [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on staging.
+- [ ] Production deployed ([T064](../tasks/T064-staging-deployment.md)); backups running; a restore tested.
+- [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on production with only the owner's account.
 - [ ] Privacy and risk page live ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)); contact address set.
 - [ ] Student guide ("add custom connector") published.
 - [ ] Works end to end from the Claude mobile app; VS Code and Cursor checked.

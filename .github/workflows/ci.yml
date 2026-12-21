@@ -1,5 +1,6 @@
 # CI for every pull request and every push to main (docs/engineering/testing.md#ci).
-# Nothing here uploads artifacts or uses the Actions cache.
+# Nothing here uploads artifacts or uses the Actions cache. On a push to main, once every
+# check has passed, the image is published to GHCR for the deploy workflow (T064).
 name: CI
 
 on:
@@ -79,3 +80,35 @@ jobs:
       - run: docker run --rm mcp-giu:ci soffice --headless --version
       # Tests that need LibreOffice run here: no network, as the image's non-root user.
       - run: docker run --rm --network none -e REQUIRE_LIBREOFFICE=1 mcp-giu:ci uv run pytest -ra
+
+  publish:
+    name: Publish the image to GHCR
+    needs: [checks, tests, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Built again from the same commit: jobs share no artifacts. The tag is the commit
+      # SHA, which deploy.yml runs; nothing is tagged latest.
+      - run: >-
+          docker build
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          --label org.opencontainers.image.revision=${{ github.sha }}
+          -t "$IMAGE" .
+      - run: docker run --rm "$IMAGE" soffice --headless --version
+      - name: Push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io

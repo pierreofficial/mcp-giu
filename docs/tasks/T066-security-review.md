@@ -22,7 +22,7 @@ An AI security-review agent reviews, before production ([T069](T069-production-d
 
 - the code;
 - the git history;
-- the Azure infrastructure of staging.
+- the Azure infrastructure of production (there is no staging; the review runs before the student launch).
 
 Every finding is fixed or recorded.
 
@@ -34,7 +34,7 @@ Every finding is fixed or recorded.
 
 ## How
 
-1. Run an AI security-review agent on `main` once staging works. The agent reviews; it doesn't change Azure resources. Give it [security](../engineering/security.md), the TDRs and `infra/`.
+1. Run an AI security-review agent on `main` once production works, before the student launch. The agent reviews; it doesn't change Azure resources. Give it [security](../engineering/security.md), the TDRs and `infra/`.
 2. **Code:**
    - the vault and key handling ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md));
    - OAuth and the login page (CSRF, rate limits, `GIU_TRUSTED_PROXIES`);
@@ -45,7 +45,7 @@ Every finding is fixed or recorded.
    - the archive importer;
    - dependency versions (known vulnerabilities).
 3. **Git history:** scan the full history for secrets and personal data (for example with `gitleaks` or `trufflehog`). Confirm fixtures are synthetic.
-4. **Infrastructure** (Bicep and the deployed staging stack):
+4. **Infrastructure** (Bicep and the deployed production stack):
    - Postgres has no public endpoint and requires TLS;
    - the storage account accepts only the ACA subnet;
    - Key Vault has purge protection and RBAC, and only the apps' identity can read secrets;
@@ -60,11 +60,11 @@ Every finding is fixed or recorded.
 **Owner steps:**
 - start the review agent and read the report;
 - accept or reject each finding that isn't fixed;
-- grant the agent read access (Reader role) to the staging resource group, if it reviews the deployed resources and not only `infra/`.
+- grant the agent read access (Reader role) to the production resource group `rg-mcp-giu-prod`, if it reviews the deployed resources and not only `infra/`.
 
 ## Acceptance criteria
 
-- [ ] The AI review covered the code, the full git history and the staging infrastructure, and its report is in the repository or the PR.
+- [ ] The AI review covered the code, the full git history and the production infrastructure, and its report is in the repository or the PR.
 - [ ] No secret or personal data is in the history, or any found was rotated and recorded.
 - [ ] Every finding is fixed or recorded as accepted with a reason, before [T069](T069-production-deployment.md).
 - [ ] Every item of [security: before the repository goes public](../engineering/security.md#before-the-repository-goes-public) is done and recorded.
