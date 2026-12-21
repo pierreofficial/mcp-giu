@@ -67,14 +67,30 @@ class RecordedRequest:
 
 
 class FakeCms(BaseAdapter):
-    """Fake CMS transport. Mount it through `CmsClient(transport=...)`."""
+    """Fake CMS transport. Mount it through `CmsClient(transport=...)`.
 
-    def __init__(self, nt_hash: bytes, username: str = FAKE_USERNAME) -> None:
+    `login_delay` is how long the request that completes a fresh NTLM login takes
+    (the whole login, as the real CMS's 2.3 s); `response_delay` is how long every
+    other answer that isn't a 401 takes. Both sleep outside the lock, so one
+    account's slow answer doesn't hold up another's. `logins` counts fresh logins.
+    """
+
+    def __init__(
+        self,
+        nt_hash: bytes,
+        username: str = FAKE_USERNAME,
+        *,
+        response_delay: float = 0.0,
+        login_delay: float = 0.0,
+    ) -> None:
         super().__init__()
         self._nt_hash = nt_hash
         self._username = username
         self._lock = threading.Lock()
         self._challenge: bytes | None = None
+        self.response_delay = response_delay
+        self.login_delay = login_delay
+        self.logins = 0
         self.authenticated = False
         self.requests: list[RecordedRequest] = []
         self.pages: dict[str, Page] = {
@@ -111,7 +127,14 @@ class FakeCms(BaseAdapter):
                     thread_id=threading.get_ident(),
                 )
             )
+            logins = self.logins
             page = self._handle(request, token, message_type)
+            if self.logins != logins:
+                delay = self.login_delay
+            else:
+                delay = 0.0 if page.status == 401 else self.response_delay
+        if delay:
+            time.sleep(delay)
         return _response(request, page, self)
 
     def close(self) -> None:
@@ -128,6 +151,7 @@ class FakeCms(BaseAdapter):
                 return self._challenge_page(token)
             if token is not None and message_type == 3 and self._verify(token):
                 self.authenticated = True
+                self.logins += 1
             else:
                 return Page(status=401, headers={"WWW-Authenticate": "NTLM"})
         # A page served at its full path and query wins, so tests can serve one
