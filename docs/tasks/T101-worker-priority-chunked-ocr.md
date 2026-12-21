@@ -1,7 +1,7 @@
 ---
 id: T101
 title: Worker job priority and chunked OCR
-status: Ready
+status: In Progress
 milestone: M10
 related_prds: [P10, P04]
 related_decisions: [D14, D09, D15]
