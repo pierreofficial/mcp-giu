@@ -3,22 +3,40 @@
 import { SUPPORT_EMAIL } from '../config';
 ---
 
-<p class="disclaimer">
-	Independent student project, not affiliated with or endorsed by GIU.{' '}
-	<a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> ·{' '}
-	<a href={`mailto:${SUPPORT_EMAIL}`}>Contact</a>
-</p>
+<div class="disclaimer">
+	<p>Independent student project, not affiliated with or endorsed by GIU.</p>
+	<p class="links">
+		<a href="/privacy/">Privacy</a>
+		<a href="/terms/">Terms</a>
+		<a href={`mailto:${SUPPORT_EMAIL}`}>Contact</a>
+	</p>
+</div>
 
 <style>
 	.disclaimer {
-		margin-block: 2rem 0;
-		padding-block-start: 1rem;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: var(--space-2) var(--space-5);
+		margin-block: var(--space-6) 0;
+		padding-block-start: var(--space-4);
 		border-block-start: 1px solid var(--sl-color-hairline, currentColor);
-		font-size: 0.875rem;
+		font-size: var(--text-sm);
 		color: var(--sl-color-gray-3, inherit);
-		text-align: center;
 	}
-	.disclaimer a {
+	p {
+		margin: 0;
+	}
+	.links {
+		display: flex;
+		gap: var(--space-4);
+	}
+	a {
 		color: inherit;
+		text-underline-offset: 0.2em;
+		transition: color var(--duration-fast) var(--ease-out);
+	}
+	a:hover {
+		color: var(--sl-color-white, #fff);
 	}
 </style>

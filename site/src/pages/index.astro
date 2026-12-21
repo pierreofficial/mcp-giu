@@ -1,14 +1,32 @@
 ---
-// The landing page (D17 decision 3.2): a custom page outside Starlight. Placeholder until T104.
+// The landing page (P12 R2, D17 decision 3.2, T104): a custom page outside Starlight, built on
+// the same tokens as the docs. Top to bottom: the pitch with the demo, the server address and
+// the apps, three points, example prompts, the footer.
 import '@fontsource-variable/inter/opsz.css';
 import '../styles/tokens.css';
 import logo from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg';
 import Disclaimer from '../components/Disclaimer.astro';
-import { MCP_URL } from '../config';
+import Demo from '../components/landing/Demo.astro';
+import CopyAddress from '../components/landing/CopyAddress.astro';
+import { NAV_LINKS } from '../config';
 
-const title = 'GIU MCP: your AI assistant, connected to the GIU CMS';
+const title = 'GIU MCP: your GIU courses, in the AI app you already use';
 const description =
-	'Connect Claude, ChatGPT, VS Code or Cursor to the GIU CMS and ask about your courses, files and grades. An independent student project.';
+	'Connect Claude, ChatGPT, VS Code or Cursor to the GIU CMS and ask about your courses, lecture files and grades. Read-only. An independent student project.';
+
+const apps = [
+	{ name: 'Claude', where: 'Web, desktop and phone', href: '/get-started/claude/' },
+	{ name: 'ChatGPT', where: 'Web and phone', href: '/get-started/chatgpt/' },
+	{ name: 'VS Code', where: 'GitHub Copilot chat', href: '/get-started/vscode/' },
+	{ name: 'Cursor', where: 'Editor', href: '/get-started/cursor/' },
+	{ name: 'Claude Code', where: 'Terminal', href: '/get-started/claude-code/' },
+];
+
+const prompts = [
+	'What changed in my courses this week?',
+	'Quiz me on lecture 5 of my database course.',
+	'Where is my exam seat tomorrow?',
+];
 ---
 
 <!doctype html>
@@ -24,116 +42,487 @@ const description =
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/site.webmanifest" />
 		<meta name="theme-color" content="#0E1630" />
+		<meta name="color-scheme" content="dark" />
+		<!-- Hides the demo's steps until its script sets the starting frame; never with reduced motion or without JavaScript. -->
+		<script is:inline>
+			if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+				document.documentElement.classList.add('demo-pending');
+				setTimeout(() => document.documentElement.classList.remove('demo-pending'), 8000);
+			}
+		</script>
 	</head>
 	<body>
-		<header>
-			<img src={logo.src} width="249" height="32" alt="University MCP × GIU" />
+		<!--
+			Direction. THESIS: a calm, exact instrument for studying; the product is the hero. OWN-WORLD:
+			Ink & Lapis and Inter Display from the brand, ledger hairlines and tabular figures for tool
+			calls (Ledgerline), Apple-like quiet around one large statement. STORY: you ask, it reads the
+			course files page by page, the answer arrives with its sources; then how to connect, why it
+			is safe, what to ask. FIRST VIEWPORT: the pitch and the live demo side by side on desktop,
+			stacked on a phone, with Get started reachable without scrolling. FORM: no cards, no
+			eyebrows; Lapis only for the one action and the symbol.
+		-->
+		<a class="skip" href="#main">Skip to content</a>
+		<header class="site-header">
+			<a class="brand" href="/" aria-label="GIU MCP home">
+				<img src={logo.src} width="249" height="32" alt="University MCP × GIU" />
+			</a>
+			<nav aria-label="Site">
+				<ul>
+					{
+						NAV_LINKS.map(({ label, href }) => (
+							<li>
+								<a href={href}>{label}</a>
+							</li>
+						))
+					}
+				</ul>
+			</nav>
 		</header>
-		<main>
-			<h1>Your AI assistant, connected to the GIU CMS.</h1>
-			<p class="lead">
-				Ask about your courses, lecture files and grades in Claude, ChatGPT, VS Code or Cursor.
-				Read-only: it never submits, posts or changes anything.
-			</p>
-			<p class="label" id="server-label">Server address</p>
-			<code aria-labelledby="server-label">{MCP_URL}</code>
-			<p class="actions">
-				<a class="button" href="/get-started/">Get started</a>
-				<a href="/tools/">See the tools</a>
-			</p>
+
+		<main id="main">
+			<section class="hero" aria-labelledby="pitch">
+				<div class="pitch">
+					<h1 id="pitch">Your GIU courses, in the AI app you already use.</h1>
+					<p class="lead">
+						Add one address to Claude or ChatGPT and sign in with your university account. Then ask
+						about your lectures, announcements and grades: it reads the CMS files for you, and never
+						changes anything.
+					</p>
+					<p class="actions">
+						<a class="button" href="/get-started/">Get started</a>
+						<a class="quiet" href="#connect">Copy the server address</a>
+					</p>
+					<p class="independence">
+						An independent student project, not affiliated with GIU.
+					</p>
+				</div>
+				<Demo />
+			</section>
+
+			<section id="connect" class="connect" aria-labelledby="connect-title">
+				<div class="connect-intro">
+					<h2 id="connect-title">Add it to your AI app</h2>
+					<p>
+						Add this address as a custom connector, then sign in once with your GIU account. Nothing to
+						install.
+					</p>
+					<CopyAddress />
+					<p class="phone">
+						<strong>Only have a phone?</strong> Open claude.ai or chatgpt.com in your phone's browser, go to
+						Settings, then Connectors, and add a custom connector with this address. It then shows up in
+						the app as well. See the <a href="/get-started/claude/">Claude</a> and{' '}
+						<a href="/get-started/chatgpt/">ChatGPT</a> guides.
+					</p>
+				</div>
+				<div class="apps">
+					<h3 id="apps-title">Guides for each app</h3>
+					<ul aria-labelledby="apps-title">
+						{
+							apps.map(({ name, where, href }) => (
+								<li>
+									<a href={href}>
+										<span class="app-name">{name}</span>
+										<span class="app-where">{where}</span>
+									</a>
+								</li>
+							))
+						}
+					</ul>
+				</div>
+			</section>
+
+			<section class="points" aria-labelledby="points-title">
+				<h2 id="points-title" class="visually-hidden">Why it is safe to use</h2>
+				<div class="point">
+					<h3>Read-only</h3>
+					<p>
+						It can read your courses, files and grades. It can't submit, post, delete or mark anything as
+						seen, and you approve its tools in your AI app.
+					</p>
+				</div>
+				<div class="point">
+					<h3>Private by design</h3>
+					<p>
+						Your plain password is never stored, only an encrypted form that your own sign-in unlocks.
+						Hosted in Europe, with no analytics or trackers. <a href="/privacy/">Privacy</a>
+					</p>
+				</div>
+				<div class="point">
+					<h3>Works with your AI app</h3>
+					<p>
+						Claude, ChatGPT, VS Code, Cursor and Claude Code. Use the assistant you already have, on the
+						web, on your computer or on your phone.
+					</p>
+				</div>
+			</section>
+
+			<section class="prompts" aria-labelledby="prompts-title">
+				<div>
+					<h2 id="prompts-title">Not sure what to ask?</h2>
+					<p><a class="more" href="/prompts/">See example prompts</a></p>
+				</div>
+				<ul>
+					{prompts.map((prompt) => <li>“{prompt}”</li>)}
+				</ul>
+			</section>
 		</main>
-		<footer>
+
+		<footer class="site-footer">
+			<nav aria-label="Footer">
+				<ul>
+					{
+						NAV_LINKS.map(({ label, href }) => (
+							<li>
+								<a href={href}>{label}</a>
+							</li>
+						))
+					}
+				</ul>
+			</nav>
 			<Disclaimer />
 		</footer>
 	</body>
 </html>
 
 <style>
+	:global(*, *::before, *::after) {
+		box-sizing: border-box;
+	}
 	:global(html) {
 		color-scheme: dark;
-		background: var(--brand-ink);
-		color: #e6e8ef;
+		background: var(--ink-950);
+		color: var(--ink-100);
 		font-family: var(--brand-font);
 		font-optical-sizing: auto;
-		--sl-color-hairline: #2a3456;
+		-webkit-font-smoothing: antialiased;
+		scroll-behavior: smooth;
+		--sl-color-hairline: var(--ink-700);
 		--sl-color-gray-3: var(--brand-mist);
+		--sl-color-white: #fff;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		:global(html) {
+			scroll-behavior: auto;
+		}
 	}
 	:global(body) {
 		margin: 0;
 		min-height: 100vh;
-		display: flex;
-		flex-direction: column;
+		line-height: var(--leading-body);
 	}
-	header,
-	main,
-	footer {
-		width: min(100% - 2.5rem, 60rem);
+	:global(a:focus-visible),
+	:global(button:focus-visible) {
+		outline: 2px solid var(--lapis-light);
+		outline-offset: 3px;
+		border-radius: var(--radius-sm);
+	}
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.skip {
+		position: absolute;
+		inset-inline-start: var(--space-4);
+		inset-block-start: var(--space-2);
+		z-index: 10;
+		padding: var(--space-2) var(--space-4);
+		border-radius: var(--radius-sm);
+		background: #fff;
+		color: var(--ink-950);
+		font-weight: 600;
+		transform: translateY(-200%);
+	}
+	.skip:focus {
+		transform: none;
+	}
+
+	.site-header,
+	main > section,
+	.site-footer {
+		width: min(100% - 2.5rem, var(--measure) + 12rem);
 		margin-inline: auto;
 	}
-	header {
-		padding-block: 1.5rem;
+
+	/* Header. */
+	.site-header {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-4) var(--space-6);
+		padding-block: var(--space-5);
 	}
-	main {
-		flex: 1;
-		padding-block: 4rem;
+	.brand {
+		display: block;
+		line-height: 0;
+	}
+	.brand img {
+		width: clamp(200px, 30vw, 249px);
+		height: auto;
+	}
+	nav ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2) var(--space-5);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	nav a {
+		color: var(--ink-300);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		text-decoration: none;
+		transition: color var(--duration-fast) var(--ease-out);
+	}
+	nav a:hover {
+		color: #fff;
+	}
+
+	/* Hero: the pitch beside the demo. */
+	.hero {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-8);
+		padding-block: var(--space-7) var(--space-9);
 	}
 	h1 {
-		max-width: 18ch;
-		margin: 0 0 1.5rem;
-		font-size: clamp(2.25rem, 6vw, 4rem);
+		max-width: 13ch;
+		margin: 0 0 var(--space-5);
+		font-size: var(--text-display);
 		font-weight: 600;
-		line-height: 1.05;
-		letter-spacing: -0.02em;
+		line-height: var(--leading-tight);
+		letter-spacing: var(--tracking-display);
 		color: #fff;
+		text-wrap: balance;
 	}
 	.lead {
-		max-width: 46ch;
-		margin: 0 0 2.5rem;
-		font-size: 1.125rem;
-		line-height: 1.6;
-	}
-	.label {
-		margin: 0 0 0.5rem;
-		font-size: 0.875rem;
-		color: var(--brand-mist);
-	}
-	code {
-		display: inline-block;
-		max-width: 100%;
-		padding: 0.75rem 1rem;
-		overflow-wrap: anywhere;
-		border: 1px solid #2a3456;
-		border-radius: 0.5rem;
-		background: #18213f;
-		color: #fff;
-		font-size: 0.9375rem;
+		max-width: 44ch;
+		margin: 0 0 var(--space-6);
+		font-size: var(--text-md);
+		color: var(--ink-300);
+		text-wrap: pretty;
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 1.5rem;
-		margin-top: 2.5rem;
-	}
-	a {
-		color: var(--brand-lapis-light);
+		gap: var(--space-4) var(--space-6);
+		margin: 0;
 	}
 	.button {
-		padding: 0.75rem 1.25rem;
-		border-radius: 0.5rem;
-		background: var(--brand-lapis);
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		padding: 0 var(--space-5);
+		border-radius: var(--radius-md);
+		background: var(--lapis);
 		color: #fff;
 		font-weight: 600;
 		text-decoration: none;
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
 	}
 	.button:hover {
-		background: #3b4fe6;
+		background: var(--lapis-hover);
 	}
-	a:focus-visible {
-		outline: 2px solid var(--brand-lapis-light);
-		outline-offset: 3px;
+	.button:active {
+		transform: scale(0.98);
 	}
-	footer {
-		padding-block-end: 2rem;
+	.quiet,
+	.more,
+	.phone a,
+	.point a {
+		color: var(--lapis-light);
+		text-decoration-thickness: 1px;
+		text-underline-offset: 0.25em;
+		transition: color var(--duration-fast) var(--ease-out);
+	}
+	.quiet:hover,
+	.more:hover,
+	.phone a:hover,
+	.point a:hover {
+		color: #fff;
+	}
+	.independence {
+		margin: var(--space-6) 0 0;
+		font-size: var(--text-sm);
+		color: var(--brand-mist);
+	}
+	@media (min-width: 64rem) {
+		.hero {
+			grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+			align-items: center;
+			gap: var(--space-8);
+			padding-block: var(--space-8) var(--space-9);
+		}
+	}
+
+	section h2 {
+		margin: 0 0 var(--space-4);
+		font-size: var(--text-xl);
+		font-weight: 600;
+		line-height: var(--leading-snug);
+		letter-spacing: var(--tracking-heading);
+		color: #fff;
+		text-wrap: balance;
+	}
+
+	/* Connect: the address and the apps. */
+	.connect {
+		display: grid;
+		gap: var(--space-8);
+		padding-block: var(--space-9);
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.connect-intro > p {
+		max-width: 46ch;
+		margin: 0 0 var(--space-6);
+		color: var(--ink-300);
+	}
+	.connect-intro > .phone {
+		margin: var(--space-5) 0 0;
+		font-size: var(--text-sm);
+		color: var(--ink-400);
+	}
+	.phone strong {
+		font-weight: 600;
+		color: var(--ink-100);
+	}
+	.apps h3 {
+		margin: 0 0 var(--space-3);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		color: var(--ink-400);
+	}
+	.apps ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.apps li {
+		border-block-end: 1px solid var(--ink-700);
+	}
+	.apps a {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-4);
+		padding: var(--space-4) var(--space-2);
+		margin-inline: calc(-1 * var(--space-2));
+		border-radius: var(--radius-sm);
+		color: #fff;
+		text-decoration: none;
+		transition: background-color var(--duration-fast) var(--ease-out);
+	}
+	.apps a:hover {
+		background: var(--ink-900);
+	}
+	.app-name {
+		font-size: var(--text-lg);
+		font-weight: 600;
+		letter-spacing: -0.01em;
+	}
+	.app-where {
+		font-size: var(--text-sm);
+		color: var(--ink-400);
+		text-align: end;
+	}
+	.apps a:hover .app-where {
+		color: var(--ink-300);
+	}
+	@media (min-width: 56rem) {
+		.connect {
+			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+			gap: var(--space-9);
+		}
+	}
+
+	/* Three points, set as a ruled row rather than cards. */
+	.points {
+		display: grid;
+		gap: var(--space-6);
+		padding-block: var(--space-8) var(--space-9);
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.point h3 {
+		margin: 0 0 var(--space-2);
+		font-size: var(--text-lg);
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		color: #fff;
+	}
+	.point p {
+		max-width: 38ch;
+		margin: 0;
+		color: var(--ink-300);
+	}
+	@media (min-width: 56rem) {
+		.points {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 0;
+		}
+		.point {
+			padding-inline: var(--space-6);
+		}
+		.point:first-of-type {
+			padding-inline-start: 0;
+		}
+		.point + .point {
+			border-inline-start: 1px solid var(--ink-700);
+		}
+	}
+
+	/* Example prompts. */
+	.prompts {
+		display: grid;
+		gap: var(--space-5);
+		padding-block: var(--space-9);
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.prompts ul {
+		display: grid;
+		gap: var(--space-4);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.prompts li {
+		font-size: var(--text-lg);
+		line-height: var(--leading-snug);
+		letter-spacing: -0.01em;
+		color: var(--ink-300);
+	}
+	.prompts li + li {
+		padding-block-start: var(--space-4);
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.prompts p {
+		margin: 0;
+	}
+	@media (min-width: 56rem) {
+		.prompts {
+			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+			gap: var(--space-9);
+		}
+	}
+
+	/* Footer. */
+	.site-footer {
+		padding-block: var(--space-6) var(--space-7);
+		border-block-start: 1px solid var(--ink-700);
+	}
+	.site-footer nav ul {
+		justify-content: center;
+	}
+	.site-footer :global(.disclaimer) {
+		border-block-start: 0;
+		margin-block-start: var(--space-4);
 	}
 </style>

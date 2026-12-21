@@ -33,13 +33,13 @@ CI (`.github/workflows/site.yml`) runs all of these on every pull request that t
 |---|---|
 | `astro.config.mjs` | Site URL, Starlight config, sidebar. |
 | `src/config.ts` | Constants shared by pages, e.g. the MCP server URL. |
-| `src/pages/index.astro` | The landing page (built out in T104). |
+| `src/pages/index.astro` | The landing page. |
 | `src/content/docs/` | The docs pages, Markdown or MDX. |
 | `src/pages/tools.astro` | The tools reference (`/tools/`), a Starlight page built from `src/data/`. |
 | `src/data/tools.json` | The MCP server's tools, exported by `uv run python scripts/export_tools.py` from the repo root; never edit it by hand. A Python test fails when it is stale. |
 | `src/data/tool-groups.ts` | Which group each tool is listed under on `/tools/`. The build fails on a tool without a group, so add a new tool here. |
-| `src/components/` | Starlight overrides (Footer) and site components (Disclaimer). |
-| `src/styles/tokens.css` | Brand tokens: palette and type (`docs/brand/brand-guidelines.md`). |
+| `src/components/` | Starlight overrides (Footer, SocialIcons for the header links) and site components (Disclaimer, `landing/` for the landing page). |
+| `src/styles/tokens.css` | Design tokens: palette, type, spacing, radius, motion (`docs/engineering/design-system.md`). |
 | `src/styles/starlight.css` | Starlight's theme mapped onto the tokens, dark and light. |
 | `src/assets/brand/` | Co-brand lockups for the header (from the owner's logo kit). |
 | `public/` | Favicons, web manifest and `staticwebapp.config.json`. |
@@ -75,5 +75,4 @@ environment that is removed when the PR closes. See `docs/engineering/operations
 | Inter (`@fontsource-variable/inter`) | SIL Open Font License 1.1 | Self-hosted font files. |
 | sharp | Apache-2.0 | Build time only (image processing), not shipped. |
 | Lighthouse CI | Apache-2.0 | CI only. |
-
-T104 adds GSAP, which is free to use under GreenSock's standard licence but is not open source.
+| GSAP 3 (with ScrollTrigger) | GreenSock Standard "no charge" licence | The landing-page demo. Free to use, but not open source. |

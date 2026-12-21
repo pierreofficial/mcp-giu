@@ -1,0 +1,106 @@
+---
+// The server address with its copy button (T104 step 3). The result is announced in a
+// polite live region, so screen-reader users hear that the address was copied.
+import { MCP_URL } from '../../config';
+---
+
+<div class="address" data-copy-root>
+	<p class="label" id="address-label">Server address</p>
+	<div class="field">
+		<code id="address-value" aria-labelledby="address-label address-value">{MCP_URL}</code>
+		<button type="button" class="copy" data-copy-value={MCP_URL} aria-describedby="address-label">
+			<svg viewBox="0 0 16 16" aria-hidden="true"
+				><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-6A1.25 1.25 0 0 0 2 3.25v6A1.25 1.25 0 0 0 3.25 10.5h.25"></path></svg
+			>
+			<span data-copy-text>Copy address</span>
+		</button>
+	</div>
+	<p class="status" role="status" aria-live="polite" data-copy-status></p>
+</div>
+
+<script>
+	import '../../scripts/copy';
+</script>
+
+<style>
+	.label {
+		margin: 0 0 var(--space-2);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		color: var(--ink-300);
+	}
+	.field {
+		display: flex;
+		align-items: stretch;
+		border: 1px solid var(--ink-700);
+		border-radius: var(--radius-md);
+		background: var(--ink-900);
+		transition: border-color var(--duration-fast) var(--ease-out);
+	}
+	.field:hover,
+	.field:focus-within {
+		border-color: var(--ink-600);
+	}
+	code {
+		flex: 1;
+		min-width: 0;
+		padding: var(--space-3) var(--space-4);
+		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+		line-height: 1.5;
+		color: #fff;
+		overflow-wrap: anywhere;
+		user-select: all;
+	}
+	.copy {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-shrink: 0;
+		justify-content: center;
+		min-width: 9.5rem;
+		margin: var(--space-1);
+		padding: 0 var(--space-4);
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: var(--lapis);
+		color: #fff;
+		font: 600 var(--text-sm) / 1 var(--brand-font);
+		cursor: pointer;
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
+	}
+	.copy:hover {
+		background: var(--lapis-hover);
+	}
+	.copy:active {
+		transform: scale(0.97);
+	}
+	.copy:focus-visible {
+		outline: 2px solid var(--lapis-light);
+		outline-offset: 2px;
+	}
+	.copy svg {
+		width: 1rem;
+		height: 1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.4;
+	}
+	.status {
+		min-height: 1.5em;
+		margin: var(--space-2) 0 0;
+		font-size: var(--text-sm);
+		color: var(--lapis-light);
+	}
+	@media (max-width: 30rem) {
+		.field {
+			flex-direction: column;
+		}
+		.copy {
+			justify-content: center;
+			min-height: 2.75rem;
+		}
+	}
+</style>

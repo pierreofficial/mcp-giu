@@ -1,14 +1,35 @@
 /*
- * Design tokens of the website: the Ink & Lapis palette and the type of the University MCP
- * brand (docs/brand/brand-guidelines.md, sections 4 and 5). The landing page uses these
- * directly; starlight.css maps the docs theme onto them, so both feel like one site.
+ * Design tokens of the website (T104), the one file every page reads: the Ink & Lapis palette
+ * and Inter of the University MCP brand (docs/brand/brand-guidelines.md, sections 4 and 5),
+ * plus the type scale, spacing, radius, shadow and motion. The landing page uses them
+ * directly; starlight.css maps the docs theme onto them, so both feel like one site. The
+ * contrast of every text pair is recorded in docs/engineering/design-system.md.
  */
 :root {
+	/* Brand colours (brand guidelines, section 4). */
 	--brand-ink: #0e1630;
 	--brand-lapis: #2f42d8;
 	--brand-lapis-light: #97a3ff;
 	--brand-paper: #f6f5f1;
 	--brand-mist: #8a90a3;
+
+	/* Ink ramp: surfaces and hairlines on dark, text on light. */
+	--ink-950: var(--brand-ink);
+	--ink-900: #141c38;
+	--ink-850: #18213f;
+	--ink-700: #2a3456;
+	--ink-600: #4f5872;
+	--ink-400: #a3aac0;
+	--ink-300: #c5c9d6;
+	--ink-100: #e6e8ef;
+	--paper-200: #efeee9;
+
+	/* Lapis ramp: the one accent. */
+	--lapis: var(--brand-lapis);
+	--lapis-hover: #3b4fe6;
+	--lapis-light: var(--brand-lapis-light);
+	--lapis-low: #1a2366;
+	--lapis-wash: #d9ddff;
 
 	/*
 	 * Inter's optical-size axis turns into Inter Display at heading sizes. The fallback face
@@ -16,6 +37,50 @@
 	 * Inter arrives and the page does not shift (Lighthouse CLS budget).
 	 */
 	--brand-font: 'Inter Variable', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+	/* Type scale (rem; the two display steps are fluid). */
+	--text-xs: 0.8125rem;
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-md: 1.125rem;
+	--text-lg: 1.375rem;
+	--text-xl: clamp(1.75rem, 1.2rem + 2.2vw, 2.5rem);
+	--text-display: clamp(2.625rem, 1.4rem + 5.4vw, 5.25rem);
+	--leading-tight: 1.04;
+	--leading-snug: 1.25;
+	--leading-body: 1.6;
+	--tracking-display: -0.035em;
+	--tracking-heading: -0.02em;
+
+	/* Spacing: a 4 px base. */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2rem;
+	--space-7: 3rem;
+	--space-8: 4rem;
+	--space-9: 6rem;
+	--space-10: 8rem;
+	--measure: 64rem;
+
+	/* Radius. */
+	--radius-sm: 0.375rem;
+	--radius-md: 0.625rem;
+	--radius-lg: 1rem;
+	--radius-pill: 999px;
+
+	/* Shadow: one raised surface, used only by the demo panel. */
+	--shadow-panel: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 40px 80px -32px rgb(3 6 20 / 0.7);
+
+	/* Motion: quiet by default; the demo is the page's one choreographed moment. */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+	--duration-fast: 150ms;
+	--duration-base: 240ms;
+	--duration-slow: 400ms;
 }
 
 @font-face {
@@ -25,4 +90,20 @@
 	ascent-override: 90.44%;
 	descent-override: 22.52%;
 	line-gap-override: 0%;
+}
+
+/*
+ * Page transitions: the browser's own cross-document view transitions (a short cross-fade),
+ * with no script. Astro's ClientRouter is not used because Starlight does not support it.
+ * Off with reduced motion.
+ */
+@media (prefers-reduced-motion: no-preference) {
+	@view-transition {
+		navigation: auto;
+	}
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: var(--duration-base);
+		animation-timing-function: var(--ease-out);
+	}
 }

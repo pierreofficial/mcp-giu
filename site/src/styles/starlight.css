@@ -1,46 +1,56 @@
 /*
  * Starlight's theme mapped onto the brand tokens (tokens.css). Dark mode is Ink with
- * Lapis-light accents; light mode is Paper with Lapis. Every text colour on its background
- * meets WCAG 2.2 AA (4.5:1).
+ * Lapis-light accents, like the landing page; light mode is Paper with Lapis. Every text
+ * colour on its background meets WCAG 2.2 AA (4.5:1); the pairs are in design-system.
  */
 :root {
 	--sl-font: var(--brand-font);
+	--sl-font-mono: var(--font-mono);
 	font-optical-sizing: auto;
 
 	--sl-color-white: #ffffff;
-	--sl-color-gray-1: #e6e8ef;
-	--sl-color-gray-2: #c5c9d6;
+	--sl-color-gray-1: var(--ink-100);
+	--sl-color-gray-2: var(--ink-300);
 	--sl-color-gray-3: var(--brand-mist);
-	--sl-color-gray-4: #4f5872;
-	--sl-color-gray-5: #2a3456;
-	--sl-color-gray-6: #18213f;
-	--sl-color-black: var(--brand-ink);
+	--sl-color-gray-4: var(--ink-600);
+	--sl-color-gray-5: var(--ink-700);
+	--sl-color-gray-6: var(--ink-850);
+	--sl-color-black: var(--ink-950);
 
-	--sl-color-accent-low: #1a2366;
-	--sl-color-accent: var(--brand-lapis);
-	--sl-color-accent-high: var(--brand-lapis-light);
+	--sl-color-accent-low: var(--lapis-low);
+	--sl-color-accent: var(--lapis);
+	--sl-color-accent-high: var(--lapis-light);
 }
 
 :root[data-theme='light'] {
-	--sl-color-white: var(--brand-ink);
-	--sl-color-gray-1: #18213f;
-	--sl-color-gray-2: #2a3456;
-	--sl-color-gray-3: #4f5872;
+	--sl-color-white: var(--ink-950);
+	--sl-color-gray-1: var(--ink-850);
+	--sl-color-gray-2: var(--ink-700);
+	--sl-color-gray-3: var(--ink-600);
 	--sl-color-gray-4: var(--brand-mist);
-	--sl-color-gray-5: #c5c9d6;
-	--sl-color-gray-6: #e6e8ef;
-	--sl-color-gray-7: #efeee9;
+	--sl-color-gray-5: var(--ink-300);
+	--sl-color-gray-6: var(--ink-100);
+	--sl-color-gray-7: var(--paper-200);
 	--sl-color-black: var(--brand-paper);
 
-	--sl-color-accent-low: #d9ddff;
-	--sl-color-accent: var(--brand-lapis);
-	--sl-color-accent-high: #1a2366;
+	--sl-color-accent-low: var(--lapis-wash);
+	--sl-color-accent: var(--lapis);
+	--sl-color-accent-high: var(--lapis-low);
 }
 
 h1,
 h2,
 h3 {
-	letter-spacing: -0.01em;
+	letter-spacing: var(--tracking-heading);
+}
+
+:focus-visible {
+	outline: 2px solid var(--sl-color-accent-high);
+	outline-offset: 3px;
+}
+
+a {
+	transition: color var(--duration-fast) var(--ease-out);
 }
 
 /* The privacy page's data tables (T070): on a phone each row becomes a card, with the column

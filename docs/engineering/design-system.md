@@ -136,9 +136,9 @@ The public website for students ([P12](../prd/P12-public-website.md), [D17](../t
 
 | Principle | What it means here |
 |---|---|
-| One focal moment | The landing page has one animated demo: a student asks, `list_files` and `read_file` run, CMS files flow to the AI, the answer streams. Everything else is quiet: hover and focus states, View Transitions between pages |
-| One motion runtime | GSAP (with ScrollTrigger) for the hero and scroll, CSS and Astro View Transitions for the rest. No second animation library. Three.js only as an optional desktop accent: lazy-loaded, WebGL only, static fallback, never on the path to LCP |
-| Reduced motion | `prefers-reduced-motion: reduce` shows the demo's final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML |
+| One focal moment | The landing page has one animated demo: a student asks, `outline` and `read_file` run, CMS files flow to the AI, the answer streams. It plays once, when it scrolls into view. Everything else is quiet: hover and focus states, a short cross-fade between pages |
+| One motion runtime | GSAP (with ScrollTrigger) for the demo, CSS and the browser's cross-document View Transitions for the rest (Astro's `ClientRouter` is not used: Starlight does not support it). No second animation library. Three.js only as an optional desktop accent: lazy-loaded, WebGL only, static fallback, never on the path to LCP |
+| Reduced motion | `prefers-reduced-motion: reduce` shows the demo's final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML. The final frame reserves the demo's height, so playing it never shifts the page |
 | Accessible | WCAG 2.2 AA, as in [Principles](#principles): keyboard, visible focus, contrast, labelled copy buttons with an announced result, alt text on every screenshot |
 | Mobile-first | Most students arrive on a phone, from a link a friend shared |
 | Self-hosted | Fonts, images and libraries are bundled at build time. No CDN, tracker, analytics script or third-party request ([P08](../prd/P08-privacy-and-trust.md) R10) |
@@ -147,10 +147,36 @@ The public website for students ([P12](../prd/P12-public-website.md), [D17](../t
 
 ### Website tokens
 
-Set by [T104](../tasks/T104-landing-page-and-site-design.md) from the confirmed concept and recorded here: colour palette (light and dark), type pairing (self-hostable fonts, for example SIL OFL), type scale, spacing scale, radii, shadows, and motion durations and easings. They live in one CSS file in `site/` and are mapped onto Starlight's theme variables. They are separate from the server pages' [tokens](#tokens).
+Set by [T104](../tasks/T104-landing-page-and-site-design.md) inside the brand's world ([brand guidelines](../brand/brand-guidelines.md) sections 4 and 5): Ink & Lapis, Inter. They live in `site/src/styles/tokens.css`; `site/src/styles/starlight.css` maps them onto Starlight's dark (Ink) and light (Paper) themes, so the landing page and the docs pages read as one site. They are separate from the server pages' [tokens](#tokens).
 
-Until then, [T103](../tasks/T103-website-scaffold-and-deploy.md) set the brand's base in `site/src/styles/tokens.css`: the Ink & Lapis palette (Ink `#0E1630`, Lapis `#2F42D8`, Lapis-light `#97A3FF`, Paper `#F6F5F1`) and Inter, self-hosted, whose optical-size axis gives Inter Display at heading sizes ([brand guidelines](../brand/brand-guidelines.md) sections 4 and 5). `site/src/styles/starlight.css` maps them onto Starlight's dark (Ink) and light (Paper) themes.
+| Group | Tokens |
+|---|---|
+| Brand | Ink `#0E1630`, Lapis `#2F42D8`, Lapis-light `#97A3FF`, Paper `#F6F5F1`, Mist `#8A90A3` |
+| Ink ramp | 950 `#0E1630` (page), 900 `#141C38` (raised), 850 `#18213F` (panel), 700 `#2A3456` (hairlines), 600 `#4F5872` (muted text on Paper), 400 `#A3AAC0`, 300 `#C5C9D6` (muted text on Ink), 100 `#E6E8EF`; Paper-200 `#EFEEE9` |
+| Lapis ramp | Lapis (buttons, links on Paper), hover `#3B4FE6`, Lapis-light (links and accents on Ink), low `#1A2366`, wash `#D9DDFF` |
+| Type | Inter Variable for everything; its optical-size axis gives Inter Display at heading sizes. Hierarchy comes from size and weight. A metric-matched local fallback face keeps line breaks when Inter loads. Code: the system monospace stack |
+| Type scale | 13, 14, 16, 18, 22 px; heading `clamp(28px … 40px)`; display `clamp(42px … 84px)`. Leading 1.04 (display), 1.25, 1.6 (body). Tracking −0.035em (display), −0.02em (headings) |
+| Spacing | 4 px base: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 px. Content measure 64rem |
+| Radius | 6, 10, 16 px, pill |
+| Shadow | One: the demo panel |
+| Motion | Ease-out `cubic-bezier(0.22, 1, 0.36, 1)`, ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)`; 150, 240, 400 ms |
 
+Contrast of every text pair used (WCAG 2.2 AA needs 4.5:1 for body text):
+
+| Text | Background | Ratio |
+|---|---|---|
+| Paper | Ink | 16.37:1 |
+| Ink-400 | Ink-900 | 7.24:1 |
+| Lapis-light | Ink | 7.65:1 |
+| Lapis-light | Ink-900 | 7.18:1 |
+| Mist | Ink | 5.61:1 |
+| Mist | Ink-850 | 4.97:1 |
+| White | Lapis | 7.26:1 |
+| White | Lapis hover | 6.09:1 |
+| Ink | Paper | 16.37:1 |
+| Lapis | Paper | 6.66:1 |
+| Ink-600 | Paper | 6.48:1 |
+| Ink-600 | Paper-200 | 6.08:1 |
 ### Performance budget
 
 Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
@@ -160,8 +186,9 @@ Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T
 | Lighthouse performance, accessibility, best practices | ≥ 90 each |
 | Largest Contentful Paint | < 2.5 s |
 | Cumulative Layout Shift | < 0.1 |
-| Landing-page JavaScript, compressed, without the optional Three.js chunk | ≤ 120 KB (a starting value, confirmed against the first concept in T104) |
+| Landing-page JavaScript, compressed | ≤ 60 KB |
 
+The landing page's JavaScript is GSAP and ScrollTrigger, loaded only when motion is allowed, plus the demo and copy-button scripts: 48.7 KB gzip, measured at T104 (GSAP 27.6 KB, ScrollTrigger 17.6 KB, the rest 3.5 KB). The demo starts below the fold on phones and never shifts the layout, so it is not on the path to LCP. There is no Three.js accent. Measured at T104 on the landing page (mobile): performance 100, LCP 0.9 s, total blocking time 0 ms.
 ### Design skills
 
 Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.
