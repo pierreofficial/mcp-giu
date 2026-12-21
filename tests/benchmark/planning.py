@@ -11,9 +11,10 @@ first `read_file` call of each file. With it, one `outline` call on the course l
 every file's state, pages, tokens and calls, and `outline` on a file lists its pages.
 The `outline` rows are skipped on code that has no `outline` tool.
 
-The `summarize_course` row (T087) follows that prompt's plan on course C: `outline` on
-the course, then every file read to "End of file", with the line and marker coverage
-of all the reads (as in `reading.py`).
+The `summarize_course` row (T087) follows that prompt's plan on course C, in a second
+scratch database so no file has been read yet: `outline` on the course, then every
+file read to "End of file", with the line and marker coverage of all the reads (as in
+`reading.py`).
 """
 
 import asyncio
@@ -66,55 +67,67 @@ async def _texts(client: Any, name: str, calls: list[dict[str, Any]]) -> list[st
     return outputs
 
 
-async def _plan(
-    client: Any,
-    engine: Any,
-    course: dict[str, Any],
-    items: list[Any],
-    cold: list[str],
-    clock: Any,
-    tokenizer: Any,
-) -> Plan:
-    """The `summarize_course` plan (T087) after the cold course `outline`: every file
-    read to "End of file", with the line and marker coverage of all the reads."""
-    from benchmark.fixture_mode import stored_documents
+async def plan(engine: Any, store: Any, tokenizer: Any) -> Plan | None:
+    """The `summarize_course` plan (T087) on course C, in a database of its own so
+    every file starts unread: `outline` on the course, then every file read to "End
+    of file", with the line and marker coverage of all the reads. None on code
+    without `outline`."""
+    from benchmark.fixture_mode import UNLIMITED, fake_cms, stored_documents
     from benchmark.lossless import coverage
     from benchmark.measure import estimate_tokens, read_fully
+    from file_reading import FakeClock, reader
+    from mcp.client import Client
+    from reading_fixtures import COURSE, course_c, place, serve_course
+    from tool_harness import dev_server
 
-    text = "".join(cold)
-    calls, tokens, real = len(cold), estimate_tokens(text), tokenizer.count(text)
-    lines = lines_found = markers = markers_found = 0
-    for item in items:
-        read = await read_fully(
-            client.call_tool,
-            {**course, "contentId": item.content_id},
-            tokenizer,
-            clock.sleep,
-        )
-        calls += len(read.calls)
-        tokens += read.tokens
-        real = (
-            None
-            if real is None or read.real_tokens is None
-            else real + read.real_tokens
-        )
-        found = coverage(
-            stored_documents(engine, item.url),
-            "\n".join(read.outputs),
-            item.fixture.markers,
-        )
-        lines += found.lines
-        lines_found += found.lines_found
-        markers += found.markers
-        markers_found += found.markers_found
+    from giu_cms_mcp.cms.rate_limiter import RateLimiter
+
+    items = place(course_c(), first_content_id=6101, folder=6101)
+    cms = fake_cms()
+    serve_course(cms, [items])
+    clock = FakeClock(engine, store)
+    server = dev_server(
+        cms,
+        file_reader=reader(engine, store, clock),
+        rate_limiter=RateLimiter(per_minute=UNLIMITED, burst=UNLIMITED),
+    )
+    async with Client(server) as client:
+        if "outline" not in {tool.name for tool in (await client.list_tools()).tools}:
+            return None
+        text = "".join(await _texts(client, "outline", [COURSE]))
+        calls, tokens, real = 1, estimate_tokens(text), tokenizer.count(text)
+        lines = lines_found = markers = markers_found = 0
+        for item in items:
+            read = await read_fully(
+                client.call_tool,
+                {**COURSE, "contentId": item.content_id},
+                tokenizer,
+                clock.sleep,
+            )
+            calls += len(read.calls)
+            tokens += read.tokens
+            real = (
+                None
+                if real is None or read.real_tokens is None
+                else real + read.real_tokens
+            )
+            found = coverage(
+                stored_documents(engine, item.url),
+                "\n".join(read.outputs),
+                item.fixture.markers,
+            )
+            lines += found.lines
+            lines_found += found.lines_found
+            markers += found.markers
+            markers_found += found.markers_found
     return Plan(calls, tokens, real, lines_found, lines, markers_found, markers)
 
 
 async def measure(
     engine: Any, store: Any, tokenizer: Any
-) -> tuple[list[Row], list[FileRow], Plan | None]:
-    """The course C rows, per fixture (F1-F7, then course C) its first `read_file`
-    call and its `outline`, and the `summarize_course` plan on course C."""
+) -> tuple[list[Row], list[FileRow]]:
+    """The course C rows, and per fixture (F1-F7, then course C) its first
+    `read_file` call and its `outline`."""
     from benchmark.fixture_mode import UNLIMITED, fake_cms
     from file_reading import FakeClock, reader
     from mcp.client import Client
@@ -131,7 +144,6 @@ async def measure(
 
     rows: list[Row] = []
     files: list[FileRow] = []
-    plan: Plan | None = None
     groups = [
         ("course C", place(course_c(), first_content_id=6101, folder=6101)),
         ("F1-F7", place(single_fixtures(), first_content_id=6001, folder=6001)),
@@ -156,9 +168,6 @@ async def measure(
                     _tokens(
                         "`outline` on the course, no file read yet", cold, tokenizer
                     )
-                )
-                plan = await _plan(
-                    client, engine, COURSE, items, cold, clock, tokenizer
                 )
             course = await _texts(client, "get_course", [COURSE])
             firsts = await _texts(client, "read_file", each)
@@ -188,7 +197,7 @@ async def measure(
                         else None,
                     )
                 )
-    return rows, files, plan
+    return rows, files
 
 
 def _count(row: Row | None) -> str:
@@ -215,23 +224,27 @@ def main() -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     tokenizer = Tokenizer()
-    with scratch_database() as url, tempfile.TemporaryDirectory() as stored:
-        engine = create_engine(load_settings({**os.environ, "DATABASE_URL": url}))
-        try:
-            upgrade_to_head(engine)
-            rows, files, plan = asyncio.run(
-                measure(engine, FileStore(Path(stored)), tokenizer)
-            )
-        finally:
-            engine.dispose()
+    results: list[Any] = []
+    # Two databases, so the plan's course C starts with no file read.
+    for run in (measure, plan):
+        with scratch_database() as url, tempfile.TemporaryDirectory() as stored:
+            engine = create_engine(load_settings({**os.environ, "DATABASE_URL": url}))
+            try:
+                upgrade_to_head(engine)
+                results.append(
+                    asyncio.run(run(engine, FileStore(Path(stored)), tokenizer))
+                )
+            finally:
+                engine.dispose()
+    (rows, files), planned = results
     counted = f"chars ÷ 4 / {tokenizer.name}"
     print(f"| Course C (18 files) | Calls | Tokens ({counted}) |")
     print("|---|---|---|")
     for row in rows:
         print(f"| {row[0]} | {row[1]} | {_count(row)} |")
     print()
-    if plan is not None:
-        real = f"{plan.real_tokens:,}" if plan.real_tokens is not None else "-"
+    if planned is not None:
+        real = f"{planned.real_tokens:,}" if planned.real_tokens is not None else "-"
         print(
             f"| `summarize_course` plan on course C | Calls | Tokens ({counted}) "
             "| Line coverage | Marker coverage |"
@@ -239,9 +252,9 @@ def main() -> int:
         print("|---|---|---|---|---|")
         print(
             "| `outline` on the course, then every file to the end "
-            f"| {plan.calls} | {plan.tokens:,} / {real} "
-            f"| {_share(plan.lines_found, plan.lines)} "
-            f"| {_share(plan.markers_found, plan.markers)} |"
+            f"| {planned.calls} | {planned.tokens:,} / {real} "
+            f"| {_share(planned.lines_found, planned.lines)} "
+            f"| {_share(planned.markers_found, planned.markers)} |"
         )
         print()
     print(f"| File | Group | First `read_file` call ({counted}) | `outline` |")

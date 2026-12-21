@@ -40,9 +40,13 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_attendance_detail` | Each session of one course on the student portal, attended or absent, with absences by session type and the course's warning level |
 | `get_previous_semester_grades` | The student's grades from a past semester: a season's courses and midterm results, or one course's quiz and assignment grades, from the student portal (read-only season and course selections). Only with grade access ([T100](docs/tasks/T100-get-previous-semester-grades.md)) |
 
-Planned in M10, for every course file (lectures, labs, assignments, sheets): compact lossless text, token-budgeted `read_file` chunks, partial reads while OCR runs, and study prompts such as `summarize_course`, `explain_file` and `quiz_me` ([P10](docs/prd/P10-file-reading-quality.md)).
+For every course file (lectures, labs, assignments, sheets), M10 brings compact lossless text, token-budgeted `read_file` chunks and partial reads while OCR runs ([P10](docs/prd/P10-file-reading-quality.md)).
 
 Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), [P09](docs/prd/P09-student-archive.md) for the student archive, and [P10](docs/prd/P10-file-reading-quality.md) for file reading quality.
+
+## Study prompts
+
+The server also offers study prompts, which clients like Claude show as ready-made actions. Each works with any course material and takes an optional `language` (`ar` or `en`): `summarize_course`, `explain_file`, `exam_prep`, `quiz_me`, `whats_new`, `cheat_sheet`, `flashcards`, `catch_up`, `study_plan`, `assignment_guide` (hints only, never a full solution) and `connect_topics`. A prompt that covers several files has the assistant read each one to the end before answering, and ends the answer with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` Details: [design-system: file reading quality](docs/engineering/design-system.md#file-reading-quality-planned-m10) and [T087](docs/tasks/T087-mcp-prompts.md).
 
 ## Documentation
 

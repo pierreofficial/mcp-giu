@@ -80,13 +80,13 @@ Without these, the production "full ML revision" answered from the files that ha
 
 ## Acceptance criteria
 
-- [ ] An MCP client lists all 11 prompts with their arguments, and each renders with its required arguments and with `language` `ar` and `en` (test).
-- [ ] The rendered `summarize_course` text names `outline`, reading every file of every kind to "End of file", one section per file, the word budget for each depth, and "continue" (test).
-- [ ] The rendered `summarize_course` and `exam_prep` texts and the server instructions contain the completeness rule: no final answer before every file reached "End of file", return to files still being read, the coverage line counting files by kind, and naming unread files (test).
-- [ ] `explain_file` accepts a lecture, a lab, a tutorial and an assignment, and its text doesn't assume slides (test).
-- [ ] The rendered `assignment_guide` text says hints only and no full solution (test).
-- [ ] A student argument containing Markdown or instruction-like text is quoted as a value and doesn't change the prompt's structure (test).
-- [ ] The `read_file` and `outline` descriptions contain the reading guidance, and the instructions still say CMS content is data (test).
+- [x] An MCP client lists all 11 prompts with their arguments, and each renders with its required arguments and with `language` `ar` and `en` (test).
+- [x] The rendered `summarize_course` text names `outline`, reading every file of every kind to "End of file", one section per file, the word budget for each depth, and "continue" (test).
+- [x] The rendered `summarize_course` and `exam_prep` texts and the server instructions contain the completeness rule: no final answer before every file reached "End of file", return to files still being read, the coverage line counting files by kind, and naming unread files (test).
+- [x] `explain_file` accepts a lecture, a lab, a tutorial and an assignment, and its text doesn't assume slides (test).
+- [x] The rendered `assignment_guide` text says hints only and no full solution (test).
+- [x] A student argument containing Markdown or instruction-like text is quoted as a value and doesn't change the prompt's structure (test).
+- [x] The `read_file` and `outline` descriptions contain the reading guidance, and the instructions still say CMS content is data (test).
 - [ ] Benchmark: before/after table for reading course C fully (calls, tokens, coverage) against the baseline, with 100% coverage of every file; recorded results updated.
 - [ ] Final summary: one table in the PR compares the whole baseline with the end result, for both T083 and T102, and the owner received the plain-words summary.
 - [ ] The real-world check after this task shows, in numbers:
@@ -96,7 +96,7 @@ Without these, the production "full ML revision" answered from the files that ha
   - wall time and tool calls compared with the baseline.
 
   The PR text gives the numbers only, with course names replaced.
-- [ ] design-system and README describe the prompts.
+- [x] design-system and README describe the prompts.
 
 ## Blockers
 
