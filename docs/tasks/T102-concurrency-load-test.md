@@ -1,7 +1,7 @@
 ---
 id: T102
 title: Concurrency load test
-status: Ready
+status: In Review
 milestone: M10
 related_prds: [P10, P04, P08]
 related_decisions: [D14, D15, D06, D09]
@@ -72,12 +72,12 @@ After it lands, it and [T083](T083-reading-benchmark.md) are run on current `mai
 
 ## Acceptance criteria
 
-- [ ] The script runs about 20 concurrent students against the fake CMS. A test checks that no request leaves the machine: the CMS host is never resolved or contacted.
+- [x] The script runs about 20 concurrent students against the fake CMS. A test checks that no request leaves the machine: the CMS host is never resolved or contacted.
 - [ ] It reports p50 and p95 latency for cached and first-time reads, worker queue wait and run time by job kind, time until all files are ready, CMS cap waits and refusals, and web and worker CPU and memory (command run, output in the PR).
-- [ ] Runs are repeatable: the same seed and scenario give the same calls in the same order (test on the 3-student run).
-- [ ] The output has no file text, title, course name or credential (test).
+- [x] Runs are repeatable: the same seed and scenario give the same calls in the same order (test on the 3-student run).
+- [x] The output has no file text, title, course name or credential (test).
 - [ ] The results are committed with commit, date, machine, scenario and seed.
-- [ ] [testing](../engineering/testing.md#load-test) documents the command.
+- [x] [testing](../engineering/testing.md#load-test) documents the command.
 - [ ] Baseline report: both T083 and T102 were run on current `main`, the results are committed, and the owner received the report before the first optimisation PR (link in this task's PR or issue).
 - [ ] CI stays green with the small run.
 
