@@ -36,6 +36,7 @@ from giu_cms_mcp.cms.session_pool import SessionPool
 from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.parsers.notification import NotificationDetail
 from giu_cms_mcp.parsers.notifications import Notification
+from giu_cms_mcp.portal.client import Selection
 from giu_cms_mcp.store.access import FileLink
 from giu_cms_mcp.store.announcements import SinceLastLooked
 from giu_cms_mcp.store.archive import ArchiveKind
@@ -385,6 +386,19 @@ class UserContext:
         `tools.output.portal_errors` turns these into tool errors.
         """
         return await self._pool.portal_get(self._user_id, path)
+
+    async def portal_select(self, path: str, *steps: Selection) -> requests.Response:
+        """Choose dropdown values on a portal page with this user's session (T096).
+
+        Each step is `(target, value or chooser)`, for example
+        `("DDL_Courses", "123456")`; chained dropdowns are passed in order. GETs
+        the page, then posts back each choice (`PortalClient.select_steps`);
+        returns the last answer. Raises like `portal_get`, plus
+        `PortalSelectionError` (the value isn't offered; `.options` lists what
+        is) and `PortalSelectionLocked` (the dropdown is disabled), before
+        anything is posted.
+        """
+        return await self._pool.portal_select(self._user_id, path, steps)
 
     async def cms_post(
         self, path: str, json_body: Mapping[str, object]

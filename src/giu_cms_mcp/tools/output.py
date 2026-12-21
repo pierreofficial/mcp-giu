@@ -28,6 +28,8 @@ from giu_cms_mcp.cms.session_pool import ReconnectRequired
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.portal.client import (
     PortalAuthError,
+    PortalSelectionError,
+    PortalSelectionLocked,
     PortalServiceClosed,
     PortalUnavailableError,
 )
@@ -357,6 +359,13 @@ def portal_tool_error(error: Exception) -> ToolError | None:
             "auth_invalid",
             "The student portal refused your login, so the server won't try it "
             "again for an hour. Your CMS connection is not affected.",
+        )
+    if isinstance(error, PortalSelectionLocked):
+        # A fixed sentence from the client, never the portal's own text.
+        return tool_error("service_closed", str(error))
+    if isinstance(error, PortalSelectionError):
+        return tool_error(
+            "not_found", "That choice isn't offered on the student portal page."
         )
     if isinstance(error, PortalUnavailableError):
         return tool_error(

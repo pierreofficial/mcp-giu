@@ -7,15 +7,21 @@ allowed is blocked too. A blocked request raises `BlockedPortalRequestError`, is
 counted, logged as `portal_request_blocked` (method and path only) and alerts
 (`alerts.py`). A blocked request is always a bug.
 
-Changing `ALLOWED` or the deny list changes what the server may send as the
-student: it needs D16, the docs in cms-reference and security, and tests.
+The only POSTs are the read-only dropdown postbacks of D16 option C (T096): an
+exact `(page, __EVENTTARGET)` pair from `ALLOWED_POSTBACKS`, with exactly the
+page's state fields and the one dropdown field, checked against a
+`PostbackGrant` that the portal client built from the page it just read.
+
+Changing `ALLOWED`, `ALLOWED_POSTBACKS` or the deny list changes what the server
+may send as the student: it needs D16, the docs in cms-reference and security,
+and tests.
 """
 
 import logging
 import re
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from giu_cms_mcp.cms.allow_list import BlockedRequestError
@@ -54,7 +60,8 @@ _BUTTON_TOKENS = (
     "btn",
 )
 
-# ASP.NET WebForms postback fields, as on the CMS (D08).
+# ASP.NET WebForms postback fields, as on the CMS (D08). Only an allowed
+# postback (`ALLOWED_POSTBACKS`) may carry them, and only in its body.
 _POSTBACK_FIELDS = (
     "__viewstate",
     "__eventtarget",
@@ -128,7 +135,81 @@ ALLOWED: tuple[AllowRule, ...] = (
     _page("ExamExcuseFinal.aspx"),
     _page("ExamExcuse_m.aspx"),
     _page("StudentRemarkingRequest.aspx"),
+    # Detail pages read before a dropdown postback (T096).
+    _page("Transcript_m.aspx"),
+    _page("CheckGradePreviousSemester_m.aspx"),
 )
+
+# The page state a postback sends back unchanged, from the page just read.
+STATE_FIELDS = ("__VIEWSTATE", "__VIEWSTATEGENERATOR", "__EVENTVALIDATION")
+_EVENT_FIELDS = ("__EVENTTARGET", "__EVENTARGUMENT")
+
+
+@dataclass(frozen=True)
+class PostbackRule:
+    """One allowed dropdown postback (D16 option C, T096).
+
+    `page` is the full path and `target` the dropdown's `name`, sent as
+    `__EVENTTARGET`. `after` is the target of the postback that must have
+    produced the page being posted back (a chained dropdown); None means the
+    page must come from a GET.
+    """
+
+    page: str
+    target: str
+    after: str | None = None
+
+
+_PREVIOUS_SEMESTER = _STUDENT + "CheckGradePreviousSemester_m.aspx"
+_SEASON = "ctl00$ContentPlaceHolder1$ddl_season"
+
+ALLOWED_POSTBACKS: tuple[PostbackRule, ...] = (
+    PostbackRule(_STUDENT + "CheckGrade_m.aspx", "ctl00$ContentPlaceHolder1$smCrsLst"),
+    PostbackRule(
+        _STUDENT + "ClassAttendance_ViewStudentAttendance_b.aspx", "DDL_Courses"
+    ),
+    PostbackRule(_STUDENT + "Transcript_m.aspx", "ctl00$ContentPlaceHolder1$stdYrLst"),
+    PostbackRule(_PREVIOUS_SEMESTER, _SEASON),
+    PostbackRule(
+        _PREVIOUS_SEMESTER, "ctl00$ContentPlaceHolder1$smCrsLst", after=_SEASON
+    ),
+)
+
+
+@dataclass(frozen=True)
+class PostbackGrant:
+    """What the page the client just read allows it to post back.
+
+    Built by the portal client from that page (`portal.forms.read_postback_form`)
+    and handed to `check_request` for the POST and its NTLM legs. `page` is the
+    normalised path of the page read; `after` the target of the postback that
+    produced it (None for a GET); `state` its `STATE_FIELDS` values; `options`
+    the option values of each enabled dropdown that has an allowed postback on
+    this page. A disabled dropdown has no entry, so nothing can be posted for it.
+    """
+
+    page: str
+    after: str | None
+    state: Mapping[str, str]
+    options: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+
+def postback_rule(path: str, target: str) -> PostbackRule | None:
+    """The allowed postback for `target` on the page at `path`, or None."""
+    normalized = normalize_path(path)
+    for rule in ALLOWED_POSTBACKS:
+        if rule.page.lower() == normalized and rule.target == target:
+            return rule
+    return None
+
+
+def postback_targets(path: str) -> frozenset[str]:
+    """The dropdown names with an allowed postback on the page at `path`."""
+    normalized = normalize_path(path)
+    return frozenset(
+        rule.target for rule in ALLOWED_POSTBACKS if rule.page.lower() == normalized
+    )
+
 
 _blocked_lock = threading.Lock()
 _blocked_count = 0
@@ -146,6 +227,7 @@ def check_request(
     *,
     body: object = None,
     headers: Mapping[str, str | bytes] | None = None,
+    postback: PostbackGrant | None = None,
 ) -> None:
     """Raise `BlockedPortalRequestError` unless the request is on the allow-list.
 
@@ -153,12 +235,28 @@ def check_request(
     prepared request's `body` and `headers`). A body that is not `str` or `bytes`
     (a stream, a generator) is blocked because it can't be inspected. A blocked
     request is counted and logged here, so callers must not record it again.
+
+    `postback` is the grant for a dropdown postback, built from the page the
+    client just read. With it, only that postback passes: a POST of an allowed
+    pair whose body has exactly the state fields, the event fields and the
+    dropdown field, with the page's own state and one of its option values.
     """
     try:
-        _check(method, url, body, headers or {})
+        _check(method, url, body, headers or {}, postback)
     except BlockedPortalRequestError as error:
         _record_blocked(error)
         raise
+
+
+def refuse(method: str, path: str) -> BlockedPortalRequestError:
+    """Count, log and return a block the client decided before building the request.
+
+    For a postback the client can't even build (an unknown pair, a chained
+    step without the step before it). Like any block, it is a bug.
+    """
+    error = BlockedPortalRequestError(method, _safe_for_message(urlsplit(path).path))
+    _record_blocked(error)
+    return error
 
 
 def normalize_path(path: str) -> str | None:
@@ -184,7 +282,11 @@ def normalize_path(path: str) -> str | None:
 
 
 def _check(
-    method: str, url: str, body: object, headers: Mapping[str, str | bytes]
+    method: str,
+    url: str,
+    body: object,
+    headers: Mapping[str, str | bytes],
+    postback: PostbackGrant | None,
 ) -> None:
     normalized_method = method.upper()
     safe_method = (
@@ -214,13 +316,21 @@ def _check(
         raise blocked
     body_text = body.decode("latin-1") if isinstance(body, bytes) else body
 
-    if _is_denied(path, parts.query, body_text, headers):
+    if _is_denied(path, parts.query, body_text, headers, postback=postback is not None):
         raise blocked
 
     normalized_path = normalize_path(path)
     if normalized_path is None:
         raise blocked
     if normalized_method == "GET" and body_text:
+        raise blocked
+
+    if postback is not None:
+        # A grant is only ever handed over for the postback itself.
+        if normalized_method == "POST" and _is_allowed_postback(
+            normalized_path, parts.query, body_text, headers, postback
+        ):
+            return
         raise blocked
 
     for rule in ALLOWED:
@@ -233,32 +343,91 @@ def _check(
     raise blocked
 
 
+def _is_allowed_postback(
+    normalized_path: str,
+    query: str,
+    body: str | None,
+    headers: Mapping[str, str | bytes],
+    grant: PostbackGrant,
+) -> bool:
+    """An allowed pair, with exactly its fields, from the page in `grant`."""
+    if query or not body:
+        return False
+    content_types = [
+        _text(value).split(";", 1)[0].strip().lower()
+        for name, value in headers.items()
+        if _text(name).lower() == "content-type"
+    ]
+    if content_types != ["application/x-www-form-urlencoded"]:
+        return False
+    try:
+        fields = parse_qsl(body, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        return False
+    values = dict(fields)
+    if len(values) != len(fields):
+        return False
+    target = values.get("__EVENTTARGET", "")
+    rule = next(
+        (
+            rule
+            for rule in ALLOWED_POSTBACKS
+            if rule.page.lower() == normalized_path and rule.target == target
+        ),
+        None,
+    )
+    if rule is None:
+        return False
+    if set(values) != {*STATE_FIELDS, *_EVENT_FIELDS, target}:
+        return False
+    if values["__EVENTARGUMENT"] != "":
+        return False
+    if grant.page != normalized_path or grant.after != rule.after:
+        return False
+    if any(values[name] != grant.state.get(name) for name in STATE_FIELDS):
+        return False
+    return values[target] in grant.options.get(target, frozenset())
+
+
 def _is_denied(
     path: str,
     query: str,
     body: str | None,
     headers: Mapping[str, str | bytes],
+    *,
+    postback: bool = False,
 ) -> bool:
-    """The deny list: checked before, and winning over, every allow rule."""
+    """The deny list: checked before, and winning over, every allow rule.
+
+    With `postback` (the request carries a grant), the body may hold postback
+    fields, and the opaque state values are not searched for button names (their
+    random base64 often contains `btn`); `_is_allowed_postback` then checks the
+    exact field set. A query never carries postback fields.
+    """
     target = _fully_decoded(path + "?" + query).lower()
     if any(name in target for name in _DENIED_NAMES):
         return True
 
-    fields = parse_qsl(query, keep_blank_values=True)
-    if body:
-        lowered_body = _fully_decoded(body).lower()
-        if "content-disposition" in lowered_body:
-            return True
-        if any(field in lowered_body for field in _POSTBACK_FIELDS):
-            return True
-        if any(name in lowered_body for name in _DENIED_NAMES):
-            return True
-        fields += parse_qsl(body, keep_blank_values=True)
-    for key, value in fields:
+    for key, value in parse_qsl(query, keep_blank_values=True):
         if key.startswith("__") or "$" in key:
             return True
         if _names_a_button(key) or _names_a_button(value):
             return True
+    if body:
+        lowered_body = _fully_decoded(body).lower()
+        if "content-disposition" in lowered_body:
+            return True
+        if not postback and any(field in lowered_body for field in _POSTBACK_FIELDS):
+            return True
+        if any(name in lowered_body for name in _DENIED_NAMES):
+            return True
+        for key, value in parse_qsl(body, keep_blank_values=True):
+            if not postback and (key.startswith("__") or "$" in key):
+                return True
+            if _names_a_button(key):
+                return True
+            if not (postback and key in STATE_FIELDS) and _names_a_button(value):
+                return True
 
     for name, header_value in headers.items():
         lowered = _text(name).lower()

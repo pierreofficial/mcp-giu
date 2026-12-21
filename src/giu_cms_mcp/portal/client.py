@@ -21,6 +21,13 @@ Portal quirks handled here (docs/engineering/cms-reference.md#student-portal):
 
 Redirects are followed by the client, one hop at a time, so each hop is checked
 and counted against the student's rate limit (`on_request`).
+
+Dropdown postbacks (T096, D16 option C): `select` reads the page with a GET,
+then posts back exactly one allowed dropdown choice with the page's own state
+fields. `select_steps` does the chained dropdowns of one page (for example the
+season, then the course on `CheckGradePreviousSemester_m.aspx`) under one lock,
+so no other request of the session comes in between. A redirect after a POST is
+never followed.
 """
 
 import asyncio
@@ -28,7 +35,8 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
@@ -37,7 +45,16 @@ from requests.adapters import BaseAdapter, HTTPAdapter
 from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, _ntlm_auth
 from giu_cms_mcp.cms.kill_switch import KillSwitch, current_kill_switch
 from giu_cms_mcp.config import DEFAULT_PORTAL_USER_AGENT, Secret
-from giu_cms_mcp.portal.allow_list import PORTAL_HOST, check_request
+from giu_cms_mcp.parsers.errors import LayoutChanged
+from giu_cms_mcp.portal.allow_list import (
+    PORTAL_HOST,
+    PostbackGrant,
+    check_request,
+    normalize_path,
+    postback_rule,
+    refuse,
+)
+from giu_cms_mcp.portal.forms import POSTBACK_PAGE, Option, read_postback_form
 from giu_cms_mcp.portal.kill_switch import (
     PortalKillSwitch,
     current_portal_kill_switch,
@@ -49,8 +66,14 @@ PORTAL_BASE_URL = f"https://{PORTAL_HOST}"
 BOOTSTRAP_PATH = "/"
 HOME_PATH = "/GIUb/EXTStudent/Home.aspx"
 SYSTEM_MESSAGE_PATH = "/WWW/SystemMessage.aspx"
+TRANSCRIPT_PATH = "/GIUb/EXTStudent/Transcript_m.aspx"
 MAX_REDIRECTS = 5
 MAX_REASON_LENGTH = 200
+
+# Picks the value to post from a dropdown's options, or None if none fits.
+type Chooser = Callable[[Sequence[Option]], str | None]
+# One dropdown choice: the dropdown's name (`__EVENTTARGET`) and a value or a chooser.
+type Selection = tuple[str, str | Chooser]
 
 # Pages the portal sends an expired (or new) session back to, lowercased.
 _BOOTSTRAP_PATHS = frozenset({"/", "/giub/default.aspx"})
@@ -100,6 +123,53 @@ class PortalServiceClosed(Exception):
         super().__init__("The portal service is closed.")
 
 
+class PortalSelectionError(Exception):
+    """The value to select is not one of the dropdown's options on the page read.
+
+    Raised before anything is posted. `options` are the dropdown's options on
+    that page, so a tool can say what the student may choose from.
+    """
+
+    code = "not_found"
+
+    def __init__(self, path: str, target: str, options: Sequence[Option]) -> None:
+        self.path = path
+        self.target = target
+        self.options = tuple(options)
+        super().__init__("That choice is not offered on the portal page.")
+
+
+class PortalSelectionLocked(Exception):
+    """The dropdown is disabled on the page: the portal has locked the choice.
+
+    Nothing is posted (a browser doesn't submit a disabled dropdown). The
+    transcript's year dropdown is locked until the student has done the
+    pending staff evaluations.
+    """
+
+    code = "selection_locked"
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        if urlsplit(path).path.lower() == TRANSCRIPT_PATH.lower():
+            message = (
+                "The transcript is locked on the portal until the pending staff "
+                "evaluations are done."
+            )
+        else:
+            message = "The portal has locked this choice for now."
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class _Postback:
+    """The last postback's page: where a chained dropdown takes its form from."""
+
+    page: str
+    target: str
+    html: str
+
+
 def closed_reason(location: str) -> str:
     """The `err` reason of a `SystemMessage.aspx` redirect, decoded and shortened."""
     values = parse_qs(urlsplit(location).query).get("err", [])
@@ -126,6 +196,10 @@ class PortalAdapter(BaseAdapter):
 
     The switches default to the process's (`current_kill_switch()`,
     `current_portal_kill_switch()`), looked up for every request.
+
+    `postback` is the grant for the dropdown postback being sent. The client
+    sets it, holding its lock, only for that POST, so the NTLM legs that resend
+    the body pass the same check; it is None for every other request.
     """
 
     def __init__(
@@ -139,6 +213,7 @@ class PortalAdapter(BaseAdapter):
         self._inner = inner
         self._kill_switch = kill_switch
         self._portal_kill_switch = portal_kill_switch
+        self.postback: PostbackGrant | None = None
 
     def send(
         self,
@@ -152,7 +227,11 @@ class PortalAdapter(BaseAdapter):
         method = request.method or ""
         path = urlsplit(request.url or "").path
         check_request(
-            method, request.url or "", body=request.body, headers=request.headers
+            method,
+            request.url or "",
+            body=request.body,
+            headers=request.headers,
+            postback=self.postback,
         )
         (self._kill_switch or current_kill_switch()).check(method, path)
         (self._portal_kill_switch or current_portal_kill_switch()).check(method, path)
@@ -222,17 +301,18 @@ class PortalClient:
         self._lock = threading.Lock()
         self._invalid = False
         self._warm = False
+        self._last_postback: _Postback | None = None
         self._session = requests.Session()
         self._session.trust_env = False
         self._session.auth = _ntlm_auth(username, nt_hash)
         self._session.headers["User-Agent"] = user_agent
-        adapter = PortalAdapter(
+        self._adapter = PortalAdapter(
             transport or HTTPAdapter(),
             kill_switch=kill_switch,
             portal_kill_switch=portal_kill_switch,
         )
-        self._session.mount("https://", adapter)
-        self._session.mount("http://", adapter)
+        self._session.mount("https://", self._adapter)
+        self._session.mount("http://", self._adapter)
 
     @property
     def invalid(self) -> bool:
@@ -267,19 +347,62 @@ class PortalClient:
         with self._lock:
             if self._invalid:
                 raise PortalAuthError()
-            if not self._warm:
-                self._bootstrap(count)
-            response, restarted = self._follow(path, count)
-            if restarted and urlsplit(path).path.lower() not in _START_PATHS:
-                # The portal sent the request back to the start: the session
-                # expired, and the redirects just started a new one. Ask once
-                # more; never more than once.
-                response.close()
-                logger.info(
-                    "portal_session_restarted", extra={"path": urlsplit(path).path}
-                )
-                response, _ = self._follow(path, count)
-        return response
+            return self._get(path, count)
+
+    def select(
+        self,
+        path: str,
+        target: str,
+        value: str | Chooser,
+        *,
+        on_request: Callable[[], None] | None = None,
+    ) -> requests.Response:
+        """Choose `value` in the dropdown `target` of the page at `path` (T096).
+
+        For a first-step dropdown, GETs the page first in this session, then
+        posts back its `__VIEWSTATE`, `__VIEWSTATEGENERATOR`,
+        `__EVENTVALIDATION`, `__EVENTTARGET`=`target`, an empty
+        `__EVENTARGUMENT` and `target`=`value`: nothing else. A chained
+        dropdown takes the form from the previous postback of this session,
+        which must be the step before it on the same page; prefer
+        `select_steps`, which can't be interleaved. Returns the portal's answer
+        to the POST (HTTP 200); costs one request per GET hop and one for the
+        POST.
+
+        `value` is an option value, or a chooser called with the dropdown's
+        options that returns one (or None). Raises `PortalSelectionError` when
+        the value isn't offered, and `PortalSelectionLocked` when the dropdown is
+        disabled; nothing is posted then. Raises `BlockedPortalRequestError` for
+        a pair that is not allowed or a chained step without the step before it,
+        and otherwise like `get`.
+        """
+        return self.select_steps(path, [(target, value)], on_request=on_request)
+
+    def select_steps(
+        self,
+        path: str,
+        steps: Sequence[Selection],
+        *,
+        on_request: Callable[[], None] | None = None,
+    ) -> requests.Response:
+        """`select` each step in order on one page, holding the session meanwhile.
+
+        For chained dropdowns: `[(season_target, season), (course_target,
+        course)]` costs the GET and one POST per step. Returns the last answer.
+        """
+        if not path.startswith("/"):
+            raise ValueError("path must start with '/'")
+        if not steps:
+            raise ValueError("no dropdown to select")
+        count = on_request or (lambda: None)
+        with self._lock:
+            if self._invalid:
+                raise PortalAuthError()
+            response: requests.Response | None = None
+            for target, value in steps:
+                response = self._select(path, target, value, count)
+            assert response is not None
+            return response
 
     def login(self) -> None:
         """Start the session: `GET /`, which redirects to the student home page."""
@@ -294,15 +417,146 @@ class PortalClient:
         """`get` in a worker thread, so the event loop isn't blocked."""
         return await asyncio.to_thread(self.get, path, on_request=on_request)
 
+    async def aselect(
+        self,
+        path: str,
+        target: str,
+        value: str | Chooser,
+        *,
+        on_request: Callable[[], None] | None = None,
+    ) -> requests.Response:
+        """`select` in a worker thread, so the event loop isn't blocked."""
+        return await asyncio.to_thread(
+            self.select, path, target, value, on_request=on_request
+        )
+
+    async def aselect_steps(
+        self,
+        path: str,
+        steps: Sequence[Selection],
+        *,
+        on_request: Callable[[], None] | None = None,
+    ) -> requests.Response:
+        """`select_steps` in a worker thread, so the event loop isn't blocked."""
+        return await asyncio.to_thread(
+            self.select_steps, path, steps, on_request=on_request
+        )
+
     def close(self) -> None:
         """Close the session; waits for a request in progress to finish."""
         with self._lock:
             self._session.close()
 
     def _bootstrap(self, count: Callable[[], None]) -> None:
+        self._last_postback = None
         response, _ = self._follow(BOOTSTRAP_PATH, count)
         response.close()
         self._warm = True
+
+    def _get(self, path: str, count: Callable[[], None]) -> requests.Response:
+        """`get` with the lock held."""
+        self._last_postback = None
+        if not self._warm:
+            self._bootstrap(count)
+        response, restarted = self._follow(path, count)
+        if restarted and urlsplit(path).path.lower() not in _START_PATHS:
+            # The portal sent the request back to the start: the session
+            # expired, and the redirects just started a new one. Ask once
+            # more; never more than once.
+            response.close()
+            logger.info("portal_session_restarted", extra={"path": urlsplit(path).path})
+            response, _ = self._follow(path, count)
+        return response
+
+    def _select(
+        self,
+        path: str,
+        target: str,
+        value: str | Chooser,
+        count: Callable[[], None],
+    ) -> requests.Response:
+        """One dropdown postback, with the lock held."""
+        page = urlsplit(path).path
+        rule = postback_rule(page, target)
+        if rule is None or urlsplit(path).query:
+            self._last_postback = None
+            raise refuse("POST", page)
+        if rule.after is None:
+            response = self._get(page, count)
+            html = response.text
+            response.close()
+        else:
+            last = self._last_postback
+            if (
+                last is None
+                or last.page != normalize_path(page)
+                or last.target != rule.after
+            ):
+                self._last_postback = None
+                raise refuse("POST", page)
+            html = last.html
+        self._last_postback = None
+
+        form = read_postback_form(page, html, after=rule.after)
+        if target in form.locked:
+            raise PortalSelectionLocked(page)
+        options = form.dropdowns.get(target)
+        if options is None:
+            raise LayoutChanged(POSTBACK_PAGE)
+        chosen = value(options) if callable(value) else value
+        if chosen is None or chosen not in form.grant.options.get(target, ()):
+            raise PortalSelectionError(page, target, options)
+        body = {
+            "__EVENTTARGET": target,
+            "__EVENTARGUMENT": "",
+            **form.grant.state,
+            target: chosen,
+        }
+        response = self._post(page, body, form.grant, count)
+        self._last_postback = _Postback(
+            normalize_path(page) or "", target, response.text
+        )
+        return response
+
+    def _post(
+        self,
+        path: str,
+        body: Mapping[str, str],
+        grant: PostbackGrant,
+        count: Callable[[], None],
+    ) -> requests.Response:
+        """POST one postback. A redirect is never followed. Called with the lock held."""
+        url = PORTAL_BASE_URL + path
+        count()
+        self._adapter.postback = grant
+        try:
+            response = self._session.post(
+                url, data=dict(body), allow_redirects=False, timeout=self._timeout
+            )
+        except requests.RequestException:
+            raise PortalUnavailableError() from None
+        finally:
+            self._adapter.postback = None
+        if response.status_code == 401:
+            self._invalid = True
+            response.close()
+            logger.warning("portal_auth_rejected", extra={"path": path})
+            raise PortalAuthError()
+        if response.status_code in _REDIRECT_STATUSES:
+            target = urljoin(url, response.headers.get("Location", ""))
+            response.close()
+            if _is_system_message(target):
+                logger.info("portal_service_closed", extra={"path": path})
+                raise PortalServiceClosed(path, closed_reason(target))
+            if urlsplit(target).path.lower() in _BOOTSTRAP_PATHS:
+                # The session expired: the next request starts a new one.
+                self._warm = False
+            logger.warning("portal_postback_redirected", extra={"path": path})
+            raise PortalUnavailableError(response.status_code)
+        if response.status_code != 200:
+            response.close()
+            raise PortalUnavailableError(response.status_code)
+        return response
 
     def _follow(
         self, path: str, count: Callable[[], None]

@@ -36,7 +36,7 @@ import asyncio
 import hmac
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -45,7 +45,7 @@ import requests
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.rate_limiter import GlobalRateLimiter, RateLimiter
 from giu_cms_mcp.config import Secret, load_portal_user_agent
-from giu_cms_mcp.portal.client import PortalAuthError, PortalClient
+from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, Selection
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +276,27 @@ class SessionPool:
         try:
             return await client.aget(
                 path, on_request=lambda: self._acquire_portal(user_id)
+            )
+        except PortalAuthError:
+            await self._pause_portal(user_id, client)
+            raise
+
+    async def portal_select(
+        self, user_id: str, path: str, steps: Sequence[Selection]
+    ) -> requests.Response:
+        """Choose dropdown values on a portal page, in order (`PortalClient.select_steps`).
+
+        Each step is `(target, value or chooser)`; the first step GETs the page.
+        Every GET hop and POST takes one request from the user's rate limit, then
+        a slot of the portal's global cap, like `portal_get` (T096 Q4: a
+        postback costs at least two). Raises, and pauses the user's portal
+        requests on a 401, like `portal_get`; raises `PortalSelectionError` or
+        `PortalSelectionLocked` before posting a choice the page doesn't offer.
+        """
+        client = await self.portal_session(user_id)
+        try:
+            return await client.aselect_steps(
+                path, steps, on_request=lambda: self._acquire_portal(user_id)
             )
         except PortalAuthError:
             await self._pause_portal(user_id, client)
