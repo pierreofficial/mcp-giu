@@ -117,11 +117,16 @@ set_secret_from_file() {
   die "could not set secret $name in $vault"
 }
 
+# A string parameter set literally in PARAM_FILE (param <name> = '<value>'), or empty.
+param_value() {
+  sed -n "s/^param $1 = '\([a-z0-9]*\)'.*/\1/p" "$PARAM_FILE"
+}
+
 # LOCATION is where the resource group goes and what the preflight checks; the
 # parameter file is where Bicep puts the resources. They must be the same region.
 check_param_location() {
   local param_location
-  param_location="$(sed -n "s/^param location = '\([a-z0-9]*\)'.*/\1/p" "$PARAM_FILE")"
+  param_location="$(param_value location)"
   if [[ -n "$param_location" && "$param_location" != "$LOCATION" ]]; then
     die "LOCATION is $LOCATION but $PARAM_FILE deploys to $param_location; use the same region in both"
   fi
@@ -214,22 +219,48 @@ cmd_identity() {
     --role Contributor --scope "$scope" -o none
 }
 
+# The Postgres server name the template will use, from Azure itself: deploys
+# infra/postgres-name.bicep, which creates nothing and shares main.bicep's naming
+# (infra/naming.bicep), with the parameter file's environment, location and revision.
+postgres_server_name() {
+  local env revision name
+  local -a extra=()
+  env="$(param_value environmentName)"
+  revision="$(param_value postgresServerNameRevision)"
+  [[ -n "$env" ]] || die "no environmentName in $PARAM_FILE"
+  [[ -z "$revision" ]] || extra=(postgresServerNameRevision="$revision")
+  name="$(az_tsv deployment group create -g "$RESOURCE_GROUP" -n postgres-name \
+    --template-file "$(native_path "$REPO_ROOT/infra/postgres-name.bicep")" \
+    --parameters environmentName="$env" location="$LOCATION" ${extra[@]+"${extra[@]}"} \
+    --query properties.outputs.name.value)" ||
+    die "could not work out the Postgres server name (infra/postgres-name.bicep)"
+  [[ -n "$name" ]] || die "could not work out the Postgres server name (infra/postgres-name.bicep)"
+  printf '%s\n' "$name"
+}
+
 cmd_foundation() {
-  local server vault status=0 password_file="$SECRET_DIR/postgres-admin-password"
+  local server others vault status=0 password_file="$SECRET_DIR/postgres-admin-password"
   check_region
-  server="$(az_tsv postgres flexible-server list -g "$RESOURCE_GROUP" --query '[0].name' 2>/dev/null || true)"
-  if [[ -n "$server" ]]; then
+  server="$(postgres_server_name)"
+  log "the template's Postgres server is $server"
+  # Only that exact server counts: another one in the group (an older revision, a
+  # test server) is not this template's and gets no password from this run.
+  others="$(az_tsv postgres flexible-server list -g "$RESOURCE_GROUP" \
+    --query "[?name!='$server'].name" 2>/dev/null || true)"
+  [[ -z "$others" ]] || log "ignoring other Postgres servers in $RESOURCE_GROUP: ${others//$'\n'/ }"
+  if [[ -n "$(az_tsv postgres flexible-server list -g "$RESOURCE_GROUP" \
+    --query "[?name=='$server'].name | [0]" 2>/dev/null || true)" ]]; then
     log "Postgres $server exists; deploying the foundation without changing its password"
     deploy foundation deployApps=false
     return 0
   fi
 
-  # No server yet. An earlier run that failed may have stored a password without
+  # The template's server doesn't exist yet. An earlier run that failed may have stored a password without
   # creating the server; reuse it, so Key Vault always holds the password the server
   # gets. Otherwise make a new one.
   vault="$(vault_name 2>/dev/null || true)"
   if [[ -n "$vault" ]] && secret_exists "$vault" postgres-admin-password; then
-    log "reusing postgres-admin-password from $vault (stored by an earlier run that created no server)"
+    log "reusing postgres-admin-password from $vault for the new server (stored by an earlier run)"
     az_tsv keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value |
       tr -d '\n' >"$password_file"
   else
