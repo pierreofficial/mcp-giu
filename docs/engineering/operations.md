@@ -474,8 +474,8 @@ From the plan. Only the beta will tell.
 
 Before making the repo public and opening production (M8):
 
-- [ ] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)).
-- [ ] Full git history scanned for secrets and personal data; fixtures confirmed synthetic.
+- [x] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)): [T066 report](security-review-T066.md).
+- [x] Full git history scanned for secrets and personal data; fixtures confirmed synthetic ([T066 report](security-review-T066.md#verified-as-expected)).
 - [ ] Repository made public only after the two items above.
 - [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought; HTTPS working, with the server on `mcp.<domain>` before any student connects ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
 - [ ] Production deployed ([T064](../tasks/T064-staging-deployment.md)); backups running; a restore tested.
