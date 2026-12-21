@@ -1,7 +1,7 @@
 ---
 id: T065
 title: Daily backups (Postgres and file store)
-status: Ready
+status: In Progress
 milestone: M7
 related_prds: [P08]
 related_decisions: [D15, D04, D12, D13]
