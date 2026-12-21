@@ -13,10 +13,14 @@ param location = 'switzerlandnorth'
 // one, 2026-12-21; D15 "Region").
 param postgresAvailabilityZone = '1'
 
-// The server is psql-unimcp-prod-<suffix>-r2: after a failed create, Azure kept
-// refusing the name without -r2 (SkuNotAvailable), 2026-12-21; D15 "Region". Change
-// it only when no Postgres server exists in the resource group.
-param postgresServerNameRevision = 'r2'
+// The server is psql-unimcp-prod-<suffix>-r3. On 2026-12-21, Azure refused B1ms
+// (SkuNotAvailable) for psql-unimcp-prod-kdjza and psql-unimcp-prod-kdjza-r2 every time
+// (7 of 7, through foundation and with the postgres module alone, with the same
+// parameters, password and zone), while -r3, -r4, -r5 and random test names succeeded
+// with the same request (D15 "Region"). The owner created -r3 with the postgres module
+// and the Key Vault password. Change it only when no Postgres server of this template
+// exists: a new value means a new, empty server.
+param postgresServerNameRevision = 'r3'
 
 // The deploy workflow and the bootstrap script pass the image tag (commit SHA).
 param imageTag = readEnvironmentVariable('IMAGE_TAG', '')

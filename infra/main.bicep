@@ -4,6 +4,8 @@
 
 targetScope = 'resourceGroup'
 
+import { namePrefix, nameSuffix, postgresServerName } from 'naming.bicep'
+
 @description('Short environment name used in resource names: lowercase letters and digits, for example prod.')
 @minLength(2)
 @maxLength(7)
@@ -47,7 +49,7 @@ param databaseName string = 'unimcp'
 ])
 param postgresAvailabilityZone string = '1'
 
-@description('Appended to the Postgres server name as -<revision> when set, for example r2. Bump it only when no server exists, to get a fresh name: after a failed create, Azure kept refusing psql-unimcp-prod-<suffix> with SkuNotAvailable while the same template under another name worked (D15 "Region"). On an existing server, a new value creates a second, empty server.')
+@description('Appended to the Postgres server name as -<revision> when set, for example r3. On this subscription Azure refused B1ms (SkuNotAvailable) for some server names every time while other names worked with the same request (D15 "Region"); a new revision gives a fresh name. Change it only when no server exists: on an existing server, a new value creates a second, empty server.')
 @maxLength(8)
 param postgresServerNameRevision string = ''
 
@@ -84,21 +86,18 @@ param fileShareQuotaGiB int = 100
 @minValue(1)
 param fileShareAlertGiB int = 50
 
-// Seeded with the location too: a redeploy in another region never reuses a name that
-// a soft-deleted resource still holds (Key Vault keeps its name for 90 days with purge
-// protection, Log Analytics for 14), even when the resource group name is the same.
-var suffix = take(uniqueString(resourceGroup().id, location), 5)
+// Name parts come from naming.bicep, which postgres-name.bicep shares, so the bootstrap
+// script gets the same Postgres server name. The suffix is seeded with the location too
+// (soft-deleted Key Vault and Log Analytics names stay reserved in the old region).
+var suffix = nameSuffix(resourceGroup().id, location)
 
 // Azure names are hard to change, so they use the generic product prefix, not the
 // public GIU MCP branding (D15 "Naming"). Only the tenant tag names the university.
-var prefix = 'unimcp'
+var prefix = namePrefix
 var webAppName = '${prefix}-web'
 var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
-var postgresServerBaseName = 'psql-${prefix}-${environmentName}-${suffix}'
-var postgresServerName = empty(postgresServerNameRevision)
-  ? postgresServerBaseName
-  : '${postgresServerBaseName}-${postgresServerNameRevision}'
+var pgServerName = postgresServerName(prefix, environmentName, suffix, postgresServerNameRevision)
 var tags = {
   app: prefix
   tenant: 'giu'
@@ -122,7 +121,7 @@ module postgres 'modules/postgres.bicep' = {
   name: 'postgres'
   params: {
     location: location
-    serverName: postgresServerName
+    serverName: pgServerName
     databaseName: databaseName
     administratorLogin: postgresAdminLogin
     administratorLoginPassword: postgresAdminPassword

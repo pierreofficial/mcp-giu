@@ -161,9 +161,16 @@ Fourth attempt (owner, 2026-12-21), with zone 1 pinned: `foundation` still faile
 
 Fixed by the agent (2026-12-21):
 
-- The server name takes an optional revision, `postgresServerNameRevision`. Production sets `'r2'`, so the server is `psql-unimcp-prod-<suffix>-r2`.
+- The server name takes an optional revision, `postgresServerNameRevision`. Production set `'r2'`, so the server would be `psql-unimcp-prod-<suffix>-r2`.
 - Every other resource name is unchanged.
 - The script already takes the server's address from the foundation outputs, so nothing else changes.
+
+Fifth attempt (owner, 2026-12-21), with `'r2'`: `psql-unimcp-prod-kdjza-r2` was refused with `SkuNotAvailable` too, on its first create. Over 7 tries, through `foundation` and with the postgres module deployed alone with identical parameters, password and zone, Azure refused `-kdjza` and `-kdjza-r2` every time, while `-r3`, `-r4`, `-r5` and random test names succeeded. So on this offer the refusal can be specific to a name, not only to a name that failed before. The owner created `psql-unimcp-prod-kdjza-r3` with the postgres module and the Key Vault password.
+
+Fixed by the agent (2026-12-21):
+
+- Production sets `postgresServerNameRevision = 'r3'`, so `foundation` finds the owner's server and deploys without changing its password.
+- `foundation` decided that Postgres existed when any flexible server was in the resource group. It now checks the exact name the template uses: `infra/postgres-name.bicep`, which creates nothing, returns it from the same naming functions as `main.bicep` (`infra/naming.bicep`). Other servers are logged and ignored.
 
 Waiting for the owner:
 

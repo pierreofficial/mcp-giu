@@ -53,7 +53,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 |---|---|
 | Container Apps environment (Consumption) | `cae-unimcp-prod`, with storage `files` mounted at `/data/files` |
 | Apps and job | `unimcp-web` (external ingress, port 8000), `unimcp-worker` (no ingress), job `unimcp-migrate` |
-| Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>-r2`, database `unimcp` |
+| Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>-r3`, database `unimcp` |
 | Storage account and share | `stunimcpprod<sfx>`, share `files` |
 | Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url`, `hmac-key`, `postgres-admin-password`) |
 | Identities | `id-unimcp-apps-prod` (apps read secrets), `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production`) |
