@@ -24,7 +24,8 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_group_chat` | Recent course group-chat messages (read-only) |
 | `read_file` | Text of a course file (PDF with OCR, PPTX, DOCX, XLSX, ZIP, text), or of a student archive file by its `archiveId` |
 | `view_page` | One PDF page, PPTX slide or PNG/JPG file as an image, or a Word page's pictures (course or student archive file) |
-| `search` | Full-text search across the student's courses and files |
+| `outline` | Every file of a course by week with its state (ready, processing, not downloaded, can't be read) and size in pages, tokens and `read_file` calls, or a file's pages, slides or sheets with their titles, so the AI can plan before reading. Never downloads anything |
+| `search` | Full-text search across the student's courses and files. With a `course`, it says when some of the course's files are not read yet, so results may be incomplete |
 | `overview` | What's new across all courses, linked to weeks and files |
 | `sync` | Pre-fetches courses and file text so `search` covers everything |
 | `search_archive` | Searches the shared student archive (mainly past exams and quizzes) for the student's own courses; every hit is labelled "student archive, may be outdated" |
@@ -38,7 +39,6 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 | `get_transcript` | The student's transcript (courses, grades, credit hours) and GPA for one study year, the latest by default; while it is locked, the evaluations still to do. Only with grade access ([T099](docs/tasks/T099-get-transcript.md)) |
 | `get_attendance_detail` | Each session of one course on the student portal, attended or absent, with absences by session type and the course's warning level |
 | `get_previous_semester_grades` | The student's grades from a past semester: a season's courses and midterm results, or one course's quiz and assignment grades, from the student portal (read-only season and course selections). Only with grade access ([T100](docs/tasks/T100-get-previous-semester-grades.md)) |
-| `outline` (planned, M10) | Every file of a course by week with its state (ready, being read, not downloaded) and size, or a file's pages, slides or sheets with their titles, so the AI can plan before reading |
 
 Planned in M10, for every course file (lectures, labs, assignments, sheets): compact lossless text, token-budgeted `read_file` chunks, partial reads while OCR runs, and study prompts such as `summarize_course`, `explain_file` and `quiz_me` ([P10](docs/prd/P10-file-reading-quality.md)).
 
