@@ -18,7 +18,7 @@ issue: 66
 
 ## What
 
-Set up daily backups, kept for 7 days in France Central, with a tested restore, for:
+Set up daily backups, kept for 7 days in Switzerland North, with a tested restore, for:
 
 - the Postgres Flexible Server;
 - the Azure Files share at `/data/files`.

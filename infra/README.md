@@ -5,7 +5,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | File | What it makes |
 |---|---|
 | `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
-| `production.bicepparam` | Production: `rg-unimcp-prod`, France Central ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
+| `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
 | `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
 | `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>`: B1ms, PostgreSQL 18, 32 GiB, private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
 | `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, firewall open only to the ACA subnet |
@@ -26,7 +26,7 @@ Both deploy workflows are skipped until the repository variable `AZURE_CLIENT_ID
 
 ## Owner setup, in order
 
-Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](https://shell.azure.com) (Bash), which has the Azure CLI and `python3`, or on a machine with both and `az login` as the subscription owner. Git Bash on Windows works too. The script doesn't need `jq`.
+Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](https://shell.azure.com) (Bash), which has the Azure CLI and `python3`, or on a machine with both and `az login` as the subscription owner. Git Bash on Windows works too ([Running from Git Bash on Windows](#running-from-git-bash-on-windows)). The script doesn't need `jq`.
 
 1. **Merge to `main`** and wait for CI. Its `publish` job pushes the first image. Note the commit SHA (`git rev-parse origin/main`).
 2. **Make the image public:** GitHub → your profile → Packages → `mcp-giu` → Package settings → Change visibility → Public. ACA pulls it without credentials.
@@ -37,7 +37,7 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
    export ALERT_EMAIL=you@example.com   # gets the service alerts and the budget emails
    ```
 
-4. **Resource providers, region check and resource group** (`rg-unimcp-prod`, France Central). It stops before creating anything if the subscription can't create PostgreSQL 18 on Standard_B1ms in the region ([Region](#region)):
+4. **Resource providers, region check and resource group** (`rg-unimcp-prod`, Switzerland North). It stops before creating anything if `list-skus` shows the subscription can't create PostgreSQL 18 on Standard_B1ms in the region ([Region](#region)):
 
    ```sh
    scripts/azure-bootstrap.sh providers
@@ -85,18 +85,49 @@ Then the checks in T064 step 11 and the Claude web check in step 12, with the ow
 
 ## Region
 
-Production runs in **France Central** (`francecentral`). [D15 "Region"](../docs/tdr/D15-azure-container-apps-hosting.md#region) explains the choice: the CMS is in Egypt, France Central had a stable median of about 106 ms to it, and it is in the EU.
+Production runs in **Switzerland North** (`switzerlandnorth`). [D15 "Region"](../docs/tdr/D15-azure-container-apps-hosting.md#region) explains the choice. The CMS is in Egypt, and of the two regions where this subscription could actually create a B1ms Postgres server, Switzerland North was the fastest: CMS median 80 ms, p90 99 ms. North Europe was the other, at 130 ms and 148 ms. Switzerland is in Europe but outside the EU (Swiss law, with an EU adequacy decision).
 
-The owner's subscription is on the Visual Studio Enterprise offer, which may not create PostgreSQL Flexible Server in some regions. On 2026-12-21 that was Germany West Central, West Europe, Norway East, Qatar Central, East US, East US 2 and West US 2 ("Provisioning is restricted in this region"), and UAE Central and Germany North listed no versions. France Central offers PostgreSQL 18 and Standard_B1ms. To check a region yourself:
+The owner's subscription is on the Visual Studio Enterprise offer, which may not create PostgreSQL Flexible Server in many regions. On 2026-12-21:
+
+- **Plainly restricted.** Germany West Central, West Europe, Norway East, Qatar Central, East US, East US 2 and West US 2 ("Provisioning is restricted in this region"). UAE Central and Germany North listed no versions.
+- **Listed but failed.** France Central and Italy North listed Standard_B1ms, but creating it failed with `SkuNotAvailable` (zones 1/2/3, and B2s too). Spain Central, Poland Central and Sweden Central failed with `RegionalAllocationFailed`.
+- **Worked.** Only Switzerland North and North Europe created a server.
+
+To check a region yourself:
 
 ```sh
-az postgres flexible-server list-skus -l francecentral --only-show-errors \
+az postgres flexible-server list-skus -l switzerlandnorth --only-show-errors \
   --query "{versions: [0].supportedServerVersions[].name, burstable: [0].supportedServerEditions[?name=='Burstable'][].supportedServerSkus[].name, reason: [0].reason}"
 ```
 
-A usable region lists `18` in `versions` and `Standard_B1ms` in `burstable`; a restricted one returns empty lists and a `reason`. `scripts/azure-bootstrap.sh preflight` runs the same check (`providers` and `foundation` run it too) and stops with a clear message if the region fails.
+A restricted region returns empty lists and a `reason`. A usable one lists `18` in `versions` and `Standard_B1ms` in `burstable`.
+
+`scripts/azure-bootstrap.sh preflight` runs the same check (`providers` and `foundation` run it too) and stops with a clear message if the region fails.
+
+**A pass is not proof.** On this offer `list-skus` can list a SKU that creation then refuses, so the script prints a warning when the check passes. Before moving to a new region, create a throwaway server there and delete it:
+
+```sh
+az postgres flexible-server create -g <test-rg> -n <name> -l <region> --tier Burstable --sku-name Standard_B1ms --version 18 --public-access None --yes
+```
 
 To move to another region, set `location` in `production.bicepparam` and export the same value as `LOCATION`; the script refuses to run if they differ. Delete the old resource group first, or use a new `RESOURCE_GROUP`, since a resource group stays in its region.
+
+## Running from Git Bash on Windows
+
+Git Bash runs the Windows Azure CLI, and its MSYS layer rewrites arguments that look like Unix paths. The script handles this by itself when `uname -s` starts with `MINGW`, `MSYS` or `CYGWIN`:
+
+- It sets `MSYS_NO_PATHCONV=1`. Otherwise a role assignment scope like `/subscriptions/...` becomes `C:/Program Files/Git/subscriptions/...`.
+- It passes the parameter file and its temporary secret files to `az` as Windows paths (`cygpath -m`), since az can't read `/c/...` or `/tmp/...` once conversion is off.
+
+Running `az` by hand in the same shell works the same way:
+
+```sh
+export MSYS_NO_PATHCONV=1
+export TMPDIR="$(cygpath -m "$TEMP")"
+PARAM_FILE='C:/path/to/mcp-giu/infra/production.bicepparam'   # Windows-style, forward slashes
+```
+
+The repository's `.gitattributes` keeps `*.sh` files with LF line endings, so the script runs even when Git converts other files to CRLF.
 
 ## Naming
 
@@ -108,6 +139,8 @@ Azure resource names use the generic short prefix **`unimcp`** (`rg-unimcp-prod`
 |---|---|---|
 | `foundation` fails in `alerts` with `'where' operator: Failed to resolve table or column expression named 'ContainerAppConsoleLogs_CL'` | A new Log Analytics workspace has no `ContainerAppConsoleLogs_CL` table until the apps write their first log line, and Azure validates the alert query against the workspace | Fixed in `modules/alerts.bicep` with `skipQueryValidation: true`. The alert starts matching once the apps log |
 | `foundation` fails in `postgres` with `ParameterOutOfRange: The value of the 'Version' should be in: []` | The subscription may not create Postgres Flexible Server in that region (`OfferRestricted`) | Run `scripts/azure-bootstrap.sh preflight`, then pick a region that passes ([Region](#region)) |
+| `foundation` fails in `postgres` with `SkuNotAvailable` or `RegionalAllocationFailed`, although `preflight` passed | `list-skus` listed the SKU, but the offer or the region's capacity doesn't allow creating it | Pick a region where a test server could actually be created ([Region](#region)) |
+| Under Git Bash, `role assignment create` fails with a scope like `C:/Program Files/Git/subscriptions/...` | MSYS path conversion rewrote the scope | Use the current script, which turns conversion off; when running `az` by hand, `export MSYS_NO_PATHCONV=1` ([Git Bash](#running-from-git-bash-on-windows)) |
 | `foundation` fails because a Key Vault or Log Analytics name is taken | A deleted vault keeps its name for 90 days (purge protection), a workspace for 14 days | Names carry a suffix seeded with the resource group and location, so a new region or resource group gets new names. Don't reuse a deleted resource group's name in the same region within that time |
 
 ## Assumptions to check on the first deployment

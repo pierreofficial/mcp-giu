@@ -20,7 +20,7 @@ issue: 65
 
 ## What
 
-Deploy the service on Azure as designed in [D15](../tdr/D15-azure-container-apps-hosting.md), in France Central (moved from Germany West Central after the first attempt, see [Progress](#progress)):
+Deploy the service on Azure as designed in [D15](../tdr/D15-azure-container-apps-hosting.md), in Switzerland North (moved from Germany West Central, then France Central, see [Progress](#progress)):
 
 - the `unimcp-web` and `unimcp-worker` container apps;
 - the `unimcp-migrate` job;
@@ -44,7 +44,7 @@ M7 is done when the deployed service runs the full flow from Claude web. The fir
 
 **Owner steps (only the owner can do these; an agent must not).** The exact commands are in [`infra/README.md`](../../infra/README.md).
 
-1. Use the owner's pay-as-you-go subscription. Register the resource providers and create the resource group `rg-unimcp-prod` in France Central (`scripts/azure-bootstrap.sh providers`, which first checks that the subscription can create PostgreSQL 18 on Standard_B1ms there).
+1. Use the owner's pay-as-you-go subscription. Register the resource providers and create the resource group `rg-unimcp-prod` in Switzerland North (`scripts/azure-bootstrap.sh providers`, which first checks with `list-skus` that the region offers PostgreSQL 18 on Standard_B1ms to the subscription).
 2. Create the subscription budget ([D15: budget alert](../tdr/D15-azure-container-apps-hosting.md#budget-alert)): 60 USD a month with the owner's email (`scripts/azure-bootstrap.sh budget 60`).
 3. Run the one-time bootstrap prepared by the agent (step 7) with Owner rights. It creates:
    - the deploy identity `id-unimcp-deploy-prod` (a user-assigned managed identity), its federated credential for `repo:pierreofficial/mcp-giu:environment:production`, and *Contributor* on the resource group (`identity`);
@@ -115,14 +115,33 @@ First deployment attempt (owner, 2026-12-21), `scripts/azure-bootstrap.sh founda
 Fixed by the agent (2026-12-21):
 
 - The log alert is created with `skipQueryValidation: true`.
-- Production moves to **France Central** (owner's decision after latency tests to the CMS in Egypt: median about 106 ms). PostgreSQL 18 and Burstable B1ms are confirmed there for this subscription. The old Germany West Central resource group is being deleted.
+- Production moves to **France Central** (owner's decision after latency tests to the CMS in Egypt: median about 106 ms). `list-skus` listed PostgreSQL 18 and Burstable B1ms there for this subscription (superseded the same day, see below). The old Germany West Central resource group is being deleted.
 - `scripts/azure-bootstrap.sh preflight` (also run by `providers` and `foundation`) checks with `az postgres flexible-server list-skus` that the region offers PostgreSQL 18 on Standard_B1ms, and stops early with a clear message if not. The script no longer needs `jq`, so it runs from Git Bash on Windows.
 - The name suffix is seeded with the resource group and the location, so the new deployment doesn't collide with the soft-deleted Key Vault (90 days) or Log Analytics workspace (14 days) in Germany West Central.
 - Azure names use the generic `unimcp` prefix (`rg-unimcp-prod`, `unimcp-web`, database `unimcp`, Key Vault secret `hmac-key`), because they are hard to rename; public branding stays GIU MCP ([D15 "Naming"](../tdr/D15-azure-container-apps-hosting.md#naming)).
 
+Second attempt (owner, 2026-12-21), in France Central: `list-skus` listed PostgreSQL 18 and Standard_B1ms, but creating the server failed with `SkuNotAvailable` in zones 1, 2 and 3, and with B2s too. The owner then tried to create a B1ms server in each candidate region:
+
+- Italy North failed the same way.
+- Spain Central, Poland Central and Sweden Central failed with `RegionalAllocationFailed`.
+- Only Switzerland North and North Europe created one.
+
+Measured from Azure Container Instances in each, with 20 TCP connects:
+
+- Switzerland North: CMS median 80 ms, p90 99 ms; portal median 67 ms.
+- North Europe: CMS median 130 ms, p90 148 ms; portal median 122 ms.
+
+Fixed by the agent (2026-12-21):
+
+- Production moves to **Switzerland North** (owner's decision for latency; Postgres B1ms costs about 3 USD a month more than in North Europe, and Container Apps prices are the same).
+- The preflight keeps the `list-skus` check, but warns that a pass is not proof on this offer.
+- The script handles Git Bash on Windows by itself:
+  - it turns off MSYS path conversion, so `/subscriptions/...` scopes stay intact;
+  - it passes Windows paths to `az`.
+
 Waiting for the owner:
 
-- Owner steps 1–6 in France Central, from the start, in the order of [`infra/README.md`](../../infra/README.md).
+- Owner steps 1–6 in Switzerland North, from the start, in the order of [`infra/README.md`](../../infra/README.md).
 - Then steps 11 and 12 on production, and their results in D15 and operations.
 
 ## Acceptance criteria
@@ -154,4 +173,4 @@ Owner, 2026-12-21:
 |---|---|---|---|
 | Q1 | Which CMS accounts are the staging "test accounts"? The plan names test accounts but not whose. Suggested: the owner's own account, plus one or two volunteers who agree in writing. | Answered | The owner's own CMS account only, for now. Volunteers may be added later with written consent. (owner, 2026-12-21) |
 | Q2 | Is about 55–80 USD a month for staging acceptable ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), and what is the budget amount? Suggested: accept it with a budget of 80 USD, keep the worker at min 1 replica, and stop the staging Postgres server and scale the apps to zero when staging isn't in use. The alternative is a worker that scales to zero (saves about 20 USD, adds a cold start to the first file read). | Superseded | There is no staging (owner, 2026-12-21). For the production environment: worker always on, about 55–80 USD a month, budget alert 60 USD ([Decisions](#decisions)). |
-| Q3 | Which provider hosts staging? | Answered | Azure Container Apps plus Postgres Flexible Server in the owner's own pay-as-you-go subscription, Germany West Central, on the free `azurecontainerapps.io` domain ([D15](../tdr/D15-azure-container-apps-hosting.md)). (owner, 2026-12-20) Region changed to France Central after the first deployment failed (owner, 2026-12-21; [Progress](#progress)). |
+| Q3 | Which provider hosts staging? | Answered | Azure Container Apps plus Postgres Flexible Server in the owner's own pay-as-you-go subscription, Germany West Central, on the free `azurecontainerapps.io` domain ([D15](../tdr/D15-azure-container-apps-hosting.md)). (owner, 2026-12-20) Region changed to France Central after the first deployment failed, then to Switzerland North when Postgres couldn't be created in France Central (owner, 2026-12-21; [Progress](#progress)). |

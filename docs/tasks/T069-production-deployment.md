@@ -28,7 +28,7 @@ What is left here, before the student launch:
 
 ## What
 
-Deploy production on Azure in its own resource group `rg-unimcp-prod` (France Central). It uses the same Bicep as staging and its own custom domain ([T068](T068-domain-and-https.md)). Production deploys when a release tag is pushed, after the owner approves.
+Deploy production on Azure in its own resource group `rg-unimcp-prod` (Switzerland North). It uses the same Bicep as staging and its own custom domain ([T068](T068-domain-and-https.md)). Production deploys when a release tag is pushed, after the owner approves.
 
 ## Why
 
@@ -39,7 +39,7 @@ Deploy production on Azure in its own resource group `rg-unimcp-prod` (France Ce
 
 **Owner steps:**
 
-1. **Covered by T064.** Create `rg-unimcp-prod` in France Central and run the bootstrap from [T064](T064-staging-deployment.md) for production:
+1. **Covered by T064.** Create `rg-unimcp-prod` in Switzerland North and run the bootstrap from [T064](T064-staging-deployment.md) for production:
    - a deploy identity with a federated credential for `repo:pierreofficial/mcp-giu:environment:production`;
    - *Contributor* on this resource group only;
    - the first Bicep deployment with `infra/prod.bicepparam`.

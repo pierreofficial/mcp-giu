@@ -112,7 +112,7 @@ The M6 open points in [P07](../prd/P07-student-login-and-onboarding.md#open-ques
 **Done when:**
 - Production runs the full flow from Claude web, with only the owner's account.
 
-Hosting decided: Azure Container Apps in France Central ([D15](../tdr/D15-azure-container-apps-hosting.md)); global cap 5 requests per second ([T059](../tasks/T059-global-cms-cap.md)). The deployment needs the owner's Azure subscription; the test account is the owner's own CMS account ([T064](../tasks/T064-staging-deployment.md)). See [operations](operations.md).
+Hosting decided: Azure Container Apps in Switzerland North ([D15](../tdr/D15-azure-container-apps-hosting.md)); global cap 5 requests per second ([T059](../tasks/T059-global-cms-cap.md)). The deployment needs the owner's Azure subscription; the test account is the owner's own CMS account ([T064](../tasks/T064-staging-deployment.md)). See [operations](operations.md).
 
 ## M8: Production launch
 
