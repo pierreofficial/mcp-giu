@@ -1,7 +1,7 @@
 ---
 id: T087
 title: MCP prompts and server reading guidance
-status: Ready
+status: In Progress
 milestone: M10
 related_prds: [P10, P04, P03]
 related_decisions: [D14]
