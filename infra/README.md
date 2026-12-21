@@ -10,7 +10,8 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | `naming.bicep` | The `unimcp` prefix, `<suffix>` and the Postgres server name, shared by `main.bicep` and `postgres-name.bicep` |
 | `postgres-name.bicep` | Creates nothing: outputs the Postgres server name `main.bicep` will use. `scripts/azure-bootstrap.sh foundation` deploys it to check whether that exact server exists |
 | `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>-r3` (the `-r3` comes from `postgresServerNameRevision`): B1ms, PostgreSQL 18, 32 GiB, availability zone 1 (pinned), private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
-| `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, firewall open only to the ACA subnet |
+| `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, share soft delete 14 days, firewall open only to the ACA subnet and trusted Azure services (Azure Backup) |
+| `modules/backup.bicep` | Recovery Services vault `rsv-unimcp-prod` (LRS), policy `unimcp-files-daily` (a share snapshot a day at 02:00 UTC, kept 7 days) and the share `files` protected under it ([Backups](#backups)) |
 | `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection) and the apps' identity `id-unimcp-apps-prod` with Key Vault Secrets User |
 | `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
 | `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`), `unimcp-worker` (no ingress, only `database-url`, no `GIU_*`) and the manual job `unimcp-migrate` (`alembic upgrade head`) |
@@ -135,6 +136,17 @@ PARAM_FILE='C:/path/to/mcp-giu/infra/production.bicepparam'   # Windows-style, f
 
 The repository's `.gitattributes` keeps `*.sh` files with LF line endings, so the script runs even when Git converts other files to CRLF.
 
+## Backups
+
+Postgres keeps its automatic backups for 7 days (`modules/postgres.bicep`), and Azure Backup takes a daily snapshot of the file share, kept 7 days (`modules/backup.bicep`). What is kept, the restore commands and the last restore test are in [operations: Backups](../docs/engineering/operations.md#backups) ([T065](../docs/tasks/T065-daily-backups.md)).
+
+- **First deployment by the owner.** Protecting the share makes Azure Backup put a lock on the storage account, which the deploy identity (Contributor) may not create. The owner deployed `modules/backup.bicep` the first time, on 2026-12-21, with `az deployment group create -g rg-unimcp-prod --parameters infra/production.bicepparam` (with `IMAGE_TAG` and `ALERT_EMAIL` set). A second deployment by the owner succeeded and kept the single protected item; later runs of `infra.yml` are expected to work as Contributor, since the lock and the registration already exist.
+- **The lock.** Azure Backup created the CanNotDelete lock `AzureBackupProtectionLock` on `stunimcpprod<suffix>`. Leave it. It blocks deleting the storage account, and so the resource group, until it is removed: stop the share's protection first (`az backup protection disable`), then `az lock delete -g rg-unimcp-prod -n AzureBackupProtectionLock --resource stunimcpprod<suffix> --resource-type Microsoft.Storage/storageAccounts`.
+- **Firewall.** Snapshot backups and restores go through the storage firewall as a trusted Azure service, so `networkAcls.bypass` is `AzureServices`. No IP or other network is allowed.
+- **No role assignment.** Azure Backup added no role assignment on the storage account in this setup; backup and restore work without one.
+- **What-if noise.** Azure Backup stores the protected share under a hashed item name, so every what-if shows `protectedItems/AzureFileShare;files` as a Create, and the vault, policy and container as Modify. Deploying updates the same item; it doesn't add a second one.
+- **Cost.** 5.50 USD a month protected-instance fee, plus changed data at the share's rate ([D15](../docs/tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)).
+
 ## Naming
 
 Azure resource names use the generic short prefix **`unimcp`** (`rg-unimcp-prod`, `unimcp-web`, `kv-unimcp-prod-<suffix>`, database `unimcp` and so on), because most of them can't be renamed without recreating the resource. Public branding stays **GIU MCP**: the repository, the image `ghcr.io/pierreofficial/mcp-giu`, workflow names and everything students see. Only university-specific settings name GIU, such as the CMS and portal URLs and the tag `tenant=giu`. See [D15 "Naming"](../docs/tdr/D15-azure-container-apps-hosting.md#naming).
@@ -155,6 +167,6 @@ Azure resource names use the generic short prefix **`unimcp`** (`rg-unimcp-prod`
 ## Assumptions to check on the first deployment
 
 - A Postgres update without `administratorLoginPassword` keeps the current password (`foundation`, `apps` and `infra.yml` don't send it).
-- The storage firewall lets only the ACA subnet in. To upload to the share from your machine (the archive import), add your IP for the upload, then remove it: `az storage account network-rule add -g rg-unimcp-prod --account-name <storage> --ip-address <your-ip>`.
+- The storage firewall lets only the ACA subnet (and trusted Azure services, for Azure Backup) in. To upload to the share from your machine (the archive import), add your IP for the upload, then remove it: `az storage account network-rule add -g rg-unimcp-prod --account-name <storage> --ip-address <your-ip>`.
 - On the very first `apps` deployment, `web` and `worker` start before `migrate` has run; they restart until the tables exist, then stay up.
 - The SMB `mountOptions` are set on each app's volume, where the Container Apps schema has them.
