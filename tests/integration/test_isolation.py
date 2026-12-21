@@ -33,12 +33,14 @@ from fake_cms import FakeCms, Page
 from fake_cms import redirect as redirect_to
 from fake_portal import (
     COURSE_GRADES_PATH,
+    PREVIOUS_SEMESTER_PATH,
     SCHEDULE_PATH,
     TRANSCRIPT_PATH,
     FakeDetailData,
     FakeGradeCourse,
     FakeGradeRow,
     FakePortal,
+    FakeSeason,
     FakeStudyYear,
 )
 from file_reading import PDF_URL, FakeClock, reader
@@ -918,6 +920,68 @@ def test_get_course_grades(world: World, pair: tuple[Student, Student]) -> None:
     assert f"{second.marker} / 10" in body
     assert f"{first.marker} Studies" in world.own(
         first, "get_course_grades", course="fake1"
+    )
+
+
+@covers("get_previous_semester_grades")
+def test_get_previous_semester_grades(
+    world: World, pair: tuple[Student, Student]
+) -> None:
+    """A past course's grades come from each student's own portal session (T100),
+    behind their own grade access, like `get_midterm_results`."""
+    first, second = pair
+    with world.engine.begin() as connection:
+        connection.execute(update(users).values(grade_access_at=T0))
+    for student in pair:
+        student.portal.serve_detail_pages(
+            FakeDetailData(
+                seasons=[
+                    FakeSeason(
+                        "61",
+                        "Winter 2025",
+                        [
+                            FakeGradeCourse(
+                                "8001",
+                                f"FAK-OLD01.{student.marker} History",
+                                None,
+                                [
+                                    FakeGradeRow(
+                                        "Quiz", "Quiz 1", f"{student.marker} / 10", "TA"
+                                    )
+                                ],
+                            )
+                        ],
+                    )
+                ]
+            )
+        )
+    arguments = {"season": "winter 2025", "course": "old01"}
+    world.own(first, "get_previous_semester_grades", **arguments)
+
+    body = world.own(second, "get_previous_semester_grades", **arguments)
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.methods().count(("POST", PREVIOUS_SEMESTER_PATH)) == 2
+    assert f"{second.marker} / 10" in body
+    assert first.marker not in body
+
+    with world.engine.begin() as connection:
+        connection.execute(
+            update(users)
+            .where(users.c.id == second.user_id)
+            .values(grade_access_at=None)
+        )
+    requests = len(second.portal.requests)
+
+    off = world.call(second, "get_previous_semester_grades", **arguments)
+
+    body = result_text(off)
+    assert not off.is_error, body
+    assert "Grade access is off" in body
+    assert first.marker not in body and second.marker not in body, body
+    assert len(second.portal.requests) == requests
+    assert f"{first.marker} / 10" in world.own(
+        first, "get_previous_semester_grades", **arguments
     )
 
 
