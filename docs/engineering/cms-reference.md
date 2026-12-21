@@ -442,6 +442,14 @@ Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pendi
 - Choosing an option posts the page back (`onchange` `__doPostBack`) to open the evaluation form. That postback is not on the [read-only postback](#student-portal-read-only-postbacks) list and the form's submit is blocked by the deny list, so the tool only reads the options.
 - Outside the evaluation period the portal redirects to `SystemMessage.aspx`; the tool reports "not open now" with the portal's reason and doesn't cache that result.
 
+## Student portal: transcript (`Transcript_m.aspx`)
+
+Read by `get_transcript` ([T099](../tasks/T099-get-transcript.md)) with one GET and one `stdYrLst` selection ([read-only postbacks](#student-portal-read-only-postbacks)); parsed by [`parsers/transcript.py`](../../src/giu_cms_mcp/parsers/transcript.py). The dropdown is described under [detail pages](#detail-pages-structure-only).
+
+- **Locked:** a disabled dropdown means staff evaluations are pending. Nothing is posted; the tool says the transcript unlocks once they are done and lists them ([evaluations](#student-portal-evaluations-evaluatestaff_maspx-evaluatecourse_maspx)).
+- **Years:** the options other than the empty-value placeholder, each labelled `YYYY-YYYY`; another label is `layout_changed`. The default is the latest year.
+- **Result (PLACEHOLDER, not seen live):** the chosen year selected in the dropdown, `table#ContentPlaceHolder1_transcriptGrid` with a header row **Course**, **Grade**, **Credit Hours** (found by text) and one row per course, and the GPA as `... GPA: <number>` in a `ContentPlaceHolder1_*` label (the fake portal's `ContentPlaceHolder1_gpaLbl`, "Cumulative GPA"). Anything else is `layout_changed` until the live re-check in the open items below.
+
 ## Politeness
 
 - One reused session per student; no parallel logins for the same student.
@@ -457,6 +465,6 @@ Seen live (read-only GETs) on 2026-12-21 while evaluations were open. `get_pendi
 | Markup of an **empty** notification feed (never seen live). The parser reads a header-only table as empty and a missing table as `layout_changed`; [T022](../tasks/T022-notifications-feed.md) | M2 |
 | Rich (HTML) notification **Details** (only plain text seen live). `get_notification` converts the block like a course's announcements block in case it has markup; [T023](../tasks/T023-notification-detail.md) | M2 |
 | Portal **evaluation** dropdowns are assumed to list only what is not yet evaluated, so a finished evaluation leaves the list. Not checked live, because that needs a submission. Check after an evaluation is done; [T094](../tasks/T094-get-pending-evaluations.md) | M11 |
-| Portal **transcript result** layout: the study-year dropdown was disabled (staff evaluations pending), so no postback was sent and the result was never seen. The fake portal's `ContentPlaceHolder1_transcriptGrid` is a placeholder. Check it live once the dropdown is enabled and update the fake and the parser; [T099](../tasks/T099-get-transcript.md) | M12 |
+| Portal **transcript result** layout: the study-year dropdown was disabled (staff evaluations pending), so no postback was sent and the result was never seen. The fake portal's `ContentPlaceHolder1_transcriptGrid` and GPA label are placeholders, and `get_transcript` parses that layout ([transcript](#student-portal-transcript-transcript_maspx)). Check it live once the dropdown is enabled (also whether the GPA is on every year's page) and update the fake and the parser; [T099](../tasks/T099-get-transcript.md) | M12 |
 | Portal **previous-semester course step**: the seasons tried had no courses, so step 2 and its grade table were never seen. Assumed to match `CheckGrade_m.aspx`; check live; [T100](../tasks/T100-get-previous-semester-grades.md) | M12 |
 | Portal **course grade rows**: only the header of the grade table under `ContentPlaceHolder1_nttTr` was seen live. Rows are assumed to be four `td` cells; check live; [T097](../tasks/T097-get-course-grades.md) | M12 |

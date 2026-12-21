@@ -24,6 +24,7 @@ def register_tools(server: GiuServer) -> None:
         search,
         search_archive,
         sync,
+        transcript,
     )
 
     courses.register(server)
@@ -42,3 +43,4 @@ def register_tools(server: GiuServer) -> None:
     grades.register(server)
     evaluations.register(server)
     course_grades.register(server)
+    transcript.register(server)

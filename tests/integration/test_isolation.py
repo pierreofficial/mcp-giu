@@ -34,10 +34,12 @@ from fake_cms import redirect as redirect_to
 from fake_portal import (
     COURSE_GRADES_PATH,
     SCHEDULE_PATH,
+    TRANSCRIPT_PATH,
     FakeDetailData,
     FakeGradeCourse,
     FakeGradeRow,
     FakePortal,
+    FakeStudyYear,
 )
 from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
@@ -931,3 +933,31 @@ def test_get_pending_evaluations(world: World, pair: tuple[Student, Student]) ->
     assert first.marker not in body
     assert f"Dr. {second.marker} Lecturer" in body
     assert f"CSEN 401 {second.marker} Programming Lab" in body
+
+
+@covers("get_transcript")
+def test_get_transcript(world: World, pair: tuple[Student, Student]) -> None:
+    first, second = pair
+    with world.engine.begin() as connection:
+        connection.execute(update(users).values(grade_access_at=T0))
+    for student in pair:
+        student.portal.serve_detail_pages(
+            FakeDetailData(
+                study_years=[
+                    FakeStudyYear(
+                        "12",
+                        "2025-2026",
+                        [(f"FAKE 202 {student.marker} Course", "B", "4")],
+                    )
+                ],
+                transcript_locked=False,
+            )
+        )
+    world.own(first, "get_transcript")
+
+    body = world.own(second, "get_transcript")
+
+    # Read from the second student's own portal session, not the first one's cache.
+    assert second.portal.paths().count(TRANSCRIPT_PATH) == 2
+    assert first.marker not in body
+    assert f"FAKE 202 {second.marker} Course" in body
