@@ -18,7 +18,7 @@ issue: 70
 
 ## Note: mostly covered by T064
 
-On 2026-12-21 the owner chose to deploy production directly, without a separate staging environment ([T064](T064-staging-deployment.md)). T064 now builds what this task planned: `rg-mcp-giu-prod`, `infra/production.bicepparam`, the deploy identity federated with `environment:production`, the `production` GitHub environment with the owner as required reviewer, and `.github/workflows/deploy.yml`, which deploys the commit SHA after each merge once the owner approves (not by release tag). The original plan is kept below for reference; the steps marked **covered** are done in T064.
+On 2026-12-21 the owner chose to deploy production directly, without a separate staging environment ([T064](T064-staging-deployment.md)). T064 now builds what this task planned: `rg-unimcp-prod`, `infra/production.bicepparam`, the deploy identity federated with `environment:production`, the `production` GitHub environment with the owner as required reviewer, and `.github/workflows/deploy.yml`, which deploys the commit SHA after each merge once the owner approves (not by release tag). The original plan is kept below for reference; the steps marked **covered** are done in T064.
 
 What is left here, before the student launch:
 
@@ -28,7 +28,7 @@ What is left here, before the student launch:
 
 ## What
 
-Deploy production on Azure in its own resource group `rg-mcp-giu-prod` (Germany West Central). It uses the same Bicep as staging and its own custom domain ([T068](T068-domain-and-https.md)). Production deploys when a release tag is pushed, after the owner approves.
+Deploy production on Azure in its own resource group `rg-unimcp-prod` (France Central). It uses the same Bicep as staging and its own custom domain ([T068](T068-domain-and-https.md)). Production deploys when a release tag is pushed, after the owner approves.
 
 ## Why
 
@@ -39,11 +39,11 @@ Deploy production on Azure in its own resource group `rg-mcp-giu-prod` (Germany 
 
 **Owner steps:**
 
-1. **Covered by T064.** Create `rg-mcp-giu-prod` in Germany West Central and run the bootstrap from [T064](T064-staging-deployment.md) for production:
+1. **Covered by T064.** Create `rg-unimcp-prod` in France Central and run the bootstrap from [T064](T064-staging-deployment.md) for production:
    - a deploy identity with a federated credential for `repo:pierreofficial/mcp-giu:environment:production`;
    - *Contributor* on this resource group only;
    - the first Bicep deployment with `infra/prod.bicepparam`.
-2. **Covered by T064** (there is no staging to share with). Put **new** production secrets in the production Key Vault. Never reuse staging's: `database-url`, `giu-hmac-key` (keep it for the life of the database) and `postgres-admin-password`.
+2. **Covered by T064** (there is no staging to share with). Put **new** production secrets in the production Key Vault. Never reuse staging's: `database-url`, `hmac-key` (keep it for the life of the database) and `postgres-admin-password`.
 3. **Covered by T064** (without the tag limit). In GitHub, create the `production` environment with the owner as **required reviewer**, limited to `v*` tags. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` for it.
 4. **Covered by T064:** the budget is 60 USD a month for the one environment. Raise the subscription budget to cover staging plus production ([D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)).
 5. Approve each production deployment in GitHub.

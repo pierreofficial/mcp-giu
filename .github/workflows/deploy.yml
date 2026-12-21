@@ -53,6 +53,10 @@ jobs:
       RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.event.workflow_run.head_sha }}
       IMAGE_REPOSITORY: ghcr.io/pierreofficial/mcp-giu
+      # Azure names use the generic unimcp prefix (infra/main.bicep, D15 "Naming").
+      WEB_APP: unimcp-web
+      WORKER_APP: unimcp-worker
+      MIGRATE_JOB: unimcp-migrate
     steps:
       - name: Check the image tag
         run: |
@@ -81,11 +85,11 @@ jobs:
 
       - name: Run the migrations
         run: |
-          az containerapp job update -n migrate -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
-          execution="$(az containerapp job start -n migrate -g "$RESOURCE_GROUP" --query name -o tsv)"
+          az containerapp job update -n "$MIGRATE_JOB" -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+          execution="$(az containerapp job start -n "$MIGRATE_JOB" -g "$RESOURCE_GROUP" --query name -o tsv)"
           echo "Started migrate execution $execution"
           for _ in $(seq 1 60); do
-            status="$(az containerapp job execution show -n migrate -g "$RESOURCE_GROUP" \
+            status="$(az containerapp job execution show -n "$MIGRATE_JOB" -g "$RESOURCE_GROUP" \
               --job-execution-name "$execution" --query properties.status -o tsv)"
             case "$status" in
               Succeeded) echo "Migrations done"; exit 0 ;;
@@ -102,27 +106,27 @@ jobs:
       - name: Remember web's current image
         id: previous
         run: |
-          image="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+          image="$(az containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" \
             --query 'properties.template.containers[0].image' -o tsv)"
           echo "image=$image" >>"$GITHUB_OUTPUT"
 
       - name: Update web
         id: web
         run: |
-          az containerapp update -n web -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
-          fqdn="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+          az containerapp update -n "$WEB_APP" -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+          fqdn="$(az containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" \
             --query properties.configuration.ingress.fqdn -o tsv)"
           echo "url=https://${fqdn}" >>"$GITHUB_OUTPUT"
           # The new revision takes traffic only once its startup and readiness probes
           # (/healthz) pass; until then the previous one keeps serving.
           for _ in $(seq 1 40); do
-            read -r latest ready < <(az containerapp show -n web -g "$RESOURCE_GROUP" \
+            read -r latest ready < <(az containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" \
               --query '[properties.latestRevisionName, properties.latestReadyRevisionName]' -o tsv | paste -s -d ' ')
             if [[ -n "$latest" && "$latest" == "$ready" ]]; then
               echo "Revision $latest is ready"
               exit 0
             fi
-            state="$(az containerapp revision show -n web -g "$RESOURCE_GROUP" --revision "$latest" \
+            state="$(az containerapp revision show -n "$WEB_APP" -g "$RESOURCE_GROUP" --revision "$latest" \
               --query properties.provisioningState -o tsv)"
             if [[ "$state" == "Failed" ]]; then
               echo "::error::revision $latest failed to provision"
@@ -150,16 +154,16 @@ jobs:
           exit 1
 
       - name: Update worker
-        run: az containerapp update -n worker -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+        run: az containerapp update -n "$WORKER_APP" -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
 
       - name: Put web back on the previous image
         if: failure() && steps.previous.outputs.image != ''
         env:
           PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
         run: |
-          current="$(az containerapp show -n web -g "$RESOURCE_GROUP" \
+          current="$(az containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" \
             --query 'properties.template.containers[0].image' -o tsv)"
           if [[ "$current" != "$PREVIOUS_IMAGE" ]]; then
             echo "::warning::deploy failed; putting web back on $PREVIOUS_IMAGE"
-            az containerapp update -n web -g "$RESOURCE_GROUP" --image "$PREVIOUS_IMAGE" -o none
+            az containerapp update -n "$WEB_APP" -g "$RESOURCE_GROUP" --image "$PREVIOUS_IMAGE" -o none
           fi

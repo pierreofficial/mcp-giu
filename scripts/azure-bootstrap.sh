@@ -1,50 +1,71 @@
 #!/usr/bin/env bash
 # One-time Azure setup for mcp-giu, run by the owner (T064 owner steps; D15).
 #
-# Needs the Azure CLI signed in as the subscription owner (`az login`), python3 and
-# jq. Azure Cloud Shell (Bash) has all three. Nothing here runs in CI, and no secret
-# is printed: secret values go to Key Vault through files readable only by you.
+# Needs the Azure CLI signed in as the subscription owner (`az login`) and python3;
+# no jq. Azure Cloud Shell (Bash) has both; Git Bash on Windows works too. Nothing
+# here runs in CI, and no secret is printed: secret values go to Key Vault through
+# files readable only by you.
 #
 # Usage: scripts/azure-bootstrap.sh <command> [args]
 #
-#   providers          Register the resource providers and create the resource group.
+#   providers          Register the resource providers, check that the region offers
+#                      Postgres to this subscription, and create the resource group.
 #   identity           Create the deploy identity, its GitHub federated credential and
 #                      Contributor on the resource group.
-#   foundation         First Bicep deployment without the apps, with the role
-#                      assignments Contributor can't make. Creates Postgres with a
-#                      generated admin password and stores it in Key Vault.
-#   secrets            Put database-url and giu-hmac-key in Key Vault (never
-#                      overwrites an existing secret).
-#   apps <image-tag>   Full deployment with web, worker and migrate at that image tag
-#                      (a commit SHA already on GHCR), then run the migrate job.
+#   foundation         Check the region again, then the first Bicep deployment without
+#                      the apps, with the role assignments Contributor can't make.
+#                      Creates Postgres with a generated admin password and stores it
+#                      in Key Vault.
+#   secrets            Put database-url and hmac-key in Key Vault (never overwrites
+#                      an existing secret).
+#   apps <image-tag>   Full deployment with the web and worker apps and the migrate
+#                      job at that image tag (a commit SHA already on GHCR), then run
+#                      the migrate job.
 #   budget [amount]    Monthly subscription budget in USD (default 60), with email
 #                      alerts at 50, 80 and 100 % of actual and 100 % of forecast cost.
 #   github             Print the GitHub variables to set (IDs, not secrets).
+#   preflight          Only the region check that providers and foundation run.
 #   all <image-tag>    providers, identity, foundation, secrets, apps, github.
 #
 # Environment:
 #   ALERT_EMAIL        Required for foundation, apps and budget: the alert address.
-#   RESOURCE_GROUP     Default rg-mcp-giu-prod.
-#   LOCATION           Default germanywestcentral.
+#   RESOURCE_GROUP     Default rg-unimcp-prod.
+#   LOCATION           Default francecentral. Must match `location` in PARAM_FILE.
 #   GITHUB_ENVIRONMENT Default production.
 #   PARAM_FILE         Default infra/production.bicepparam.
 
 set -euo pipefail
 
-RESOURCE_GROUP="${RESOURCE_GROUP:-rg-mcp-giu-prod}"
-LOCATION="${LOCATION:-germanywestcentral}"
+# Azure names use the generic unimcp prefix; the public name stays GIU MCP (D15
+# "Naming"). The app and job names must match infra/main.bicep.
+RESOURCE_GROUP="${RESOURCE_GROUP:-rg-unimcp-prod}"
+LOCATION="${LOCATION:-francecentral}"
 GITHUB_REPOSITORY="pierreofficial/mcp-giu"
 GITHUB_ENVIRONMENT="${GITHUB_ENVIRONMENT:-production}"
 ENV_SHORT="${RESOURCE_GROUP##*-}"
-DEPLOY_IDENTITY="id-mcp-giu-deploy-${ENV_SHORT}"
+DEPLOY_IDENTITY="id-unimcp-deploy-${ENV_SHORT}"
+WEB_APP="unimcp-web"
+MIGRATE_JOB="unimcp-migrate"
+BUDGET_NAME="unimcp"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PARAM_FILE="${PARAM_FILE:-${REPO_ROOT}/infra/production.bicepparam}"
+
+# What infra/modules/postgres.bicep creates; the preflight checks the region has it.
+POSTGRES_VERSION="18"
+POSTGRES_TIER="Burstable"
+POSTGRES_SKU="Standard_B1ms"
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 require_alert_email() {
   [[ -n "${ALERT_EMAIL:-}" ]] || die "set ALERT_EMAIL to the address that gets alerts"
+}
+
+# `az ... -o tsv` without the carriage returns the Windows CLI adds under Git Bash,
+# which would otherwise end up in names and in the secrets.
+az_tsv() {
+  az "$@" -o tsv | tr -d '\r'
 }
 
 # A private directory for secret values, removed on exit.
@@ -58,7 +79,7 @@ random_alnum() {
 }
 
 vault_name() {
-  az keyvault list -g "$RESOURCE_GROUP" --query '[0].name' -o tsv
+  az_tsv keyvault list -g "$RESOURCE_GROUP" --query '[0].name'
 }
 
 secret_exists() {
@@ -81,26 +102,70 @@ set_secret_from_file() {
   die "could not set secret $name in $vault"
 }
 
+# LOCATION is where the resource group goes and what the preflight checks; the
+# parameter file is where Bicep puts the resources. They must be the same region.
+check_param_location() {
+  local param_location
+  param_location="$(sed -n "s/^param location = '\([a-z0-9]*\)'.*/\1/p" "$PARAM_FILE")"
+  if [[ -n "$param_location" && "$param_location" != "$LOCATION" ]]; then
+    die "LOCATION is $LOCATION but $PARAM_FILE deploys to $param_location; use the same region in both"
+  fi
+}
+
+# Fails early when this subscription can't create the Postgres server in LOCATION.
+# Some offers (Visual Studio subscriptions among them) are barred from Postgres
+# Flexible Server in many regions: list-skus then returns no versions and no SKUs,
+# and the deployment would fail only after creating everything else (D15 "Region").
+check_region() {
+  local has_version has_sku reason
+  check_param_location
+  log "checking that $LOCATION offers PostgreSQL $POSTGRES_VERSION on $POSTGRES_SKU to this subscription"
+  has_version="$(az_tsv postgres flexible-server list-skus -l "$LOCATION" --only-show-errors \
+    --query "contains([].supportedServerVersions[].name, '${POSTGRES_VERSION}')")" ||
+    die "could not list the Postgres SKUs in $LOCATION (signed in? Microsoft.DBforPostgreSQL registered?)"
+  has_sku="$(az_tsv postgres flexible-server list-skus -l "$LOCATION" --only-show-errors \
+    --query "contains([].supportedServerEditions[?name=='${POSTGRES_TIER}'][].supportedServerSkus[].name, '${POSTGRES_SKU}')")"
+  if [[ "$has_version" == "true" && "$has_sku" == "true" ]]; then
+    log "$LOCATION offers PostgreSQL $POSTGRES_VERSION and $POSTGRES_SKU ($POSTGRES_TIER)"
+    return 0
+  fi
+  reason="$(az_tsv postgres flexible-server list-skus -l "$LOCATION" --only-show-errors \
+    --query '[0].reason')"
+  [[ "$has_version" == "true" ]] || log "PostgreSQL $POSTGRES_VERSION is not offered in $LOCATION"
+  [[ "$has_sku" == "true" ]] || log "$POSTGRES_SKU ($POSTGRES_TIER) is not offered in $LOCATION"
+  [[ -z "$reason" || "$reason" == "None" ]] || log "Azure says: $reason"
+  die "this subscription can't create the Postgres server in $LOCATION. Pick a region where \
+'az postgres flexible-server list-skus -l <region>' lists version $POSTGRES_VERSION and $POSTGRES_SKU, \
+then set it in $PARAM_FILE and LOCATION (infra/README.md \"Region\")"
+}
+
 # The Bicep deployment, run as the owner, so it also makes the role assignments.
 # The parameter file names the template; key=value overrides follow it.
 deploy() {
-  local name="$1"
+  local name="$1" owner
   shift
   require_alert_email
-  OWNER_PRINCIPAL_ID="$(az ad signed-in-user show --query id -o tsv)" ALERT_EMAIL="$ALERT_EMAIL" \
+  owner="$(az_tsv ad signed-in-user show --query id)"
+  OWNER_PRINCIPAL_ID="$owner" ALERT_EMAIL="$ALERT_EMAIL" \
     az deployment group create -g "$RESOURCE_GROUP" -n "$name" \
     --parameters "$PARAM_FILE" \
     --parameters deployRoleAssignments=true "$@" -o none
 }
 
 cmd_providers() {
-  local ns
+  local ns existing
   for ns in Microsoft.App Microsoft.DBforPostgreSQL Microsoft.Storage Microsoft.KeyVault \
     Microsoft.OperationalInsights Microsoft.Network Microsoft.ManagedIdentity \
     Microsoft.Insights Microsoft.Consumption; do
     log "registering $ns"
     az provider register --namespace "$ns" --wait -o none
   done
+  check_region
+  existing="$(az_tsv group show -n "$RESOURCE_GROUP" --query location 2>/dev/null || true)"
+  if [[ -n "$existing" && "$existing" != "$LOCATION" ]]; then
+    die "resource group $RESOURCE_GROUP already exists in $existing, not $LOCATION. Delete it \
+(az group delete -n $RESOURCE_GROUP) and wait until it is gone, or set RESOURCE_GROUP"
+  fi
   log "creating resource group $RESOURCE_GROUP in $LOCATION"
   az group create -n "$RESOURCE_GROUP" -l "$LOCATION" -o none
 }
@@ -118,8 +183,8 @@ cmd_identity() {
       --subject "repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}" \
       --audiences api://AzureADTokenExchange -o none
   fi
-  principal="$(az identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query principalId -o tsv)"
-  scope="$(az group show -n "$RESOURCE_GROUP" --query id -o tsv)"
+  principal="$(az_tsv identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query principalId)"
+  scope="$(az_tsv group show -n "$RESOURCE_GROUP" --query id)"
   log "granting Contributor on $RESOURCE_GROUP to the deploy identity"
   az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
     --role Contributor --scope "$scope" -o none
@@ -127,7 +192,8 @@ cmd_identity() {
 
 cmd_foundation() {
   local server
-  server="$(az postgres flexible-server list -g "$RESOURCE_GROUP" --query '[0].name' -o tsv 2>/dev/null || true)"
+  check_region
+  server="$(az_tsv postgres flexible-server list -g "$RESOURCE_GROUP" --query '[0].name' 2>/dev/null || true)"
   if [[ -n "$server" ]]; then
     log "Postgres $server exists; deploying the foundation without changing its password"
     deploy foundation deployApps=false
@@ -139,16 +205,21 @@ cmd_foundation() {
   set_secret_from_file "$(vault_name)" postgres-admin-password "$SECRET_DIR/postgres-admin-password"
 }
 
+foundation_output() {
+  az_tsv deployment group show -g "$RESOURCE_GROUP" -n foundation \
+    --query "properties.outputs.$1.value"
+}
+
 cmd_secrets() {
-  local vault outputs login fqdn db
+  local vault login fqdn db
   vault="$(vault_name)"
   [[ -n "$vault" ]] || die "no Key Vault in $RESOURCE_GROUP; run foundation first"
 
-  if secret_exists "$vault" giu-hmac-key; then
-    log "giu-hmac-key exists; keeping it (it must outlive the database)"
+  if secret_exists "$vault" hmac-key; then
+    log "hmac-key exists; keeping it (it must outlive the database)"
   else
-    python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' >"$SECRET_DIR/giu-hmac-key"
-    set_secret_from_file "$vault" giu-hmac-key "$SECRET_DIR/giu-hmac-key"
+    python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' >"$SECRET_DIR/hmac-key"
+    set_secret_from_file "$vault" hmac-key "$SECRET_DIR/hmac-key"
   fi
 
   if secret_exists "$vault" database-url; then
@@ -158,11 +229,11 @@ cmd_secrets() {
   secret_exists "$vault" postgres-admin-password || die "postgres-admin-password is not in $vault. \
 Reset the server's password (az postgres flexible-server update --admin-password), store it as \
 postgres-admin-password, then rerun"
-  outputs="$(az deployment group show -g "$RESOURCE_GROUP" -n foundation --query properties.outputs -o json)"
-  login="$(jq -r .postgresAdminLogin.value <<<"$outputs")"
-  fqdn="$(jq -r .postgresFqdn.value <<<"$outputs")"
-  db="$(jq -r .databaseName.value <<<"$outputs")"
-  az keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value -o tsv \
+  login="$(foundation_output postgresAdminLogin)"
+  fqdn="$(foundation_output postgresFqdn)"
+  db="$(foundation_output databaseName)"
+  [[ -n "$login" && -n "$fqdn" && -n "$db" ]] || die "the foundation deployment has no Postgres outputs; run foundation"
+  az_tsv keyvault secret show --vault-name "$vault" --name postgres-admin-password --query value \
     >"$SECRET_DIR/postgres-admin-password"
   printf 'postgresql://%s:%s@%s:5432/%s?sslmode=require' \
     "$login" "$(cat "$SECRET_DIR/postgres-admin-password")" "$fqdn" "$db" >"$SECRET_DIR/database-url"
@@ -171,11 +242,11 @@ postgres-admin-password, then rerun"
 
 run_migrations() {
   local execution status attempt
-  execution="$(az containerapp job start -n migrate -g "$RESOURCE_GROUP" --query name -o tsv)"
+  execution="$(az_tsv containerapp job start -n "$MIGRATE_JOB" -g "$RESOURCE_GROUP" --query name)"
   log "migrate job execution $execution started"
   for attempt in $(seq 1 60); do
-    status="$(az containerapp job execution show -n migrate -g "$RESOURCE_GROUP" \
-      --job-execution-name "$execution" --query properties.status -o tsv)"
+    status="$(az_tsv containerapp job execution show -n "$MIGRATE_JOB" -g "$RESOURCE_GROUP" \
+      --job-execution-name "$execution" --query properties.status)"
     case "$status" in
       Succeeded)
         log "migrations done"
@@ -196,7 +267,7 @@ cmd_apps() {
   # The apps start with the migrate job; web and worker recover once it has run.
   IMAGE_TAG="$tag" deploy "apps-${tag:0:12}" deployApps=true
   run_migrations
-  fqdn="$(az containerapp show -n web -g "$RESOURCE_GROUP" --query properties.configuration.ingress.fqdn -o tsv)"
+  fqdn="$(az_tsv containerapp show -n "$WEB_APP" -g "$RESOURCE_GROUP" --query properties.configuration.ingress.fqdn)"
   log "web is at https://${fqdn}; check https://${fqdn}/healthz"
 }
 
@@ -204,26 +275,32 @@ cmd_budget() {
   local amount="${1:-60}" subscription start body
   require_alert_email
   [[ "$amount" =~ ^[0-9]+$ ]] || die "amount must be a whole number of USD"
-  subscription="$(az account show --query id -o tsv)"
+  subscription="$(az_tsv account show --query id)"
   start="$(date -u +%Y-%m-01)T00:00:00Z"
-  body="$(jq -n --arg email "$ALERT_EMAIL" --arg start "$start" --argjson amount "$amount" '
-    def alert($threshold; $type): {enabled: true, operator: "GreaterThanOrEqualTo",
-      threshold: $threshold, thresholdType: $type, contactEmails: [$email]};
-    {properties: {category: "Cost", amount: $amount, timeGrain: "Monthly",
-      timePeriod: {startDate: $start},
-      notifications: {actual50: alert(50; "Actual"), actual80: alert(80; "Actual"),
-        actual100: alert(100; "Actual"), forecast100: alert(100; "Forecasted")}}}')"
-  log "creating the monthly subscription budget mcp-giu of $amount USD"
+  body="$(ALERT_EMAIL="$ALERT_EMAIL" BUDGET_START="$start" BUDGET_AMOUNT="$amount" python3 -c '
+import json, os
+
+def alert(threshold, kind):
+    return {"enabled": True, "operator": "GreaterThanOrEqualTo", "threshold": threshold,
+            "thresholdType": kind, "contactEmails": [os.environ["ALERT_EMAIL"]]}
+
+print(json.dumps({"properties": {
+    "category": "Cost", "amount": int(os.environ["BUDGET_AMOUNT"]), "timeGrain": "Monthly",
+    "timePeriod": {"startDate": os.environ["BUDGET_START"]},
+    "notifications": {"actual50": alert(50, "Actual"), "actual80": alert(80, "Actual"),
+                      "actual100": alert(100, "Actual"), "forecast100": alert(100, "Forecasted")}}}))
+')"
+  log "creating the monthly subscription budget $BUDGET_NAME of $amount USD"
   az rest --method put \
-    --url "https://management.azure.com/subscriptions/${subscription}/providers/Microsoft.Consumption/budgets/mcp-giu?api-version=2023-05-01" \
+    --url "https://management.azure.com/subscriptions/${subscription}/providers/Microsoft.Consumption/budgets/${BUDGET_NAME}?api-version=2023-05-01" \
     --body "$body" -o none
 }
 
 cmd_github() {
   local client tenant subscription
-  client="$(az identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query clientId -o tsv)"
-  tenant="$(az account show --query tenantId -o tsv)"
-  subscription="$(az account show --query id -o tsv)"
+  client="$(az_tsv identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query clientId)"
+  tenant="$(az_tsv account show --query tenantId)"
+  subscription="$(az_tsv account show --query id)"
   cat <<EOF
 Set these as repository variables (Settings > Secrets and variables > Actions >
 Variables). They are IDs, not secrets: the federated credential only accepts jobs
@@ -249,6 +326,7 @@ main() {
     apps) cmd_apps "$@" ;;
     budget) cmd_budget "$@" ;;
     github) cmd_github ;;
+    preflight) check_region ;;
     all)
       [[ $# -eq 1 ]] || die "usage: all <image-tag>"
       cmd_providers
@@ -259,7 +337,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,30p' "${BASH_SOURCE[0]}"
+      sed -n '2,35p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

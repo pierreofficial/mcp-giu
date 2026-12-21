@@ -4,29 +4,29 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 
 | File | What it makes |
 |---|---|
-| `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file |
-| `production.bicepparam` | Production: `rg-mcp-giu-prod`, Germany West Central, web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
-| `modules/network.bicep` | VNet `vnet-mcp-giu-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
-| `modules/postgres.bicep` | `psql-mcp-giu-prod-<suffix>`: B1ms, PostgreSQL 18, 32 GiB, private access only, 7-day backups, database `mcp_giu` |
-| `modules/storage.bicep` | `stmcpgiuprod<suffix>`: Standard LRS, SMB share `files`, firewall open only to the ACA subnet |
-| `modules/keyvault.bicep` | `kv-mcp-giu-prod-<suffix>` (RBAC, purge protection) and the apps' identity `id-mcp-giu-apps-prod` with Key Vault Secrets User |
-| `modules/environment.bicep` | Log Analytics `log-mcp-giu-prod` (0.15 GB a day, 30 days) and ACA environment `cae-mcp-giu-prod` (Consumption only), with the share as storage `files` |
-| `modules/apps.bicep` | `web` (external ingress on 8000, probes on `/healthz`), `worker` (no ingress, only `database-url`, no `GIU_*`) and the manual job `migrate` (`alembic upgrade head`) |
-| `modules/alerts.bicep` | Action group `ag-mcp-giu-prod` (email), the log alert on `event == "alert"` and the file share size alert |
+| `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
+| `production.bicepparam` | Production: `rg-unimcp-prod`, France Central ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
+| `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
+| `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>`: B1ms, PostgreSQL 18, 32 GiB, private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
+| `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, firewall open only to the ACA subnet |
+| `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection) and the apps' identity `id-unimcp-apps-prod` with Key Vault Secrets User |
+| `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
+| `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`), `unimcp-worker` (no ingress, only `database-url`, no `GIU_*`) and the manual job `unimcp-migrate` (`alembic upgrade head`) |
+| `modules/alerts.bicep` | Action group `ag-unimcp-prod` (email), the log alert on `event == "alert"` (created with `skipQueryValidation`, see [Troubleshooting](#troubleshooting)) and the file share size alert |
 
-`<suffix>` is five characters derived from the resource group, so names stay the same on every deployment.
+`<suffix>` is five characters derived from the resource group and the location, so names stay the same on every deployment to that region and never collide with a deleted vault or workspace in another region.
 
 The workflows that use it:
 
 - `.github/workflows/ci.yml` (job `publish`): on each push to `main`, after every check has passed, pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>`.
-- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then runs `migrate`, updates `web`, checks `/healthz` and updates `worker`. Run it by hand with an older SHA to roll back.
+- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker`. Run it by hand with an older SHA to roll back.
 - `.github/workflows/infra.yml` (manual): what-if of this folder against production, then deploys it if `apply` is ticked.
 
 Both deploy workflows are skipped until the repository variable `AZURE_CLIENT_ID` is set (step 8 below).
 
 ## Owner setup, in order
 
-Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](https://shell.azure.com) (Bash), which has the Azure CLI, `jq` and `python3`, or on a machine with the three and `az login` as the subscription owner.
+Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](https://shell.azure.com) (Bash), which has the Azure CLI and `python3`, or on a machine with both and `az login` as the subscription owner. Git Bash on Windows works too. The script doesn't need `jq`.
 
 1. **Merge to `main`** and wait for CI. Its `publish` job pushes the first image. Note the commit SHA (`git rev-parse origin/main`).
 2. **Make the image public:** GitHub → your profile → Packages → `mcp-giu` → Package settings → Change visibility → Public. ACA pulls it without credentials.
@@ -37,26 +37,26 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
    export ALERT_EMAIL=you@example.com   # gets the service alerts and the budget emails
    ```
 
-4. **Resource providers and resource group** (`rg-mcp-giu-prod`, Germany West Central):
+4. **Resource providers, region check and resource group** (`rg-unimcp-prod`, France Central). It stops before creating anything if the subscription can't create PostgreSQL 18 on Standard_B1ms in the region ([Region](#region)):
 
    ```sh
    scripts/azure-bootstrap.sh providers
    ```
 
-5. **Deploy identity:** `id-mcp-giu-deploy-prod`, federated credential for `repo:pierreofficial/mcp-giu:environment:production`, Contributor on the resource group:
+5. **Deploy identity:** `id-unimcp-deploy-prod`, federated credential for `repo:pierreofficial/mcp-giu:environment:production`, Contributor on the resource group:
 
    ```sh
    scripts/azure-bootstrap.sh identity
    ```
 
-6. **Foundation and secrets:** network, Postgres, storage, Key Vault, Log Analytics, environment and alerts, with the role assignments Contributor can't make. Then the Key Vault secrets `postgres-admin-password`, `giu-hmac-key` and `database-url` (with `?sslmode=require`). The values are generated on your machine, go straight to Key Vault, and are never printed:
+6. **Foundation and secrets:** network, Postgres, storage, Key Vault, Log Analytics, environment and alerts, with the role assignments Contributor can't make. Then the Key Vault secrets `postgres-admin-password`, `hmac-key` and `database-url` (with `?sslmode=require`). The values are generated on your machine, go straight to Key Vault, and are never printed:
 
    ```sh
-   scripts/azure-bootstrap.sh foundation
+   scripts/azure-bootstrap.sh foundation   # runs the region check again first
    scripts/azure-bootstrap.sh secrets
    ```
 
-7. **Apps:** `web`, `worker` and `migrate` at the SHA from step 1, then the migrations. It prints the address; open `https://<address>/healthz` and expect `{"status": "ok"}`.
+7. **Apps:** `unimcp-web`, `unimcp-worker` and `unimcp-migrate` at the SHA from step 1, then the migrations. It prints the address; open `https://<address>/healthz` and expect `{"status": "ok"}`.
 
    ```sh
    scripts/azure-bootstrap.sh apps <commit-sha>
@@ -83,9 +83,36 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
 
 Then the checks in T064 step 11 and the Claude web check in step 12, with the owner's own CMS account only.
 
+## Region
+
+Production runs in **France Central** (`francecentral`). [D15 "Region"](../docs/tdr/D15-azure-container-apps-hosting.md#region) explains the choice: the CMS is in Egypt, France Central had a stable median of about 106 ms to it, and it is in the EU.
+
+The owner's subscription is on the Visual Studio Enterprise offer, which may not create PostgreSQL Flexible Server in some regions. On 2026-12-21 that was Germany West Central, West Europe, Norway East, Qatar Central, East US, East US 2 and West US 2 ("Provisioning is restricted in this region"), and UAE Central and Germany North listed no versions. France Central offers PostgreSQL 18 and Standard_B1ms. To check a region yourself:
+
+```sh
+az postgres flexible-server list-skus -l francecentral --only-show-errors \
+  --query "{versions: [0].supportedServerVersions[].name, burstable: [0].supportedServerEditions[?name=='Burstable'][].supportedServerSkus[].name, reason: [0].reason}"
+```
+
+A usable region lists `18` in `versions` and `Standard_B1ms` in `burstable`; a restricted one returns empty lists and a `reason`. `scripts/azure-bootstrap.sh preflight` runs the same check (`providers` and `foundation` run it too) and stops with a clear message if the region fails.
+
+To move to another region, set `location` in `production.bicepparam` and export the same value as `LOCATION`; the script refuses to run if they differ. Delete the old resource group first, or use a new `RESOURCE_GROUP`, since a resource group stays in its region.
+
+## Naming
+
+Azure resource names use the generic short prefix **`unimcp`** (`rg-unimcp-prod`, `unimcp-web`, `kv-unimcp-prod-<suffix>`, database `unimcp` and so on), because most of them can't be renamed without recreating the resource. Public branding stays **GIU MCP**: the repository, the image `ghcr.io/pierreofficial/mcp-giu`, workflow names and everything students see. Only university-specific settings name GIU, such as the CMS and portal URLs and the tag `tenant=giu`. See [D15 "Naming"](../docs/tdr/D15-azure-container-apps-hosting.md#naming).
+
+## Troubleshooting
+
+| Error | Cause | Fix |
+|---|---|---|
+| `foundation` fails in `alerts` with `'where' operator: Failed to resolve table or column expression named 'ContainerAppConsoleLogs_CL'` | A new Log Analytics workspace has no `ContainerAppConsoleLogs_CL` table until the apps write their first log line, and Azure validates the alert query against the workspace | Fixed in `modules/alerts.bicep` with `skipQueryValidation: true`. The alert starts matching once the apps log |
+| `foundation` fails in `postgres` with `ParameterOutOfRange: The value of the 'Version' should be in: []` | The subscription may not create Postgres Flexible Server in that region (`OfferRestricted`) | Run `scripts/azure-bootstrap.sh preflight`, then pick a region that passes ([Region](#region)) |
+| `foundation` fails because a Key Vault or Log Analytics name is taken | A deleted vault keeps its name for 90 days (purge protection), a workspace for 14 days | Names carry a suffix seeded with the resource group and location, so a new region or resource group gets new names. Don't reuse a deleted resource group's name in the same region within that time |
+
 ## Assumptions to check on the first deployment
 
 - A Postgres update without `administratorLoginPassword` keeps the current password (`foundation`, `apps` and `infra.yml` don't send it).
-- The storage firewall lets only the ACA subnet in. To upload to the share from your machine (the archive import), add your IP for the upload, then remove it: `az storage account network-rule add -g rg-mcp-giu-prod --account-name <storage> --ip-address <your-ip>`.
+- The storage firewall lets only the ACA subnet in. To upload to the share from your machine (the archive import), add your IP for the upload, then remove it: `az storage account network-rule add -g rg-unimcp-prod --account-name <storage> --ip-address <your-ip>`.
 - On the very first `apps` deployment, `web` and `worker` start before `migrate` has run; they restart until the tables exist, then stay up.
 - The SMB `mountOptions` are set on each app's volume, where the Container Apps schema has them.

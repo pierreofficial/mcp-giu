@@ -1,10 +1,12 @@
-// Production: resource group rg-mcp-giu-prod, Germany West Central (D15, T064).
+// Production: resource group rg-unimcp-prod, France Central (D15 "Region", T064).
 // The owner chose on 2026-12-21 to deploy production directly, without a separate
 // staging environment. A staging file can be added later with environmentName 'stg'.
 using 'main.bicep'
 
 param environmentName = 'prod'
-param location = 'germanywestcentral'
+// Moved from germanywestcentral on 2026-12-21: the owner's subscription can't create
+// Postgres Flexible Server there. Must match the resource group's location.
+param location = 'francecentral'
 
 // The deploy workflow and the bootstrap script pass the image tag (commit SHA).
 param imageTag = readEnvironmentVariable('IMAGE_TAG', '')

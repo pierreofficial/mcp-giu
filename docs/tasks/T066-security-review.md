@@ -49,7 +49,7 @@ Every finding is fixed or recorded.
    - Postgres has no public endpoint and requires TLS;
    - the storage account accepts only the ACA subnet;
    - Key Vault has purge protection and RBAC, and only the apps' identity can read secrets;
-   - the `worker` app has no `GIU_*` variable and no reference to `giu-hmac-key` ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md));
+   - the `worker` app has no `GIU_*` variable and no reference to the `hmac-key` secret ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md));
    - the deploy identity's role is limited to its resource group, and the federated credential is limited to the GitHub environment;
    - ingress is HTTPS only;
    - the image runs as a non-root user and contains no secret;
@@ -60,7 +60,7 @@ Every finding is fixed or recorded.
 **Owner steps:**
 - start the review agent and read the report;
 - accept or reject each finding that isn't fixed;
-- grant the agent read access (Reader role) to the production resource group `rg-mcp-giu-prod`, if it reviews the deployed resources and not only `infra/`.
+- grant the agent read access (Reader role) to the production resource group `rg-unimcp-prod`, if it reviews the deployed resources and not only `infra/`.
 
 ## Acceptance criteria
 

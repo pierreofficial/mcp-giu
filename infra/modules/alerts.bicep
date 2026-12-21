@@ -17,7 +17,7 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   location: 'global'
   tags: tags
   properties: {
-    groupShortName: 'mcpgiu'
+    groupShortName: 'unimcp'
     enabled: true
     emailReceivers: [
       {
@@ -34,7 +34,7 @@ resource alertRule 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' =
   location: location
   tags: tags
   properties: {
-    displayName: 'mcp-giu alert log line'
+    displayName: 'unimcp alert log line'
     description: 'A process wrote an "alert" log line (operations.md#alerts).'
     severity: 1
     enabled: true
@@ -64,6 +64,9 @@ ContainerAppConsoleLogs_CL
       ]
     }
     autoMitigate: false
+    // ContainerAppConsoleLogs_CL only exists once the environment has sent its first
+    // log line, so validating the query would fail on a brand-new workspace.
+    skipQueryValidation: true
     actions: {
       actionGroups: [
         actionGroup.id
