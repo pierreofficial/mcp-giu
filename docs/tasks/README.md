@@ -229,6 +229,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T130](T130-notifications-pages-match-the-bot.md) | [#318](https://github.com/pierreofficial/mcp-giu/issues/318) | Notifications pages match the real messages | In Review | The notifications pages show the real GIU Alerts messages, with an animated chat, icon cards and a ticked-by-default sign-in box. |
 | [T131](T131-connector-name-and-logo.md) | [#319](https://github.com/pierreofficial/mcp-giu/issues/319) | Connector name and logo in AI apps | In Review | The MCP server introduces itself as "GIU MCP" with its icons, and serves the brand icons at its root. |
 | [T132](T132-sign-in-page-redesign.md) | [#320](https://github.com/pierreofficial/mcp-giu/issues/320) | Sign-in page redesign | In Review | The server's pages get the website's look and logo, become English only, and the Telegram box is ticked by default. |
+| [T134](T134-connector-name-giu-mcp.md) | [#326](https://github.com/pierreofficial/mcp-giu/issues/326) | Connector name GIU MCP in the guides | In Review | Students name the connector "GIU MCP" in the chat apps, and `giu-mcp` is the key in config files and commands. |
 
 ## M10 order
 
@@ -251,7 +252,8 @@ M13 ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azu
 4. [T071](T071-student-guide.md) (guides) after T104 and the client results of [T072](T072-client-compatibility-check.md).
 5. [T108](T108-website-custom-domain.md) once the server is live on its domain ([T068](T068-domain-and-https.md)); the server moves to `connect.giu.unimcp.online` before any student connects.
 6. [T129](T129-phone-settings-links.md) after T071: phone-friendly settings links in the guides.
-7. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.
+7. [T134](T134-connector-name-giu-mcp.md) after T129: the guides name the connector "GIU MCP".
+8. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.
 
 ## M14 order
 

@@ -83,13 +83,13 @@ The GIU sign-in page opens in your browser.
 
 - Enter your GIU username and password, the ones you use for the CMS.
 - Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it to keep them private. [You can change it later](/faq/#grade-access).
-- Tap **Connect**. You're sent back to Gemini, and GIU shows in **Connected Apps**, switched on.
+- Tap **Connect**. You're sent back to Gemini, and GIU MCP shows in **Connected Apps**, switched on.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
 ## <GuideIcon name="ask" />Ask your first question
 
-Start a new chat on gemini.google.com or in the Gemini app. Type **@** and pick **GIU** so Gemini knows to use it, then ask:
+Start a new chat on gemini.google.com or in the Gemini app. Type **@** and pick **GIU MCP** so Gemini knows to use it, then ask:
 
 <PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
 
@@ -111,7 +111,7 @@ Gemini now knows your courses. Ask it anything else: [example prompts](/prompts/
 
 1. <GuideIcon name="open" />Open [gemini.google.com/apps](https://gemini.google.com/apps) (**Settings & help** → **Connected Apps**).
 
-2. <GuideIcon name="remove" />Open GIU's details and choose **Disconnect** or **Remove**.
+2. <GuideIcon name="remove" />Open the details of GIU MCP and choose **Disconnect** or **Remove**.
 
 </Steps>
 
@@ -139,7 +139,7 @@ Gemini CLI is Google's Gemini for the terminal, for people who write code. It's 
 
 3. <GuideIcon name="sign-in" />Start Gemini CLI with `gemini`, then type <code>/mcp auth {SERVER_NAME}</code>. Your browser opens the GIU sign-in page: [sign in](#sign-in-with-your-giu-account) as above.
 
-4. <GuideIcon name="check" />Back in the terminal, type `/mcp list`. GIU should show as ready.
+4. <GuideIcon name="check" />Back in the terminal, type `/mcp list`. `giu-mcp` should show as ready.
 
 </Steps>
 
@@ -151,7 +151,7 @@ Ask the same first question:
 
 <AppDemo app="gemini-cli" kind="chat" />
 
-Gemini CLI asks before it runs a tool. Pick one of the **always allow** options. To never be asked for GIU, add `"trust": true` to the `giu` server in `~/.gemini/settings.json`.
+Gemini CLI asks before it runs a tool. Pick one of the **always allow** options. To never be asked for GIU, add `"trust": true` to the `giu-mcp` server in `~/.gemini/settings.json`.
 
 ### <GuideIcon name="remove" />Remove GIU from Gemini CLI
 

@@ -39,7 +39,7 @@ Do this in your phone's web browser (Chrome or Safari), not in the ChatGPT app. 
 
    <CopyAddress id="phone-link" />
 
-4. <GuideIcon name="paste" />In the ChatGPT tab, type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+4. <GuideIcon name="paste" />In the ChatGPT tab, type `GIU MCP` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
 
 5. <GuideIcon name="check" />Tick **I understand and want to continue**, then tap **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
@@ -62,13 +62,13 @@ Go back and tap **Copy the settings link**, then paste it into your browser's ad
 
 3. <GuideIcon name="add" />Click **+**, then **Add custom MCP server**.
 
-4. <GuideIcon name="paste" />Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+4. <GuideIcon name="paste" />Type `GIU MCP` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
 
 5. <GuideIcon name="check" />Tick **I understand and want to continue**, then click **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
-**In the ChatGPT desktop app** you can add it there instead: **Settings** → **MCP servers** → **Add server**. Pick **Streamable HTTP**, paste the link, save, restart ChatGPT if it asks, then click **Authenticate** next to GIU.
+**In the ChatGPT desktop app** you can add it there instead: **Settings** → **MCP servers** → **Add server**. Type `giu-mcp` as the name (the desktop app doesn't allow spaces), pick **Streamable HTTP**, paste the link, save, restart ChatGPT if it asks, then click **Authenticate** next to `giu-mcp`.
 
 </TabItem>
 </Tabs>
@@ -83,13 +83,13 @@ The GIU sign-in page opens in your browser.
 
 - Enter your GIU username and password, the ones you use for the CMS.
 - Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it to keep them private. [You can change it later](/faq/#grade-access).
-- Tap **Connect**. You're sent back to ChatGPT, and GIU shows as connected.
+- Tap **Connect**. You're sent back to ChatGPT, and GIU MCP shows as connected.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
 ## <GuideIcon name="ask" />Ask your first question
 
-Start a new chat. Tap **+** in the message box and pick **GIU** (it can be under **More**, or under **Developer mode** if you used it). Then ask:
+Start a new chat. Tap **+** in the message box and pick **GIU MCP** (it can be under **More**, or under **Developer mode** if you used it). Then ask:
 
 <PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
 
@@ -111,7 +111,7 @@ ChatGPT now knows your courses. Ask it anything else: [example prompts](/prompts
 
 1. <GuideIcon name="settings" />On chatgpt.com, open **Plugins** (or **Settings** → **Apps**).
 
-2. <GuideIcon name="remove" />Open GIU and choose **Disconnect** or **Delete**. In the desktop app: **Settings** → **MCP servers**, then remove GIU.
+2. <GuideIcon name="remove" />Open GIU MCP and choose **Disconnect** or **Delete**. In the desktop app: **Settings** → **MCP servers**, then remove `giu-mcp`.
 
 </Steps>
 
