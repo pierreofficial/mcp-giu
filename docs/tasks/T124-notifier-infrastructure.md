@@ -28,7 +28,7 @@ Only a separate identity may unwrap the notifications copies.
 
 1. Container App `unimcp-notifier`: same image, command `mcp-giu notifier`, min 1 and max 1 replica, no ingress, 0.25 vCPU and 0.5 GiB.
 2. User-assigned identity `id-unimcp-notifier-prod` that can read only `database-url-app`, `telegram-bot-token` and `notifier-hmac-key`, and unwrap only with `notifier-vault-key` (`Key Vault Crypto User` scoped to that key).
-3. Key `notifier-vault-key`: RSA 3072, non-exportable, Standard or Premium as T111 decided. `web` can only read its public part (key `get`, no crypto operations).
+3. Key `notifier-vault-key`: RSA 2048, software-protected and non-exportable, in the existing Standard vault ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 7). `web` can only read its public part (key `get`, no crypto operations).
 4. Generate `notifier-hmac-key` (32 random bytes) at deploy; never print it.
 5. The deploy workflow rolls the notifier with `web` and `worker`. Document `notifications_paused` and its command in [operations](../engineering/operations.md).
 6. Update the cost estimate in [D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate) and the budget alert if needed.

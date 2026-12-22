@@ -28,9 +28,9 @@ Both are time-critical and easy to miss.
 
 1. Reuse the [T091](T091-get-attendance-warnings.md) and [T092](T092-get-exam-seats.md) parsers.
 2. Fingerprint per course (warning level) and per exam (course, date, hall, seat); compare as in [T117](T117-notifier-service-and-scheduler.md).
-3. Seats every 15 minutes while seats are being published (T117 Q1).
+3. Seats every 15 minutes after the first new seat is found for any student, back to hourly after 3 quiet days ([T117](T117-notifier-service-and-scheduler.md) Q1).
 4. A closed page (system message) is skipped without a message.
-5. Message wording as decided in Q1.
+5. Messages include the warning level, and each new or changed exam's course, date, start time, hall and seat, one line per exam (Q1, P13 R11 and R12).
 
 ## Acceptance criteria
 
@@ -45,4 +45,4 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Include the warning level in the message (proposed yes), and the hall, seat and time (proposed no) ([P13](../prd/P13-telegram-notifications.md#open-questions)) | Open |  |
+| Q1 | Include the warning level in the message (proposed yes), and the hall, seat and time (proposed no) | Answered | Owner, 2026-12-22: both. The level, and the exam's date, time, hall and seat ([P13](../prd/P13-telegram-notifications.md#decisions-2026-12-22)). |

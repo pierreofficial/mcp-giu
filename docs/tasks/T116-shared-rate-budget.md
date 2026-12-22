@@ -26,7 +26,7 @@ The global caps are in-process today, so a second process would push the total p
 
 ## How
 
-1. Design the limiter as decided in Q1 (D18 open point 3) and measure the latency it adds to a live request.
+1. Design the limiter as decided in Q1 (D18 open point 1) and measure the latency it adds to a live request.
 2. Replace the in-process global limiter in the CMS and portal clients with the shared one, keeping per-hop counting and the 2-second wait for live requests.
 3. Background callers pass `priority=background`: they wait while live use in the last second is at or above half the cap, and never exceed `NOTIFY_CMS_RPS` and `NOTIFY_PORTAL_RPS` (default 2.5).
 4. If Postgres can't be reached, `web` falls back to its current in-process cap and background callers get nothing.
@@ -47,4 +47,4 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Limiter design: one row per upstream and second, or a token-bucket row updated with `SELECT ... FOR UPDATE` ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) open point 3) | Open |  |
+| Q1 | Limiter design: one row per upstream and second, or a token-bucket row updated with `SELECT ... FOR UPDATE` ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) open point 1) | Open |  |

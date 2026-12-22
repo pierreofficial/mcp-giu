@@ -28,12 +28,12 @@ When the feed shows "Update: Announcement" for a course, the notifier fetches th
 
 1. Fetch only that course's page, with the existing course-page parser.
 2. Compare with the student's latest `announcement_versions` row using the existing diff (`announcement_diff.py`), and store the new version, so `get_announcements` shows the same change later.
-3. Message: course code and the change, as decided in Q1. With no stored version, "announcement changed" only.
+3. Message: the course code and a short excerpt of the change from the diff's lines, cut at about 300 characters, then "Ask your AI app for the full announcement." (Q1). With no stored version, "announcement changed" only.
 4. One course page per update row, and none when the feed shows no update.
 
 ## Acceptance criteria
 
-- [ ] An edited announcement sends one message with the change (tests on the existing diff fixtures).
+- [ ] An edited announcement sends one message with the change, never longer than the excerpt limit (tests on the existing diff fixtures).
 - [ ] A version stored by the notifier is shown by `get_announcements` as a change (test).
 
 ## Blockers
@@ -44,4 +44,4 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Telegram text: a short excerpt of what changed (about 300 characters, proposed) or only "announcement changed" ([P13](../prd/P13-telegram-notifications.md#open-questions)) | Open |  |
+| Q1 | Telegram text: a short excerpt of what changed (about 300 characters, proposed) or only "announcement changed" | Answered | Owner, 2026-12-22: a short, bounded excerpt of what changed, for example "Quiz moved from Sunday to Tuesday" ([P13](../prd/P13-telegram-notifications.md#decisions-2026-12-22) R10). |

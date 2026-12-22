@@ -58,12 +58,13 @@ How the server protects students' credentials, data and university accounts, and
 
 Proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md); nothing is built before the security review ([T111](../tasks/T111-d18-security-review.md)). Only for students who turn on Telegram notifications ([P13](../prd/P13-telegram-notifications.md)).
 
-- A second copy of the username and NT hash, the **notifications copy**, one per student: AES-256-GCM under a random data key, with the user ID and the copy's ID as associated data. The data key is wrapped with RSA-OAEP-256 under `notifier-vault-key`, a non-exportable Key Vault key.
+- A second copy of the username and NT hash, the **notifications copy**, one per student: AES-256-GCM under a random data key, with the user ID and the copy's ID as associated data. The data key is wrapped with RSA-OAEP-256 under `notifier-vault-key`, a non-exportable RSA 2048 key, software-protected in the Standard vault.
 - `web` wraps with the key's public part and has no Key Vault permission on it. Only `id-unimcp-notifier-prod` can unwrap, through a role assignment scoped to that one key. A stolen database, backup or `web` can't open a copy.
 - **The honest risk:** whoever controls the running notifier (its code, image or identity) can unwrap every copy, and so has NTLM access to the CMS and the student portal, grades included, for every opted-in student. That is what D04 avoids for everyone else. Students who don't opt in are unchanged.
 - Off by default. Deleted at once on turning off, unlinking, `/stop`, disconnecting, "disconnect all devices", 90 days unused, or the first 401.
 - The first 401 from the CMS or the portal deletes the copy and stops all checks for that student: exactly one failed attempt. Both `web` and the notifier check the student's 401 flag in Postgres before an NTLM login ([lockout protection](#lockout-protection)).
 - Never used for anything but the scheduled checks: not for `sync`, downloads or tool calls. `web` never unwraps.
+- No cache of unwrapped data keys: one unwrap per check round, and the key is overwritten after use.
 - Key Vault logs every unwrap (`AuditEvent`); an alert fires when unwraps exceed the expected rate ([T126](../tasks/T126-notifications-monitoring-and-alerts.md)).
 
 ## OAuth client secrets

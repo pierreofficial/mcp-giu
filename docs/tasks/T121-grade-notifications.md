@@ -18,7 +18,7 @@ issue: ""
 
 ## What
 
-For students with grade access, the notifier says a midterm result is out (hourly), the transcript changed or is locked (daily, every 2 hours in results season), or a course has a new or changed grade (every 6 hours). **The grade itself is never sent** ([P13](../prd/P13-telegram-notifications.md) R13–R16).
+For students with grade access, the notifier says a midterm result is out (hourly), the transcript changed or is locked (daily; every 2 hours after the first change is found for any student, until 3 quiet days pass), or a course has a new or changed grade (every 6 hours). **The grade itself is never sent** ([P13](../prd/P13-telegram-notifications.md) R13–R16).
 
 ## Why
 

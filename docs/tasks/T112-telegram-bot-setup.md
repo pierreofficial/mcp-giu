@@ -26,7 +26,7 @@ Every message and every link goes through the bot ([P13](../prd/P13-telegram-not
 
 ## How
 
-1. The owner creates the bot in BotFather with the name and username decided in Q1, sets its description, about text and picture, and sets the commands `/start`, `/stop`, `/unlink`, `/status` and `/help`.
+1. The owner creates the bot in BotFather with the name and username decided in Q1, sets its description to "Notifications for your GIU grades, attendance, exam seats, and new course content.", its about text and picture, and sets the commands `/start`, `/stop`, `/unlink`, `/status` and `/help`.
 2. Turn group joining off (`/setjoingroups`): the bot works only in private chats.
 3. Store the token as the Key Vault secret `telegram-bot-token`, readable only by the notifier identity ([T124](T124-notifier-infrastructure.md)). Never in the repository, `.env.example` or logs.
 4. Add `TELEGRAM_BOT_USERNAME` to the settings `web` reads (not secret), and read the token into a `Secret` type so it can't be printed.
@@ -46,4 +46,4 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Bot name and username (for example "GIU MCP" and `@giu_mcp_bot`) | Open |  |
+| Q1 | Bot name and username (for example "GIU MCP" and `@giu_mcp_bot`) | Answered | Owner, 2026-12-22: display name "GIU MCP", username `@giu_mcp_bot`, or `@giumcp_bot` if that is taken. The owner confirms in BotFather. |

@@ -26,10 +26,10 @@ Students can only change the password from a university PC, so a few days' warni
 
 ## How
 
-1. On a successful sign-in with `users.auth_failed_at` set: set `users.password_changed_at` as decided in Q1, clear `auth_failed_at`, and, if Telegram is still linked, write a new copy ([T114](T114-notifications-key.md)) and send "✅ Notifications are back on."
-2. Settings `password_cycle_days` (default as decided in Q2) and `password_note_days` (3).
+1. On a successful sign-in with `users.auth_failed_at` set: set `users.password_changed_at` to the last successful login before the 401 (Q1), clear `auth_failed_at`, and, if Telegram is still linked, write a new copy ([T114](T114-notifications-key.md)) and send "✅ Notifications are back on."
+2. Config settings `password_cycle_days` (default 30, Q2) and `password_note_days` (3).
 3. The notifier sends the 7, 3 and 1 day warnings once each per estimate, through the sent log.
-4. `web` adds the note of P13 R27 to tool replies, as often as decided in Q3, for every student with an estimate in the window.
+4. `web` adds the note of P13 R27 to tool replies, at most once an hour per connection (Q3), for every student with an estimate in the window.
 5. No estimate, warning or note before the first observed change, or when the estimate is stale (P13 R28).
 
 ## Acceptance criteria
@@ -46,6 +46,6 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Estimate from the last successful login before the 401 (never late, proposed) or from the 401 time ([P13](../prd/P13-telegram-notifications.md#open-questions)) | Open |  |
-| Q2 | Default cycle: 30 days, the same for every student? | Open |  |
-| Q3 | Note frequency: at most once an hour per connection (proposed), once a day, or on every reply | Open |  |
+| Q1 | Estimate from the last successful login before the 401 (never late, proposed) or from the 401 time | Answered | Coordinator, 2026-12-22: the last successful login before the 401, so warnings are never late ([P13](../prd/P13-telegram-notifications.md#decisions-2026-12-22)). |
+| Q2 | Default cycle: 30 days, the same for every student? | Answered | Coordinator, 2026-12-22: a config setting, default 30. |
+| Q3 | Note frequency: at most once an hour per connection (proposed), once a day, or on every reply | Answered | Coordinator, 2026-12-22: at most once an hour per connection. |

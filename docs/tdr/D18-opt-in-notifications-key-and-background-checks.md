@@ -39,15 +39,16 @@ Facts that shape the decision:
 ### 1. The notifications copy
 
 1. **Off by default.** It exists only after the student links Telegram and turns notifications on ([P13](../prd/P13-telegram-notifications.md)). There is **one copy per student**, not per connection.
-2. **Envelope encryption with an asymmetric Key Vault key.** The copy is the username and NT hash, encrypted with AES-256-GCM under a fresh random data key, with the user ID and the copy's ID as associated data. The data key is wrapped with **RSA-OAEP-256** under a Key Vault key, `notifier-vault-key` (non-exportable).
+2. **Envelope encryption with an asymmetric Key Vault key.** The copy is the username and NT hash, encrypted with AES-256-GCM under a fresh random data key, with the user ID and the copy's ID as associated data. The data key is wrapped with **RSA-OAEP-256** under a Key Vault key, `notifier-vault-key`: RSA 2048, software-protected, non-exportable, in the existing **Standard** vault (decided 2026-12-22, decision 7).
    - `web` **wraps** locally with the key's **public** part. It needs no Key Vault permission to do it, and nothing it holds can unwrap.
    - Only the `notifier` identity has the **unwrap** permission, on that one key (a role assignment scoped to the key).
    - So a stolen database, a stolen backup or a compromised `web` can't open the stored copies. Only code running as the notifier can.
 3. **When it is written.** Only `web` ever has the plain hash: during a tool call (decrypted with the token's key, [D04](D04-nt-hash-vault-per-connection-key.md)) or during a sign-in. So `web` writes the copy:
    - when the student turns notifications on: inside the `telegram_link` tool call, or during sign-in when the student ticks "Notify me on Telegram" on the sign-in page ([P13](../prd/P13-telegram-notifications.md)). The copy stays **pending** until the student presses Start in Telegram, and is deleted if the link code expires unused;
    - when a student whose notifications are stopped signs in again (after a password change), if Telegram is still linked. This **re-arms** notifications without relinking.
-4. **Deleted immediately** when the student turns notifications off (AI tool, website or `/stop` in the bot), unlinks Telegram, disconnects their last connection, uses "disconnect all devices", or reaches 90 days unused ([P07](../prd/P07-student-login-and-onboarding.md) R16; the user row cascades). The notifier's checks **do not** count as use: they never update `connections.last_used_at`.
+4. **Deleted immediately** when the student turns notifications off (AI tool, website or `/stop` in the bot), unlinks Telegram, disconnects their last connection, uses "disconnect all devices", or reaches 90 days unused ([P07](../prd/P07-student-login-and-onboarding.md) R16; the user row cascades). The notifier's checks **do not** count as use: they never update `connections.last_used_at`. Instead, a student with Telegram linked is warned 7 days and 1 day before their last connection expires ([P13](../prd/P13-telegram-notifications.md) R34).
 5. **Never used for anything else.** Not for `sync`, not for downloads, not for any tool call. `web` never unwraps.
+6. **No cache of unwrapped keys.** The notifier unwraps the data key once per check round (one student's due categories), holds it in a mutable buffer, and overwrites it as soon as the copy is decrypted. The NT hash is dropped when the round ends. Python can't promise that no copy is left in memory, so the guarantee is "not kept between rounds".
 
 ### 2. The first 401 stops everything
 
@@ -69,13 +70,13 @@ Facts that shape the decision:
 
 ### 4. Schedule and diffing
 
-1. **Cadences are settings**, per category ([P13](../prd/P13-telegram-notifications.md) has the table): the CMS feed every 15 minutes; attendance warnings, exam seats and midterm results hourly (exam seats every 15 minutes while seats are being published); the transcript daily (every 2 hours in results season); per-course grades every 6 hours. A due list in Postgres says when each student's category is next due; the notifier claims due rows with `FOR UPDATE SKIP LOCKED`.
+1. **Cadences are settings**, per category ([P13](../prd/P13-telegram-notifications.md) has the table): the CMS feed every 15 minutes; attendance warnings, exam seats and midterm results hourly; the transcript daily; per-course grades every 6 hours. **No calendar guessing:** exam seats switch to every 15 minutes and the transcript to every 2 hours only after the notifier finds the first new item in that category for any opted-in student (seats and results come out for everyone in the same days). They go back to the normal cadence after a quiet window with no new item for anyone (setting, default 3 days). The rate budget still wins: when it is full, checks run later, never more often. A due list in Postgres says when each student's category is next due; the notifier claims due rows with `FOR UPDATE SKIP LOCKED`.
 2. **Closed services are skipped.** A portal page that redirects to `SystemMessage.aspx` is "closed"; the category waits for its next turn with no message. A transcript locked by pending evaluations is not an error: the student gets one message saying so (once per lock).
 3. **Only fingerprints are stored.** For each item the notifier stores a keyed fingerprint (HMAC-SHA256 with `notifier-hmac-key`, a secret only the notifier holds) of what it saw: for a grade, of the course, element and value. A plain hash of a grade could be reversed by guessing the few possible values; a keyed one can't without the key. **No grade value is stored by the notifier**, and none is ever sent to Telegram.
 4. **Silent baseline.** The first check of a category after a student turns notifications on records fingerprints and sends nothing. After a re-arm, the next check compares with the old fingerprints and sends **one summary message** if anything changed while notifications were stopped.
 5. **No floods.** If one check finds more than 5 new items for a student, they go as one summary message.
 6. **Sent once.** A sent-message log, keyed by a fingerprint of the event, means the same event is never sent twice, even after a crash or a re-arm.
-7. **CMS feed and announcements.** New rows in the feed are found by notificationId (above the highest one seen). For an "Update: Announcement" row, the notifier fetches **that course page only**, compares its announcements with the last stored version ([D10](D10-on-demand-announcement-tracking.md) versions table) and sends a short excerpt of what changed. It stores the new version there, so `get_announcements` shows the same diff later.
+7. **CMS feed and announcements.** New rows in the feed are found by notificationId (above the highest one seen). For an "Update: Announcement" row, the notifier fetches **that course page only**, compares its announcements with the last stored version ([D10](D10-on-demand-announcement-tracking.md) versions table) and sends a short excerpt of what changed, at most about 300 characters (decided 2026-12-22). It stores the new version there, so `get_announcements` shows the same diff later.
 
 ### 5. Shared rate budget, live first
 
@@ -90,8 +91,27 @@ Facts that shape the decision:
 2. **Level 2 (estimate).** The server records, for every student (Telegram or not):
    - the time of the last **successful NTLM login** for that student (not every request: an open NTLM connection can stay authenticated after a password change);
    - the time of the first 401.
-   When the student signs in again after a 401, the estimated password change time is the **last successful login before the 401**: the earliest moment the password can have changed, so warnings are never late. The next expiry is that plus the cycle (setting, default 30 days). With no observed change there is no estimate (the first cycle).
-3. Telegram warnings at 7, 3 and 1 days before the estimate (for students with Telegram linked); a short note in AI tool replies in the last 3 days (for every student). Wording in [P13](../prd/P13-telegram-notifications.md).
+   When the student signs in again after a 401, the estimated password change time is the **last successful login before the 401**: the earliest moment the password can have changed, so warnings are never late. The next expiry is that plus the cycle (config setting `password_cycle_days`, default 30). Decided 2026-12-22. With no observed change there is no estimate (the first cycle).
+3. Telegram warnings at 7, 3 and 1 days before the estimate (for students with Telegram linked); a short note in AI tool replies in the last 3 days (for every student), at most once an hour per connection. Wording in [P13](../prd/P13-telegram-notifications.md).
+
+### 7. Points decided on 2026-12-22
+
+Settled by the owner and the coordinator after the first draft; they were open points or P13 open questions.
+
+| # | Point | Decision | By |
+|---|---|---|---|
+| 1 | Basis of the password-expiry estimate | The last successful login before the 401, so warnings are never late (decision 6.2) | Coordinator |
+| 2 | Password cycle | A config setting, `password_cycle_days`, default 30 | Coordinator |
+| 3 | How often the AI reply note appears | At most once an hour per connection (decision 6.3) | Coordinator |
+| 4 | Edited announcements in Telegram | A short, bounded excerpt of what changed, not only "changed" (decision 4.7) | Owner |
+| 5 | Detail in attendance and seat messages | The warning level, and the exam's date, time, hall and seat. Still no grade values | Owner |
+| 6 | Warning before the 90-day connection expiry | Yes, on Telegram, 7 days and 1 day before (decision 1.4) | Owner |
+| 7 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window. No calendar guessing (decision 4.1) | Coordinator |
+| 8 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off. Messages are held and delivered when quiet hours end | Owner |
+| 9 | The bot | Display name "GIU MCP", username `@giu_mcp_bot` (fallback `@giumcp_bot` if taken); the owner confirms in BotFather | Owner |
+| 10 | Key Vault tier | **Standard** (software-protected key), not Premium or HSM. The key is RSA 2048: RSA 3072 and larger are "advanced" keys at 5 times the price per operation (0.15 instead of 0.03 USD per 10,000), which matters with no cache, and RSA 2048 with OAEP is fine for wrapping a data key. T111 can ask for a larger key | Coordinator |
+| 11 | Caching unwrapped data keys | No cache. Unwrap once per check round and overwrite the key after use (decision 1.6) | Coordinator |
+| 12 | GitHub issues for T111–T127 | Created after this record is accepted, not before | Coordinator |
 
 ## What this changes in earlier decisions
 
@@ -147,7 +167,7 @@ These are **partial** supersessions. Each earlier record gets a short pointer no
   - In a rare race, a password change can cost two failed attempts instead of one (decision 2.4).
   - One more app, identity, key and secret to run and to review.
 - **Follow-up work:** tasks [T111](../tasks/T111-d18-security-review.md) to [T127](../tasks/T127-per-session-attendance-notifications.md) (milestone M14, [roadmap](../engineering/roadmap.md#m14-telegram-notifications)). **No code is written before the security review ([T111](../tasks/T111-d18-security-review.md)) is done and the owner accepts this record.**
-- **Revisit if:** the university objects to background traffic; Key Vault unwrap latency or cost becomes a problem (cache unwrapped data keys in memory for a few minutes, a review point in T111); more than about 1,800 students opt in ([P13 capacity](../prd/P13-telegram-notifications.md#capacity-and-cost)); or Telegram changes its terms.
+- **Revisit if:** the university objects to background traffic; Key Vault unwrap latency or cost becomes a problem (a short in-memory cache of data keys was rejected on 2026-12-22; it would need a new review); more than about 1,800 students opt in ([P13 capacity](../prd/P13-telegram-notifications.md#capacity-and-cost)); or Telegram changes its terms.
 
 ## Evidence
 
@@ -158,13 +178,12 @@ These are **partial** supersessions. Each earlier record gets a short pointer no
 
 ## Open points
 
+The first draft's other open points are decided ([decision 7](#7-points-decided-on-2026-12-22)).
+
 | # | Point | Decide in |
 |---|---|---|
-| 1 | Key Vault **Standard** (software-protected RSA key) or **Premium** (HSM-protected, a little more a month). Standard is assumed | [T111](../tasks/T111-d18-security-review.md) |
-| 2 | Whether the notifier may cache an unwrapped data key in memory between checks (fewer Key Vault calls) or must unwrap for every check | [T111](../tasks/T111-d18-security-review.md) |
-| 3 | The exact Postgres limiter design (one row per upstream and second, or a token bucket row with `SELECT ... FOR UPDATE`), and its latency cost per live request | [T116](../tasks/T116-shared-rate-budget.md) |
-| 4 | Whether the notifier keeps NTLM sessions warm between checks or logs in each time (fewer logins versus more memory) | [T117](../tasks/T117-notifier-service-and-scheduler.md) |
-| 5 | How "results season" and "exam seats being published" are detected (portal service status, dates set by the owner, or a change seen recently) | [P13](../prd/P13-telegram-notifications.md) open questions |
+| 1 | The exact Postgres limiter design (one row per upstream and second, or a token bucket row with `SELECT ... FOR UPDATE`), and its latency cost per live request | [T116](../tasks/T116-shared-rate-budget.md) |
+| 2 | Whether the notifier keeps NTLM sessions warm between checks or logs in each time (fewer logins versus more memory) | [T117](../tasks/T117-notifier-service-and-scheduler.md) |
 
 ## Related
 

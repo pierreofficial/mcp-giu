@@ -352,7 +352,7 @@ New `users` columns, for **every** student:
 |---|---|---|
 | `user_id` | uuid PK → users, cascade | |
 | `categories` | text[] | Categories turned on ([P13](../prd/P13-telegram-notifications.md) R9–R15); grade categories also need grade access |
-| `quiet_start`, `quiet_end` | time null | Quiet hours, Cairo time; null means none |
+| `quiet_start`, `quiet_end` | time null | Quiet hours, Africa/Cairo; default 00:00 and 07:00; null means turned off. Messages found then are held and sent when they end |
 | `updated_at` | timestamptz | |
 
 ### `notifier_vault`
@@ -425,6 +425,7 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | `cms_paused` | `true` or `false`; seeded `false` by the migration. Kill switch ([operations](operations.md#kill-switch)); a missing row counts as off. The `CMS_PAUSED` environment variable can force it on |
 | `portal_paused` | `true` or `false`. The student portal's own kill switch ([operations](operations.md#portal-kill-switch), [T088](../tasks/T088-portal-client.md)); not seeded: a missing row counts as off, and `mcp-giu kill-switch --portal` creates it. The `PORTAL_PAUSED` environment variable can force it on |
 | `notifications_paused` | Proposed (M14, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)): `true` or `false`; stops every notifier check and message. A missing row counts as off. The `NOTIFICATIONS_PAUSED` environment variable can force it on |
+| `notify_fast` | Proposed (M14): for `exam_seats` and `transcript`, when the notifier last found a new item for any student. The faster cadence applies until that time plus the quiet window ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). No personal data |
 
 ## Retention summary
 

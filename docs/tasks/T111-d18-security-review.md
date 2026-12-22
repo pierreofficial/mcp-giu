@@ -28,16 +28,16 @@ D18 lets a server process log in as a student without a live request, which D04 
 
 1. Review D18 against the [threat model](../engineering/security.md#threat-model): a stolen database or backup, a compromised `web`, a compromised `notifier`, a stolen managed-identity token, a leaked bot token, a hijacked Telegram account, a forged or replayed `/start` code.
 2. Check the lockout reasoning: one failed attempt per password change, the `web`/notifier race in D18 decision 2.4, and whether the shared flag closes it well enough.
-3. Decide D18 open points 1 (Key Vault Standard or Premium) and 2 (whether the notifier may cache unwrapped data keys, and for how long).
+3. Check the points decided on 2026-12-22 ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#7-points-decided-on-2026-12-22) decision 7): a Standard vault with an RSA 2048 key, and no cache of unwrapped data keys. Raise a finding if either should change.
 4. Check that no grade value can reach Telegram or the logs, and that fingerprints can't be reversed without `notifier-hmac-key`.
 5. Write the report to `docs/engineering/security-review-T111.md`, in the format of [T066](../engineering/security-review-T066.md): findings with severity, a fix for each, and owner decisions.
-6. Update D18 with the decisions and set it to `Accepted` (or `Rejected`), then unblock the M14 tasks that depend on it.
+6. Update D18 with the decisions and set it to `Accepted` (or `Rejected`). Once accepted, create the GitHub issues for T111–T127 (decided 2026-12-22) and unblock the M14 tasks that depend on it.
 
 ## Acceptance criteria
 
 - [ ] The report exists and every finding has a fix in a named task or an owner decision.
-- [ ] D18 open points 1 and 2 are decided and recorded in D18.
-- [ ] D18's status is `Accepted` or `Rejected`, and the M14 tasks reflect it.
+- [ ] The key size and the no-cache rule are confirmed or changed by a finding.
+- [ ] D18's status is `Accepted` or `Rejected`, and the M14 tasks reflect it. If accepted, T111–T127 have GitHub issues in [tasks/README.md](README.md).
 
 ## Blockers
 
