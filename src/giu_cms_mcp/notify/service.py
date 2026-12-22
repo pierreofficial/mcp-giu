@@ -12,7 +12,9 @@ deployed public key is checked against Key Vault (T111 F8) and copies wrapped
 with an older key version are re-wrapped (T114). Every hour, and at start-up,
 it checks that no webhook is set (a webhook would hide every message from
 `getUpdates`) and queues the connection-expiry warnings due (`notify.expiry`),
-each recorded as sent once Telegram accepted it. A send Telegram refuses with 403
+each recorded as sent once Telegram accepted it. Every minute it queues the
+level 1 alerts due (`notify.auth_alert`, T122): a 401 seen by the notifier or by
+`web` stopped the student's notifications. A send Telegram refuses with 403
 (the student blocked the bot) unlinks the chat, as `/unlink` does.
 
 Three switches stop it (operations.md#kill-switch): `notifications_paused` (and
@@ -49,6 +51,7 @@ from giu_cms_mcp.config import ConfigError
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.notify.allow_list import Budget, NotifierTransport
 from giu_cms_mcp.notify.attendance_and_seats import attendance_and_seat_checks
+from giu_cms_mcp.notify.auth_alert import PASSWORD_STOPPED_CATEGORY, due_password_alerts
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
 from giu_cms_mcp.notify.checks import Check
 from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
@@ -88,6 +91,8 @@ from giu_cms_mcp.store.settings import (
 logger = logging.getLogger(__name__)
 
 PERIODIC_INTERVAL = timedelta(hours=1)
+PASSWORD_ALERT_INTERVAL = timedelta(minutes=1)
+"""How often the level 1 alerts due are looked for (T122)."""
 STARTUP_LOCK = "notifier_startup"
 COMMAND_CATEGORY = "command"
 """The send queue's category for the bot's replies (logged if one is dropped)."""
@@ -159,6 +164,9 @@ class ExpiryWarnings:
     in the sent log only once Telegram accepted it, so one dropped is queued again
     by a later run; one still in the queue isn't (the queue refuses its key)."""
 
+    category = EXPIRY_CATEGORY
+    queued_event = "notify_expiry_warnings_queued"
+
     def __init__(
         self,
         engine: Engine,
@@ -171,24 +179,25 @@ class ExpiryWarnings:
         self._queue = queue
         self._now = now
 
+    def due(self, now: datetime) -> list[DueWarning]:
+        return due_expiry_warnings(self._engine, self._hasher, now)
+
     async def run_once(self) -> int:
-        """Queue the warnings due now; returns how many were queued."""
-        due = await asyncio.to_thread(
-            due_expiry_warnings, self._engine, self._hasher, self._now()
-        )
+        """Queue the messages due now; returns how many were queued."""
+        due = await asyncio.to_thread(self.due, self._now())
         queued = 0
         for warning in due:
             message = OutgoingMessage(
                 warning.chat_id,
                 warning.text,
-                EXPIRY_CATEGORY,
+                self.category,
                 (warning.event_key,),
                 on_sent=self._recorder(warning),
             )
             if self._queue.put(message):
                 queued += 1
         if queued:
-            logger.info("notify_expiry_warnings_queued", extra={"count": queued})
+            logger.info(self.queued_event, extra={"count": queued})
         return queued
 
     def _recorder(self, warning: DueWarning) -> Callable[[], Awaitable[None]]:
@@ -200,6 +209,18 @@ class ExpiryWarnings:
             await asyncio.to_thread(write)
 
         return record
+
+
+class PasswordAlerts(ExpiryWarnings):
+    """Queues the level 1 alerts due (T122, P13 R22, R23), like `ExpiryWarnings`:
+    one per stop, rebuilt from `notify_state` (`notify.auth_alert`), so a 401 in
+    `web` is alerted too and one held by quiet hours goes out after them."""
+
+    category = PASSWORD_STOPPED_CATEGORY
+    queued_event = "notify_password_alerts_queued"
+
+    def due(self, now: datetime) -> list[DueWarning]:
+        return due_password_alerts(self._engine, self._hasher, now)
 
 
 def registered_checks() -> dict[str, Check]:
@@ -371,6 +392,7 @@ async def serve(
     )
     handle = command_handler(bot, queue, ctx.now)
     expiry = ExpiryWarnings(engine, ctx.hasher, queue, ctx.now)
+    password_alerts = PasswordAlerts(engine, ctx.hasher, queue, ctx.now)
     scheduler = Scheduler(
         ctx,
         notifications_paused=notifications,
@@ -393,6 +415,10 @@ async def serve(
     async def course_grades_cadence() -> None:
         await adjust_course_grades_cadence(engine, cadences, settings.cadences)
 
+    async def password_stopped() -> None:
+        if not notifications():
+            await password_alerts.run_once()
+
     await refresh_switches()
     loops = [
         asyncio.create_task(_every(1.0, stop, refresh_switches)),
@@ -402,6 +428,9 @@ async def serve(
         ),
         asyncio.create_task(
             _every(PERIODIC_INTERVAL.total_seconds(), stop, course_grades_cadence)
+        ),
+        asyncio.create_task(
+            _every(PASSWORD_ALERT_INTERVAL.total_seconds(), stop, password_stopped)
         ),
         asyncio.create_task(queue.run(stop)),
         asyncio.create_task(scheduler.run(stop)),

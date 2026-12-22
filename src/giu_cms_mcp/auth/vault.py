@@ -37,7 +37,7 @@ from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from giu_cms_mcp.auth.notifier_vault import stop_after_auth_failure
+from giu_cms_mcp.auth.notifier_vault import refuse_login
 from giu_cms_mcp.auth.oauth import CONNECTION_KEY_BYTES, ConnectionGrant
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
@@ -371,29 +371,9 @@ class NtHashVault:
 
         def store() -> int:
             with self._engine.begin() as connection:
-                ids = (
-                    connection.execute(
-                        update(connections)
-                        .where(
-                            connections.c.user_id == user_id,
-                            connections.c.status == ConnectionStatus.ACTIVE,
-                        )
-                        .values(status=ConnectionStatus.INVALID)
-                        .returning(connections.c.id)
-                    )
-                    .scalars()
-                    .all()
-                )
-                if ids:
-                    connection.execute(
-                        delete(vault_entries).where(
-                            vault_entries.c.connection_id.in_(ids)
-                        )
-                    )
                 # D18 decision 2.3: the notifications copy goes in the same
                 # transaction, and notifications become `auth_stopped`.
-                stop_after_auth_failure(connection, user_id, Upstream.CMS, self._now())
-                return len(ids)
+                return refuse_login(connection, user_id, Upstream.CMS, self._now())
 
         count = await asyncio.to_thread(store)
         logger.warning("vault_user_invalidated", extra={"connections": count})
@@ -408,9 +388,7 @@ class NtHashVault:
 
         def store() -> None:
             with self._engine.begin() as connection:
-                stop_after_auth_failure(
-                    connection, user_id, Upstream.PORTAL, self._now()
-                )
+                refuse_login(connection, user_id, Upstream.PORTAL, self._now())
 
         await asyncio.to_thread(store)
 

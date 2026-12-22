@@ -729,7 +729,6 @@ def test_a_postback_takes_one_rate_limit_and_one_global_portal_slot(
         rate_limiter=RateLimiter(clock=clock),
         global_limiter=GlobalRateLimiter(clock=clock),
         portal_global_limiter=portal_cap,
-        clock=clock,
     )
     ctx = UserContext(USER, sessions)
 
@@ -756,7 +755,6 @@ def test_select_through_the_user_context_runs_both_steps(
         Source(),
         client_factory=lambda credentials: None,  # type: ignore[arg-type,return-value]
         portal_client_factory=lambda credentials: client(fake_portal),
-        clock=Clock(),
     )
     ctx = UserContext(USER, sessions)
 

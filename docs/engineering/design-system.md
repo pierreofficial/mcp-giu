@@ -594,7 +594,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 |---|---|---|
 | `not_found` | Unknown course, content or notification, the CMS's error page ("does not exist" or any other message), or a file the student hasn't been granted | Say what wasn't found; suggest `list_courses` or `get_course` |
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |
-| `auth_invalid` | First 401 on a stored credential, or the connection is revoked, deleted or otherwise unusable. A student portal 401 too, but it pauses only the portal for that student for an hour and keeps the connection | Password changed, or connection no longer valid; reconnect. For the portal: the portal refused the login, the CMS still works |
+| `auth_invalid` | First 401 on a stored credential, or the connection is revoked, deleted or otherwise unusable. A student portal 401 too, but it stops only the portal for that student until they reconnect and keeps the connection | Password changed, or connection no longer valid; reconnect. For the portal: the portal refused the login, the CMS still works |
 | `too_many_attempts` | Login limiter | Wait {n} seconds or minutes |
 | `rate_limited` | Per-user or global cap hit | Try again shortly |
 | `cms_unavailable` | CMS down or timing out | Try again later |

@@ -27,7 +27,6 @@ from giu_cms_mcp.cms.rate_limiter import (
     RateLimiter,
 )
 from giu_cms_mcp.cms.session_pool import (
-    PORTAL_AUTH_PAUSE_SECONDS,
     CmsCredentials,
     SessionPool,
 )
@@ -120,7 +119,6 @@ def pool(
     fake_portal: FakePortal,
     fake_cms: FakeCms | None = None,
     *,
-    clock: Clock | None = None,
     rate_limiter: RateLimiter | None = None,
     global_limiter: GlobalRateLimiter | None = None,
     portal_global_limiter: GlobalRateLimiter | None = None,
@@ -152,7 +150,6 @@ def pool(
             rate_limiter=rate_limiter,
             global_limiter=global_limiter,
             portal_global_limiter=portal_global_limiter,
-            clock=clock or Clock(),
             on_portal_refused=on_portal_refused,
         ),
         source,
@@ -467,7 +464,6 @@ def test_portal_and_cms_requests_share_one_rate_limit(
         rate_limiter=RateLimiter(clock=clock),
         global_limiter=GlobalRateLimiter(per_second=1000, clock=clock),
         portal_global_limiter=GlobalRateLimiter(per_second=1000, clock=clock),
-        clock=clock,
     )
     ctx = UserContext(USER, sessions)
     start = clock.now
@@ -519,7 +515,6 @@ def test_portal_requests_pass_their_own_global_cap_one_per_hop(
     sessions, _ = pool(
         fake_portal,
         fake_cms,
-        clock=clock,
         rate_limiter=RateLimiter(clock=clock),
         global_limiter=cms_cap,
         portal_global_limiter=portal_cap,
@@ -555,11 +550,10 @@ def test_portal_requests_pass_their_own_global_cap_one_per_hop(
     assert len(fake_portal.requests) == sent
 
 
-def test_a_portal_401_pauses_that_student_for_an_hour_only(
+def test_a_portal_401_stops_that_students_portal_until_they_reconnect(
     fake_portal: FakePortal, fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
 ) -> None:
-    clock = Clock()
-    sessions, source = pool(fake_portal, fake_cms, clock=clock)
+    sessions, source = pool(fake_portal, fake_cms)
     ctx = UserContext(USER, sessions)
     wrong_password(fake_portal)
 
@@ -568,24 +562,20 @@ def test_a_portal_401_pauses_that_student_for_an_hour_only(
             await ctx.portal_get(SCHEDULE_PATH)
         sent = len(fake_portal.requests)
 
-        clock.now += PORTAL_AUTH_PAUSE_SECONDS - 1
+        # Nothing but a reconnect lifts it (T122): a second try could lock the
+        # account.
         with pytest.raises(PortalAuthError):
             await ctx.portal_get(SCHEDULE_PATH)
         assert len(fake_portal.requests) == sent
         # The CMS keeps working with the same credentials.
         assert (await ctx.cms_get(HOME_PATH)).text == HOME_HTML
 
-        fake_portal._nt_hash = fake_cms._nt_hash
-        clock.now += 1
-        assert (await ctx.portal_get(SCHEDULE_PATH)).text == SCHEDULE_HTML
-
     asyncio.run(run())
 
     assert source.invalidated == []
-    assert len(fake_portal.authenticate_messages()) == 2
-    paused = [r for r in caplog.records if r.getMessage() == "portal_user_paused"]
-    assert [r.__dict__["seconds"] for r in paused] == [PORTAL_AUTH_PAUSE_SECONDS]
-    assert USER not in str(paused[0].__dict__)
+    assert len(fake_portal.authenticate_messages()) == 1
+    [refused] = [r for r in caplog.records if r.getMessage() == "portal_user_refused"]
+    assert USER not in str(refused.__dict__)
 
 
 def test_a_portal_401_calls_the_refused_hook_once_and_survives_its_failure(
@@ -618,7 +608,7 @@ def test_a_portal_401_calls_the_refused_hook_once_and_survives_its_failure(
     assert USER not in str(failed.__dict__)
 
 
-def test_reconnecting_lifts_the_portal_pause(fake_portal: FakePortal) -> None:
+def test_reconnecting_lifts_the_portal_refusal(fake_portal: FakePortal) -> None:
     sessions, _ = pool(fake_portal)
     ctx = UserContext(USER, sessions)
     correct = fake_portal._nt_hash

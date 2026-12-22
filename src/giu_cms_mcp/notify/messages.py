@@ -171,6 +171,13 @@ def expiry_warning_text(days: int) -> str:
     )
 
 
+PASSWORD_STOPPED = (
+    "🔒 Your GIU password stopped working (it probably expired). Change it from a "
+    "university PC, then reconnect GIU MCP in your AI app."
+)
+"""P13 R22, R23: the level 1 alert, sent once per stop after a 401 (T122)."""
+
+
 # What a check found (T117): templates with named slots.
 
 MAX_SLOT_CHARS = 80

@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import Connection, select, update
+from sqlalchemy import Connection, delete, select, update
 
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import (
@@ -58,7 +58,7 @@ from giu_cms_mcp.store.notifications import (
     set_notify_state,
     unlink_chat,
 )
-from giu_cms_mcp.store.vault import users
+from giu_cms_mcp.store.vault import connections, users, vault_entries
 
 DATA_KEY_BYTES = 32
 """AES-256: a fresh data key for every copy."""
@@ -331,3 +331,39 @@ def stop_after_auth_failure(
         .values(notify_state=NotifyState.AUTH_STOPPED)
     )
     return deleted
+
+
+def invalidate_connections(connection: Connection, user_id: UUID) -> int:
+    """The CMS rejected the student's password: every active connection becomes
+    `invalid` and its vault entry is deleted, so the stale hash is never tried again
+    (D04). Returns how many connections were invalidated."""
+    ids = (
+        connection.execute(
+            update(connections)
+            .where(connections.c.user_id == user_id, connections.c.status == "active")
+            .values(status="invalid")
+            .returning(connections.c.id)
+        )
+        .scalars()
+        .all()
+    )
+    if ids:
+        connection.execute(
+            delete(vault_entries).where(vault_entries.c.connection_id.in_(ids))
+        )
+    return len(ids)
+
+
+def refuse_login(
+    connection: Connection, user_id: UUID, upstream: Upstream, now: datetime
+) -> int:
+    """A login for this student got a 401 from `upstream`, in either process (T122,
+    D18 decision 2): in the caller's transaction, a CMS 401 ends the connections
+    (D04), and either 401 records the flag, deletes the copy and stops
+    notifications. Idempotent: a second call changes nothing but keeps the first
+    failure time. Returns how many connections were invalidated."""
+    count = (
+        invalidate_connections(connection, user_id) if upstream is Upstream.CMS else 0
+    )
+    stop_after_auth_failure(connection, user_id, upstream, now)
+    return count

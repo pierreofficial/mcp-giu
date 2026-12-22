@@ -382,7 +382,7 @@ def portal_tool_error(error: Exception) -> ToolError | None:
         return tool_error(
             "auth_invalid",
             "The student portal refused your login, so the server won't try it "
-            "again for an hour. Your CMS connection is not affected.",
+            "again until you reconnect GIU MCP. Your CMS connection is not affected.",
         )
     if isinstance(error, PortalSelectionLocked):
         # A fixed sentence from the client, never the portal's own text.

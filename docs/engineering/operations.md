@@ -198,7 +198,8 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Student portal requests that got no answer | `portal_request_failed` (warning) | `method`, `path`, `error_type`, `duration_ms` |
 | Requests refused by the global cap | `global_rate_limited` (warning) | `upstream` (`cms` or `portal`), `refused_total` (refused live requests: by the shared budget since migration `0020`, or by `web`'s in-process fallback since it started). Many of them mean the server is busy enough to [tune the cap](#rate-limits) |
 | The shared rate budget can't be reached | `rate_budget_unavailable` (warning) | `upstream`, `error` (only the exception type). `web` uses its in-process cap for the next 10 s; the notifier sends nothing ([rate limits](#rate-limits)) |
-| Student portal 401s and closed services | `portal_auth_rejected` (warning), `portal_user_paused` (warning, field `seconds`), `portal_service_closed` (info) | `path` only: never the closed reason or a query string |
+| Student portal 401s and closed services | `portal_auth_rejected` (warning), `portal_user_refused` (warning; no portal request for that student until they reconnect), `portal_service_closed` (info) | `path` only: never the closed reason or a query string |
+| Logins not sent after a 401 ([T122](../tasks/T122-password-stopped-alert.md)) | `student_login_refused` (warning, field `upstream`: a 401 was recorded under the per-student login lock), `cms_login_blocked`, `portal_login_blocked` (info: that system already refused the password, so no credentials were sent) | `path` only |
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
 | Failed jobs | `job_failed` (worker) | `job_id`, `kind`, `error` (the job's own message, or only the exception type) |
@@ -385,7 +386,7 @@ The identity, the key and the key's role assignment don't wait: Infra creates th
 |---|---|
 | `notifier_started`, `notifier_stopped` | Start-up finished; the process stopped |
 | `notify_key_check_failed` | The deployed key didn't match `NOTIFIER_PUBLIC_KEY` or couldn't be read (error); the process exits |
-| `notify_round` | A round ended. Fields `categories`, `ran`, `reason` (`busy`, `not_on`, `no_checks`, `quiet`, `no_chat`, `no_copy`, `failed`, or empty), `logins`, `duration_ms` |
+| `notify_round` | A round ended. Fields `categories`, `ran`, `reason` (`busy`, `not_on`, `no_checks`, `quiet`, `no_chat`, `no_copy`, `auth_stopped`, `failed`, or empty), `logins`, `duration_ms` |
 | `notify_check` | One category's check. Fields `category`, `result` (`ok`, `baseline`, `closed`, `locked`, `rate_limited`, `error`), `duration_ms` |
 | `notify_check_failed`, `notify_round_failed`, `notify_scheduler_failed`, `notify_periodic_failed` | Something failed and was logged with its `error` class only; the loop goes on |
 | `notify_auth_stopped` | A 401: the student's copy is deleted and their notifications stopped (warning). Field `upstream` |
@@ -396,6 +397,7 @@ The identity, the key and the key's role assignment don't wait: Infra creates th
 | `notify_record_failed` | The fingerprints or sent-log row after a send couldn't be written (error); the item is sent again at the next check |
 | `notify_poll_failed`, `notify_command_failed`, `notify_chat_blocked_failed` | Long polling, a bot command or the unlink after a 403 failed (field `error`) |
 | `notify_expiry_warnings_queued` | Connection-expiry warnings were queued. Field `count` |
+| `notify_password_alerts_queued` | "Password stopped working" alerts were queued, at most one per stop, after quiet hours ([T122](../tasks/T122-password-stopped-alert.md)). Field `count` |
 | `notify_webhook_set` | A webhook is set on the bot (error): see [Rotating the bot token](#rotating-the-bot-token) and [F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging) |
 | `notify_webhook_check_failed` | `getWebhookInfo` failed (warning) |
 
@@ -473,7 +475,7 @@ How `web` and the notifier use `notifier-vault-key` ([T114](../tasks/T114-notifi
 | `notify_unwrap_message_failed` | The Telegram message after such a failure wasn't sent (warning). Field `error`, the error's class |
 | `notify_rewrap_failed` | A copy couldn't be re-wrapped during a rotation and was left as it was (warning). Field `reason`, as above |
 | `notify_rewrap_done` | A re-wrap pass ended (info). Fields `rewrapped`, `failed`, `version` |
-| `portal_refused_hook_failed` | A portal 401 couldn't stop the student's notifications or delete their copy (error). Field `error`. The notifier's own next 401 stops them ([T122](../tasks/T122-password-stopped-alert.md)) |
+| `portal_refused_hook_failed` | A portal 401 couldn't stop the student's notifications or delete their copy (error). Field `error`. The login guard already recorded the 401 in the same transaction as the login ([T122](../tasks/T122-password-stopped-alert.md)), so this is only a second try |
 
 ### Rotating the notifications key
 
