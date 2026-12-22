@@ -76,6 +76,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from giu_cms_mcp.auth.client_auth import replace_client_authenticator
 from giu_cms_mcp.auth.disconnect import Disconnector
+from giu_cms_mcp.auth.login_guard import LoginGuard
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, load_web_notifier_key
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
@@ -478,6 +479,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             ),
         ),
         on_portal_refused=lambda user_id: vault.portal_refused(UUID(user_id)),
+        # One login at a time per student, never after a 401, shared with the
+        # notifier through Postgres (T122).
+        login_guard=lambda user_id, upstream: LoginGuard(
+            engine, UUID(user_id), Upstream(upstream)
+        ),
     )
     disconnector = Disconnector(
         vault, on_disconnected=lambda user_id: pool.reset(str(user_id))

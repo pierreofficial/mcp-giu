@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from html import escape
 from pathlib import Path
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -17,19 +18,21 @@ from zoneinfo import ZoneInfo
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
-from fake_portal import FakePortal
+from fake_portal import SCHEDULE_PATH, FakePortal
 from sqlalchemy import Engine, delete, insert, select, text
 
+from giu_cms_mcp.auth.login_guard import LoginGuard
 from giu_cms_mcp.auth.notifier_vault import (
     NotifierPublicKey,
     seal_copy,
     write_pending_copy,
 )
-from giu_cms_mcp.cms.client import CmsClient
+from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import md4
-from giu_cms_mcp.cms.session_pool import CmsCredentials
+from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.notify.auth_alert import due_password_alerts
 from giu_cms_mcp.notify.checks import Check, Item, Sessions
 from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
@@ -42,7 +45,7 @@ from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
 from giu_cms_mcp.notify.telegram import SendQueue, TelegramRejected
 from giu_cms_mcp.parsers.notification import NOTIFICATION_PATH
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
-from giu_cms_mcp.portal.client import PortalClient
+from giu_cms_mcp.portal.client import PortalAuthError, PortalClient
 from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
 from giu_cms_mcp.store.notifications import (
     Category,
@@ -637,6 +640,223 @@ def test_a_cms_401_stops_the_student_before_any_portal_login(
     # Not on any more: never claimed again.
     notifier.clock.advance(timedelta(days=1))
     assert notifier.pass_once() == 0
+    assert alerted(notifier) == [user_id]
+    # Nor does `web` try the password again, on either system.
+    pool = web_pool(engine, wrong, fake_portal)
+
+    async def web() -> None:
+        with pytest.raises(CmsAuthError):
+            await pool.get(str(user_id), HOME_PATH)
+        with pytest.raises(CmsAuthError):
+            await pool.portal_get(str(user_id), SCHEDULE_PATH)
+
+    asyncio.run(web())
+
+    assert len(wrong.authenticate_messages()) == 1
+    assert fake_portal.authenticate_messages() == []
+
+
+# One failed attempt per system, in either process (T122)
+
+
+class WebSource:
+    """`web`'s credential source for the student of `credentials()`."""
+
+    async def credentials(self, user_id: str) -> CmsCredentials:
+        return credentials()
+
+    async def mark_invalid(self, user_id: str) -> None:
+        pass
+
+
+def web_pool(engine: Engine, cms: FakeCms, portal: FakePortal) -> SessionPool:
+    """`web`'s session pool on the fakes, guarded as `web.app` wires it."""
+
+    def portal_client(credentials: CmsCredentials) -> PortalClient:
+        return PortalClient(
+            credentials.username,
+            credentials.nt_hash,
+            transport=portal,
+            kill_switch=KillSwitch(),
+            portal_kill_switch=PortalKillSwitch(),
+        )
+
+    return SessionPool(
+        WebSource(),
+        client_factory=lambda c: CmsClient(c.username, c.nt_hash, transport=cms),
+        portal_client_factory=portal_client,
+        login_guard=lambda user_id, upstream: LoginGuard(
+            engine, UUID(user_id), Upstream(upstream), now=lambda: T0
+        ),
+    )
+
+
+def alerted(notifier: Notifier) -> list[UUID]:
+    due = due_password_alerts(notifier.engine, notifier.ctx.hasher, T0)
+    return [alert.user_id for alert in due]
+
+
+def test_a_portal_401_stops_the_student_and_web_does_not_try_it_again(
+    engine: Engine, fake_cms: FakeCms
+) -> None:
+    wrong = FakePortal(md4(b"something else"))
+    notifier = Notifier(engine, fake_cms, wrong)
+    user_id = add_student(engine, CMS_CATEGORY, PORTAL_CATEGORY)
+
+    outcome = notifier.round(user_id, CMS_CATEGORY, PORTAL_CATEGORY)
+
+    assert outcome.reason == "auth_stopped"
+    assert outcome.logins == 2
+    assert len(wrong.authenticate_messages()) == 1
+    with engine.connect() as connection:
+        health = get_auth_health(connection, user_id)
+        assert load_copy(connection, user_id) is None
+    assert health is not None
+    assert health.notify_state is NotifyState.AUTH_STOPPED
+    assert health.cms_auth_failed_at is None
+    assert health.portal_auth_failed_at == T0
+    assert health.last_auth_ok_at == T0
+    assert alerted(notifier) == [user_id]
+
+    pool = web_pool(engine, fake_cms, wrong)
+    # `web` logs in to the CMS on its own connection.
+    fake_cms.authenticated = False
+
+    async def web() -> None:
+        with pytest.raises(PortalAuthError):
+            await pool.portal_get(str(user_id), SCHEDULE_PATH)
+        # The CMS didn't refuse: it still works.
+        (await pool.get(str(user_id), HOME_PATH)).close()
+
+    asyncio.run(web())
+
+    assert len(wrong.authenticate_messages()) == 1
+    assert len(fake_cms.authenticate_messages()) == 2
+
+
+def test_a_401_in_web_stops_the_notifications_the_same_way(
+    engine: Engine, fake_portal: FakePortal
+) -> None:
+    wrong = FakeCms(md4(b"something else"))
+    notifier = Notifier(engine, wrong, fake_portal)
+    user_id = add_student(engine, CMS_CATEGORY, PORTAL_CATEGORY)
+    pool = web_pool(engine, wrong, fake_portal)
+
+    async def web() -> None:
+        with pytest.raises(CmsAuthError):
+            await pool.get(str(user_id), HOME_PATH)
+        with pytest.raises(CmsAuthError):
+            await pool.portal_get(str(user_id), SCHEDULE_PATH)
+        # Another `web` instance (or this one after a restart) doesn't try either.
+        other = web_pool(engine, wrong, fake_portal)
+        with pytest.raises(PortalAuthError):
+            await other.portal_get(str(user_id), SCHEDULE_PATH)
+        with pytest.raises(CmsAuthError):
+            await other.get(str(user_id), HOME_PATH)
+
+    asyncio.run(web())
+
+    assert len(wrong.authenticate_messages()) == 1
+    assert fake_portal.authenticate_messages() == []
+    with engine.connect() as connection:
+        health = get_auth_health(connection, user_id)
+        assert load_copy(connection, user_id) is None
+    assert health is not None
+    assert health.notify_state is NotifyState.AUTH_STOPPED
+    assert health.cms_auth_failed_at == T0
+    assert health.portal_auth_failed_at == T0
+    assert alerted(notifier) == [user_id]
+    # The notifier never logs in for the student again.
+    assert notifier.pass_once() == 0
+    outcome = notifier.round(user_id, CMS_CATEGORY, PORTAL_CATEGORY)
+    assert outcome.logins == 0
+    assert len(wrong.authenticate_messages()) == 1
+
+
+def wait_for_another_login(engine: Engine) -> None:
+    """Returns once another login waits for the student's login lock."""
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        with engine.connect() as connection:
+            waiting = connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_locks"
+                    " WHERE locktype = 'advisory' AND NOT granted"
+                )
+            ).scalar_one()
+        if waiting:
+            return
+        sleep(0.02)
+
+
+def refuse_slowly(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeCms, engine: Engine
+) -> None:
+    """The first login's 401 comes only once the other process is trying to log in
+    too, so the two logins start at the same moment."""
+    verify = fake._verify
+
+    def slow(token: bytes) -> bool:
+        wait_for_another_login(engine)
+        return verify(token)
+
+    monkeypatch.setattr(fake, "_verify", slow)
+
+
+def test_web_and_the_notifier_at_once_make_one_cms_attempt(
+    engine: Engine, fake_portal: FakePortal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrong = FakeCms(md4(b"something else"))
+    refuse_slowly(monkeypatch, wrong, engine)
+    notifier = Notifier(engine, wrong, fake_portal)
+    user_id = add_student(engine, CMS_CATEGORY, PORTAL_CATEGORY)
+    pool = web_pool(engine, wrong, fake_portal)
+
+    async def web() -> None:
+        with pytest.raises(CmsAuthError):
+            await pool.get(str(user_id), HOME_PATH)
+
+    async def both() -> RoundOutcome:
+        outcome, _ = await asyncio.gather(
+            run_round(notifier.ctx, user_id, [CMS_CATEGORY, PORTAL_CATEGORY]), web()
+        )
+        await notifier.ctx.queue.drain()
+        return outcome
+
+    outcome = asyncio.run(both())
+
+    assert outcome.reason == "auth_stopped"
+    assert len(wrong.authenticate_messages()) == 1
+    assert fake_portal.authenticate_messages() == []
+    assert alerted(notifier) == [user_id]
+
+
+def test_web_and_the_notifier_at_once_make_one_portal_attempt(
+    engine: Engine, fake_cms: FakeCms, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrong = FakePortal(md4(b"something else"))
+    refuse_slowly(monkeypatch, wrong, engine)
+    notifier = Notifier(engine, fake_cms, wrong)
+    user_id = add_student(engine, PORTAL_CATEGORY)
+    pool = web_pool(engine, fake_cms, wrong)
+
+    async def web() -> None:
+        with pytest.raises(PortalAuthError):
+            await pool.portal_get(str(user_id), SCHEDULE_PATH)
+
+    async def both() -> RoundOutcome:
+        outcome, _ = await asyncio.gather(
+            run_round(notifier.ctx, user_id, [PORTAL_CATEGORY]), web()
+        )
+        await notifier.ctx.queue.drain()
+        return outcome
+
+    outcome = asyncio.run(both())
+
+    assert outcome.reason == "auth_stopped"
+    assert len(wrong.authenticate_messages()) == 1
+    assert fake_cms.authenticate_messages() == []
+    assert alerted(notifier) == [user_id]
 
 
 def test_a_student_with_no_chat_is_not_logged_in(notifier: Notifier) -> None:

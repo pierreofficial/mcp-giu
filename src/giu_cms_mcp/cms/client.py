@@ -13,7 +13,8 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import requests
@@ -176,12 +177,73 @@ class AllowListAdapter(BaseAdapter):
         self._inner.close()
 
 
-def _ntlm_auth(username: Secret[str], nt_hash: Secret[str]) -> HttpNtlmAuth:
+class LoginGate(Protocol):
+    """Decides whether an NTLM handshake may run, and records its result (T122).
+
+    `run` calls `handshake` (which sends the student's credentials) and returns its
+    response, or returns None without calling it when the student's password must
+    not be tried. The hosted processes pass a `giu_cms_mcp.auth.login_guard.
+    LoginGuard`, which holds the per-student login lock in Postgres meanwhile.
+    """
+
+    def run(
+        self, handshake: Callable[[], requests.Response]
+    ) -> requests.Response | None: ...
+
+
+def login_blocked(response: requests.Response) -> bool:
+    """True for a 401 returned because the gate refused the handshake: nothing
+    was sent with the student's credentials."""
+    return bool(getattr(response, "login_blocked", False))
+
+
+class GuardedNtlmAuth(HttpNtlmAuth):
+    """`HttpNtlmAuth` whose handshakes go through a `LoginGate`, if one is set.
+
+    The handshake runs whenever the server challenges with a 401: the first login
+    and every new login after the session expires. When the gate refuses, the
+    server's challenge is returned unchanged, so the client handles it as a 401
+    without having sent the credentials.
+    """
+
+    gate: LoginGate | None = None
+
+    def retry_using_http_NTLM_auth(
+        self,
+        auth_header_field: str,
+        auth_header: str,
+        response: requests.Response,
+        auth_type: str,
+        args: Any,
+    ) -> requests.Response:
+        gate = self.gate
+        if gate is None or auth_header in response.request.headers:
+            return super().retry_using_http_NTLM_auth(
+                auth_header_field, auth_header, response, auth_type, args
+            )
+
+        def handshake() -> requests.Response:
+            return HttpNtlmAuth.retry_using_http_NTLM_auth(
+                self, auth_header_field, auth_header, response, auth_type, args
+            )
+
+        result = gate.run(handshake)
+        if result is None:
+            response.login_blocked = True  # type: ignore[attr-defined]
+            return response
+        return result
+
+
+def _ntlm_auth(
+    username: Secret[str], nt_hash: Secret[str], gate: LoginGate | None = None
+) -> GuardedNtlmAuth:
     if not is_nt_hash(nt_hash.get_secret_value()):
         raise ValueError("nt_hash must be 32 hex digits")
     user = username.get_secret_value()
     account = user if "\\" in user else f"{NTLM_DOMAIN}\\{user}"
-    return HttpNtlmAuth(account, f"{_EMPTY_LM_HASH}:{nt_hash.get_secret_value()}")
+    auth = GuardedNtlmAuth(account, f"{_EMPTY_LM_HASH}:{nt_hash.get_secret_value()}")
+    auth.gate = gate
+    return auth
 
 
 class CmsClient:
@@ -205,6 +267,7 @@ class CmsClient:
         self._timeout = timeout
         self._lock = threading.Lock()
         self._invalid = False
+        self._gate: LoginGate | None = None
         self._session = requests.Session()
         self._session.trust_env = False
         self._session.auth = _ntlm_auth(username, nt_hash)
@@ -242,9 +305,17 @@ class CmsClient:
         The current session is kept: nothing is sent. Waits for a request in
         progress to finish.
         """
-        auth = _ntlm_auth(username, nt_hash)
         with self._lock:
-            self._session.auth = auth
+            self._session.auth = _ntlm_auth(username, nt_hash, self._gate)
+
+    def guard_logins(self, gate: LoginGate) -> None:
+        """Run every NTLM handshake of this client through `gate` (T122), including
+        those with credentials given later to `use_credentials`."""
+        with self._lock:
+            self._gate = gate
+            auth = self._session.auth
+            assert isinstance(auth, GuardedNtlmAuth)
+            auth.gate = gate
 
     def get(
         self, path: str, *, allow_redirects: bool = True, stream: bool = False
@@ -304,6 +375,12 @@ class CmsClient:
             if response.status_code == 401:
                 self._invalid = True
                 response.close()
+                if login_blocked(response):
+                    # The password already stopped working: nothing was sent.
+                    logger.info(
+                        "cms_login_blocked", extra={"path": urlsplit(path).path}
+                    )
+                    raise CmsAuthError()
                 # Counted by the `cms_auth_rejected_spike` alert (T062). The path only:
                 # no query string, no account.
                 logger.warning("cms_auth_rejected", extra={"path": urlsplit(path).path})

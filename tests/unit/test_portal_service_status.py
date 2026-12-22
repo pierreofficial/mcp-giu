@@ -82,7 +82,6 @@ def server(
             client_factory=cms,
             portal_client_factory=portal,
             rate_limiter=rate_limiter or RateLimiter(clock=clock or Clock()),
-            clock=clock or Clock(),
         )
 
     return create_dev_server(settings, pool_factory=pool, cache=cache)

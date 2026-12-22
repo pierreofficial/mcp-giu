@@ -42,7 +42,13 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 import requests
 from requests.adapters import BaseAdapter, HTTPAdapter
 
-from giu_cms_mcp.cms.client import DEFAULT_TIMEOUT_SECONDS, _ntlm_auth
+from giu_cms_mcp.cms.client import (
+    DEFAULT_TIMEOUT_SECONDS,
+    GuardedNtlmAuth,
+    LoginGate,
+    _ntlm_auth,
+    login_blocked,
+)
 from giu_cms_mcp.cms.kill_switch import KillSwitch, current_kill_switch
 from giu_cms_mcp.config import DEFAULT_PORTAL_USER_AGENT, Secret
 from giu_cms_mcp.parsers.errors import LayoutChanged
@@ -300,6 +306,7 @@ class PortalClient:
         self._timeout = timeout
         self._lock = threading.Lock()
         self._invalid = False
+        self._gate: LoginGate | None = None
         self._warm = False
         self._last_postback: _Postback | None = None
         self._session = requests.Session()
@@ -326,9 +333,17 @@ class PortalClient:
 
     def use_credentials(self, username: Secret[str], nt_hash: Secret[str]) -> None:
         """Log in with these credentials when the session next expires. Sends nothing."""
-        auth = _ntlm_auth(username, nt_hash)
         with self._lock:
-            self._session.auth = auth
+            self._session.auth = _ntlm_auth(username, nt_hash, self._gate)
+
+    def guard_logins(self, gate: LoginGate) -> None:
+        """Run every NTLM handshake of this client through `gate` (T122), including
+        those with credentials given later to `use_credentials`."""
+        with self._lock:
+            self._gate = gate
+            auth = self._session.auth
+            assert isinstance(auth, GuardedNtlmAuth)
+            auth.gate = gate
 
     def get(
         self, path: str, *, on_request: Callable[[], None] | None = None
@@ -540,7 +555,7 @@ class PortalClient:
         if response.status_code == 401:
             self._invalid = True
             response.close()
-            logger.warning("portal_auth_rejected", extra={"path": path})
+            _log_refused(path, response)
             raise PortalAuthError()
         if response.status_code in _REDIRECT_STATUSES:
             target = urljoin(url, response.headers.get("Location", ""))
@@ -601,10 +616,18 @@ class PortalClient:
         if response.status_code == 401:
             self._invalid = True
             response.close()
-            # The path only: no query string, no account.
-            logger.warning("portal_auth_rejected", extra={"path": urlsplit(url).path})
+            _log_refused(urlsplit(url).path, response)
             raise PortalAuthError()
         return response
 
     def __repr__(self) -> str:
         return f"PortalClient(invalid={self._invalid}, warm={self._warm})"
+
+
+def _log_refused(path: str, response: requests.Response) -> None:
+    if login_blocked(response):
+        # The password already stopped working: nothing was sent (T122).
+        logger.info("portal_login_blocked", extra={"path": path})
+    else:
+        # The path only: no query string, no account.
+        logger.warning("portal_auth_rejected", extra={"path": path})

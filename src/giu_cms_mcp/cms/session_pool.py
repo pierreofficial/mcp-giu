@@ -29,28 +29,35 @@ same per-user rate limit, and each also passes the portal's own global cap.
 A portal 401 is handled differently from a CMS 401
 (T088 Q2): it is never retried and the vault is **not** invalidated, since the
 same hash may still work on the CMS; instead no portal request is sent for that
-user for `PORTAL_AUTH_PAUSE_SECONDS` (one hour), and `on_portal_refused` runs
-once (hosted mode stops the student's notifications, D18 decision 2.3).
+user until `reset` (they sign in again), and `on_portal_refused` runs once
+(hosted mode stops the student's notifications, D18 decision 2.3).
+
+In hosted mode, `login_guard` gives each new client a `LoginGate` (T122): every
+NTLM handshake runs under the per-student login lock shared with the notifier,
+after reading the student's 401 flags in Postgres, so a password one process saw
+refused is never sent again by the other. A login the gate blocks returns the
+401 challenge unsent; the pool treats it as a 401 and its hooks run again, which
+is harmless since they are idempotent.
 """
 
 import asyncio
 import hmac
 import logging
-import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 import requests
 
-from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
+from giu_cms_mcp.cms.client import CmsAuthError, CmsClient, LoginGate
 from giu_cms_mcp.cms.rate_limiter import GlobalLimiter, GlobalRateLimiter, RateLimiter
 from giu_cms_mcp.config import Secret, load_portal_user_agent
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, Selection
 
 logger = logging.getLogger(__name__)
 
-PORTAL_AUTH_PAUSE_SECONDS = 60 * 60.0
+LoginGuardFactory = Callable[[str, str], LoginGate]
+"""`(user_id, upstream)` to the gate of a new client; upstream is "cms" or "portal"."""
 
 
 @dataclass(frozen=True)
@@ -142,11 +149,12 @@ class SessionPool:
         rate_limiter: RateLimiter | None = None,
         global_limiter: GlobalLimiter | None = None,
         portal_global_limiter: GlobalLimiter | None = None,
-        clock: Callable[[], float] = time.monotonic,
         on_portal_refused: Callable[[str], Awaitable[object]] | None = None,
+        login_guard: LoginGuardFactory | None = None,
     ) -> None:
         self._source = source
         self._on_portal_refused = on_portal_refused
+        self._login_guard = login_guard
         self._client_factory = client_factory
         self._portal_client_factory = portal_client_factory
         self._rate_limiter = rate_limiter or RateLimiter()
@@ -156,13 +164,12 @@ class SessionPool:
         self._portal_global_limiter: GlobalLimiter = (
             portal_global_limiter or GlobalRateLimiter(upstream="portal")
         )
-        self._clock = clock
         self._sessions: dict[str, _Session] = {}
         self._portal_sessions: dict[str, _PortalSession] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._portal_locks: dict[str, asyncio.Lock] = {}
         self._refused: set[str] = set()
-        self._portal_paused_until: dict[str, float] = {}
+        self._portal_refused: set[str] = set()
 
     async def session(self, user_id: str) -> CmsClient:
         """The user's CMS session, logged in with the caller's credentials when needed.
@@ -185,7 +192,10 @@ class SessionPool:
                 raise CmsAuthError()
             session = self._sessions.get(user_id)
             if session is None:
-                session = _Session(self._client_factory(credentials), credentials)
+                client = self._client_factory(credentials)
+                if self._login_guard is not None:
+                    client.guard_logins(self._login_guard(user_id, "cms"))
+                session = _Session(client, credentials)
                 self._sessions[user_id] = session
             elif not session.credentials.same_as(credentials):
                 await asyncio.to_thread(
@@ -242,8 +252,8 @@ class SessionPool:
     async def portal_session(self, user_id: str) -> PortalClient:
         """The user's portal session, with the caller's credentials (like `session`).
 
-        Raises `PortalAuthError` while the user's portal pause after a 401
-        lasts, `CmsAuthError` once the CMS has rejected the user's credentials,
+        Raises `PortalAuthError` once the portal has refused the user (until
+        `reset`), `CmsAuthError` once the CMS has rejected the user's credentials,
         and whatever the credential source raises; nothing is sent then.
         """
         self._check_portal_allowed(user_id)
@@ -255,6 +265,8 @@ class SessionPool:
             session = self._portal_sessions.get(user_id)
             if session is None:
                 client = self._portal_client_factory(credentials)
+                if self._login_guard is not None:
+                    client.guard_logins(self._login_guard(user_id, "portal"))
                 session = _PortalSession(client, credentials)
                 self._portal_sessions[user_id] = session
             elif not session.credentials.same_as(credentials):
@@ -272,10 +284,9 @@ class SessionPool:
         A new session first sends `GET /` and follows it to the home page. Each
         request and redirect hop takes one request from the user's rate limit,
         then a slot of the portal's global cap; `RateLimitedError` stops the
-        request before it is sent. On a 401 the
-        user's portal requests pause for an hour (`PortalAuthError`, nothing
-        sent); the vault is not touched. Raises like `PortalClient.get`
-        otherwise.
+        request before it is sent. On a 401 no portal request is sent for the user
+        until `reset` (`PortalAuthError`); the vault is not touched. Raises like
+        `PortalClient.get` otherwise.
         """
         client = await self.portal_session(user_id)
         try:
@@ -283,7 +294,7 @@ class SessionPool:
                 path, on_request=lambda: self._acquire_portal(user_id)
             )
         except PortalAuthError:
-            await self._pause_portal(user_id, client)
+            await self._refuse_portal(user_id, client)
             raise
 
     async def portal_select(
@@ -294,7 +305,7 @@ class SessionPool:
         Each step is `(target, value or chooser)`; the first step GETs the page.
         Every GET hop and POST takes one request from the user's rate limit, then
         a slot of the portal's global cap, like `portal_get` (T096 Q4: a
-        postback costs at least two). Raises, and pauses the user's portal
+        postback costs at least two). Raises, and stops the user's portal
         requests on a 401, like `portal_get`; raises `PortalSelectionError` or
         `PortalSelectionLocked` before posting a choice the page doesn't offer.
         """
@@ -304,7 +315,7 @@ class SessionPool:
                 path, steps, on_request=lambda: self._acquire_portal(user_id)
             )
         except PortalAuthError:
-            await self._pause_portal(user_id, client)
+            await self._refuse_portal(user_id, client)
             raise
 
     async def _acquire_cms(self, user_id: str) -> None:
@@ -340,42 +351,37 @@ class SessionPool:
     def _check_portal_allowed(self, user_id: str) -> None:
         if user_id in self._refused:
             raise CmsAuthError()
-        until = self._portal_paused_until.get(user_id)
-        if until is not None:
-            if self._clock() < until:
-                raise PortalAuthError()
-            del self._portal_paused_until[user_id]
+        if user_id in self._portal_refused:
+            raise PortalAuthError()
 
-    async def _pause_portal(self, user_id: str, client: PortalClient) -> None:
-        # As in `_refuse`: one pause per 401, and a client dropped meanwhile by
-        # `reset` must not pause the reconnected user.
+    async def _refuse_portal(self, user_id: str, client: PortalClient) -> None:
+        # As in `_refuse`: one refusal per 401, and a client dropped meanwhile
+        # by `reset` must not refuse the reconnected user.
         session = self._portal_sessions.get(user_id)
         if session is None or session.client is not client:
             return
-        self._portal_paused_until[user_id] = self._clock() + PORTAL_AUTH_PAUSE_SECONDS
+        self._portal_refused.add(user_id)
         del self._portal_sessions[user_id]
-        # No user ID or account in the log: the pause length only.
-        logger.warning(
-            "portal_user_paused", extra={"seconds": PORTAL_AUTH_PAUSE_SECONDS}
-        )
+        # No user ID or account in the log.
+        logger.warning("portal_user_refused")
         await asyncio.to_thread(client.close)
         if self._on_portal_refused is not None:
             # Hosted mode stops the student's notifications (D18 decision 2.3).
             try:
                 await self._on_portal_refused(user_id)
-            except Exception as exc:  # noqa: BLE001 - the pause already applies
+            except Exception as exc:  # noqa: BLE001 - the refusal already applies
                 logger.error(
                     "portal_refused_hook_failed", extra={"error": type(exc).__name__}
                 )
 
     async def reset(self, user_id: str) -> None:
-        """Forget the user's sessions, refusal and portal pause: they reconnected
-        with new credentials.
+        """Forget the user's sessions and refusals: they reconnected with new
+        credentials.
 
         The next request logs in again with the caller's credentials.
         """
         self._refused.discard(user_id)
-        self._portal_paused_until.pop(user_id, None)
+        self._portal_refused.discard(user_id)
         session = self._sessions.pop(user_id, None)
         if session is not None:
             await asyncio.to_thread(session.client.close)

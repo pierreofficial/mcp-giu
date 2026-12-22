@@ -395,7 +395,7 @@ class UserContext:
         Returns the page (HTTP 200); the caller reads `.text` and closes it.
         Raises `PortalServiceClosed` (with the portal's `reason`) when the
         service is closed, `PortalAuthError` when the portal refused the login
-        (no portal request for an hour; the vault is kept), `RateLimitedError`,
+        (no portal request until they reconnect; the vault is kept), `RateLimitedError`,
         `CmsPausedError` while the kill switch or the portal switch is on,
         `PortalUnavailableError` when the portal doesn't answer, and
         `BlockedPortalRequestError` for a page off the portal allow-list.

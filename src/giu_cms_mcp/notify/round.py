@@ -10,10 +10,13 @@ at most one login per system, then each category's check. In order:
 3. In quiet hours nothing is fetched: the categories move to the window's end, so
    a change made meanwhile is found, and sent, right after it.
 4. `open_round` unwraps the copy (T114); a failure is recorded as `error`.
-5. Logins are lazy, one per system, each under the per-student login lock with
-   the auth flags read first: a system that refused the password is never tried
-   again (D18 decision 2.4). A 401 stops notifications (`stop_after_auth_failure`)
-   and ends the round; after a CMS 401 the portal isn't tried.
+5. Logins are lazy, one per system. Each NTLM handshake (the first one, and a new
+   one if a session expires mid-round) runs under the per-student login lock
+   shared with `web`, with the auth flags read first (`auth.login_guard`, T122):
+   a system that refused the password is never tried again by either process
+   (D18 decision 2.4). A 401 calls `refuse_login` (D04 for the CMS, the flags,
+   the copy deleted, `auth_stopped`) before the lock is released, and ends the
+   round; after a CMS 401 the portal isn't tried.
 6. Each check: news goes to the send queue (`checks.evaluate`); the next check is
    due one cadence later, ±10%, or at the faster cadence of exam seats and the
    transcript while it holds. A closed service is recorded as `closed` and nothing
@@ -36,7 +39,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Connection, Engine, func, select
 
-from giu_cms_mcp.auth.notifier_vault import stop_after_auth_failure
+from giu_cms_mcp.auth.login_guard import LoginGuard
+from giu_cms_mcp.auth.notifier_vault import refuse_login
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.kill_switch import CmsPausedError
 from giu_cms_mcp.cms.rate_budget import RateBudgetBusy, RateBudgetUnavailable
@@ -60,6 +64,7 @@ from giu_cms_mcp.store.notifications import (
     DEFAULT_QUIET_START,
     GRADE_CATEGORIES,
     QUIET_HOURS_TIME_ZONE,
+    AuthHealth,
     NotifyState,
     RunResult,
     Upstream,
@@ -69,7 +74,6 @@ from giu_cms_mcp.store.notifications import (
     linked_chat,
     lock_student_login,
     pull_in_checks,
-    record_auth_ok,
     record_check,
     schedule_check,
     unschedule_checks,
@@ -98,6 +102,12 @@ def utc_now() -> datetime:
     return datetime.now(tz=UTC)
 
 
+def _notifier_policy(health: AuthHealth, upstream: Upstream) -> bool:
+    """The notifier logs in only for a student who is `on`, to a system that
+    hasn't refused the password since their last sign-in."""
+    return health.notify_state is NotifyState.ON and health.may_log_in(upstream)
+
+
 class AuthStopped(Exception):
     """The student's password must not be tried on `upstream` (any more)."""
 
@@ -120,7 +130,7 @@ class RoundContext:
     fast_quiet: timedelta
     cms_client: Callable[[CmsCredentials], CmsClient]
     portal_client: Callable[[CmsCredentials], PortalClient]
-    on_auth_refused: AuthRefused = stop_after_auth_failure
+    on_auth_refused: AuthRefused = refuse_login
     now: Callable[[], datetime] = utc_now
     rng: random.Random = field(default_factory=random.Random)
 
@@ -217,7 +227,14 @@ class RoundLock:
 
 
 class RoundSessions:
-    """The round's clients, each logged in on first use (one login per system)."""
+    """The round's clients, each logged in on first use (one login per system).
+
+    Every NTLM handshake of a client, the first login and any new one after its
+    session expires, goes through a `LoginGuard` (T122): under the per-student
+    login lock, the student must still be `on` and the system must not have
+    refused the password; a 401 calls `ctx.on_auth_refused` before the lock is
+    released.
+    """
 
     def __init__(
         self, ctx: RoundContext, user_id: UUID, credentials: CmsCredentials
@@ -227,71 +244,82 @@ class RoundSessions:
         self._credentials = credentials
         self._cms: CmsClient | None = None
         self._portal: PortalClient | None = None
+        self._guards: dict[Upstream, LoginGuard] = {}
         self._stopped: AuthStopped | None = None
-        self.logins = 0
+
+    @property
+    def logins(self) -> int:
+        """Logins across both systems: one per system logged in to (blocked ones
+        don't count), more if a session expired and the client logged in again."""
+        return sum(
+            max(guard.attempts, 0 if guard.blocked else 1)
+            for guard in self._guards.values()
+        )
 
     async def cms(self) -> CmsClient:
         if self._cms is None:
             client = self._ctx.cms_client(self._credentials)
-            await self._login(Upstream.CMS, client, CmsAuthError)
+            await self._login(Upstream.CMS, client)
             self._cms = client
         return self._cms
 
     async def portal(self) -> PortalClient:
         if self._portal is None:
             client = self._ctx.portal_client(self._credentials)
-            await self._login(Upstream.PORTAL, client, PortalAuthError)
+            await self._login(Upstream.PORTAL, client)
             self._portal = client
         return self._portal
 
     async def _login(
-        self,
-        upstream: Upstream,
-        client: CmsClient | PortalClient,
-        refused_error: type[Exception],
+        self, upstream: Upstream, client: CmsClient | PortalClient
     ) -> None:
         try:
             if self._stopped is not None:
                 raise self._stopped
-            await asyncio.to_thread(self._login_locked, upstream, client, refused_error)
-        except AuthStopped as stopped:
-            self._stopped = stopped
+            client.guard_logins(self._guard(upstream))
+            await asyncio.to_thread(client.login)
+        except (CmsAuthError, PortalAuthError):
             client.close()
-            raise
+            raise await self.stopped(upstream) from None
         except BaseException:
             client.close()
             raise
 
-    def _login_locked(
-        self,
-        upstream: Upstream,
-        client: CmsClient | PortalClient,
-        refused_error: type[Exception],
-    ) -> None:
+    def _guard(self, upstream: Upstream) -> LoginGuard:
+        ctx = self._ctx
+        guard = LoginGuard(
+            ctx.engine,
+            self._user_id,
+            upstream,
+            policy=_notifier_policy,
+            on_refused=ctx.on_auth_refused,
+            now=ctx.now,
+        )
+        self._guards[upstream] = guard
+        return guard
+
+    async def stopped(self, upstream: Upstream) -> AuthStopped:
+        """`upstream` answered 401: the round stops (for every later login too).
+
+        The guard has recorded a refusal it saw, or sent nothing because the flags
+        or the state said no. A 401 it didn't see (no NTLM challenge) is recorded
+        here, under the login lock."""
+        if self._stopped is not None:
+            return self._stopped
+        guard = self._guards.get(upstream)
+        refused = guard is None or not guard.blocked
+        if refused and (guard is None or not guard.refused):
+            await asyncio.to_thread(self._record_refused, upstream)
+        if refused:
+            logger.warning("notify_auth_stopped", extra={"upstream": str(upstream)})
+        self._stopped = AuthStopped(upstream, refused=refused)
+        return self._stopped
+
+    def _record_refused(self, upstream: Upstream) -> None:
         ctx = self._ctx
         with ctx.engine.begin() as connection:
             lock_student_login(connection, self._user_id)
-            health = get_auth_health(connection, self._user_id)
-            if (
-                health is None
-                or health.notify_state is not NotifyState.ON
-                or not health.may_log_in(upstream)
-            ):
-                stopped = AuthStopped(upstream, refused=False)
-            else:
-                self.logins += 1
-                try:
-                    client.login()
-                except refused_error:
-                    ctx.on_auth_refused(connection, self._user_id, upstream, ctx.now())
-                    stopped = AuthStopped(upstream, refused=True)
-                else:
-                    record_auth_ok(connection, self._user_id, ctx.now())
-                    return
-        # Raised once the transaction committed, so the refusal is recorded.
-        if stopped.refused:
-            logger.warning("notify_auth_stopped", extra={"upstream": str(upstream)})
-        raise stopped
+            ctx.on_auth_refused(connection, self._user_id, upstream, ctx.now())
 
     def close(self) -> None:
         for client in (self._cms, self._portal):
@@ -516,6 +544,11 @@ async def _run_check(
         items = await check.fetch(sessions)
     except (AuthStopped, CmsPausedError):
         raise
+    except CmsAuthError:
+        # A new login mid-round (the session expired) got a 401.
+        raise await sessions.stopped(Upstream.CMS) from None
+    except PortalAuthError:
+        raise await sessions.stopped(Upstream.PORTAL) from None
     except PortalServiceClosed:
         result = RunResult.CLOSED
     except (RateBudgetBusy, RateBudgetUnavailable):
