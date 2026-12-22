@@ -61,7 +61,7 @@ flowchart LR
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
 | `worker` | Separate process, same image. Polls the job table, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
-| `notify/` (notifier, planned) | M14: `mcp-giu notifier`. Scheduler, unwrap of the opt-in notifications copy, checks through `cms/` and `portal/`, fingerprints, Telegram long polling and sending. No ingress ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) |
+| `notify/` (notifier, planned) | M14: `mcp-giu notifier`. Scheduler, unwrap of the opt-in notifications copy, checks through `cms/` and `portal/`, fingerprints, Telegram long polling and sending. No ingress ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). So far `notify/keys.py`, the keyed hashes for fingerprints and the sent log; the tables and queries are in `store/notifications.py`, the notifier's role in `store/notifier_role.py` ([T113](../tasks/T113-notifications-data-model.md)) |
 
 ## Tool call flow
 
