@@ -18,26 +18,27 @@ superseded_by: null
 Facts that shape the decision:
 
 - **The server is on Azure Container Apps** in `rg-unimcp-prod`, Switzerland North ([D15](D15-azure-container-apps-hosting.md)). It serves only the login, consent and disconnect pages. Its privacy link (`/privacy`, `src/giu_cms_mcp/web/login.py`) points to a page that doesn't exist yet.
-- **The server URL is hard to change.** `PUBLIC_URL` is the OAuth issuer and the only `Host` accepted on `/mcp`. Every student's connector holds it, so changing it after launch forces every student to reconnect ([T068](../tasks/T068-domain-and-https.md)). The domain is not bought yet (T068 Q1).
+- **The server URL is hard to change.** `PUBLIC_URL` is the OAuth issuer and the only `Host` accepted on `/mcp`. Every student's connector holds it, so changing it after launch forces every student to reconnect ([T068](../tasks/T068-domain-and-https.md)). The domain is `unimcp.online`, bought by the owner on 2026-12-22 (T068 Q1).
 - **The content is static.** No page needs a backend, a login or a database. The tools reference can be built from the server's tool list ahead of time.
 - **Directory listings.** The Claude and ChatGPT app directories ask for a website, a privacy policy URL and a support contact.
 - **Owner decisions (2026-12-21):**
   - a separate static site on Azure Static Web Apps (Free), not inside the MCP server and not GitHub Pages;
-  - the site on the root domain and the server on `mcp.<domain>`;
+  - the site on the root domain and the server on `mcp.<domain>` (superseded on 2026-12-22, below);
   - Astro with Starlight;
   - English only;
   - the privacy page ([T070](../tasks/T070-privacy-and-risk-page.md)) and the student guide ([T071](../tasks/T071-student-guide.md)) move to the website;
   - plan first, deploy after;
   - the visual goal and the design skills in [Design and motion](#design-and-motion).
+- **Owner decision (2026-12-22), domain layout:** the domain `unimcp.online` is generic, so it can later serve several universities, one subdomain each. For GIU the website is on `giu.unimcp.online` and the server on `connect.giu.unimcp.online` ("connect" rather than "mcp": it doesn't repeat "mcp" and says what it is to students who aren't technical). The bare `unimcp.online` redirects to `https://giu.unimcp.online` for now. This replaces "site on the bare domain, server on `mcp.<domain>`" ([2. Domains](#2-domains)).
 
 ## Decision
 
-**We build the public website with Astro and Starlight in `site/` in this repository, and host it as a static site on Azure Static Web Apps (Free) on the root domain. The MCP server moves to `mcp.<domain>`.**
+**We build the public website with Astro and Starlight in `site/` in this repository, and host it as a static site on Azure Static Web Apps (Free) on `giu.unimcp.online`. The MCP server moves to `connect.giu.unimcp.online`; the bare domain redirects to the site (owner, 2026-12-22).**
 
 ```mermaid
 flowchart LR
-    student["Student's browser"] -->|"https://domain"| swa["Static Web Apps (Free)<br/>site: landing, guides,<br/>privacy, tools, FAQ"]
-    client["AI client"] -->|"https://mcp.domain/mcp"| aca["Container Apps<br/>unimcp-web"]
+    student["Student's browser"] -->|"https://giu.unimcp.online"| swa["Static Web Apps (Free)<br/>site: landing, guides,<br/>privacy, tools, FAQ"]
+    client["AI client"] -->|"https://connect.giu.unimcp.online/mcp"| aca["Container Apps<br/>unimcp-web"]
     aca -->|"footer, privacy links,<br/>/privacy redirect"| swa
     swa -->|"server URL, deep links"| client
     gha["GitHub Actions"] -->|"build, deploy<br/>(OIDC token)"| swa
@@ -47,23 +48,25 @@ flowchart LR
 ### 1. Hosting
 
 1. One Azure Static Web Apps resource, Free plan, `swa-unimcp-prod`, in `rg-unimcp-prod`, defined in `infra/` (Bicep). Static Web Apps is offered in a few regions only, not Switzerland North. The resource goes in East US 2: the region holds only the resource's metadata, and the files are served from Azure's global edge. No Azure Functions API. (The plan was West Europe; on 2026-12-21 it refused new Static Web Apps for this subscription ("not accepting new customers"). The other Static Web Apps regions are in the US and East Asia, and since the region holds only metadata, [T103](../tasks/T103-website-scaffold-and-deploy.md) used East US 2.)
-2. The Free plan gives free automatic TLS, 2 custom domains, 3 preview environments and 250 MB per app, with no SLA ([plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans)). The site needs exactly 2 domains (the bare domain and `www`). The missing SLA is acceptable: the MCP server keeps working when the site is down.
+2. The Free plan gives free automatic TLS, 2 custom domains, 3 preview environments and 250 MB per app, with no SLA ([plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans)). The site needs exactly 2 domains: `giu.unimcp.online` and the bare `unimcp.online`, which redirects to it. A `www` host would be a third, so there is none; another university's site needs its own Static Web App (2 more free domains) or the Standard plan. The missing SLA is acceptable: the MCP server keeps working when the site is down.
 3. Security headers and redirects live in `site/public/staticwebapp.config.json`:
    - a strict Content Security Policy with `'self'` only, no third-party hosts;
    - HSTS, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, and `frame-ancestors 'none'`;
    - a custom 404 page;
-   - `www` redirects to the bare domain. (Static Web Apps config can't match on host name, so [T108](../tasks/T108-website-custom-domain.md) does this with the app's default-domain setting.)
+   - the bare domain redirects to `giu.unimcp.online`. (Static Web Apps config can't match on host name, so [T108](../tasks/T108-website-custom-domain.md) does this with the app's default-domain setting.)
 
 ### 2. Domains
 
-1. **Website:** the bare domain, for example `https://<domain>/`, plus `www.<domain>` redirecting to it.
-2. **MCP server:** `https://mcp.<domain>/mcp`, with the login, consent and disconnect pages on the same host. [T068](../tasks/T068-domain-and-https.md) sets this up before the beta launch, so students only ever add the final address.
-3. **DNS:** the Azure DNS zone that T068 suggests, in `rg-unimcp-prod`, holds every record in Bicep:
-   - the bare domain: an `ALIAS` record to the Static Web App plus its `TXT` validation;
-   - `www`: a `CNAME` to the Static Web App;
-   - `mcp`: T068's `CNAME` plus `asuid.mcp` `TXT`.
-   Apex validation can take up to 72 hours ([apex domains](https://learn.microsoft.com/en-us/azure/static-web-apps/apex-domain-azure-dns)). This is [T108](../tasks/T108-website-custom-domain.md).
-4. Until the domain exists, the site runs on its free `*.azurestaticapps.net` address and shows the server's current `*.azurecontainerapps.io` address. The server address is one constant in `site/` (`SERVER_URL`), so the switch is one change.
+Owner decision 2026-12-22, replacing the layout of 2026-12-21 (site on the bare domain, server on `mcp.<domain>`). The domain `unimcp.online` is generic, so each university gets its own subdomain; GIU's is `giu.`.
+
+1. **Website:** `https://giu.unimcp.online/`. The bare `unimcp.online` redirects to it for now; it could later become a page listing the universities.
+2. **MCP server:** `https://connect.giu.unimcp.online/mcp`, with the login, consent and disconnect pages on the same host. [T068](../tasks/T068-domain-and-https.md) sets this up before the beta launch, so students only ever add the final address. The label `connect.giu` is one Bicep parameter (`serverHostLabel`).
+3. **DNS:** an Azure DNS zone `unimcp.online` in `rg-unimcp-prod` (the owner's choice; created 2026-12-22 and adopted in Bicep) holds every record:
+   - `connect.giu`: T068's `CNAME` to the web app plus `asuid.connect.giu` `TXT`;
+   - `giu`: a `CNAME` to the Static Web App;
+   - the bare domain: an `ALIAS` record to the Static Web App plus its `TXT` validation, for the redirect.
+   Apex validation can take up to 72 hours ([apex domains](https://learn.microsoft.com/en-us/azure/static-web-apps/apex-domain-azure-dns)). The website's records are [T108](../tasks/T108-website-custom-domain.md).
+4. Until then, the site runs on its free `*.azurestaticapps.net` address and shows the server's current address. The server address is one constant in `site/` (`SERVER_URL`), so the switch is one change.
 
 ### 3. Framework and layout
 
@@ -145,8 +148,9 @@ The skills are **not vendored** into this repository. A build session fetches ea
 
 | Option | Pros | Cons | Verdict |
 |---|---|---|---|
-| A: Site on the bare domain, server on `mcp.<domain>` | The short address is what students type and share; the server URL is a subdomain, which ACA handles with a `CNAME` ([T068](../tasks/T068-domain-and-https.md)) | Two hosts to configure | **Chosen** (owner, 2026-12-21) |
-| B: Server on the bare domain, site on `www` or `docs.` | — | ACA needs an `A` record to an IP that isn't guaranteed static for the bare domain | Rejected |
+| A: Generic domain, one subdomain per university: site on `giu.<domain>`, server on `connect.giu.<domain>`, bare domain redirecting to the site | The domain can serve other universities later without a new purchase; both hosts are subdomains (`CNAME`s, [T068](../tasks/T068-domain-and-https.md)) | Longer addresses; the bare-domain redirect uses the Static Web App's second free custom domain | **Chosen** (owner, 2026-12-22) |
+| B: Site on the bare domain, server on `mcp.<domain>` | The short address is what students type and share | Ties the domain to one university | Superseded by A (owner, 2026-12-22); chosen on 2026-12-21 |
+| C: Server on the bare domain, site on `www` or `docs.` | — | ACA needs an `A` record to an IP that isn't guaranteed static for the bare domain | Rejected |
 
 **Repository**
 
@@ -166,11 +170,11 @@ The skills are **not vendored** into this repository. A build session fetches ea
   - One more Azure resource and one more toolchain (Node) to keep updated. The resource is free.
   - The website is English only, while the server's own pages are English and Arabic.
   - The site has no SLA on the Free plan.
-  - The server address must be final (`mcp.<domain>`) before any student connects, which makes T068 a hard dependency of the beta launch.
+  - The server address must be final (`connect.giu.unimcp.online`) before any student connects, which makes T068 a hard dependency of the beta launch.
   - The design ambition costs build time and needs the performance budget to keep it honest on phones.
 - **Follow-up work:**
   - Tasks [T103](../tasks/T103-website-scaffold-and-deploy.md) to [T108](../tasks/T108-website-custom-domain.md), with [T070](../tasks/T070-privacy-and-risk-page.md) and [T071](../tasks/T071-student-guide.md) rewritten for the website.
-  - T068 serves the server on `mcp.<domain>` and the site on the bare domain.
+  - T068 serves the server on `connect.giu.unimcp.online`; T108 the site on `giu.unimcp.online`, with the bare domain redirecting to it.
   - Backlog, not part of M13:
     - MCP tool annotations (`readOnlyHint`) so clients can "Always allow" read-only tools once (done in [T109](../tasks/T109-tool-annotations-grades-default.md));
     - the grade-access box ticked by default at sign-in (done in [T109](../tasks/T109-tool-annotations-grades-default.md));

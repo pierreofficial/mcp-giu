@@ -19,8 +19,23 @@ param imageRepository string = 'ghcr.io/pierreofficial/mcp-giu'
 @description('Image tag to run: the commit SHA published by CI. Required when deployApps is true.')
 param imageTag string = ''
 
-@description('PUBLIC_URL of web (scheme and host only). Empty: the free https://unimcp-web.<environment default domain> address. Set it when the custom domain arrives (T068).')
+@description('PUBLIC_URL of web (scheme and host only). Empty: the free https://unimcp-web.<environment default domain> address. Ignored once serverDomainStage is live: PUBLIC_URL is then https://<serverHostLabel>.<dnsZoneName> (T068).')
 param publicUrl string = ''
+
+@description('The project\'s Azure DNS zone, adopted as it is (T068): unimcp.online, created by hand on 2026-12-22. Empty: no DNS resources and no custom hostname.')
+param dnsZoneName string = ''
+
+@description('The MCP server\'s host name inside dnsZoneName: connect.giu for GIU (owner, 2026-12-22; one subdomain per university). Its CNAME, TXT asuid.<label>, managed certificate, hostname binding and PUBLIC_URL all come from it. Empty: no custom hostname.')
+param serverHostLabel string = ''
+
+@description('How far the server\'s custom hostname is rolled out (T068, infra/README.md "Custom domain"). off: nothing. dns: the CNAME and TXT records. hostname: also the hostname on web (not bound) and the managed certificate. live: the certificate bound with SNI and PUBLIC_URL on the hostname. Move one stage per Infra run, and never back from live while students are connected.')
+@allowed([
+  'off'
+  'dns'
+  'hostname'
+  'live'
+])
+param serverDomainStage string = 'off'
 
 @description('SITE_URL of web: the website\'s address (scheme and host only), which the sign-in pages link to and / and /privacy redirect to (T107). Empty: the Static Web App\'s default https address. Set it when the website gets its domain (T108).')
 param siteUrl string = ''
@@ -141,6 +156,31 @@ var webAppName = '${prefix}-web'
 var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
 var notifierAppName = '${prefix}-notifier'
+var containerEnvironmentName = 'cae-${prefix}-${environmentName}'
+// The server's custom hostname (T068), for example connect.giu.unimcp.online, in
+// stages: records, then the hostname with its certificate, then the binding and
+// PUBLIC_URL. The certificate can only be created once the hostname is on the app, and
+// bound only once it is issued, so each stage is its own Infra run.
+var serverDomainSet = !empty(dnsZoneName) && !empty(serverHostLabel)
+var serverHost = serverDomainSet ? '${serverHostLabel}.${dnsZoneName}' : ''
+var serverDnsRecords = serverDomainSet && serverDomainStage != 'off'
+var serverHostnameAdded = serverDomainSet && (serverDomainStage == 'hostname' || serverDomainStage == 'live')
+var serverDomainLive = serverDomainSet && serverDomainStage == 'live'
+var serverCertificateName = '${webAppName}-${replace(serverHostLabel, '.', '-')}'
+// By ID, without a dependency: in the live stage the certificate exists already, and
+// web must not wait on (or re-create) it.
+var serverCertificateId = resourceId(
+  'Microsoft.App/managedEnvironments/managedCertificates',
+  containerEnvironmentName,
+  serverCertificateName
+)
+var webCustomDomains = serverHostnameAdded
+  ? [
+      serverDomainLive
+        ? { name: serverHost, bindingType: 'SniEnabled', certificateId: serverCertificateId }
+        : { name: serverHost, bindingType: 'Disabled' }
+    ]
+  : []
 // The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
 // (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
 var notifierDbPasswordSecretName = 'notifier-db-password'
@@ -233,7 +273,7 @@ module environment 'modules/environment.bicep' = {
   params: {
     location: location
     workspaceName: 'log-${prefix}-${environmentName}-${suffix}'
-    environmentName: 'cae-${prefix}-${environmentName}'
+    environmentName: containerEnvironmentName
     acaSubnetId: network.outputs.acaSubnetId
     storageAccountName: storage.outputs.accountName
     shareName: storage.outputs.shareName
@@ -279,14 +319,64 @@ module site 'modules/site.bicep' = {
   }
 }
 
-var effectivePublicUrl = empty(publicUrl)
-  ? 'https://${webAppName}.${environment.outputs.defaultDomain}'
-  : publicUrl
+// The project's public DNS zone in Azure DNS (T068). It was created by hand on
+// 2026-12-22, before the registrar's name servers were switched to it; this adopts it
+// as it is (same name, location and tags), so a what-if shows no change to it. The
+// domain is generic, one subdomain per university (owner, 2026-12-22), so the zone has
+// only the app tag. These are top-level resources, not a module, so the Infra
+// workflow's what-if shows them: it skips modules whose parameters come from outputs.
+resource dnsZone 'Microsoft.Network/dnsZones@2018-05-01' = if (!empty(dnsZoneName)) {
+  name: empty(dnsZoneName) ? 'unused.invalid' : dnsZoneName
+  location: 'global'
+  tags: {
+    app: prefix
+  }
+  properties: {
+    zoneType: 'Public'
+  }
+}
+
+// ACA checks both records when the hostname is added, and the managed certificate
+// renews itself only while the CNAME points at the app (operations "Hosting").
+resource serverCname 'Microsoft.Network/dnsZones/CNAME@2018-05-01' = if (serverDnsRecords) {
+  parent: dnsZone
+  name: empty(serverHostLabel) ? 'unused' : serverHostLabel
+  properties: {
+    TTL: 3600
+    CNAMERecord: {
+      cname: '${webAppName}.${environment.outputs.defaultDomain}'
+    }
+  }
+}
+
+resource serverAsuid 'Microsoft.Network/dnsZones/TXT@2018-05-01' = if (serverDnsRecords) {
+  parent: dnsZone
+  name: 'asuid.${empty(serverHostLabel) ? 'unused' : serverHostLabel}'
+  properties: {
+    TTL: 3600
+    TXTRecords: [
+      {
+        value: [
+          environment.outputs.customDomainVerificationId
+        ]
+      }
+    ]
+  }
+}
+
+var effectivePublicUrl = serverDomainLive
+  ? 'https://${serverHost}'
+  : empty(publicUrl) ? 'https://${webAppName}.${environment.outputs.defaultDomain}' : publicUrl
 
 var effectiveSiteUrl = empty(siteUrl) ? 'https://${site.outputs.defaultHostname}' : siteUrl
 
 module apps 'modules/apps.bicep' = if (deployApps) {
   name: 'apps'
+  // ACA checks the hostname's CNAME and TXT asuid record when it is added.
+  dependsOn: [
+    serverCname
+    serverAsuid
+  ]
   params: {
     location: location
     webAppName: webAppName
@@ -313,6 +403,7 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     publicUrl: effectivePublicUrl
     siteUrl: effectiveSiteUrl
     trustedProxies: acaSubnetPrefix
+    customDomains: webCustomDomains
     cmsGlobalRps: cmsGlobalRps
     portalGlobalRps: portalGlobalRps
     telegramBotUsername: telegramBotUsername
@@ -322,6 +413,22 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     workerMaxReplicas: workerMaxReplicas
     notifierMinReplicas: notifierMinReplicas
     notifierMaxReplicas: notifierMaxReplicas
+    tags: tags
+  }
+}
+
+// Only in the hostname stage, after web has the hostname. In the live stage it exists
+// and is left alone (incremental mode keeps it).
+module serverCertificate 'modules/managed-certificate.bicep' = if (deployApps && serverDomainSet && serverDomainStage == 'hostname') {
+  name: 'server-certificate'
+  dependsOn: [
+    apps
+  ]
+  params: {
+    location: location
+    environmentName: containerEnvironmentName
+    certificateName: serverCertificateName
+    hostName: serverHost
     tags: tags
   }
 }
@@ -344,3 +451,10 @@ output notifierKeyUri string = keyVault.outputs.notifierKeyUri
 output notificationsLive bool = notificationsLive
 output siteHostname string = site.outputs.defaultHostname
 output siteDeployClientId string = site.outputs.deployClientId
+@description('The server\'s custom hostname (T068), whatever the stage. Empty: none configured.')
+output serverHost string = serverHost
+output serverDomainStage string = serverDomainSet ? serverDomainStage : 'off'
+@description('Name of the managed certificate the hostname stage creates (Microsoft.App/managedEnvironments/managedCertificates).')
+output serverCertificateName string = serverDomainSet ? serverCertificateName : ''
+@description('The name servers the registrar must use for dnsZoneName.')
+output dnsNameServers array = empty(dnsZoneName) ? [] : dnsZone!.properties.nameServers

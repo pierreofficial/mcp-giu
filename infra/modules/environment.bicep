@@ -75,5 +75,7 @@ resource files 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
 
 output environmentId string = environment.id
 output defaultDomain string = environment.properties.defaultDomain
+@description('The value of a custom hostname\'s TXT asuid record (T068).')
+output customDomainVerificationId string = environment.properties.customDomainConfiguration.?customDomainVerificationId ?? ''
 output storageName string = files.name
 output workspaceId string = workspace.id

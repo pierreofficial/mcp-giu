@@ -46,6 +46,8 @@ param publicUrl string
 @description('SITE_URL of web: the website\'s address, which the sign-in pages link to and / and /privacy redirect to (T107).')
 param siteUrl string
 param trustedProxies string
+@description('Custom hostnames of web (T068): objects with name, bindingType (Disabled, then SniEnabled) and certificateId. Empty: only the default address.')
+param customDomains array = []
 param cmsGlobalRps int
 param portalGlobalRps int
 @description('TELEGRAM_BOT_USERNAME of web: the bot students open from the settings page (T112). Not a secret.')
@@ -128,12 +130,17 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
       // A new revision takes traffic only once it is ready; until then the
       // previous one keeps serving.
       activeRevisionsMode: 'Single'
-      ingress: {
-        external: true
-        targetPort: 8000
-        transport: 'auto'
-        allowInsecure: false
-      }
+      // allowInsecure false: HTTP is redirected to HTTPS, on the custom hostname too.
+      // customDomains only when set, so the default address alone deploys as before.
+      ingress: union(
+        {
+          external: true
+          targetPort: 8000
+          transport: 'auto'
+          allowInsecure: false
+        },
+        empty(customDomains) ? {} : { customDomains: customDomains }
+      )
       secrets: [
         vaultSecret('database-url', vaultUri, 'database-url-app', webIdentityId)
         vaultSecret('hmac-key', vaultUri, 'hmac-key', webIdentityId)

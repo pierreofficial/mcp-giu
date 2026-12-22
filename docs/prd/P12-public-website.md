@@ -75,7 +75,7 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 - [ ] The privacy page covers every stored item in [P08](P08-privacy-and-trust.md) and every [data-model](../engineering/data-model.md) table (R6).
 - [ ] No request to a third-party host when loading any page (R11).
 - [ ] The landing page meets the performance budget and passes an accessibility check, with and without reduced motion (R12, R13).
-- [ ] The website is on the root domain and the server on `mcp.<domain>` before the beta launch (R1).
+- [ ] The website is on `giu.unimcp.online` (the bare `unimcp.online` redirecting to it) and the server on `connect.giu.unimcp.online` before the beta launch (R1; owner, 2026-12-22).
 
 ## Open questions
 
@@ -89,7 +89,7 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 | Question | Decision |
 |---|---|
 | Where the student guide and the privacy page live | On the public website ([T071](../tasks/T071-student-guide.md) Q1) |
-| Hosting | A separate static site on Azure Static Web Apps (Free), on the root domain; the server on `mcp.<domain>` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
+| Hosting | A separate static site on Azure Static Web Apps (Free), on `giu.unimcp.online`; the server on `connect.giu.unimcp.online` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
 | Framework | Astro with Starlight for the docs pages and a custom Astro landing page ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
 | Language | English only |
 | Visual goal | High-end, professional, with animation; references apple.com and the Dribbble shot "Ledgerline — B2B Finance Website Design" ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion)) |

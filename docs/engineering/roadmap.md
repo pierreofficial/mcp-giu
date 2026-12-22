@@ -123,7 +123,7 @@ Hosting decided: Azure Container Apps in Switzerland North ([D15](../tdr/D15-azu
 
 ## M8: Production launch
 
-**Scope:** security review, then make the repo public; domain + HTTPS, with the server on `mcp.<domain>` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)); production launch (the deployment itself is built in M7, [T064](../tasks/T064-staging-deployment.md)); check Claude, ChatGPT, VS Code, Cursor and Claude Code. The student guide and the privacy and risk page moved to the public website in M13 on 2026-12-21; the beta launch waits for M13.
+**Scope:** security review, then make the repo public; domain + HTTPS, with the server on `connect.giu.unimcp.online` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)); production launch (the deployment itself is built in M7, [T064](../tasks/T064-staging-deployment.md)); check Claude, ChatGPT, VS Code, Cursor and Claude Code. The student guide and the privacy and risk page moved to the public website in M13 on 2026-12-21; the beta launch waits for M13.
 
 **Done when:**
 - It works end to end from the **Claude mobile app**.
@@ -213,13 +213,13 @@ The owner accepted read-only postbacks on 2026-12-21 ([D16](../tdr/D16-portal-ac
 - get-started guides for Claude, ChatGPT, VS Code, Cursor and Claude Code (the student guide, [T071](../tasks/T071-student-guide.md));
 - example prompts, an FAQ, and a tools reference generated from the server's tool list;
 - the privacy and terms pages ([T070](../tasks/T070-privacy-and-risk-page.md)), linked from the server's login, consent and disconnect pages;
-- the custom domain, with the server moving to `mcp.<domain>`.
+- the custom domain: the site on `giu.unimcp.online` (the bare `unimcp.online` redirecting to it), with the server moving to `connect.giu.unimcp.online`.
 
 Tasks [T103](../tasks/T103-website-scaffold-and-deploy.md) to [T108](../tasks/T108-website-custom-domain.md), with [T070](../tasks/T070-privacy-and-risk-page.md) and [T071](../tasks/T071-student-guide.md). Order: [tasks README](../tasks/README.md#m13-order).
 
 **Done when:**
 
-- The site is live on the bare domain with a valid certificate, and every page in P12 is published.
+- The site is live on `giu.unimcp.online` with a valid certificate, and every page in P12 is published.
 - A student who has never used connectors follows a guide to a working `list_courses` call.
 - The tools page matches the server's tools, enforced by a test.
 - The server's pages link to the website's privacy page, and `/privacy` redirects there.
