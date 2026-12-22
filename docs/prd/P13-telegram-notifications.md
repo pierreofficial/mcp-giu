@@ -139,7 +139,7 @@ sequenceDiagram
 
 ## Capacity and cost
 
-Per opted-in student per hour, phase 1, with about 6 courses and warm sessions (logins add a few hops; [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) open point 2):
+Per opted-in student per hour, phase 1, with about 6 courses, not counting logins. The notifier logs in once per round and keeps no session between rounds ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) open point 2); checks due soon ride along, so a student needs about 4 CMS and 1 portal logins an hour ([T117](../tasks/T117-notifier-service-and-scheduler.md#how-it-was-built)):
 
 | Upstream | Requests per student per hour | Where from |
 |---|---|---|
@@ -215,7 +215,7 @@ The first draft's open questions, decided by the owner and the coordinator. Also
 
 ## Open questions
 
-None open. The first draft's questions are decided [above](#decisions-2026-12-22). Two design details stay open in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) (the limiter design and warm NTLM sessions).
+None open. The first draft's questions are decided [above](#decisions-2026-12-22). The two design details left in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) are decided: the limiter design in T116, and logging in each round in T117.
 
 ## Related
 

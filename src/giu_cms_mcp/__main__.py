@@ -1,4 +1,4 @@
-"""Entry point: `mcp-giu web | worker | stdio` selects the process to run.
+"""Entry point: `mcp-giu web | worker | notifier | stdio` selects the process to run.
 
 `mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic;
 with `--portal` it flips the student portal's own switch (T088).
@@ -15,7 +15,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-PROCESSES = ("web", "worker", "stdio")
+PROCESSES = ("web", "worker", "notifier", "stdio")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -28,6 +28,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="process", required=True, metavar="process")
     commands.add_parser("web", help="hosted mode, MCP over Streamable HTTP")
     commands.add_parser("worker", help="the background worker")
+    commands.add_parser(
+        "notifier", help="the notifications service: Telegram and the checks (D18)"
+    )
     commands.add_parser("stdio", help="dev mode, one account from the environment")
     commands.add_parser(
         "migrate",
@@ -73,6 +76,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         from giu_cms_mcp.worker.loop import main as worker_main
 
         return worker_main()
+
+    if args.process == "notifier":
+        # Loads only the notifier's modules: no web, MCP or vault code (D18, T111 F1).
+        from giu_cms_mcp.notify.service import main as notifier_main
+
+        return notifier_main()
 
     if args.process == "stdio":
         from giu_cms_mcp.dev import main as dev_main

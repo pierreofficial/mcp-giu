@@ -1,12 +1,12 @@
 ---
 id: T117
 title: Notifier service and scheduler
-status: Blocked
+status: In Review
 milestone: M14
 related_prds: [P13]
 related_decisions: [D18, D09]
 depends_on: [T114, T116]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/296"
 issue: 273
 ---
 
@@ -38,21 +38,45 @@ Every check category ([T118](T118-cms-feed-notifications.md) to [T121](T121-grad
 
 ## Acceptance criteria
 
-- [ ] Against a fake CMS, a fake portal and a fake Telegram API, due checks run, a new item sends one message, and a repeated run sends nothing (tests).
-- [ ] `notifications_paused` and the kill switches stop the notifier within one round (tests).
-- [ ] Two notifier instances never check the same student at once (test).
-- [ ] A first new seat switches every student's seat checks to 15 minutes, and 3 quiet days switch them back (test with a fake clock).
-- [ ] No check runs in a student's quiet hours, and a change made during them is found and sent after they end; a failed send is found again at the next check (tests).
-- [ ] The notifier refuses a file or download URL (allow-list test).
-- [ ] A log line with a bot token is scrubbed (log test); a webhook set on the fake Telegram API logs `notify_webhook_set` (test).
+- [x] Against a fake CMS, a fake portal and a fake Telegram API, due checks run, a new item sends one message, and a repeated run sends nothing (tests): `tests/integration/test_notifier_rounds.py` (`test_due_checks_run_and_a_new_item_is_sent_once`, `test_a_round_logs_in_once_per_system`), `tests/unit/test_notifier_telegram.py` (`test_an_event_already_queued_is_not_queued_again`).
+- [x] `notifications_paused` and the kill switches stop the notifier within one round (tests): `tests/integration/test_notifier_rounds.py` (`test_nothing_is_claimed_while_notifications_or_the_cms_are_paused`, `test_a_portal_pause_leaves_only_the_cms_categories`, `test_a_pause_during_a_round_stops_it_before_any_request`, `test_a_portal_pause_during_a_round_skips_only_the_portal_checks`), `tests/unit/test_notifier_telegram.py` (`test_nothing_is_sent_while_paused`).
+- [x] Two notifier instances never check the same student at once (test): `tests/integration/test_notifier_rounds.py` (`test_a_student_another_instance_is_checking_is_left_alone`, `test_concurrent_claims_never_overlap`, `test_claimed_checks_are_leased`).
+- [x] A first new seat switches every student's seat checks to 15 minutes, and 3 quiet days switch them back (test with a fake clock): `tests/integration/test_notifier_rounds.py` (`test_a_new_exam_seat_pulls_every_student_in_then_lets_go`), `tests/unit/test_notifier_messages_round.py` (`test_the_fast_cadence_holds_for_three_quiet_days`).
+- [x] No check runs in a student's quiet hours, and a change made during them is found and sent after they end; a failed send is found again at the next check (tests): `tests/integration/test_notifier_rounds.py` (`test_a_change_in_quiet_hours_is_sent_after_them`, `test_a_failed_send_is_found_again_by_the_next_check`).
+- [x] The notifier refuses a file or download URL (allow-list test): `tests/unit/test_notifier_allow_list.py` (`test_everything_else_is_refused`, `test_no_rule_names_a_file`, `test_a_blocked_request_is_logged_and_never_sent`).
+- [x] A log line with a bot token is scrubbed (log test); a webhook set on the fake Telegram API logs `notify_webhook_set` (test): `tests/unit/test_notifier_telegram.py` (`test_the_token_is_scrubbed_from_log_lines`, `test_a_set_webhook_is_logged`).
+
+### How it was built
+
+- `mcp-giu notifier` ([`notify/service.py`](../../src/giu_cms_mcp/notify/service.py)) reads only [`NotifierSettings`](../../src/giu_cms_mcp/notify/settings.py): `DATABASE_URL` (the role `unimcp_notifier`), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY`, the key settings of [T114](T114-notifications-key.md), `SITE_URL`, the cadences (`NOTIFY_<CATEGORY>_MINUTES`, `NOTIFY_FAST_QUIET_DAYS`) and the rate caps (`NOTIFY_*_RPS`). It refuses every `GIU_*` variable except the shared caps `GIU_CMS_GLOBAL_RPS` and `GIU_PORTAL_GLOBAL_RPS`. At start-up, under the advisory lock, it runs `check_deployed_key` and `rewrap_copies`.
+- Loops: the round loop, long polling, the send queue, and an hourly job for `getWebhookInfo` and the connection-expiry warnings.
+- [T115](T115-telegram-link-flow.md)'s handlers are wired directly:
+  - each `message` update goes to `BotCommands.handle`, and the replies go through the send queue as plain text;
+  - a 403 calls `BotCommands.chat_blocked`;
+  - `due_expiry_warnings` runs in the hourly job, and `record_sent` is written only after the send succeeds.
+  - `messages.BACK_ON` is left for [T123](T123-password-expiry-estimate.md).
+  - Tests: `tests/integration/test_notifier_service.py`.
+- Scheduler ([`notify/scheduler.py`](../../src/giu_cms_mcp/notify/scheduler.py)): claims due rows with `FOR UPDATE SKIP LOCKED` and leases them. **Ride-along:** a check due within a quarter of its cadence, on a system the round already logs in to, is claimed with the due ones.
+  - Measured with a simulation of 100 students over 7 days (default cadences, 00:00–07:00 quiet hours). Per student and hour, before → after:
+    - CMS logins 7.96 → 4.13 (−48%);
+    - portal logins 3.21 → 1.05 (−67%);
+    - checks 11.20 → 11.68 (+4%).
+  - Tests: `test_checks_due_soon_on_the_same_system_ride_along`, `test_a_portal_check_carries_the_next_portal_check`, `test_checks_due_soon_are_not_claimed_on_their_own`.
+- Checks plug in through `registered_checks()` in [`notify/checks.py`](../../src/giu_cms_mcp/notify/checks.py); [T118](T118-cms-feed-notifications.md) to [T121](T121-grade-notifications.md) add them. Until then a due category waits one cadence without a login.
+- No migration.
+- Infra (all behind `deployNotifier` and `notifierSecretsReady`, both `false` in production): see the [infra README](../../infra/README.md#notifier):
+  - the `notifierPublicKey` and `notifierKeyVersion` parameters give both apps `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION`. The public key isn't a secret; `scripts/azure-bootstrap.sh notifier-key` prints both values;
+  - the notifier runs, and `web` gets `NOTIFICATIONS_ENABLED=true`, only once both are set (output `notificationsLive`);
+  - the notifier gets `SITE_URL`, `NOTIFIER_VAULT_KEY_ID` and the rate caps;
+  - Key Vault Crypto User is scoped to `notifier-vault-key` only.
 
 ## Blockers
 
-Waits for [T114](T114-notifications-key.md) and [T116](T116-shared-rate-budget.md).
+None. [T114](T114-notifications-key.md), [T115](T115-telegram-link-flow.md) and [T116](T116-shared-rate-budget.md) are merged.
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
 | Q1 | How results season and "seats being published" are detected: dates the owner sets, the portal service status, or a change seen in the last days | Answered | Coordinator, 2026-12-22: fixed cadences by default; the faster cadence starts only after the notifier finds the first new item in that category, and stops after a quiet window. No calendar guessing ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). |
-| Q2 | Keep NTLM sessions warm between rounds, or log in each round ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) open point 2) | Open |  |
+| Q2 | Keep NTLM sessions warm between rounds, or log in each round ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) open point 2) | Decided | Log in each round; no session is kept between rounds. A warm NTLM session is a live credential kept outside a round, which D18 decision 1.6 rules out (nothing unwrapped is kept). It would also hide the 401 that [T122](T122-password-stopped-alert.md) needs. Ride-along (above) keeps the extra logins low: about 4.1 CMS and 1.1 portal logins per student an hour. |

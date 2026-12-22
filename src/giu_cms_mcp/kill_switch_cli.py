@@ -26,6 +26,7 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.settings import (
     CMS_PAUSED,
+    NOTIFICATIONS_PAUSED,
     PORTAL_PAUSED,
     flag_changed_at,
     read_flag,
@@ -33,9 +34,6 @@ from giu_cms_mcp.store.settings import (
 )
 
 PROG = "mcp-giu kill-switch"
-# The notifier's switch (D18 decision 5, data-model.md "settings"). A missing row
-# counts as off; NOTIFICATIONS_PAUSED in the notifier's environment forces it on.
-NOTIFICATIONS_PAUSED = "notifications_paused"
 
 logger = logging.getLogger(__name__)
 

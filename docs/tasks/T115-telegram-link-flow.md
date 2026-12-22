@@ -68,6 +68,8 @@ Notifier side, library code only: `giu_cms_mcp.notify.bot`, `notify.messages` an
 3. In the scheduler: `due_expiry_warnings(engine, hasher, now)`; send each `DueWarning.text` to its `chat_id`, then `record_sent` with its `event_key`, so each warning goes out once.
 4. The "back on" message `notify.messages.BACK_ON` for [T123](T123-password-expiry-estimate.md) re-arming.
 
+Items 1 to 3 are wired in `notify/service.py` ([T117](T117-notifier-service-and-scheduler.md)); item 4 is left for T123.
+
 ## Blockers
 
 Waits for [T112](T112-telegram-bot-setup.md) and [T114](T114-notifications-key.md).

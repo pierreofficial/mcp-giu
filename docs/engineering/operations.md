@@ -15,7 +15,7 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
 
 - **Region:** Europe (decided, [D11](../tdr/D11-hosting-region-and-provider.md)); Switzerland North since 2026-12-21, with a median TCP connect time of about 80 ms (p90 99 ms) to the CMS, which is hosted in Egypt ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
 - **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in Switzerland North:
-  - Azure Container Apps for `web`, `worker` and the `migrate` job, and later the `notifier` ([Notifier](#notifier), off until [T117](../tasks/T117-notifier-service-and-scheduler.md));
+  - Azure Container Apps for `web`, `worker` and the `migrate` job, and the `notifier` ([Notifier](#notifier), off until `deployNotifier` and its key settings are set);
   - Azure Database for PostgreSQL Flexible Server (PostgreSQL 18);
   - an Azure Files share for `/data/files`;
   - Key Vault for secrets;
@@ -347,7 +347,7 @@ Opt-in Telegram notifications (M14, [P13](../prd/P13-telegram-notifications.md),
 
 - **App:** `unimcp-notifier`, the same image with the command `mcp-giu notifier`, 0.25 vCPU and 0.5 GiB, exactly one replica, always on (it long-polls Telegram, so nothing would wake it from zero), **no ingress**.
 - **Identity:** `id-unimcp-notifier-prod`. It reads only `database-url-notifier`, `telegram-bot-token` and `notifier-hmac-key` (Key Vault Secrets User on each secret), and has Key Vault Crypto User on the key `notifier-vault-key` only. `web` has **no** role on the key ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)).
-- **Environment:** `DATABASE_URL` (the role `unimcp_notifier`, owner decision O4), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets), `NOTIFIER_VAULT_KEY_ID` (the key's URI, without a version) and `AZURE_CLIENT_ID` (its identity, for the managed-identity login), and `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION`, the same non-secret values `web` gets ([The notifications key](#the-notifications-key)). Nothing else: no `hmac-key`, no app or admin database URL, no `GIU_*` ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)).
+- **Environment:** `DATABASE_URL` (the role `unimcp_notifier`, owner decision O4), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets), `NOTIFIER_VAULT_KEY_ID` (the key's URI, without a version) and `AZURE_CLIENT_ID` (its identity, for the managed-identity login), and `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION`, the same non-secret values `web` gets ([The notifications key](#the-notifications-key)); `SITE_URL`, linked from the bot's `/help`; and the rate caps `GIU_CMS_GLOBAL_RPS`, `GIU_PORTAL_GLOBAL_RPS` (the same as `web`'s) and `NOTIFY_CMS_RPS`, `NOTIFY_PORTAL_RPS` ([Shared rate budget](#shared-rate-budget-t116)). Nothing else: no `hmac-key`, no app or admin database URL, and `mcp-giu notifier` exits at start-up if it sees any other `GIU_*` variable ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)).
 - **Database role:** `migrate` creates `unimcp_notifier` with the password in `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md)); only `migrate` reads that secret.
 - **Cost:** about 7–9 USD a month while it runs ([D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)); the identity and key cost nothing measurable.
 
@@ -361,6 +361,45 @@ Two parameters in `infra/production.bicepparam` keep it off until each step is s
 | `deployNotifier` | Creates `unimcp-notifier` (and implies `notifierSecretsReady`) | The image has `mcp-giu notifier` ([T117](../tasks/T117-notifier-service-and-scheduler.md)) |
 
 The identity, the key and the key's role assignment don't wait: Infra creates the first two, and the owner's `scripts/azure-bootstrap.sh secrets` the role. The owner's steps are in [`infra/README.md`](../../infra/README.md#notifier).
+
+### What it runs
+
+`mcp-giu notifier` ([T117](../tasks/T117-notifier-service-and-scheduler.md), `src/giu_cms_mcp/notify/service.py`) loads its settings, then under the advisory lock `notifier_startup` checks the deployed key (`check_deployed_key`) and re-wraps copies on an older key version (`rewrap_copies`). It exits with code 1 if a setting is missing or invalid or the key check fails. Then it runs, until `SIGTERM`:
+
+- **Rounds.** Claims due `notify_schedule` rows (`FOR UPDATE SKIP LOCKED`, leased for 15 minutes) of students whose state is `on`, outside their quiet hours. It groups each student's due categories into one round: one unwrap, at most one login per system, the per-student advisory lock, and the switches checked again before each login. Checks due within a quarter of their cadence on a system the round already logs in to ride along. This cuts logins about in half on the CMS and by two thirds on the portal for 4% more checks (measured in [T117](../tasks/T117-notifier-service-and-scheduler.md#how-it-was-built)). Requests go through the notifier's allow-list (D18 decision 3.3, no file paths) and take `background` slots of the [shared rate budget](#shared-rate-budget-t116).
+- **Cadences** (P13 R9–R15), each a setting in minutes: `NOTIFY_<CATEGORY>_MINUTES` and, for exam seats and the transcript, `NOTIFY_<CATEGORY>_FAST_MINUTES`:
+
+  | Category | Normal | Faster |
+  |---|---|---|
+  | `cms_content`, `announcement_changes` | 15 minutes | |
+  | `attendance_warnings`, `midterms` | 1 hour | |
+  | `exam_seats` | 1 hour | 15 minutes |
+  | `transcript` | 24 hours | 2 hours |
+  | `course_grades` | 6 hours | |
+
+  A category switches to its faster cadence for everyone after the first new item, and back after `NOTIFY_FAST_QUIET_DAYS` (3) days without one ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). Each next check gets ±10% random jitter so students spread out; a rate-limited check comes back within 15 minutes.
+- **Telegram.** Long polling for the bot's commands ([T115](../tasks/T115-telegram-link-flow.md)). A send queue of at most 1 message a second per chat and 25 overall, with back-off for up to 1 hour, then the message is dropped and found again by the next check. A 403 unlinks the chat. Nothing is sent while notifications are paused.
+- **Every hour** (and at start-up): `getWebhookInfo` (an error if a webhook is set), and the connection-expiry warnings 7 days and 1 day before an unused connection expires (P13 R34).
+
+| Event | When |
+|---|---|
+| `notifier_started`, `notifier_stopped` | Start-up finished; the process stopped |
+| `notify_key_check_failed` | The deployed key didn't match `NOTIFIER_PUBLIC_KEY` or couldn't be read (error); the process exits |
+| `notify_round` | A round ended. Fields `categories`, `ran`, `reason` (`busy`, `not_on`, `no_checks`, `quiet`, `no_chat`, `no_copy`, `failed`, or empty), `logins`, `duration_ms` |
+| `notify_check` | One category's check. Fields `category`, `result` (`ok`, `baseline`, `closed`, `locked`, `rate_limited`, `error`), `duration_ms` |
+| `notify_check_failed`, `notify_round_failed`, `notify_scheduler_failed`, `notify_periodic_failed` | Something failed and was logged with its `error` class only; the loop goes on |
+| `notify_auth_stopped` | A 401: the student's copy is deleted and their notifications stopped (warning). Field `upstream` |
+| `notify_request_blocked` | The notifier's allow-list refused a request (error). Fields `method`, `path` |
+| `notify_request_paused` | A request was refused because notifications are paused |
+| `notify_sent` | A message was sent. Field `category` |
+| `notify_send_failed`, `notify_send_dropped` | A send failed and will be retried (field `error`); a message was dropped (fields `category`, `reason`: `blocked`, `rejected`, `retries_exhausted`) |
+| `notify_record_failed` | The fingerprints or sent-log row after a send couldn't be written (error); the item is sent again at the next check |
+| `notify_poll_failed`, `notify_command_failed`, `notify_chat_blocked_failed` | Long polling, a bot command or the unlink after a 403 failed (field `error`) |
+| `notify_expiry_warnings_queued` | Connection-expiry warnings were queued. Field `count` |
+| `notify_webhook_set` | A webhook is set on the bot (error): see [Rotating the bot token](#rotating-the-bot-token) and [F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging) |
+| `notify_webhook_check_failed` | `getWebhookInfo` failed (warning) |
+
+No event holds a message, a username, a chat ID or a page's content.
 
 ### Telegram bot
 
@@ -396,7 +435,7 @@ One setting stops **every** notifier check and message, without affecting tool c
 
 - Stored as the `notifications_paused` row of the `settings` table ([data-model](data-model.md#settings)); a missing row counts as off. Override: `NOTIFICATIONS_PAUSED=1` in the notifier's environment, which works like `CMS_PAUSED` (forces it on for the process's lifetime).
 - The [kill switch](#kill-switch) and the [portal kill switch](#portal-kill-switch) stop the notifier's requests too.
-- The notifier checks it before every round ([T117](../tasks/T117-notifier-service-and-scheduler.md)).
+- The notifier checks it before every round and before each login, and its send queue holds messages while it is on ([T117](../tasks/T117-notifier-service-and-scheduler.md)).
 - Flip it with the same command and `--notifications` (on Azure in `web`, which has the database URL: `az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --notifications on"`):
 
   ```sh

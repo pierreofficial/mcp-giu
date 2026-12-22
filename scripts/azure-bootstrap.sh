@@ -33,6 +33,9 @@
 #   budget [amount]    Monthly subscription budget in USD (default 60), with email
 #                      alerts at 50, 80 and 100 % of actual and 100 % of forecast cost.
 #   github             Print the GitHub variables to set (IDs, not secrets).
+#   notifier-key       Print notifierPublicKey and notifierKeyVersion for PARAM_FILE:
+#                      the public part of notifier-vault-key and its version (T114,
+#                      T117). Read-only; a public key is not a secret.
 #   preflight          Only the region check that providers and foundation run.
 #   all <image-tag>    providers, identity, foundation, secrets, apps, github.
 #
@@ -491,6 +494,26 @@ print(json.dumps({"properties": {
     --body "$body" -o none
 }
 
+# Read-only: the public part of notifier-vault-key and its current version, for
+# notifierPublicKey and notifierKeyVersion in PARAM_FILE (T114, T117). A public key is
+# not a secret; the private part never leaves Key Vault.
+cmd_notifier_key() {
+  local vault kid version
+  vault="$(vault_name)"
+  [[ -n "$vault" ]] || die "no Key Vault in $RESOURCE_GROUP (run foundation first)"
+  kid="$(az_tsv keyvault key show --vault-name "$vault" --name notifier-vault-key --query key.kid)" ||
+    die "could not read notifier-vault-key in $vault"
+  version="${kid##*/}"
+  az keyvault key download --vault-name "$vault" --name notifier-vault-key --version "$version" \
+    -e DER -f "$SECRET_DIR/notifier-public.der" -o none
+  cat <<EOF
+Set these in $PARAM_FILE (not secrets), then deploy with deployNotifier = true:
+
+param notifierPublicKey = '$(python3 -c 'import base64, sys; sys.stdout.write(base64.b64encode(open(sys.argv[1], "rb").read()).decode())' "$SECRET_DIR/notifier-public.der")'
+param notifierKeyVersion = '${version}'
+EOF
+}
+
 cmd_github() {
   local client tenant subscription
   client="$(az_tsv identity show -g "$RESOURCE_GROUP" -n "$DEPLOY_IDENTITY" --query clientId)"
@@ -521,6 +544,7 @@ main() {
     apps) cmd_apps "$@" ;;
     budget) cmd_budget "$@" ;;
     github) cmd_github ;;
+    notifier-key) cmd_notifier_key ;;
     preflight) check_region ;;
     all)
       [[ $# -eq 1 ]] || die "usage: all <image-tag>"
@@ -532,7 +556,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,48p' "${BASH_SOURCE[0]}"
+      sed -n '2,51p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

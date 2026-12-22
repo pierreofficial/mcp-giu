@@ -3,7 +3,9 @@
 // gets only DATABASE_URL (D09: the worker refuses to start with any GIU_* variable);
 // migrate gets DATABASE_URL and APP_DB_PASSWORD (and NOTIFIER_DB_PASSWORD once the
 // notifier's secrets exist); the notifier gets only its own database URL, the bot
-// token, its HMAC key and the ID of its Key Vault key.
+// token, its HMAC key, the ID of its Key Vault key, the notifications public key and
+// the rate caps. web gets the notifications public key and NOTIFICATIONS_ENABLED only
+// together with the notifier (T114, T117).
 //
 // Each runs as its own identity, which can read only its own secrets (T066 F2). web
 // and worker connect as the DML-only role (Key Vault secret database-url-app); only
@@ -28,8 +30,16 @@ param notifierKeyUri string
 param notifierDbPasswordSecretName string
 @description('The notifier\'s secrets exist and are granted: migrate gets NOTIFIER_DB_PASSWORD.')
 param notifierSecretsReady bool
-@description('Create the notifier app. Needs notifierSecretsReady and an image with `mcp-giu notifier` (T117).')
+@description('Create the notifier app and turn notifications on in web. Needs notifierSecretsReady, an image with `mcp-giu notifier` (T117) and the key settings below.')
 param deployNotifier bool
+@description('NOTIFIER_PUBLIC_KEY (T114): the public part of notifier-vault-key. Not a secret. Set when deployNotifier is.')
+param notifierPublicKey string
+@description('NOTIFIER_KEY_VERSION (T114): the version of notifier-vault-key that notifierPublicKey belongs to.')
+param notifierKeyVersion string
+@description('NOTIFY_CMS_RPS of the notifier (T116).')
+param notifyCmsRps string
+@description('NOTIFY_PORTAL_RPS of the notifier (T116).')
+param notifyPortalRps string
 param vaultUri string
 param image string
 param publicUrl string
@@ -98,6 +108,14 @@ var filesMount = {
   mountPath: fileStoreDir
 }
 
+// The notifications key (T114): web wraps copies with it, the notifier checks it
+// against notifier-vault-key at start-up. Both or neither; NOTIFICATIONS_ENABLED goes
+// to web only with the notifier.
+var notifierKeyEnv = [
+  { name: 'NOTIFIER_PUBLIC_KEY', value: notifierPublicKey }
+  { name: 'NOTIFIER_KEY_VERSION', value: notifierKeyVersion }
+]
+
 resource web 'Microsoft.App/containerApps@2024-03-01' = {
   name: webAppName
   location: location
@@ -134,18 +152,21 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('0.5')
             memory: '1Gi'
           }
-          env: [
-            { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'GIU_HMAC_KEY', secretRef: 'hmac-key' }
-            { name: 'PUBLIC_URL', value: publicUrl }
-            { name: 'SITE_URL', value: siteUrl }
-            { name: 'GIU_TRUSTED_PROXIES', value: trustedProxies }
-            { name: 'GIU_CMS_GLOBAL_RPS', value: string(cmsGlobalRps) }
-            { name: 'GIU_PORTAL_GLOBAL_RPS', value: string(portalGlobalRps) }
-            { name: 'TELEGRAM_BOT_USERNAME', value: telegramBotUsername }
-            { name: 'WEB_PORT', value: '8000' }
-            { name: 'FILE_STORE_DIR', value: fileStoreDir }
-          ]
+          env: concat(
+            [
+              { name: 'DATABASE_URL', secretRef: 'database-url' }
+              { name: 'GIU_HMAC_KEY', secretRef: 'hmac-key' }
+              { name: 'PUBLIC_URL', value: publicUrl }
+              { name: 'SITE_URL', value: siteUrl }
+              { name: 'GIU_TRUSTED_PROXIES', value: trustedProxies }
+              { name: 'GIU_CMS_GLOBAL_RPS', value: string(cmsGlobalRps) }
+              { name: 'GIU_PORTAL_GLOBAL_RPS', value: string(portalGlobalRps) }
+              { name: 'TELEGRAM_BOT_USERNAME', value: telegramBotUsername }
+              { name: 'WEB_PORT', value: '8000' }
+              { name: 'FILE_STORE_DIR', value: fileStoreDir }
+            ],
+            deployNotifier ? concat(notifierKeyEnv, [{ name: 'NOTIFICATIONS_ENABLED', value: 'true' }]) : []
+          )
           // operations.md "Health endpoint": readiness and startup on /healthz with a
           // timeout of 3 s or more; liveness on TCP so a database outage restarts nothing.
           probes: [
@@ -299,9 +320,9 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
 
 // The notifier (D18, T124): Telegram long polling and the background checks, one
 // replica always on (no ingress, so nothing would wake it from zero). It gets only its
-// own three secrets: no hmac-key, no app or admin database URL, no GIU_* variable and
-// no file share. Created only with deployNotifier, once the image has the
-// `mcp-giu notifier` command (T117); before that it would crash-loop.
+// own three secrets: no hmac-key, no app or admin database URL, no GIU_* variable but
+// the two rate caps, and no file share. Created only with deployNotifier (main.bicep:
+// with the key settings), once the image has the `mcp-giu notifier` command (T117).
 resource notifier 'Microsoft.App/containerApps@2024-03-01' = if (deployNotifier) {
   name: notifierAppName
   location: location
@@ -331,13 +352,23 @@ resource notifier 'Microsoft.App/containerApps@2024-03-01' = if (deployNotifier)
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: [
-            { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'TELEGRAM_BOT_TOKEN', secretRef: 'telegram-bot-token' }
-            { name: 'NOTIFIER_HMAC_KEY', secretRef: 'notifier-hmac-key' }
-            { name: 'NOTIFIER_VAULT_KEY_ID', value: notifierKeyUri }
-            { name: 'AZURE_CLIENT_ID', value: notifierIdentityClientId }
-          ]
+          env: concat(
+            [
+              { name: 'DATABASE_URL', secretRef: 'database-url' }
+              { name: 'TELEGRAM_BOT_TOKEN', secretRef: 'telegram-bot-token' }
+              { name: 'NOTIFIER_HMAC_KEY', secretRef: 'notifier-hmac-key' }
+              { name: 'NOTIFIER_VAULT_KEY_ID', value: notifierKeyUri }
+              { name: 'AZURE_CLIENT_ID', value: notifierIdentityClientId }
+              // Linked from the bot's /help (T115).
+              { name: 'SITE_URL', value: siteUrl }
+              // The two GIU_* variables it accepts: the caps it shares with web (T116).
+              { name: 'GIU_CMS_GLOBAL_RPS', value: string(cmsGlobalRps) }
+              { name: 'GIU_PORTAL_GLOBAL_RPS', value: string(portalGlobalRps) }
+              { name: 'NOTIFY_CMS_RPS', value: notifyCmsRps }
+              { name: 'NOTIFY_PORTAL_RPS', value: notifyPortalRps }
+            ],
+            notifierKeyEnv
+          )
         }
       ]
       scale: {

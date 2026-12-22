@@ -1,12 +1,25 @@
 """The `settings` table: one row per server-wide setting (data-model.md#settings).
 
-The settings are `cms_paused`, the kill switch, and `portal_paused`, the portal's
-own switch (docs/engineering/operations.md#kill-switch).
+The settings are `cms_paused`, the kill switch, `portal_paused`, the portal's own
+switch (docs/engineering/operations.md#kill-switch), `notifications_paused`, the
+notifier's switch, and `notify_fast`, when each notifier category last found a new
+item (T117, D18 decision 4.1).
 """
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Column, DateTime, Engine, MetaData, Table, Text, func, select
+from sqlalchemy import (
+    Column,
+    Connection,
+    DateTime,
+    Engine,
+    MetaData,
+    Table,
+    Text,
+    func,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB, insert
 
 metadata = MetaData()
@@ -22,6 +35,12 @@ settings = Table(
 
 CMS_PAUSED = "cms_paused"
 PORTAL_PAUSED = "portal_paused"
+NOTIFICATIONS_PAUSED = "notifications_paused"
+"""The notifier's switch (D18 decision 5). `NOTIFICATIONS_PAUSED` in the notifier's
+environment forces it on."""
+NOTIFY_FAST = "notify_fast"
+"""`{category: ISO time}`: when the notifier last found a new item in a category
+with a faster cadence (exam seats, transcript)."""
 
 
 def read_flag(engine: Engine, key: str) -> bool:
@@ -31,6 +50,64 @@ def read_flag(engine: Engine, key: str) -> bool:
             select(settings.c.value).where(settings.c.key == key)
         ).scalar_one_or_none()
     return value is True
+
+
+def read_value(engine: Engine, key: str) -> Any:
+    """The JSON value of the setting `key`, or `None` if there is no row."""
+    with engine.connect() as connection:
+        return connection.execute(
+            select(settings.c.value).where(settings.c.key == key)
+        ).scalar_one_or_none()
+
+
+def write_value(engine: Engine, key: str, value: Any) -> None:
+    """Set the setting `key` to the JSON `value`."""
+    statement = insert(settings).values(key=key, value=value, updated_at=func.now())
+    statement = statement.on_conflict_do_update(
+        index_elements=[settings.c.key],
+        set_={"value": statement.excluded.value, "updated_at": func.now()},
+    )
+    with engine.begin() as connection:
+        connection.execute(statement)
+
+
+def mark_notify_fast(connection: Connection, category: str, at: datetime) -> None:
+    """Record in `notify_fast` that `category` found a new item at `at`.
+
+    Merged into the stored object in SQL, so two notifiers marking different
+    categories at once both keep theirs.
+    """
+    value = {category: at.isoformat()}
+    statement = insert(settings).values(
+        key=NOTIFY_FAST, value=value, updated_at=func.now()
+    )
+    statement = statement.on_conflict_do_update(
+        index_elements=[settings.c.key],
+        set_={
+            "value": settings.c.value.op("||")(statement.excluded.value),
+            "updated_at": func.now(),
+        },
+    )
+    connection.execute(statement)
+
+
+def read_notify_fast(connection: Connection) -> dict[str, datetime]:
+    """`notify_fast`: when each category last found a new item. Bad entries are
+    ignored (they only cost the faster cadence)."""
+    value = connection.execute(
+        select(settings.c.value).where(settings.c.key == NOTIFY_FAST)
+    ).scalar_one_or_none()
+    found: dict[str, datetime] = {}
+    if not isinstance(value, dict):
+        return found
+    for category, text in value.items():
+        try:
+            at = datetime.fromisoformat(str(text))
+        except ValueError:
+            continue
+        if at.tzinfo is not None:
+            found[str(category)] = at
+    return found
 
 
 def flag_changed_at(engine: Engine, key: str) -> datetime | None:
@@ -43,13 +120,7 @@ def flag_changed_at(engine: Engine, key: str) -> datetime | None:
 
 def write_flag(engine: Engine, key: str, value: bool) -> None:
     """Set the setting `key` to `value`."""
-    statement = insert(settings).values(key=key, value=value, updated_at=func.now())
-    statement = statement.on_conflict_do_update(
-        index_elements=[settings.c.key],
-        set_={"value": statement.excluded.value, "updated_at": func.now()},
-    )
-    with engine.begin() as connection:
-        connection.execute(statement)
+    write_value(engine, key, value)
 
 
 def read_cms_paused(engine: Engine) -> bool:

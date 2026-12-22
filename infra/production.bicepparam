@@ -51,11 +51,15 @@ param workerMaxReplicas = 1
 param telegramBotUsername = 'mcpuni_bot'
 
 // The notifier (D18, T124) stays off until its secrets exist (set
-// notifierSecretsReady) and the image has `mcp-giu notifier` (T117, then set
-// deployNotifier). The identity, the key notifier-vault-key and the key's role
-// assignment exist already (infra/README.md "Notifier").
+// notifierSecretsReady), then deployNotifier with the key settings below runs it and
+// turns notifications on in web (T117). The identity, the key notifier-vault-key and
+// the key's role assignment exist already (infra/README.md "Notifier").
 param notifierSecretsReady = false
 param deployNotifier = false
+// The public part of notifier-vault-key and its version, from
+// `scripts/azure-bootstrap.sh notifier-key` (T114). Not secrets. Empty: nothing runs.
+param notifierPublicKey = ''
+param notifierKeyVersion = ''
 param notifierMinReplicas = 1
 param notifierMaxReplicas = 1
 
