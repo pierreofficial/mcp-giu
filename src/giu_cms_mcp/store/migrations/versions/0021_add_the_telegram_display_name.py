@@ -6,12 +6,8 @@ bot show it. It is untrusted text, at most 64 characters with control characters
 removed (`store.notifications.clean_display_name`), and null when Telegram sent
 none. Existing links keep a null name; nothing needs a backfill.
 
-0020 is taken by T116 (the shared rate budget), which was written in parallel; this
-revises 0019 so it applies on its own, and whichever lands second moves its
-`down_revision` onto the other.
-
 Revision ID: 0021
-Revises: 0019
+Revises: 0020
 Create Date: 2026-12-22 18:00:00.000000
 """
 
@@ -21,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0021"
-down_revision: str | Sequence[str] | None = "0019"
+down_revision: str | Sequence[str] | None = "0020"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
