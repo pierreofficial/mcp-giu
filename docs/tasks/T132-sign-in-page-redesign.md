@@ -1,7 +1,7 @@
 ---
 id: T132
 title: Sign-in page redesign
-status: In Progress
+status: In Review
 milestone: M8
 related_prds: [P07, P13, P08, P12]
 related_decisions: [D18]
