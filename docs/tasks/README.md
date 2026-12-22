@@ -261,4 +261,4 @@ M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifi
 4. The checks after T117, in any order: [T118](T118-cms-feed-notifications.md) → [T119](T119-announcement-change-notifications.md), [T120](T120-attendance-and-exam-seat-notifications.md), [T121](T121-grade-notifications.md); and [T122](T122-password-stopped-alert.md) → [T123](T123-password-expiry-estimate.md) (also after T115).
 5. [T126](T126-notifications-monitoring-and-alerts.md) after T117 and T124. Students are offered the feature only when T125 is live and after the beta launch ([T073](T073-beta-launch.md)).
 6. Phase 2: [T127](T127-per-session-attendance-notifications.md), after phase 1 runs in production.
-7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up T131 turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.
+7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up T133 turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.

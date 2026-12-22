@@ -33,7 +33,7 @@ The owner also decided that the **Notify me on Telegram** box on the sign-in pag
 4. Ticked by default: the sign-in guide, the notifications page and the FAQ say the box is ticked, that nothing is sent until you open GIU Alerts in Telegram and tap Start, and that you can untick it or send /stop. The privacy page adds that the copy is deleted if Start is never tapped within 30 minutes.
 5. New icons in `site/src/components/guide/icons.ts`, in the same 24 px, 2 px stroke style.
 6. A short teaser on the landing page links to `/notifications/`.
-7. `NOTIFICATIONS_LIVE` stays `false`; T131 turns it on once the owner has checked the bot.
+7. `NOTIFICATIONS_LIVE` stays `false`; T133 turns it on once the owner has checked the bot.
 
 ## Acceptance criteria
 
