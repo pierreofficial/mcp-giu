@@ -1,7 +1,7 @@
 ---
 id: T068
 title: Domain and HTTPS
-status: In Progress
+status: Done
 milestone: M8
 related_prds: [P07]
 related_decisions: [D11, D15, D17]
@@ -75,12 +75,12 @@ When `PUBLIC_URL` switches, the website still shows the old server address until
 
 - [x] The domain is bought and its DNS is set up, with no personal data in public WHOIS (registrar privacy on). `unimcp.online`, Spaceship, privacy on; Azure DNS zone in `rg-unimcp-prod` (owner, 2026-12-22).
 - [x] `infra/` can bind a custom domain with an ACA managed certificate and sets `PUBLIC_URL` from it (`serverDomainStage`, [infra/README.md "Custom domain"](../../infra/README.md#custom-domain)).
-- [ ] The flow was proven on production before the student launch: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain.
+- [x] The flow was proven on production before the student launch: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain. Stages `dns` ([#308](https://github.com/pierreofficial/mcp-giu/pull/308), Infra run 51161762867), `hostname` ([#310](https://github.com/pierreofficial/mcp-giu/pull/310), run 51167924149) and `live` ([#311](https://github.com/pierreofficial/mcp-giu/pull/311), run 51175431851) applied on 2026-12-22. After `live`: `connect.giu.unimcp.online` is `SniEnabled` on `unimcp-web` with the managed certificate `unimcp-web-connect-giu`; `https://connect.giu.unimcp.online/healthz` answers 200 with `Strict-Transport-Security`; the OAuth metadata's issuer is `https://connect.giu.unimcp.online/`; `http://` answers 301 to `https://`. The site shows `https://connect.giu.unimcp.online/mcp` since [#312](https://github.com/pierreofficial/mcp-giu/pull/312).
 - [x] operations names the domain, the records and the renewal condition.
 
 ## Blockers
 
-None. The production proof (step 5) waits for the staged rollout in [infra/README.md "Custom domain"](../../infra/README.md#custom-domain).
+None. The staged rollout finished on 2026-12-22 (acceptance criteria).
 
 ## Open questions
 

@@ -7,7 +7,7 @@ How the service is deployed, run and watched. Most of this is built in M7 and M8
 | Environment | Where | Accounts | Purpose |
 |---|---|---|---|
 | `dev` | Developer machine, Docker Desktop, `docker compose` (app + Postgres) | Developer's own CMS account via env vars, stdio dev mode | Building and testing ([dev-setup](dev-setup.md)) |
-| `production` | Azure Container Apps, Switzerland North, resource group `rg-unimcp-prod`; free `*.azurecontainerapps.io` address first, own domain before the student launch ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
+| `production` | Azure Container Apps, Switzerland North, resource group `rg-unimcp-prod`; on its own domain, `connect.giu.unimcp.online`, since 2026-12-22 ([T064](../tasks/T064-staging-deployment.md), [T068](../tasks/T068-domain-and-https.md)) | The owner's own CMS account first; then the beta group, then all GIU students | The public service |
 
 There is no separate staging environment (owner, 2026-12-21). The Bicep takes the environment name as a parameter, so one can be added later.
 
@@ -21,13 +21,13 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
   - Key Vault for secrets;
   - Log Analytics for logs and alerts;
   - Bicep for the infrastructure, deployed by GitHub Actions with OIDC.
-- **Domain:** `unimcp.online` ([T068](../tasks/T068-domain-and-https.md)). Production starts on the free `*.azurecontainerapps.io` HTTPS address and moves to the domain before the student launch.
+- **Domain:** `unimcp.online` ([T068](../tasks/T068-domain-and-https.md)). Production started on the free `*.azurecontainerapps.io` HTTPS address and has served the server on `connect.giu.unimcp.online` since 2026-12-22.
   - **Registrar:** Spaceship, bought by the owner on 2026-12-22, WHOIS privacy on. The owner renews it yearly; if it lapses, both hosts below stop working.
   - **DNS:** the Azure DNS zone `unimcp.online` in `rg-unimcp-prod`, in Bicep (`dnsZoneName`). Spaceship delegates to its name servers `ns1-08.azure-dns.com`, `ns2-08.azure-dns.net`, `ns3-08.azure-dns.org` and `ns4-08.azure-dns.info` (also the Bicep output `dnsNameServers`).
   - **Layout** (owner, 2026-12-22): the domain is generic, one subdomain per university. GIU's server is `connect.giu.unimcp.online` (connector URL `https://connect.giu.unimcp.online/mcp`), its website `giu.unimcp.online`, and the bare domain redirects to the website ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
   - **Server records** (Bicep, from `serverHostLabel = 'connect.giu'`): `CNAME connect.giu` → `unimcp-web`'s default address, and `TXT asuid.connect.giu` → the environment's custom domain verification ID. The website's records are [Website](#website).
   - **Certificate:** ACA's free managed certificate `unimcp-web-connect-giu`, bound with SNI. ACA renews it on its own **as long as the `CNAME` keeps pointing at `unimcp-web`** and the hostname stays on the app; removing either stops renewal and the site fails when it expires. HTTP redirects to HTTPS, and `web` sends HSTS ([security](security.md#infrastructure)).
-  - **Rollout:** `serverDomainStage` goes `dns` → `hostname` → `live`, one Infra run each ([infra/README.md "Custom domain"](../../infra/README.md#custom-domain)). At `live`, `PUBLIC_URL` becomes `https://connect.giu.unimcp.online`, so every connector must be added again with the new address.
+  - **Rollout:** `serverDomainStage` goes `dns` → `hostname` → `live`, one Infra run each ([infra/README.md "Custom domain"](../../infra/README.md#custom-domain)); production has been at `live` since 2026-12-22. At `live`, `PUBLIC_URL` becomes `https://connect.giu.unimcp.online`, so every connector must be added again with the new address.
 - **Scale:** one `web` and one `worker` replica, both always on (the worker's minimum is a Bicep parameter). OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
 - **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. The notifier adds about 7–9 USD once it runs ([Notifier](#notifier)). A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
 
@@ -830,7 +830,7 @@ Before making the repo public and opening production (M8):
 - [x] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)): [T066 report](security-review-T066.md).
 - [x] Full git history scanned for secrets and personal data; fixtures confirmed synthetic ([T066 report](security-review-T066.md#verified-as-expected)).
 - [ ] Repository made public only after the two items above.
-- [ ] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought (`unimcp.online`); HTTPS working, with the server on `connect.giu.unimcp.online` (`serverDomainStage = 'live'`) before any student connects ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
+- [x] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought (`unimcp.online`); HTTPS working, with the server on `connect.giu.unimcp.online` (`serverDomainStage = 'live'`, 2026-12-22, [T068](../tasks/T068-domain-and-https.md)) before any student connects ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
 - [ ] Production deployed ([T064](../tasks/T064-staging-deployment.md)); backups running; a restore tested.
 - [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on production with only the owner's account.
 - [ ] Public website live on the domain ([Website](#website), M13), with the privacy and terms pages ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)) and the support contact set.
