@@ -35,4 +35,4 @@ if (thirdParty.length) {
 	for (const line of thirdParty) console.error(`  ${line}`);
 	process.exit(1);
 }
-console.log(`Third-party check: ${requests} requests on ${reports.length} pages, all to the site itself.`);
+console.log(`Third-party check: ${requests} requests in ${reports.length} Lighthouse runs, all to the site itself.`);

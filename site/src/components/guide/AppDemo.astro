@@ -220,6 +220,7 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 </figure>
 
 <script>
+	import '../../scripts/hand-font';
 	import '../../scripts/demo';
 </script>
 
@@ -988,13 +989,13 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		border: 2px solid var(--ink);
 		border-radius: var(--radius-sm);
 		background: var(--postit);
-		font: 700 var(--text-xs) / 1.4 var(--hand-font);
+		font: 700 var(--text-xs) / 1.4 var(--hand-font-late);
 		rotate: -2deg;
 	}
 	.say {
 		min-height: 4.2em;
 		margin: 0;
-		font: 600 var(--text-md) / 1.4 var(--hand-font);
+		font: 600 var(--text-md) / 1.4 var(--hand-font-late);
 		text-wrap: pretty;
 	}
 	.computer .say {
