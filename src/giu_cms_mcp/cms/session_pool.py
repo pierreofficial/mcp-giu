@@ -44,7 +44,7 @@ from typing import Protocol
 import requests
 
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
-from giu_cms_mcp.cms.rate_limiter import GlobalRateLimiter, RateLimiter
+from giu_cms_mcp.cms.rate_limiter import GlobalLimiter, GlobalRateLimiter, RateLimiter
 from giu_cms_mcp.config import Secret, load_portal_user_agent
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, Selection
 
@@ -140,8 +140,8 @@ class SessionPool:
             [CmsCredentials], PortalClient
         ] = _default_portal_client,
         rate_limiter: RateLimiter | None = None,
-        global_limiter: GlobalRateLimiter | None = None,
-        portal_global_limiter: GlobalRateLimiter | None = None,
+        global_limiter: GlobalLimiter | None = None,
+        portal_global_limiter: GlobalLimiter | None = None,
         clock: Callable[[], float] = time.monotonic,
         on_portal_refused: Callable[[str], Awaitable[object]] | None = None,
     ) -> None:
@@ -150,9 +150,11 @@ class SessionPool:
         self._client_factory = client_factory
         self._portal_client_factory = portal_client_factory
         self._rate_limiter = rate_limiter or RateLimiter()
-        self._global_limiter = global_limiter or GlobalRateLimiter(upstream="cms")
-        self._portal_global_limiter = portal_global_limiter or GlobalRateLimiter(
-            upstream="portal"
+        self._global_limiter: GlobalLimiter = global_limiter or GlobalRateLimiter(
+            upstream="cms"
+        )
+        self._portal_global_limiter: GlobalLimiter = (
+            portal_global_limiter or GlobalRateLimiter(upstream="portal")
         )
         self._clock = clock
         self._sessions: dict[str, _Session] = {}

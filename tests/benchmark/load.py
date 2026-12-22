@@ -1,13 +1,17 @@
 """The concurrency load test (T102): about 20 students at once, against a fake CMS.
 
-    uv run python tests/benchmark/load.py            # the full run, about 5 minutes
-    uv run python tests/benchmark/load.py --write    # and add it to the results file
+    uv run python tests/benchmark/load.py               # the full run, about 5 minutes
+    uv run python tests/benchmark/load.py --background  # with a busy notifier (T116)
+    uv run python tests/benchmark/load.py --write       # and add it to the results file
 
 It needs `DATABASE_URL` (the dev or CI Postgres) and runs, as in production:
 
 - a `web` process: the hosted MCP server with one fake CMS per student mounted,
-  the real global CMS cap, per-user limit and extraction wait;
+  the real global CMS cap (the shared budget in Postgres, T116, or with
+  `--budget in-process` the process's own), per-user limit and extraction wait;
 - a `worker` process: `mcp-giu worker`, unchanged;
+- with `--background`, a `notifier` process that takes background CMS slots from
+  the shared budget as fast as it gives them (it sends nothing);
 - this driver: the students, as MCP clients over Streamable HTTP.
 
 All three refuse any connection that isn't to this machine and count the attempts,
@@ -172,11 +176,12 @@ def install_guard(record: Path, process: str) -> Callable[[], None]:
     return uninstall
 
 
-def guard_counts(record: Path) -> dict[str, int]:
+def guard_counts(record: Path, *, notifier: bool = False) -> dict[str, int]:
     found = (
         Counter(record.read_text(encoding="utf-8").split()) if record.exists() else {}
     )
-    return {name: found.get(name, 0) for name in ("driver", "web", "worker")}
+    names = ("driver", "web", "worker") + (("notifier",) if notifier else ())
+    return {name: found.get(name, 0) for name in names}
 
 
 # The web and worker processes ---------------------------------------------------
@@ -196,6 +201,7 @@ def serve_web(config_path: Path) -> int:
     from giu_cms_mcp.cms.allow_list import BlockedRequestError, check_request
     from giu_cms_mcp.cms.client import CmsClient
     from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+    from giu_cms_mcp.cms.rate_budget import SharedRateBudget, create_budget_engine
     from giu_cms_mcp.cms.rate_limiter import (
         GlobalRateLimiter,
         RateLimitedError,
@@ -217,32 +223,58 @@ def serve_web(config_path: Path) -> int:
     from giu_cms_mcp.store.volume import FileStore
     from giu_cms_mcp.web.app import WebSettings, create_hosted_server, create_web_app
 
-    class CountingGlobalLimiter(GlobalRateLimiter):
-        """The real global cap, counting the requests it delays and refuses."""
+    class CountingGlobalLimiter:
+        """The real global cap, counting the requests it delays and refuses, and
+        timing what taking a slot costs a request, the wait aside."""
 
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(**kwargs)
+        def __init__(
+            self, cap: GlobalRateLimiter | SharedRateBudget, *, offload: bool
+        ) -> None:
+            self.cap = cap
+            # The shared budget's `aacquire` asks the database in a worker thread.
+            self.offload = offload
             self.counts = threading.Lock()
             self.reserved = 0
             self.waited = 0
             self.wait_total = 0.0
             self.wait_max = 0.0
             self.refused = 0
+            self.costs: list[float] = []
+            # Each slot's time (`time.time()`): when its request may go.
+            self.slots: list[float] = []
 
         def reserve(self) -> float:
             try:
-                wait = super().reserve()
+                wait = self.cap.reserve()
             except RateLimitedError:
                 with self.counts:
                     self.refused += 1
                 raise
             with self.counts:
                 self.reserved += 1
+                self.slots.append(time.time() + wait)
                 if wait > 0:
                     self.waited += 1
                     self.wait_total += wait
                     self.wait_max = max(self.wait_max, wait)
             return wait
+
+        def acquire(self) -> None:
+            start = time.perf_counter()
+            wait = self.reserve()
+            self.costs.append(time.perf_counter() - start)
+            if wait > 0:
+                time.sleep(wait)
+
+        async def aacquire(self) -> None:
+            start = time.perf_counter()
+            if self.offload:
+                wait = await asyncio.to_thread(self.reserve)
+            else:
+                wait = self.reserve()
+            self.costs.append(time.perf_counter() - start)
+            if wait > 0:
+                await asyncio.sleep(wait)
 
     class CountingUserLimiter(RateLimiter):
         """The real per-user limit, counting its refusals."""
@@ -317,12 +349,26 @@ def serve_web(config_path: Path) -> int:
     settings = WebSettings(
         host="127.0.0.1", port=port, public_url=f"http://127.0.0.1:{port}"
     )
-    cap = CountingGlobalLimiter(per_second=settings.cms_global_rps, upstream="cms")
+    database = Settings(database_url=Secret(os.environ["DATABASE_URL"]))
+    in_process = GlobalRateLimiter(per_second=settings.cms_global_rps, upstream="cms")
+    if config["budget"] == "shared":
+        # As `web.app.main` builds it.
+        cap = CountingGlobalLimiter(
+            SharedRateBudget(
+                create_budget_engine(database),
+                upstream="cms",
+                per_second=settings.cms_global_rps,
+                fallback=in_process,
+            ),
+            offload=True,
+        )
+    else:
+        cap = CountingGlobalLimiter(in_process, offload=False)
     per_user = CountingUserLimiter()
     pool = SessionPool(
         source, client_factory=client, rate_limiter=per_user, global_limiter=cap
     )
-    engine = create_engine(Settings(database_url=Secret(os.environ["DATABASE_URL"])))
+    engine = create_engine(database)
     server = create_hosted_server(
         settings,
         source=source,
@@ -369,6 +415,7 @@ def serve_web(config_path: Path) -> int:
                 "cap_wait_total": cap.wait_total,
                 "cap_wait_max": cap.wait_max,
                 "cap_refused": cap.refused,
+                "cap_costs": list(cap.costs),
             }
             cap.wait_max = 0.0
         return JSONResponse(
@@ -378,6 +425,8 @@ def serve_web(config_path: Path) -> int:
                 "cms_requests": sum(len(fake.requests) for fake in fakes.values()),
                 "logins": sum(fake.logins for fake in fakes.values()),
                 "allow_list_failures": allow_list_failures(),
+                "slots": list(cap.slots),
+                "cap_rps": settings.cms_global_rps,
             }
         )
 
@@ -394,6 +443,44 @@ def serve_web(config_path: Path) -> int:
         timeout_keep_alive=60,
     )
     return 0
+
+
+def run_notifier(config_path: Path) -> int:
+    """The `notifier` process: background CMS slots, as many as the budget gives.
+
+    Writes the time of each slot taken (`time.time()`), or `busy` or `unavailable`,
+    one a line, to the file named in the config.
+    """
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    install_guard(Path(config["guard_file"]), "notifier")
+    from giu_cms_mcp.cms.rate_budget import (
+        Priority,
+        RateBudgetBusy,
+        RateBudgetUnavailable,
+        SharedRateBudget,
+        create_budget_engine,
+        load_rate_budget_settings,
+    )
+
+    caps = load_rate_budget_settings()
+    budget = SharedRateBudget(
+        create_budget_engine(Settings(database_url=Secret(os.environ["DATABASE_URL"]))),
+        upstream="cms",
+        per_second=caps.cms_rps,
+        background_per_second=caps.notify_cms_rps,
+    )
+    with Path(config["background_file"]).open("a", encoding="utf-8") as out:
+        while True:
+            try:
+                budget.acquire(priority=Priority.BACKGROUND)
+                line = repr(time.time())
+            except RateBudgetBusy:
+                line = "busy"
+            except RateBudgetUnavailable:
+                line = "unavailable"
+                time.sleep(1)
+            out.write(line + "\n")
+            out.flush()
 
 
 def run_worker(guard_file: Path) -> int:
@@ -657,15 +744,55 @@ async def wait_until_up(url: str, process: subprocess.Popen[bytes], log: Path) -
             await asyncio.sleep(0.5)
 
 
-async def fetch_stats(url: str) -> dict[str, float]:
+async def fetch_stats(url: str) -> dict[str, Any]:
     async with httpx2.AsyncClient(timeout=60) as http:
         response = await http.get(url + STATS_PATH)
         response.raise_for_status()
-        stats: dict[str, float] = response.json()
+        stats: dict[str, Any] = response.json()
         return stats
 
 
 # Watching the database and the processes ----------------------------------------
+
+
+def log_slots(engine: Engine) -> None:
+    """Log each CMS or portal slot the shared budget gives, by the database clock
+    and as live or background, in `load_slots` (in the run's own database)."""
+    with engine.begin() as connection:
+        connection.execute(
+            text("CREATE TABLE load_slots (upstream text, kind text, at float8)")
+        )
+        connection.execute(
+            text(
+                """
+                CREATE FUNCTION log_slot() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    INSERT INTO load_slots VALUES (
+                        NEW.upstream,
+                        CASE WHEN NEW.background_sent > OLD.background_sent
+                            THEN 'background' ELSE 'live' END,
+                        (SELECT max(at) FROM unnest(NEW.sends) AS at)
+                    );
+                    RETURN NEW;
+                END $$
+                """
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE TRIGGER log_slot AFTER UPDATE ON rate_budget FOR EACH ROW"
+                " WHEN (NEW.sends IS DISTINCT FROM OLD.sends)"
+                " EXECUTE FUNCTION log_slot()"
+            )
+        )
+
+
+def database_clock(engine: Engine) -> float:
+    with engine.connect() as connection:
+        now: float = connection.execute(
+            text("SELECT extract(epoch FROM clock_timestamp())::float8")
+        ).scalar_one()
+        return now
 
 
 @dataclass
@@ -797,6 +924,74 @@ def summary(values: Sequence[float]) -> dict[str, float | int | None]:
     }
 
 
+def most_in_one_second(times: Sequence[float]) -> int:
+    """The most of `times` in any one second, [t, t + 1)."""
+    ordered = sorted(times)
+    most = start = 0
+    for end, at in enumerate(ordered):
+        while at - ordered[start] >= 1:
+            start += 1
+        most = max(most, end - start + 1)
+    return most
+
+
+def shortest_span(times: Sequence[float], count: int) -> float | None:
+    """The shortest time, in seconds, any `count` consecutive `times` span: under
+    1 s, more than `count - 1` fell in one second."""
+    ordered = sorted(times)
+    spans = [
+        ordered[i + count - 1] - ordered[i] for i in range(len(ordered) - count + 1)
+    ]
+    return round(min(spans), 3) if spans else None
+
+
+def milliseconds(values: Sequence[float]) -> dict[str, float | int | None]:
+    """n, p50, p95, p99 and max of `values` (seconds), in milliseconds."""
+    if not values:
+        return {"n": 0, "p50": None, "p95": None, "p99": None, "max": None}
+    cuts = statistics.quantiles(values, n=100, method="inclusive")
+    return {
+        "n": len(values),
+        "p50": round(cuts[49] * 1000, 1),
+        "p95": round(cuts[94] * 1000, 1),
+        "p99": round(cuts[98] * 1000, 1),
+        "max": round(max(values) * 1000, 1),
+    }
+
+
+@dataclass
+class Phase:
+    """The students' phase, and the CMS slots the shared budget gave in it."""
+
+    start: float
+    """`time.time()`."""
+    end: float
+    db_start: float
+    """The database clock, as the shared budget reads it."""
+    db_end: float
+    live: list[float] = field(default_factory=list)
+    """Live slots, by the database clock; only with the shared budget."""
+    background: list[float] = field(default_factory=list)
+    busy: int = 0
+    unavailable: int = 0
+
+    def read(self, engine: Engine, background_file: Path | None) -> None:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT kind, at FROM load_slots WHERE upstream = 'cms'"
+                    " AND at BETWEEN :start AND :end"
+                ),
+                {"start": self.db_start, "end": self.db_end},
+            ).all()
+        for kind, at in rows:
+            (self.background if kind == "background" else self.live).append(at)
+        if background_file is not None and background_file.exists():
+            lines = background_file.read_text(encoding="utf-8").split()
+            self.busy = lines.count("busy")
+            self.unavailable = lines.count("unavailable")
+
+
 def resources(samples: Sequence[tuple[float, float]]) -> dict[str, float | None]:
     # The first sample of a process has no CPU interval yet.
     usable = samples[1:]
@@ -861,10 +1056,11 @@ def build_report(
     plan: Plan,
     record: Recorder,
     watcher: Watcher,
-    before: Mapping[str, float],
-    after: Mapping[str, float],
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
     guards: Mapping[str, int],
     duration: float,
+    phase: Phase,
 ) -> dict[str, Any]:
     sizes = plan.sizes
     kinds = sorted({job.kind for job in watcher.jobs.values()})
@@ -890,7 +1086,20 @@ def build_report(
     )
 
     def delta(key: str) -> float:
-        return after[key] - before[key]
+        return float(after[key] - before[key])
+
+    if args.budget == "shared":
+        live = phase.live
+    else:
+        live = [at for at in after["slots"] if phase.start <= at <= phase.end]
+    from giu_cms_mcp.cms.rate_budget import load_rate_budget_settings
+    from giu_cms_mcp.cms.rate_limiter import slot_burst
+
+    # The caps: web's, from its settings, and the notifier's, as it reads them.
+    burst = slot_burst(after["cap_rps"])
+    background_burst = slot_burst(
+        load_rate_budget_settings(child_environment("", Path())).notify_cms_rps
+    )
 
     return {
         "commit": git_commit(),
@@ -901,6 +1110,8 @@ def build_report(
             "cms_delay": args.cms_delay,
             "login_delay": args.login_delay,
             "workers": args.workers,
+            "budget": args.budget,
+            "background": args.background,
             "cached_reads": sum(
                 1 for s in plan.students for c in s.calls if c.read == "cached"
             ),
@@ -933,7 +1144,24 @@ def build_report(
             "cap_refused": int(delta("cap_refused")),
             "user_refused": int(delta("user_refused")),
             "allow_list_failures": int(after["allow_list_failures"]),
+            "cap_cost_ms": milliseconds(after["cap_costs"][len(before["cap_costs"]) :]),
+            "most_in_one_second": most_in_one_second(live),
+            "shortest_span": shortest_span(live, burst + 1),
         },
+        "background": {
+            "sent": len(phase.background),
+            "per_second": round(
+                len(phase.background) / (phase.db_end - phase.db_start), 2
+            ),
+            "most_in_one_second": most_in_one_second(phase.background),
+            "shortest_span": shortest_span(phase.background, background_burst + 1),
+            "busy": phase.busy,
+            "unavailable": phase.unavailable,
+        },
+        "most_in_one_second": most_in_one_second(live + phase.background),
+        "shortest_span": shortest_span(live + phase.background, burst + 1),
+        "burst": burst,
+        "background_burst": background_burst,
         "left_the_machine": dict(guards),
         "resources": {
             role: resources(samples) for role, samples in watcher.samples.items()
@@ -961,7 +1189,9 @@ def markdown(report: Mapping[str, Any]) -> str:
             f"{scenario['seed']}, scanned PDFs of {scenario['scanned_pages']} pages, "
             f"long PDFs of {scenario['long_pages']} pages; CMS delay "
             f"{scenario['cms_delay']:g} s, login {scenario['login_delay']:g} s; "
-            f"{scenario['workers']} worker. Run time {report['duration']} s."
+            f"{scenario['workers']} worker; {scenario['budget']} global cap"
+            f"{', busy notifier' if scenario['background'] else ''}. "
+            f"Run time {report['duration']} s."
         ),
         "",
         "| Seconds | n | p50 | p95 | max |",
@@ -1010,7 +1240,43 @@ def markdown(report: Mapping[str, Any]) -> str:
         ),
         f"| Requests the cap refused (`global_rate_limited`) | {cms['cap_refused']} |",
         f"| Per-user `rate_limited` refusals | {cms['user_refused']} |",
+        (
+            "| Taking a CMS slot, ms (the wait aside): p50, p95, p99, max | "
+            f"{number(cms['cap_cost_ms']['p50'])}, "
+            f"{number(cms['cap_cost_ms']['p95'])}, "
+            f"{number(cms['cap_cost_ms']['p99'])}, "
+            f"{number(cms['cap_cost_ms']['max'])} |"
+        ),
+        (
+            "| CMS slots, live: most in one second; shortest span of "
+            f"{report['burst'] + 1} in a row, s | {cms['most_in_one_second']}; "
+            f"{number(cms['shortest_span'])} |"
+        ),
     ]
+    background = report["background"]
+    if scenario["background"]:
+        lines += [
+            (
+                "| Background slots taken (a second) | "
+                f"{background['sent']} ({background['per_second']}) |"
+            ),
+            (
+                "| CMS slots, background: most in one second; shortest span of "
+                f"{report['background_burst'] + 1} in a row, s | "
+                f"{background['most_in_one_second']}; "
+                f"{number(background['shortest_span'])} |"
+            ),
+            (
+                "| Background `RateBudgetBusy`, `RateBudgetUnavailable` | "
+                f"{background['busy']}, {background['unavailable']} |"
+            ),
+            (
+                "| CMS slots, all: most in one second; shortest span of "
+                f"{report['burst'] + 1} in a row, s | "
+                f"{report['most_in_one_second']}; "
+                f"{number(report['shortest_span'])} |"
+            ),
+        ]
     for role, used in report["resources"].items():
         lines.append(
             f"| `{role}` CPU, % of one core: average, peak | "
@@ -1055,6 +1321,7 @@ async def drive(
     processes: Mapping[str, Sequence[subprocess.Popen[bytes]]],
     web_log: Path,
     guard_file: Path,
+    background_file: Path | None,
 ) -> dict[str, Any]:
     await wait_until_up(url, processes["web"][0], web_log)
     print("Warming up the cache...", file=sys.stderr)
@@ -1065,6 +1332,8 @@ async def drive(
         ).scalar_one()
     before = await fetch_stats(url)
     record = Recorder()
+    phase_start = time.time()
+    db_start = database_clock(engine)
     start = time.monotonic()
     paths = [item.path for item in plan.first_time]
     print(f"Running {len(plan.students)} students...", file=sys.stderr)
@@ -1081,10 +1350,20 @@ async def drive(
         ):
             await asyncio.sleep(DB_POLL_SECONDS)
         duration = time.monotonic() - start
+    phase = Phase(phase_start, time.time(), db_start, database_clock(engine))
+    phase.read(engine, background_file)
     watcher.poll_once()
     after = await fetch_stats(url)
     report = build_report(
-        args, plan, record, watcher, before, after, guard_counts(guard_file), duration
+        args,
+        plan,
+        record,
+        watcher,
+        before,
+        after,
+        guard_counts(guard_file, notifier=args.background),
+        duration,
+        phase,
     )
     report["students"] = {
         str(n): [asdict(call) for call in calls]
@@ -1113,8 +1392,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         throwaway_database(database_url) as (engine, load_url),
     ):
         work = Path(folder)
+        log_slots(engine)
         guard_file = work / "left-the-machine.txt"
         guard_file.touch()
+        background_file = work / "background.txt"
         uninstall = install_guard(guard_file, "driver")
         port = free_port()
         config = work / "web.json"
@@ -1126,6 +1407,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "cms_delay": args.cms_delay,
                     "login_delay": args.login_delay,
                     "guard_file": str(guard_file),
+                    "budget": args.budget,
+                    "background_file": str(background_file),
                     "users": add_users(
                         engine, [WARMUP, *(s.number for s in plan.students)]
                     ),
@@ -1138,6 +1421,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         script = str(Path(__file__).resolve())
         logs: list[Any] = []
         processes: dict[str, list[subprocess.Popen[bytes]]] = {"web": [], "worker": []}
+        if args.background:
+            processes["notifier"] = []
 
         def start(role: str, *arguments: str) -> Path:
             log = work / f"{role}-{len(processes[role])}.log"
@@ -1158,6 +1443,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             web_log = start("web", "web", str(config))
             for _ in range(args.workers):
                 start("worker", "worker", str(guard_file))
+            if args.background:
+                start("notifier", "notifier", str(config))
             return asyncio.run(
                 drive(
                     args,
@@ -1167,6 +1454,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     processes,
                     web_log,
                     guard_file,
+                    background_file if args.background else None,
                 )
             )
         except BaseException:
@@ -1213,6 +1501,17 @@ def arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument(
+        "--budget",
+        choices=("shared", "in-process"),
+        default="shared",
+        help="the global CMS cap: the shared Postgres budget (T116) or web's own",
+    )
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="run a notifier that takes background slots as fast as it may",
+    )
+    parser.add_argument(
         "--write", action="store_true", help=f"add the run to {RESULTS_FILE.name}"
     )
     parser.add_argument(
@@ -1227,7 +1526,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return serve_web(Path(argv[1]))
     if argv[:1] == ["worker"]:
         return run_worker(Path(argv[1]))
+    if argv[:1] == ["notifier"]:
+        return run_notifier(Path(argv[1]))
     args = arguments(argv)
+    if args.background and args.budget != "shared":
+        raise SystemExit("--background needs the shared budget.")
     report = run(args)
     block = markdown(report)
     print(block)

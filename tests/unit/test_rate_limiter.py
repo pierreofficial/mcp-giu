@@ -2,11 +2,14 @@ import asyncio
 
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms
+from sqlalchemy.exc import OperationalError
 
 from giu_cms_mcp.cms.allow_list import check_request
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.rate_budget import SharedRateBudget
 from giu_cms_mcp.cms.rate_limiter import (
+    GlobalLimiter,
     GlobalRateLimiter,
     RateLimitedError,
     RateLimiter,
@@ -76,7 +79,7 @@ def make_pool(
     cms_a: FakeCms,
     cms_b: FakeCms | None = None,
     *,
-    global_cap: GlobalRateLimiter | None = None,
+    global_cap: GlobalLimiter | None = None,
 ) -> SessionPool:
     source = FakeCredentialSource(
         {
@@ -320,6 +323,37 @@ def test_requests_of_different_users_share_the_global_cap(fake_cms: FakeCms) -> 
         with pytest.raises(RateLimitedError):
             await pool.post(USER_B, HOME_PATH, {})
         assert (len(fake_cms.requests), len(cms_b.requests)) == sent
+
+    asyncio.run(run())
+
+
+class DownEngine:
+    """An engine whose database never answers."""
+
+    def raw_connection(self) -> None:
+        raise OperationalError("SELECT 1", None, Exception("connection refused"))
+
+
+def test_live_tool_calls_still_reach_the_cms_while_the_database_is_down(
+    fake_cms: FakeCms,
+) -> None:
+    clock = FakeClock()
+    sleep = FakeSleep(clock)
+    budget = SharedRateBudget(
+        DownEngine(),  # type: ignore[arg-type]
+        upstream="cms",
+        fallback=global_limiter(clock, sleep),
+        clock=clock,
+        sleep=sleep,
+        async_sleep=sleep.wait,
+    )
+    ctx = UserContext(USER_A, make_pool(clock, fake_cms, global_cap=budget))
+
+    async def run() -> None:
+        for _ in range(6):
+            assert (await ctx.cms_get(HOME_PATH)).status_code == 200
+        # The process cap took over: five at once, the sixth a second later.
+        assert sleep.waits == [1.0]
 
     asyncio.run(run())
 

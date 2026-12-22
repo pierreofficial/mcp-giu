@@ -103,7 +103,7 @@ az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch --notif
 
 ### Caches and state across deploys
 
-- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user and global rate limiters live in memory. After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of limits.
+- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user rate limiter live in memory (the global caps are in Postgres since [T116](../tasks/T116-shared-rate-budget.md)). After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of per-user limits.
 - **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)). A job that was running when the old worker stopped is queued again by the new worker once its lease (`JOB_LEASE_SECONDS`, 3 minutes) has run out, and runs again from the start ([T110](../tasks/T110-worker-crash-reclaim.md)).
 - **Kept for good:** the shared file cache (originals and page images) on the Azure Files share. It only grows; see [file cache size](#file-cache-size).
 
@@ -118,6 +118,41 @@ az storage share-rm show -g rg-unimcp-prod --storage-account <storage account> -
 ### Measured results
 
 Still to do, on production before the beta launch ([T073](../tasks/T073-beta-launch.md); planned as [T064](../tasks/T064-staging-deployment.md) step 11, which closed as won't do): cold start, CMS round trip and NTLM login from the ACA environment, one large PDF extraction and render, peak worker memory, the Postgres version actually created, and the alert channels.
+
+#### Shared rate budget (T116)
+
+Measured locally on 2026-12-22 (Windows, 16 CPUs, Postgres 18 in Docker on the same machine, `SELECT 1` round trip about 1.3 ms), before (main at 7014b58, the in-process caps) and after [T116](../tasks/T116-shared-rate-budget.md). Production round trips to Azure Postgres are not measured yet; each slot costs two of them.
+
+**Added latency per live request** ([`tests/benchmark/rate_budget.py`](../../tests/benchmark/rate_budget.py), cap 5 a second with the sleep left out, so only the cost of taking a slot is timed):
+
+| Version | One thread: p50, p95, p99 | 8 threads: p50, p95, p99 |
+|---|---|---|
+| Before: in-process cap | 1, 1, 2 µs | 1, 2, 3 µs |
+| First try: four statements, one round trip each | 8.7, 11, 13 ms | 15.5, 125, 250 ms |
+| Shipped: one transaction, two round trips (pipeline mode), its own pool | 4.1, 5.3, 6.5 ms | 23, 43, 55 ms |
+
+With 8 threads the slot row's lock makes them queue, so the shipped version is slower at p50 but has a far shorter tail.
+
+Setting `synchronous_commit = off` on the budget's connections gave no gain, so it is not used. In the load test below, where the worker uses up to 8 cores, the cost was 8.5 to 9.5 ms at p50 and 30 to 170 ms at p99. The cost is paid only when a request goes to the CMS or portal; cached reads don't take a slot.
+
+**Load test** ([`tests/benchmark/load.py`](../../tests/benchmark/load.py), 20 students, seed 102). "Burst" is `--spread 10`. "Background" is `--background`: a notifier process takes background CMS slots as fast as it is allowed for the whole run. Slots per second were counted by a trigger on `rate_budget`, by the Postgres clock. Times are in seconds.
+
+| Run | Run time | Other calls p50, p95, max | Waited for the cap | Refused | Live slots, most in one second | Background slots | Total, most in one second | `web` CPU % avg, peak |
+|---|---|---|---|---|---|---|---|---|
+| Before | 229.5 | 0.73, 2.34, 2.38 | 0 of 110 | 0 | n/a | n/a | n/a | 2.8, 20.9 |
+| After | 230.2 | 0.80, 2.41, 2.77 | 0 of 110 | 0 | 5 | none | 5 | 4.4, 30.9 |
+| After, in-process cap (`--budget in-process`) | 229.7 | 0.78, 2.38, 2.44 | 0 of 110 | 0 | 4 | none | 4 | 3.4, 17.6 |
+| After, background | 229.1 | 0.87, 2.41, 2.73 | 0 of 110 | 0 | 5 | 449 (2.0 a second), most 2 in one second | 5 | 4.2, 22.7 |
+| Before, burst | 112.5 | 2.34, 3.32, 5.12 | 65 of 110, 54.0 s in all, max 1.62 | 1 | n/a | n/a | n/a | 7.5, 47.8 |
+| After, burst | 134.1 | 2.35, 3.36, 3.55 | 68, 53.7 s, max 1.81 | 0 | 5 | none | 5 | 10.2, 57.9 |
+| After, burst, background | 121.1 | 2.36, 3.36, 3.50 | 74, 54.6 s, max 1.78 | 0 | 5 | 206 (1.7 a second), most 2 in one second | 5 | 9.5, 52.2 |
+
+- The cap holds exactly: no second had more than 5 slots in all or more than 2 background slots, and no 6 slots in a row fell within 1 s.
+- Live requests kept priority: with a busy notifier, the waits and refusals of live requests stayed as without it, and the notifier was never refused because Postgres was down. In the burst it got fewer slots because live traffic took more.
+- Run time and "first-time file until readable" depend on the worker and OCR, not the cap, and vary from run to run (the burst runs took 112 to 134 s). Cached reads took 0.08 s at p50 before and 0.12 to 0.14 s after, the same with the in-process cap on the new code, so that difference is noise on the machine, not the budget.
+- The notifier process used 0.5 % of a core on average (peak 2.9 %).
+- CMS logins bypass the cap, as before T116: the default run made 150 CMS requests and 110 of them took a slot.
+
 ## Website
 
 The public website (M13, [P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) is a static site, separate from the MCP server. [T103](../tasks/T103-website-scaffold-and-deploy.md) set up the project and its pipeline; the pages are placeholders until the content tasks (T104 onwards).
@@ -161,7 +196,8 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Blocked portal requests | `portal_request_blocked` (error) | `method`, `path`, `blocked_total` (portal requests blocked in this process since it started) |
 | Student portal requests: count, status and latency | `portal_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`, as for the CMS ([T088](../tasks/T088-portal-client.md)) |
 | Student portal requests that got no answer | `portal_request_failed` (warning) | `method`, `path`, `error_type`, `duration_ms` |
-| Requests refused by the global cap | `global_rate_limited` (warning) | `upstream` (`cms` or `portal`), `refused_total` (refused by that cap in this process since it started). Many of them mean the server is busy enough to [tune the cap](#rate-limits) |
+| Requests refused by the global cap | `global_rate_limited` (warning) | `upstream` (`cms` or `portal`), `refused_total` (refused live requests: by the shared budget since migration `0020`, or by `web`'s in-process fallback since it started). Many of them mean the server is busy enough to [tune the cap](#rate-limits) |
+| The shared rate budget can't be reached | `rate_budget_unavailable` (warning) | `upstream`, `error` (only the exception type). `web` uses its in-process cap for the next 10 s; the notifier sends nothing ([rate limits](#rate-limits)) |
 | Student portal 401s and closed services | `portal_auth_rejected` (warning), `portal_user_paused` (warning, field `seconds`), `portal_service_closed` (info) | `path` only: never the closed reason or a query string |
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
@@ -246,9 +282,13 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20), enforced in the session pool since [T059](../tasks/T059-global-cms-cap.md) and set by `GIU_CMS_GLOBAL_RPS` ([dev-setup](dev-setup.md#environment-variables)). The global cap is checked after the per-user limit, so a request refused per user takes no global slot. A request over the cap waits up to 2 seconds for a slot; one that can't get a slot within 2 seconds returns `rate_limited` at once, without being sent, and logs `global_rate_limited`. The cap is global only while `web` runs one replica ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20), enforced in the session pool since [T059](../tasks/T059-global-cms-cap.md) and set by `GIU_CMS_GLOBAL_RPS` ([dev-setup](dev-setup.md#environment-variables)). The global cap is checked after the per-user limit, so a request refused per user takes no global slot. A request over the cap waits up to 2 seconds for a slot; one that can't get a slot within 2 seconds returns `rate_limited` at once, without being sent, and logs `global_rate_limited`. Since [T116](../tasks/T116-shared-rate-budget.md) the cap is kept in Postgres, so it stays global across processes and replicas.
 - **Student portal:** portal requests share each student's CMS allowance, one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)). They also pass a global cap of their own, 5 requests per second by default (`GIU_PORTAL_GLOBAL_RPS`), counted the same way and with the same 2-second wait ([T059](../tasks/T059-global-cms-cap.md)). It is separate from the CMS cap because the portal is another server; both leave from the same IP.
-- **Planned (M14, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5):** one Postgres-backed budget per upstream, shared by `web` and the notifier, so the caps stay global across processes. The notifier may use at most 2.5 requests a second per upstream (`NOTIFY_CMS_RPS`, `NOTIFY_PORTAL_RPS`), and only while live requests leave room; live requests always keep at least half ([T116](../tasks/T116-shared-rate-budget.md)).
+- **Shared budget, live first** ([T116](../tasks/T116-shared-rate-budget.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5): each upstream has one `rate_budget` row ([data model](data-model.md#rate_budget)), shared by `web` and the notifier. Every slot is one short transaction: lock the row (`SELECT ... FOR UPDATE`), read the Postgres clock, decide, write back.
+  - **Live** requests (tool calls) book the next slot of the 5 a second and wait for it, up to 2 seconds as before.
+  - **Background** requests (the notifier) take a slot only when one is free now, live requests took fewer than half the cap's slots in the last second (2 or fewer of 5, counting slots booked ahead), and their own cap allows it: `NOTIFY_CMS_RPS` and `NOTIFY_PORTAL_RPS`, default 2.5, which allows 2 in any one second. Otherwise they try again when it could change, and give up with `RateBudgetBusy` after 30 s. So live requests always have at least 3 of the 5 slots of any second, and a busy notifier stops taking slots while live traffic is 3 a second or more.
+  - **If Postgres can't be reached** (connect timeout 2 s, row lock 1 s, statement 2 s), the process logs `rate_budget_unavailable` and for the next 10 s `web` uses its old in-process cap (5 a second, the same 2-second wait) and the notifier sends nothing (`RateBudgetUnavailable`). Live tool calls keep working. While `web` is on its fallback, a notifier that can still reach Postgres could add its 2 a second on top, for at most those 10 s at a time.
+  - **Cost:** one transaction of two round trips (psycopg pipeline mode) on a pool of its own, about 4 ms a request on a local Postgres; see [measured results](#shared-rate-budget-t116).
 - One reused CMS session per student (a fresh login costs about 2.3 s).
 - The shared file cache means each lecture file is downloaded and processed once.
 
