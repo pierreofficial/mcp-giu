@@ -131,6 +131,9 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
         "get_transcript",
         "get_attendance_detail",
         "get_previous_semester_grades",
+        "telegram_link",
+        "get_notification_settings",
+        "set_notification_settings",
     ]
     assert fake_cms.requests == []
 
