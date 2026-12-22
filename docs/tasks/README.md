@@ -222,7 +222,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T123](T123-password-expiry-estimate.md) | [#279](https://github.com/pierreofficial/mcp-giu/issues/279) | Password expiry estimate, warnings and AI reply note (level 2) | Blocked | Estimate the next expiry after a re-sign-in; Telegram warnings at 7, 3 and 1 days; a note in AI replies; re-arm. |
 | [T124](T124-notifier-infrastructure.md) | [#280](https://github.com/pierreofficial/mcp-giu/issues/280) | Notifier infrastructure | In Review | `unimcp-notifier` Container App, its identity, `notifier-vault-key` and secrets with least permissions. |
 | [T125](T125-notifications-privacy-and-website.md) | [#281](https://github.com/pierreofficial/mcp-giu/issues/281) | Notifications privacy page and website | Done | Privacy page rows and risk text, a website page and the sign-in page text. |
-| [T126](T126-notifications-monitoring-and-alerts.md) | [#282](https://github.com/pierreofficial/mcp-giu/issues/282) | Notifications monitoring and alerts | In Progress | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
+| [T126](T126-notifications-monitoring-and-alerts.md) | [#282](https://github.com/pierreofficial/mcp-giu/issues/282) | Notifications monitoring and alerts | In Review | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
 | [T127](T127-per-session-attendance-notifications.md) | [#283](https://github.com/pierreofficial/mcp-giu/issues/283) | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
 
 ## M10 order
