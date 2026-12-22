@@ -1,0 +1,73 @@
+---
+// Replaces Starlight's theme menu: Light (the default) or Dark, without Starlight's "Auto", which
+// followed the system. Its icon styles live in styles/starlight.css with the rest of the theme.
+import { Icon } from '@astrojs/starlight/components';
+import Select from '@astrojs/starlight/components/Select.astro';
+---
+
+<starlight-theme-select>
+	<Select
+		label={Astro.locals.t('themeSelect.accessibleLabel')}
+		options={[
+			{ label: Astro.locals.t('themeSelect.light'), selected: true, value: 'light' },
+			{ label: Astro.locals.t('themeSelect.dark'), selected: false, value: 'dark' },
+		]}
+		width="6.25em"
+	>
+		<Fragment slot="icon">
+			<Icon name="sun" class="sl-theme-icon-light" />
+			<Icon name="moon" class="sl-theme-icon-dark" />
+		</Fragment>
+	</Select>
+</starlight-theme-select>
+
+{/* Inline so the menu shows the stored choice before the page's scripts run. */}
+<script is:inline>
+	(() => {
+		const stored = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		if (stored === 'dark') {
+			document.querySelectorAll('starlight-theme-select select').forEach((s) => {
+				s.value = 'dark';
+			});
+		}
+	})();
+</script>
+
+<script>
+	// The theme menu is on every docs page, so its script also switches on the late hand font for
+	// the page's handwritten notes; one module instead of an extra request per page.
+	import '../scripts/hand-font';
+
+	type Theme = 'light' | 'dark';
+
+	/** Key in `localStorage` that Starlight and ThemeProvider.astro read. */
+	const storageKey = 'starlight-theme';
+
+	const parseTheme = (theme: unknown): Theme => (theme === 'dark' ? 'dark' : 'light');
+
+	const loadTheme = (): Theme =>
+		parseTheme(typeof localStorage !== 'undefined' && localStorage.getItem(storageKey));
+
+	function onThemeChange(theme: Theme): void {
+		document
+			.querySelectorAll<HTMLSelectElement>('starlight-theme-select select')
+			.forEach((select) => {
+				select.value = theme;
+			});
+		document.documentElement.dataset.theme = theme;
+		if (typeof localStorage !== 'undefined') localStorage.setItem(storageKey, theme);
+	}
+
+	class ThemeSelect extends HTMLElement {
+		constructor() {
+			super();
+			onThemeChange(loadTheme());
+			this.querySelector('select')?.addEventListener('change', (e) => {
+				if (e.currentTarget instanceof HTMLSelectElement) {
+					onThemeChange(parseTheme(e.currentTarget.value));
+				}
+			});
+		}
+	}
+	customElements.define('starlight-theme-select', ThemeSelect);
+</script>

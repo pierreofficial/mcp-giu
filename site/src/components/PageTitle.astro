@@ -1,0 +1,24 @@
+---
+// Replaces Starlight's page title to add the page's optional handwritten note (`note` in the
+// frontmatter, see content.config.ts): one short line in Shantell under the title, like a note in
+// a notebook's margin. Its styles are in styles/starlight.css.
+
+// Starlight's PAGE_TITLE_ID; its "constants" module isn't exported. The "On this page" menu links
+// to it.
+const PAGE_TITLE_ID = '_top';
+
+const { title, note } = Astro.locals.starlightRoute.entry.data;
+---
+
+<h1 id={PAGE_TITLE_ID}>{title}</h1>
+{
+	note && (
+		<p class="hand-note">
+			<svg viewBox="0 0 40 28" aria-hidden="true">
+				<path d="M36 22c-9 4-22 3-28-6-2-3-3-7-3-11" />
+				<path d="M1 10l4-6 5 5" />
+			</svg>
+			{note}
+		</p>
+	)
+}
