@@ -75,6 +75,7 @@ from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.notifications import NotifierCopy
 from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
+from giu_cms_mcp.web.icons import HEAD_LINKS
 from giu_cms_mcp.web.website import home_url, notifications_url, privacy_url
 
 logger = logging.getLogger(__name__)
@@ -578,6 +579,7 @@ class FormPage:
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta name="referrer" content="no-referrer">'
             f"<title>{escape(title)} – {escape(t['site_name'])}</title>"
+            f"{HEAD_LINKS}"
             f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
             f"{script_tag}"
             "</head>"

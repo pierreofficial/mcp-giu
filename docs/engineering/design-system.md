@@ -77,6 +77,18 @@ Right to left:
 | Error summary | At the top of the form, focused on error, lists each problem |
 | Footer | Links: privacy (on the website), disconnect, "not affiliated with GIU", and the website's home page ([T107](../tasks/T107-server-links-to-website.md)) |
 
+### Name and icons in AI apps
+
+The MCP `initialize` answer names the server `giu-mcp` with the title **GIU MCP**, a short description, the package version, the website's home page and three icons: `icon-192.png`, `icon-512.png` and `favicon.svg` at the root of `PUBLIC_URL` ([T131](../tasks/T131-connector-name-and-logo.md)). The server serves the website's icon set at its root (`favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`; copies of `site/public/` in `web/assets/icons/`, [brand guidelines §7](../brand/brand-guidelines.md#7-connector-and-app-icons)), and every page links them in its `<head>`. When the website's icons change, copy them again.
+
+Which name and icon an app shows is up to the app:
+
+| App | Name | Icon |
+|---|---|---|
+| Claude (web, desktop, mobile) custom connector | What the student types when adding it | Google's favicon service for the domain's registrable name (`unimcp.online`, which redirects to the website once [T108](../tasks/T108-website-custom-domain.md) is done), fetched when the connector is added; `serverInfo` is not used |
+| VS Code | The server ID in `mcp.json`; `serverInfo.title` in some views | `serverInfo.icons` |
+| ChatGPT, Cursor, Gemini | The name typed or the config key | Up to the app |
+
 ### Login and consent page
 
 Reached only through the AI client's OAuth flow ([P07](../prd/P07-student-login-and-onboarding.md)).
