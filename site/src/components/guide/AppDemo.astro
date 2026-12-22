@@ -225,7 +225,7 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 </script>
 
 <style>
-	/* The sheet of notebook paper the illustration sits on: always Paper, in both themes. */
+	/* The sheet of notebook paper the illustration sits on: Paper, or an Ink sheet in Dark (below). */
 	.demo {
 		container-type: inline-size;
 		margin-block: var(--space-6);
@@ -240,9 +240,6 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		background-position: -1px -1px;
 		color: var(--ink);
 		box-shadow: var(--shadow-paper);
-	}
-	:global(:root[data-theme='dark']) .demo {
-		border-color: var(--ink-400);
 	}
 	.inner {
 		display: grid;
@@ -989,6 +986,7 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		border: 2px solid var(--ink);
 		border-radius: var(--radius-sm);
 		background: var(--postit);
+		color: var(--ink);
 		font: 700 var(--text-xs) / 1.4 var(--hand-font-late);
 		rotate: -2deg;
 	}
@@ -1058,6 +1056,107 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		margin-block-start: var(--space-4);
 		font-size: var(--text-sm);
 		color: var(--ink-soft);
+	}
+
+	/*
+	 * Dark theme: the whole figure follows the page. An Ink sheet with the page's grid, light notes,
+	 * and each app in its own dark look, so no light block sits in a dark page.
+	 */
+	:global(:root[data-theme='dark']) .demo {
+		border-color: var(--ink-600);
+		background-color: var(--ink-900);
+		background-image:
+			linear-gradient(var(--ink-850) 1px, transparent 1px),
+			linear-gradient(90deg, var(--ink-850) 1px, transparent 1px);
+		color: var(--ink-100);
+		box-shadow: 0 14px 22px -14px rgb(0 0 0 / 0.8);
+	}
+	:global(:root[data-theme='dark']) :is(.count, figcaption) {
+		color: var(--ink-300);
+	}
+	:global(:root[data-theme='dark']) .toggle {
+		border-color: var(--ink-400);
+		background: var(--ink-850);
+		color: var(--ink-100);
+		box-shadow: 0 3px 0 var(--ink-400);
+	}
+	:global(:root[data-theme='dark']) .toggle:hover {
+		box-shadow: 0 4px 0 var(--ink-400);
+	}
+	:global(:root[data-theme='dark']) .toggle:active {
+		box-shadow: 0 1px 0 var(--ink-400);
+	}
+	:global(:root[data-theme='dark']) .toggle:focus-visible {
+		outline-color: var(--sky);
+	}
+	:global(:root[data-theme='dark']) .device.phone {
+		background: #000000;
+		box-shadow:
+			0 0 0 2px var(--ink-600),
+			0 24px 40px -24px rgb(0 0 0 / 0.9);
+	}
+	:global(:root[data-theme='dark']) .device.computer {
+		border-color: var(--ink-600);
+		box-shadow: 0 5px 0 var(--ink-600);
+	}
+	:global(:root[data-theme='dark']) :is(.screen[data-app='claude'], .screen[data-app='chatgpt'], .screen[data-app='gemini']) {
+		--ok-bg: #1d3a25;
+		--ok-fg: #8fd49a;
+	}
+	:global(:root[data-theme='dark']) .screen[data-app='claude'] {
+		--bg: #262624;
+		--fg: #f5f4ee;
+		--muted: #b8b5a9;
+		--line: #3e3e38;
+		--surface: #30302e;
+		--accent: #c96442;
+		--accent-fg: #ffffff;
+		--hi: rgb(217 119 87 / 0.2);
+		--me: #3a3935;
+	}
+	:global(:root[data-theme='dark']) .screen[data-app='chatgpt'] {
+		--bg: #212121;
+		--fg: #ececec;
+		--muted: #b4b4b4;
+		--line: #3a3a3a;
+		--surface: #303030;
+		--accent: #ececec;
+		--accent-fg: #0d0d0d;
+		--hi: rgb(255 255 255 / 0.08);
+		--me: #303030;
+	}
+	:global(:root[data-theme='dark']) .screen[data-app='gemini'] {
+		--bg: #1b1c1d;
+		--fg: #e3e3e3;
+		--muted: #a8abb0;
+		--line: #3c4043;
+		--surface: #282a2c;
+		--accent: #a8c7fa;
+		--accent-fg: #062e6f;
+		--hi: rgb(168 199 250 / 0.14);
+		--me: #333537;
+	}
+	:global(:root[data-theme='dark']) :is(.k-signin, .screen[data-app='giu']) {
+		--ok-bg: #1d3a25;
+		--ok-fg: #8fd49a;
+		--bg: #1b1b1f;
+		--fg: #ececef;
+		--muted: #c9c8cf;
+		--line: #9796a0;
+		--surface: #25242b;
+		--accent: #a8c7fa;
+		--accent-fg: #0b1d40;
+	}
+	:global(:root[data-theme='dark']) .bar {
+		background: #2f2e35;
+		color: #c9c8cf;
+	}
+	:global(:root[data-theme='dark']) .big {
+		border-block-start-color: #a8c7fa;
+	}
+	/* The vendors' marks are dark ink; turn the ink light and keep the mark's own colour. */
+	:global(:root[data-theme='dark']) .logo {
+		filter: invert(1) hue-rotate(180deg);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -118,7 +118,7 @@ const {
 		font-weight: 600;
 		color: var(--pen);
 	}
-	/* The docs' dark theme (Ink): the field stays a white sticker, the words around it go light. */
+	/* The docs' dark theme (Ink): the field becomes an Ink sticker, the words around it go light. */
 	:global(:root[data-theme='dark']) .label {
 		color: var(--ink-300);
 	}
@@ -126,7 +126,12 @@ const {
 		color: var(--sky-light);
 	}
 	:global(:root[data-theme='dark']) .field {
+		border-color: var(--ink-400);
+		background: var(--ink-850);
 		box-shadow: 0 4px 0 var(--sky);
+	}
+	:global(:root[data-theme='dark']) code {
+		color: var(--ink-100);
 	}
 	:global(:root[data-theme='dark']) .copy:focus-visible {
 		outline-color: var(--sky);
