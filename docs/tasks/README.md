@@ -225,6 +225,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T126](T126-notifications-monitoring-and-alerts.md) | [#282](https://github.com/pierreofficial/mcp-giu/issues/282) | Notifications monitoring and alerts | In Review | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
 | [T127](T127-per-session-attendance-notifications.md) | [#283](https://github.com/pierreofficial/mcp-giu/issues/283) | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
 | [T128](T128-ops-alerts-to-telegram.md) | [#305](https://github.com/pierreofficial/mcp-giu/issues/305) | Ops alerts to Telegram | Blocked | Every action group alert also reaches the owner on Telegram through a small relay; email stays the fallback. |
+| [T129](T129-phone-settings-links.md) | [#316](https://github.com/pierreofficial/mcp-giu/issues/316) | Phone-friendly settings links in the guides | In Progress | Copy-the-settings-link button, links that keep the phone in the browser, and Claude's pre-filled form in the phone guides. |
 
 ## M10 order
 
@@ -246,7 +247,8 @@ M13 ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azu
 3. In parallel after T103: [T105](T105-generated-tools-reference.md) (tools page), [T106](T106-example-prompts-and-faq.md) (prompts and FAQ) and [T070](T070-privacy-and-risk-page.md) (privacy and terms); then [T107](T107-server-links-to-website.md) points the server's pages to the privacy page.
 4. [T071](T071-student-guide.md) (guides) after T104 and the client results of [T072](T072-client-compatibility-check.md).
 5. [T108](T108-website-custom-domain.md) once the server is live on its domain ([T068](T068-domain-and-https.md)); the server moves to `connect.giu.unimcp.online` before any student connects.
-6. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.
+6. [T129](T129-phone-settings-links.md) after T071: phone-friendly settings links in the guides.
+7. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.
 
 ## M14 order
 

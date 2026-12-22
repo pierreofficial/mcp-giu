@@ -10,6 +10,7 @@ import AppDemo from '../../../components/guide/AppDemo.astro';
 import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import GuideIcon from '../../../components/guide/GuideIcon.astro';
+import SettingsLink from '../../../components/guide/SettingsLink.astro';
 
 Connect Claude to your GIU courses in about two minutes. You do it once, in a web browser, and then GIU works everywhere you use Claude: the Claude app on your phone, claude.ai and the Claude desktop app.
 
@@ -26,22 +27,22 @@ Do this in your phone's web browser (Chrome or Safari), not in the Claude app. A
 
 <Steps>
 
-1. <GuideIcon name="copy" />Copy the GIU link:
+1. <GuideIcon name="open" />Open Claude's settings in your browser with this link, and sign in to Claude if it asks:
+
+   <SettingsLink app="claude" name="Claude" />
+
+2. <GuideIcon name="check" />The **Add custom connector** box opens with `GIU` as the name and the GIU link already filled in. Tap **Add**.
+
+   If the box doesn't open, or it's empty, open the link again. Or do it by hand: tap **+**, then **Add custom connector**, type `GIU` as the name, and paste this link into **Remote MCP server URL**:
 
    <CopyAddress id="phone-link" />
 
-2. <GuideIcon name="open" />Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors) in your browser and sign in to Claude if it asks. If that page doesn't open, go to **Settings** → **Connectors**.
-
-3. <GuideIcon name="add" />Tap **+**, then **Add custom connector**.
-
-4. <GuideIcon name="paste" />Type `GIU` as the name, paste the link into **Remote MCP server URL**, then tap **Add**.
-
-5. <GuideIcon name="connect" />Tap **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+3. <GuideIcon name="connect" />Tap **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
 <Aside type="tip" title="The link opened the Claude app?">
-Go back, press and hold the link, and choose **Open in browser** (or **Open in new tab**).
+Go back and tap **Copy the settings link**, then paste it into your browser's address bar: a link pasted there never opens an app. Or press and hold the link and choose **Open in browser** (or **Open in new tab**).
 </Aside>
 
 </TabItem>

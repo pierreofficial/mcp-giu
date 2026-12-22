@@ -21,6 +21,20 @@ export const CURSOR_INSTALL_URL = `cursor://anysphere.cursor-deeplink/mcp/instal
 	btoa(JSON.stringify({ url: MCP_URL })),
 )}`;
 
+/**
+ * The page of each chat app where a student adds GIU, for the phone steps of its guide (T129).
+ * A tapped link can open the app's phone app, where GIU can't be added. Each address carries the
+ * marker that the app's apple-app-site-association file excludes from opening its iPhone app
+ * (`?no_universal_links=1`, `#no_universal_links`); Gemini's /apps page isn't in its file.
+ * Claude's also opens the "Add custom connector" form with GIU filled in. That isn't in
+ * Anthropic's docs, so the guide's steps still work when the form opens empty.
+ */
+export const SETTINGS_LINKS = {
+	claude: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=GIU&connectorUrl=${encodeURIComponent(MCP_URL)}#no_universal_links`,
+	chatgpt: 'https://chatgpt.com/plugins?no_universal_links=1',
+	gemini: 'https://gemini.google.com/apps',
+};
+
 /** Who runs the service, named on the privacy and terms pages (T070 Q1). */
 export const OPERATOR = 'Pierre';
 
