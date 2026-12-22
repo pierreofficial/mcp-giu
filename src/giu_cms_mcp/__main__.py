@@ -8,7 +8,7 @@ import (T077). It is run by the operator inside the server container; no tool or
 reaches it.
 
 `mcp-giu migrate` applies the migrations and sets up the app's DML-only database role
-(the production migrate job, T066 F3).
+(the production migrate job, T066 F3) and the notifier's narrower role (T113).
 """
 
 import argparse
@@ -31,7 +31,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("stdio", help="dev mode, one account from the environment")
     commands.add_parser(
         "migrate",
-        help="admin: apply the migrations, then the app role if APP_DB_PASSWORD is set",
+        help="admin: apply the migrations, then the app role if APP_DB_PASSWORD is set"
+        " and the notifier role if NOTIFIER_DB_PASSWORD is set",
     )
     archive = commands.add_parser("archive", help="admin: the student archive")
     archive_commands = archive.add_subparsers(dest="action", required=True)

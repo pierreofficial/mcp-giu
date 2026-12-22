@@ -22,6 +22,10 @@ from giu_cms_mcp.store.app_role import (
     app_role_from_environment,
     ensure_app_role,
 )
+from giu_cms_mcp.store.notifier_role import (
+    ensure_notifier_role,
+    notifier_role_from_environment,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,25 +57,37 @@ def current_revision(engine: Engine) -> str | None:
 
 
 def migrate(engine: Engine, environ: Mapping[str, str] | None = None) -> None:
-    """Upgrade to head, then set up the app role if `APP_DB_PASSWORD` is set.
+    """Upgrade to head, then set up the app role if `APP_DB_PASSWORD` is set and the
+    notifier role if `NOTIFIER_DB_PASSWORD` is set.
 
-    The role step reads its settings before the upgrade, so a bad role name or
+    The role steps read their settings before the upgrade, so a bad role name or
     password fails before anything changes.
     """
     app_role = app_role_from_environment(environ)
+    notifier_role = notifier_role_from_environment(environ)
     upgrade_to_head(engine)
     if app_role is None:
         logger.info("app_role_skipped", extra={"reason": "no APP_DB_PASSWORD"})
-        return
-    role, password = app_role
-    with engine.begin() as connection:
-        ensure_app_role(connection, role, password)
-    logger.info("app_role_ready", extra={"role": role})
+    else:
+        role, password = app_role
+        with engine.begin() as connection:
+            ensure_app_role(connection, role, password)
+        logger.info("app_role_ready", extra={"role": role})
+    if notifier_role is None:
+        logger.info(
+            "notifier_role_skipped", extra={"reason": "no NOTIFIER_DB_PASSWORD"}
+        )
+    else:
+        role, password = notifier_role
+        with engine.begin() as connection:
+            ensure_notifier_role(connection, role, password)
+        logger.info("notifier_role_ready", extra={"role": role})
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
     """`mcp-giu migrate`: what the production migrate job runs. Needs
-    `DATABASE_URL` (the admin login) and, for the app role, `APP_DB_PASSWORD`."""
+    `DATABASE_URL` (the admin login) and, for the app role, `APP_DB_PASSWORD`; for
+    the notifier role, `NOTIFIER_DB_PASSWORD`."""
     from giu_cms_mcp.config import ConfigError, Secret, Settings
     from giu_cms_mcp.logs import configure_logging
     from giu_cms_mcp.store.db import create_engine
@@ -81,6 +97,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         if not env.get("DATABASE_URL"):
             raise ConfigError("Missing required environment variable: DATABASE_URL.")
         app_role_from_environment(env)
+        notifier_role_from_environment(env)
         engine = create_engine(Settings(database_url=Secret(env["DATABASE_URL"])))
     except (ConfigError, AppRoleError) as error:
         print(f"mcp-giu migrate: {error}", file=sys.stderr)
