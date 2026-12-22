@@ -225,7 +225,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T126](T126-notifications-monitoring-and-alerts.md) | [#282](https://github.com/pierreofficial/mcp-giu/issues/282) | Notifications monitoring and alerts | In Review | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
 | [T127](T127-per-session-attendance-notifications.md) | [#283](https://github.com/pierreofficial/mcp-giu/issues/283) | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
 | [T128](T128-ops-alerts-to-telegram.md) | [#305](https://github.com/pierreofficial/mcp-giu/issues/305) | Ops alerts to Telegram | Blocked | Every action group alert also reaches the owner on Telegram through a small relay; email stays the fallback. |
-| [T129](T129-phone-settings-links.md) | [#316](https://github.com/pierreofficial/mcp-giu/issues/316) | Phone-friendly settings links in the guides | In Progress | Copy-the-settings-link button, links that keep the phone in the browser, and Claude's pre-filled form in the phone guides. |
+| [T129](T129-phone-settings-links.md) | [#316](https://github.com/pierreofficial/mcp-giu/issues/316) | Phone-friendly settings links in the guides | In Review | Copy-the-settings-link button, links that keep the phone in the browser, and Claude's pre-filled form in the phone guides. |
 
 ## M10 order
 

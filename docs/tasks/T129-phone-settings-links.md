@@ -1,7 +1,7 @@
 ---
 id: T129
 title: Phone-friendly settings links in the guides
-status: In Progress
+status: In Review
 milestone: M13
 related_prds: [P12, P01]
 related_decisions: [D17]
@@ -42,16 +42,16 @@ On a phone, tapping the chatgpt.com, claude.ai or gemini.google.com link in a gu
 
 ## Acceptance criteria
 
-- [ ] The phone tab of the Claude, ChatGPT and Gemini guides starts with a **Copy the settings link** button and a one-line paste-into-the-address-bar instruction (build output review).
-- [ ] The Claude phone flow uses the pre-fill link built from `MCP_URL`, and its steps still work if the form opens empty.
-- [ ] The **Open in Chrome** `intent://` link is shown only on Android; other phones and computers see a normal `https` link (checked in a browser with an Android and an iPhone user agent).
-- [ ] The computer tabs are unchanged.
-- [ ] `npm run build`, `npm run check` and `npm run check:links` pass.
-- [ ] P01 and T071 no longer say there is no pre-fill link for Claude.
+- [x] The phone tab of the Claude, ChatGPT and Gemini guides starts with a **Copy the settings link** button and a one-line paste-into-the-address-bar instruction (build output review).
+- [x] The Claude phone flow uses the pre-fill link built from `MCP_URL`, and its steps still work if the form opens empty.
+- [x] The **Open in Chrome** `intent://` link is shown only on Android; other phones and computers see a normal `https` link (checked in a browser with an Android and an iPhone user agent).
+- [x] The computer tabs are unchanged.
+- [x] `npm run build`, `npm run check` and `npm run check:links` pass.
+- [x] P01 and T071 no longer say there is no pre-fill link for Claude.
 
 ## Notes
 
-- Not testable without a real phone: whether Chrome on Android keeps the `intent://` link in a Chrome tab, whether ChatGPT keeps `#settings/Connectors` through its sign-in page, and whether Claude's pre-fill survives a sign-in. The written steps cover each case.
+- Not testable without a real phone: whether Chrome on Android keeps the `intent://` link in a Chrome tab, whether iOS honours `no_universal_links` on chatgpt.com and claude.ai, whether ChatGPT returns to the Plugins page after its sign-in page, and whether Claude's pre-fill survives a sign-in. The written steps cover each case.
 
 ## Blockers
 
