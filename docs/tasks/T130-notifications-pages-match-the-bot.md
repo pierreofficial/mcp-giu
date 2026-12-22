@@ -1,7 +1,7 @@
 ---
 id: T130
 title: Notifications pages match the real messages
-status: In Progress
+status: In Review
 milestone: M14
 related_prds: [P13, P12, P08]
 related_decisions: [D18, D17]
@@ -37,13 +37,13 @@ The owner also decided that the **Notify me on Telegram** box on the sign-in pag
 
 ## Acceptance criteria
 
-- [ ] Every message kind in `notify/messages.py` that a student can get is on `/notifications/`, with wording that matches the code and made-up course names.
-- [ ] How often each kind is checked matches `notify/settings.py` and the task docs (T118 to T123).
-- [ ] The pages say the sign-in box is ticked by default, that nothing is sent before Start, and how to untick it or stop.
-- [ ] The privacy page still lists every stored item, and keeps "GIU Alerts never asks for your password or a code".
-- [ ] The animated chat respects reduced motion (last screen, no movement) and works on a phone and in Dark.
-- [ ] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
-- [ ] Desktop and phone screenshots of the new page are attached to the PR.
+- [x] Every message kind in `notify/messages.py` that a student can get is on `/notifications/`, with wording that matches the code and made-up course names.
+- [x] How often each kind is checked matches `notify/settings.py` and the task docs (T118 to T123).
+- [x] The pages say the sign-in box is ticked by default, that nothing is sent before Start, and how to untick it or stop.
+- [x] The privacy page still lists every stored item, and keeps "GIU Alerts never asks for your password or a code".
+- [x] The animated chat respects reduced motion (last screen, no movement) and works on a phone and in Dark.
+- [x] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
+- [x] Desktop and phone screenshots of the new page are attached to the PR.
 
 ## Notes
 
