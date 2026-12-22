@@ -6,7 +6,7 @@
 // plays only while on screen, with a Pause button. Without JavaScript, or with reduced motion, it
 // shows its last screen and doesn't move.
 import '@fontsource-variable/shantell-sans/wght.css';
-import { ANSWER, QUESTION, demos, type AppId, type Frame } from './demos';
+import { ANSWER, QUESTION, demos, type AppId, type Frame, type SendIcon } from './demos';
 
 interface Props {
 	app: AppId;
@@ -34,6 +34,11 @@ const figcaption =
 		? `Illustration with made-up courses: asking ${demo.name} about your courses. Not a real screenshot.`
 		: `Illustration: adding GIU in ${demo.name}. Not a real screenshot; the app may look a little different.`);
 const windowTitle = chat ? `${demo.name} · chat` : demo.name;
+// The composer's send button: a drawn icon only, as the device is hidden from screen readers.
+const sendPaths: Record<SendIcon, string> = {
+	arrow: 'M12 18.5V5.5M6.5 11 12 5.5l5.5 5.5',
+	plane: 'M4.5 4.8 20 12 4.5 19.2 7 12zM7 12h6',
+};
 ---
 
 <figure
@@ -184,6 +189,11 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 										) : (
 											<p class="composer">
 												<span class="ph">Message</span>
+												<span class="send send-plane">
+													<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+														<path d={sendPaths.plane} />
+													</svg>
+												</span>
 											</p>
 										)}
 									</div>
@@ -222,7 +232,13 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 								<p class="composer">
 									<span class="ph">{chat.placeholder}</span>
 									<span class="typed q">{QUESTION}</span>
-									<span class="send" />
+									{!terminal && (
+										<span class:list={['send', `send-${chat.send ?? 'arrow'}`]}>
+											<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+												<path d={sendPaths[chat.send ?? 'arrow']} />
+											</svg>
+										</span>
+									)}
 								</p>
 							</div>
 						)
@@ -308,6 +324,17 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 	}
 	.computer .screen {
 		height: 19rem;
+	}
+	/* The answer wraps to more lines on phones; a fixed (taller) height keeps the composer in view without shifting layout between steps. */
+	@container (max-width: 27rem) {
+		.computer .screen {
+			height: 21rem;
+		}
+	}
+	@container (max-width: 21rem) {
+		.computer .screen {
+			height: 23.5rem;
+		}
 	}
 	.chrome {
 		display: flex;
@@ -935,12 +962,37 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		display: none;
 		color: var(--fg);
 	}
+	/* The send button: the app's accent, with a small press shadow like the notebook's buttons. */
 	.send {
+		--send-shade: color-mix(in srgb, var(--accent) 55%, #000000);
+		position: relative;
+		display: grid;
+		place-items: center;
 		flex: none;
 		width: 1.6rem;
 		height: 1.6rem;
 		border-radius: 50%;
 		background: var(--accent);
+		color: var(--accent-fg);
+		box-shadow: 0 2px 0 var(--send-shade);
+	}
+	.send svg {
+		width: 0.95rem;
+		height: 0.95rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.send-plane svg {
+		translate: 0.06rem 0;
+	}
+	.screen[data-app='claude'] .send {
+		border-radius: 0.55rem;
+	}
+	.screen[data-app='vscode'] .send {
+		border-radius: 0.4rem;
 	}
 	.term .chat {
 		font-size: 0.72rem;
@@ -966,9 +1018,6 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 	.term .composer::before {
 		content: '>';
 		color: var(--muted);
-	}
-	.term .send {
-		display: none;
 	}
 	.computer .chat .me {
 		border-radius: 0.5rem;
@@ -1103,6 +1152,22 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 	.playing[data-step='1'] .me {
 		animation: pop 0.45s var(--ease-out-expo) both;
 	}
+	/* Once the question is typed, the send button lights up and a finger presses it. */
+	.playing[data-step='0'] .send {
+		--send-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+		animation: send 0.7s var(--ease-out) var(--send-at, 1.5s) both;
+	}
+	.playing[data-step='0'] .send::after {
+		content: '';
+		position: absolute;
+		inset: -0.3rem;
+		border: 2px solid #ffffff;
+		border-radius: 50%;
+		background: rgb(22 21 26 / 0.35);
+		opacity: 0;
+		pointer-events: none;
+		animation: finger 0.9s var(--ease-out) var(--send-at, 1.5s) both;
+	}
 	.playing[data-step='1'] .spin {
 		animation: spin 0.8s linear infinite;
 	}
@@ -1145,6 +1210,31 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 	@keyframes press {
 		50% {
 			scale: 0.92;
+		}
+	}
+	@keyframes send {
+		from {
+			box-shadow:
+				0 2px 0 var(--send-shade),
+				0 0 0 0 var(--send-ring);
+		}
+		35% {
+			translate: 0 0;
+			box-shadow:
+				0 2px 0 var(--send-shade),
+				0 0 0 0.25rem var(--send-ring);
+		}
+		55% {
+			translate: 0 2px;
+			box-shadow:
+				0 0 0 var(--send-shade),
+				0 0 0 0.25rem var(--send-ring);
+		}
+		to {
+			translate: 0 0;
+			box-shadow:
+				0 2px 0 var(--send-shade),
+				0 0 0 0.25rem transparent;
 		}
 	}
 	@keyframes pop {

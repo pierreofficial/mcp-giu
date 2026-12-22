@@ -63,8 +63,11 @@ export type Demo = {
 	/** Terminal apps show their chat as a terminal session. */
 	terminal?: boolean;
 	connect: Frame[];
-	chat?: { placeholder: string; tool: string; mode?: string };
+	/** `send` is the shape of the send button's icon: an up arrow (default) or a paper plane. */
+	chat?: { placeholder: string; tool: string; mode?: string; send?: SendIcon };
 };
+
+export type SendIcon = 'arrow' | 'plane';
 
 const host = new URL(SERVER_URL).host;
 
@@ -199,7 +202,7 @@ export const demos: Record<AppId, Demo> = {
 				say: 'Done. GIU now works in the Gemini app on your phone too.',
 			},
 		],
-		chat: { placeholder: 'Ask Gemini', tool: 'GIU · list_courses' },
+		chat: { placeholder: 'Ask Gemini', tool: 'GIU · list_courses', send: 'plane' },
 	},
 	vscode: {
 		name: 'VS Code',
@@ -252,7 +255,7 @@ export const demos: Record<AppId, Demo> = {
 				say: `Done. ${SERVER_NAME} is running.`,
 			},
 		],
-		chat: { placeholder: 'Ask Copilot', tool: `Ran list_courses · ${SERVER_NAME} (MCP Server)`, mode: 'Agent' },
+		chat: { placeholder: 'Ask Copilot', tool: `Ran list_courses · ${SERVER_NAME} (MCP Server)`, mode: 'Agent', send: 'plane' },
 	},
 	cursor: {
 		name: 'Cursor',
