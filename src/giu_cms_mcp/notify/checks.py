@@ -84,6 +84,12 @@ class Check(Protocol):
 
     A check may also have a `group(news) -> list[Outgoing]` method to build its
     own messages (`grouping_for`); without one, `group_messages` is used.
+
+    It may also have an `async details(sessions, student, items) -> Sequence[Item]`
+    method (`details_for`, T119): called after `evaluate` with only the items that
+    are news and about to be sent, so a page it needs for the message is read only
+    then. It returns them with their messages; one it leaves out keeps the message
+    `fetch` gave it. It raises the clients' errors as `fetch` does.
     """
 
     category: str
@@ -105,6 +111,8 @@ class News:
     course: str
     changed: bool = False
     """True when the item was seen before with something else (not a new item)."""
+    key: tuple[str, ...] = ()
+    """The item's `Item.key`, so its `details` can be read (T119)."""
 
 
 @dataclass
@@ -182,6 +190,7 @@ def evaluate(
                 item.message,
                 item.course,
                 changed=item_key in stored,
+                key=item.key,
             )
         )
     if feed and not baseline:
@@ -244,6 +253,27 @@ def grouping_for(check: Check) -> Grouping:
     `group_messages`."""
     group = getattr(check, "group", None)
     return group if callable(group) else group_messages
+
+
+@dataclass(frozen=True)
+class Student:
+    """Whom a round checks for, given to a check's `details` (T119)."""
+
+    user_id: UUID
+    engine: Engine
+    now: Callable[[], datetime]
+
+
+class Details(Protocol):
+    async def __call__(
+        self, sessions: Sessions, student: Student, items: Sequence[Item]
+    ) -> Sequence[Item]: ...
+
+
+def details_for(check: Check) -> Details | None:
+    """`check`'s `details` method, or `None` when its messages come from `fetch`."""
+    details = getattr(check, "details", None)
+    return details if callable(details) else None
 
 
 def record_delivery(

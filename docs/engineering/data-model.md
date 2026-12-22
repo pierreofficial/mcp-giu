@@ -152,7 +152,7 @@ Rules:
 | `course_id`, `season_id` | int | |
 | `markdown` | text | Announcements block as Markdown; empty when the course has no announcements |
 | `content_hash` | bytea | SHA-256 of `markdown`, to detect changes cheaply |
-| `seen_at` | timestamptz | When this user's request first fetched this version |
+| `seen_at` | timestamptz | When this user's request, or the notifier's announcement change check ([T119](../tasks/T119-announcement-change-notifications.md)), first fetched this version |
 | `diff_from_previous` | text null | Readable diff; null for the first version |
 | `shown_at` | timestamptz null | When `get_announcements` last showed the student this version (for "since you last looked") |
 

@@ -16,11 +16,13 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from bs4 import BeautifulSoup
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
 from fake_portal import SCHEDULE_PATH, FakePortal
 from sqlalchemy import Engine, delete, insert, select, text
 
+from giu_cms_mcp.announcement_diff import diff_announcements
 from giu_cms_mcp.auth.login_guard import LoginGuard
 from giu_cms_mcp.auth.notifier_vault import (
     NotifierPublicKey,
@@ -32,21 +34,29 @@ from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import md4
 from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.notify.announcement_changes import AnnouncementChangesCheck
 from giu_cms_mcp.notify.auth_alert import due_password_alerts
 from giu_cms_mcp.notify.checks import Check, Item, Sessions
 from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
 from giu_cms_mcp.notify.keys import NotifyHasher
-from giu_cms_mcp.notify.messages import summary
+from giu_cms_mcp.notify.messages import (
+    FULL_ANNOUNCEMENT,
+    announcement_changed,
+    summary,
+)
 from giu_cms_mcp.notify.round import RoundContext, RoundLock, RoundOutcome, run_round
 from giu_cms_mcp.notify.scheduler import Scheduler
 from giu_cms_mcp.notify.service import NotificationsSwitch, NotifierKillSwitch
 from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
 from giu_cms_mcp.notify.telegram import SendQueue, TelegramRejected
+from giu_cms_mcp.parsers.announcements import history_markdown
+from giu_cms_mcp.parsers.course_page import course_page_path
 from giu_cms_mcp.parsers.notification import NOTIFICATION_PATH
 from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient
 from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
+from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.notifications import (
     Category,
     NotificationSettings,
@@ -937,10 +947,10 @@ def new_content(notification_id: int, name: str, code: str = "CSEN 401") -> str:
     return feed_row(notification_id, name, "Content", details, code)
 
 
-def announcement_update(notification_id: int) -> str:
-    details = f"Announcement was updated in course: '{_FEED_COURSES['MATH 000']}'"
+def announcement_update(notification_id: int, code: str = "MATH 000") -> str:
+    details = f"Announcement was updated in course: '{_FEED_COURSES[code]}'"
     return feed_row(
-        notification_id, "Update: Announcement", "Announcement", details, "MATH 000"
+        notification_id, "Update: Announcement", "Announcement", details, code
     )
 
 
@@ -1072,3 +1082,177 @@ def test_many_new_feed_rows_send_one_summary(feed_notifier: Notifier) -> None:
     notifier.round(user_id, FEED)
     assert len(notifier.sent) == 1
     assert stored_feed_id(notifier.engine, user_id) == 110
+
+
+# Edited announcements (T119): one message per course with an "Update:
+# Announcement" row, with an excerpt of what changed, and the course page read
+# only then.
+
+CHANGES = Category.ANNOUNCEMENT_CHANGES
+CSEN = 2617
+SEASON = 70
+AFTER_THE_EDITS = datetime(2026, 12, 21, 9, tzinfo=UTC)
+_CMS_FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms"
+
+
+def announcements_html(name: str) -> str:
+    path = _CMS_FIXTURES / "announcements" / f"{name}.html"
+    return path.read_text(encoding="utf-8")
+
+
+def serve_course_page(cms: FakeCms, announcements: str) -> None:
+    """CSEN 401's page (the course page fixture) with this announcements block."""
+    html = (_CMS_FIXTURES / "course_page" / "normal.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(html, "lxml")
+    block = soup.find(id="ContentPlaceHolderright_ContentPlaceHoldercontent_desc")
+    assert block is not None
+    block.clear()
+    block.append(BeautifulSoup(announcements_html(announcements), "html.parser"))
+    cms.pages[course_page_path(CSEN, SEASON)] = Page(body=str(soup))
+
+
+@pytest.fixture
+def changes_notifier(notifier: Notifier) -> Notifier:
+    notifier.ctx.checks = {CHANGES: AnnouncementChangesCheck()}
+    notifier.clock.at = AFTER_THE_EDITS
+    return notifier
+
+
+def history(notifier: Notifier) -> AnnouncementHistory:
+    return AnnouncementHistory(notifier.engine, clock=notifier.clock)
+
+
+def cms_pages(notifier: Notifier) -> list[str]:
+    """The pages requested after logging in, with their query."""
+    pages = []
+    for request in notifier.cms.requests:
+        if request.ntlm_message_type is None:
+            url = urlsplit(request.url)
+            pages.append(f"{url.path}?{url.query}" if url.query else url.path)
+    return pages
+
+
+def course_page_reads(notifier: Notifier) -> int:
+    return cms_pages(notifier).count(course_page_path(CSEN, SEASON))
+
+
+def test_an_edited_announcement_is_sent_once_with_what_changed(
+    changes_notifier: Notifier,
+) -> None:
+    notifier = changes_notifier
+    user_id = add_student(notifier.engine, CHANGES)
+    student = str(user_id)
+    history(notifier).record(
+        student, CSEN, SEASON, history_markdown(announcements_html("normal"))
+    )
+    serve_feed(notifier.cms, *OLD_FEED)
+    serve_course_page(notifier.cms, "edited")
+
+    # The first check is silent; with no update row, no course page is read.
+    assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.BASELINE}
+    assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.OK}
+    assert notifier.sent == []
+    assert course_page_reads(notifier) == 0
+
+    serve_feed(notifier.cms, announcement_update(103, "CSEN 401"), *OLD_FEED)
+    assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.OK}
+    diff = diff_announcements(
+        history_markdown(announcements_html("normal")),
+        history_markdown(announcements_html("edited")),
+    )
+    message = announcement_changed("CSEN 401", diff)
+    assert notifier.sent == [(CHAT, message)]
+    assert message.startswith("✏️ CSEN 401: announcement changed\nChanged: Quiz 1")
+    assert message.endswith(FULL_ANNOUNCEMENT)
+    assert course_page_reads(notifier) == 1
+
+    # Never twice, and the page is not read again for the same row.
+    notifier.round(user_id, CHANGES)
+    assert len(notifier.sent) == 1
+    assert course_page_reads(notifier) == 1
+
+    # The notifier stored the version, so get_announcements shows the change.
+    seen = history(notifier).take_changes(student, CSEN, SEASON)
+    assert seen is not None
+    assert [change.diff for change in seen.changes] == [diff]
+
+    # Only the feed and the course page: never a notification's detail page.
+    assert set(cms_pages(notifier)) <= {
+        NOTIFICATIONS_PATH,
+        course_page_path(CSEN, SEASON),
+        "/",
+        HOME_PATH,
+    }
+    assert not [r for r in notifier.cms.requests if NOTIFICATION_PATH in r.url]
+
+
+def test_an_edit_with_no_earlier_version_names_only_the_course(
+    changes_notifier: Notifier,
+) -> None:
+    notifier = changes_notifier
+    user_id = add_student(notifier.engine, CHANGES)
+    serve_feed(notifier.cms, announcement_update(103, "CSEN 401"), *OLD_FEED)
+    serve_course_page(notifier.cms, "normal")
+
+    # An update row already in the feed is the baseline: no page is read.
+    notifier.round(user_id, CHANGES)
+    assert course_page_reads(notifier) == 0
+
+    serve_feed(
+        notifier.cms,
+        announcement_update(105, "CSEN 401"),
+        announcement_update(104, "CSEN 401"),
+        announcement_update(103, "CSEN 401"),
+        *OLD_FEED,
+    )
+    notifier.round(user_id, CHANGES)
+    assert notifier.sent == [(CHAT, "✏️ CSEN 401: announcement changed")]
+    assert course_page_reads(notifier) == 1
+    latest = history(notifier).latest(str(user_id), CSEN, SEASON)
+    assert latest is not None
+    assert latest.diff is None
+
+
+def test_a_failed_announcement_send_is_retried_with_its_change(
+    changes_notifier: Notifier,
+) -> None:
+    notifier = changes_notifier
+    user_id = add_student(notifier.engine, CHANGES)
+    history(notifier).record(
+        str(user_id), CSEN, SEASON, history_markdown(announcements_html("normal"))
+    )
+    serve_feed(notifier.cms, *OLD_FEED)
+    notifier.round(user_id, CHANGES)
+
+    serve_feed(notifier.cms, announcement_update(103, "CSEN 401"), *OLD_FEED)
+    serve_course_page(notifier.cms, "edited")
+    notifier.reject_sends = True
+    notifier.round(user_id, CHANGES)
+    assert notifier.sent == []
+
+    # The version is stored already; the retry sends its diff all the same.
+    notifier.reject_sends = False
+    notifier.clock.advance(timedelta(minutes=15))
+    notifier.round(user_id, CHANGES)
+    assert len(notifier.sent) == 1
+    assert "Changed: Quiz 1" in notifier.sent[0][1]
+    notifier.round(user_id, CHANGES)
+    assert len(notifier.sent) == 1
+
+
+def test_a_course_page_that_fails_leaves_the_edit_for_the_next_check(
+    changes_notifier: Notifier,
+) -> None:
+    notifier = changes_notifier
+    user_id = add_student(notifier.engine, CHANGES)
+    serve_feed(notifier.cms, *OLD_FEED)
+    notifier.round(user_id, CHANGES)
+
+    # The course page isn't served (404): the check fails and sends nothing.
+    serve_feed(notifier.cms, announcement_update(103, "CSEN 401"), *OLD_FEED)
+    assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.ERROR}
+    assert notifier.sent == []
+
+    serve_course_page(notifier.cms, "normal")
+    assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.OK}
+    assert notifier.sent == [(CHAT, "✏️ CSEN 401: announcement changed")]

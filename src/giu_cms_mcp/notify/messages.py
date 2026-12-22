@@ -9,9 +9,12 @@ through a template with named `{slots}`. Slot values are course and item names
 only: P13 R16 forbids any grade value, percentage, GPA or rank, and any password,
 hash, token or username, so no template may have a slot for one
 (`FORBIDDEN_SLOT_WORDS`, checked at import and by a test). Messages are English and
-short (R17). The checks (T118-T121) add their templates here.
+short (R17). The checks (T118-T121) add their templates here. The one exception
+is an edited announcement (T119, R10): it carries a short excerpt of what the
+course's announcements now say, which the owner chose (P13 decisions, 2026-12-22).
 """
 
+import re
 import string
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -253,6 +256,8 @@ TEMPLATES = _templates(
     Template("exam_seat", "{course} {exam}, {date}, {time}, {hall}, seat {seat}"),
     # T118, P13 R9: one CMS feed row, e.g. "📢 CSEN 401: new content: Lab 6".
     Template("cms_feed_row", "📢 {course}: {kind}: {item}"),
+    # T119, P13 R10: the first line; `announcement_changed` adds the excerpt.
+    Template("announcement_changed", "✏️ {course}: announcement changed"),
 )
 
 
@@ -329,3 +334,43 @@ def exam_seats(lines: Sequence[str]) -> str:
 
 def _more_seats(count: int) -> str:
     return f"\n…and {count} more. Ask your AI app for all your exam seats."
+
+
+# Edited announcements (T119, P13 R10)
+
+ANNOUNCEMENT_EXCERPT_CHARS = 300
+"""The longest excerpt of an announcement's change (Q1, "about 300 characters")."""
+FULL_ANNOUNCEMENT = "Ask your AI app for the full announcement."
+
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_AUTOLINK = re.compile(r"<((?:https?|mailto):[^>\s]+)>")
+_EMPHASIS = re.compile(r"(?<!\\)(?:\*\*|\*|~~|`)")
+_ESCAPE = re.compile(r"\\(.)")
+
+
+def announcement_changed(course: str, diff: str | None) -> str:
+    """R10: "✏️ MATH 203: announcement changed", then an excerpt of `diff` (the
+    `announcement_diff` Markdown list) and `FULL_ANNOUNCEMENT`. With no diff (no
+    earlier version to compare with), the first line only."""
+    head = render("announcement_changed", course=course)
+    excerpt = announcement_excerpt(diff or "")
+    return f"{head}\n{excerpt}\n{FULL_ANNOUNCEMENT}" if excerpt else head
+
+
+def announcement_excerpt(diff: str) -> str:
+    """The diff's lines as plain text (no list marks, links or emphasis), cut at
+    `ANNOUNCEMENT_EXCERPT_CHARS` with "…"."""
+    lines = (_plain(line) for line in diff.splitlines())
+    text = "\n".join(line for line in lines if line)
+    if len(text) > ANNOUNCEMENT_EXCERPT_CHARS:
+        text = text[: ANNOUNCEMENT_EXCERPT_CHARS - 1].rstrip() + "…"
+    return text
+
+
+def _plain(line: str) -> str:
+    text = line.strip().removeprefix("- ")
+    text = _LINK.sub(r"\1", text)
+    text = _AUTOLINK.sub(r"\1", text)
+    text = _EMPHASIS.sub("", text)
+    text = _ESCAPE.sub(r"\1", text)
+    return " ".join(text.split())

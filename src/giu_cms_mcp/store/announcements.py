@@ -94,6 +94,15 @@ class SinceLastLooked:
     no changes, tracking starts now (D10)."""
 
 
+@dataclass(frozen=True)
+class LatestVersion:
+    """A user's latest stored version of a course's announcements."""
+
+    seen_at: datetime
+    diff: str | None
+    """The diff from the version before it; `None` for the first version."""
+
+
 def content_hash(markdown: str) -> bytes:
     return hashlib.sha256(markdown.encode()).digest()
 
@@ -202,6 +211,26 @@ class AnnouncementHistory:
                 .values(shown_at=self._clock())
             )
         return SinceLastLooked(changes, first_look=last_shown is None)
+
+    def latest(
+        self, user_id: str, course_id: int, season_id: int
+    ) -> LatestVersion | None:
+        """The user's latest version of the course's announcements, or `None` when
+        none is stored. Read only: nothing is marked as shown (the notifier, T119)."""
+        row_user = self._row_user(user_id)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                select(
+                    announcement_versions.c.seen_at,
+                    announcement_versions.c.diff_from_previous,
+                )
+                .where(*_course(row_user, course_id, season_id))
+                .order_by(announcement_versions.c.id.desc())
+                .limit(1)
+            ).one_or_none()
+        return (
+            None if row is None else LatestVersion(row.seen_at, row.diff_from_previous)
+        )
 
     def _row_user(self, user_id: str) -> UUID:
         return self._local_user if self._local_user is not None else UUID(user_id)

@@ -23,8 +23,8 @@ from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString, PageElement, PreformattedString
 
 from giu_cms_mcp.cms.client import CMS_BASE_URL
+from giu_cms_mcp.markdown import Markdown, code, escape_markdown, heading
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH
-from giu_cms_mcp.tools.output import Markdown, code, escape_markdown, heading
 
 NO_ANNOUNCEMENTS = Markdown("_No announcements._")
 """What an empty announcements block (nothing visible in it) converts to."""
@@ -100,6 +100,14 @@ def announcements_markdown(html: str, min_level: int = 1) -> Markdown:
     root = soup.body if soup.body is not None else soup
     markdown = "\n\n".join(_blocks(root))
     return Markdown(markdown) if markdown else NO_ANNOUNCEMENTS
+
+
+def history_markdown(announcements_html: str) -> str:
+    """The announcements block as stored in the history (T045): Markdown with
+    headings from level 1, or empty when the block shows nothing. The tools and
+    the notifier (T119) both store it, so their versions compare."""
+    markdown = announcements_markdown(announcements_html)
+    return "" if markdown == NO_ANNOUNCEMENTS else markdown
 
 
 def _shift_headings(soup: BeautifulSoup, min_level: int) -> None:
