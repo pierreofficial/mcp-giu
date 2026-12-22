@@ -18,7 +18,7 @@ issue: 268
 
 ## What
 
-The GIU Alerts Telegram bot (`@unimcp_bot`) exists, its token is in Key Vault as `telegram-bot-token`, and its username is a `web` setting (`TELEGRAM_BOT_USERNAME`).
+The GIU Alerts Telegram bot (`@mcpuni_bot`) exists, its token is in Key Vault as `telegram-bot-token`, and its username is a `web` setting (`TELEGRAM_BOT_USERNAME`).
 
 ## Why
 
@@ -46,4 +46,4 @@ Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-ba
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Bot display name and username | Answered | Owner, 2026-12-22: display name "GIU Alerts", username `@unimcp_bot`. The username is generic so the same bot can serve other universities later. The owner confirms in BotFather. |
+| Q1 | Bot display name and username | Answered | Owner, 2026-12-22: display name "GIU Alerts", username `@mcpuni_bot`. The username is generic so the same bot can serve other universities later. The owner created the bot in BotFather on 2026-12-22. |

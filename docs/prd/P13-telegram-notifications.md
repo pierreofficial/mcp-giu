@@ -61,7 +61,7 @@ sequenceDiagram
 
 1. The student asks their assistant, or ticks **"Notify me on Telegram"** on the sign-in page. Either way, `web` has the student's NT hash in memory at that moment, so it can write the notifications copy ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 1.3).
 2. The reply (or the page after sign-in) shows **the risk in plain words** and a link `https://t.me/<bot>?start=<code>`. The code is random, single-use and valid for 30 minutes; only its hash is stored.
-3. The student presses **Start** in the GIU Alerts bot (`@unimcp_bot`). The notifier checks the code, links the chat, and sends a welcome message listing what is on and the quiet hours.
+3. The student presses **Start** in the GIU Alerts bot (`@mcpuni_bot`). The notifier checks the code, links the chat, and sends a welcome message listing what is on and the quiet hours.
 4. If the code expires unused, the pending copy is deleted.
 
 ### Turning it off
@@ -209,7 +209,7 @@ The first draft's open questions, decided by the owner and the coordinator. Also
 | Warning before the 90-day connection expiry | Yes, 7 days and 1 day before (R34) | Owner |
 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window (R12, R14) | Coordinator |
 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off; messages are held and delivered when they end (R5) | Owner |
-| The bot | Display name "GIU Alerts", username `@unimcp_bot` (generic, so the same bot can serve other universities later); the owner confirms in BotFather. Description: "Notifications for your GIU grades, attendance, exam seats, and new course content." | Owner |
+| The bot | Display name "GIU Alerts", username `@mcpuni_bot` (generic, so the same bot can serve other universities later); created by the owner in BotFather on 2026-12-22. Description: "Notifications for your GIU grades, attendance, exam seats, and new course content." | Owner |
 | Key Vault tier and data-key cache | Standard (software-protected RSA 2048 key); no cache of unwrapped data keys | Coordinator |
 | GitHub issues for T111–T127 | Created after D18 is accepted | Coordinator |
 
