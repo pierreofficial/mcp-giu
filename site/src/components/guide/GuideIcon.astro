@@ -1,0 +1,27 @@
+---
+// A small line icon before a guide's heading or step (icons.ts), so a student can scan for "copy",
+// "paste" or "sign in". Inline SVG in the page's own colour; hidden from screen readers because
+// the words next to it say the same. Write it with no space before the text, so the heading's
+// link stays #add-giu: `## <GuideIcon name="connect" />Add GIU`. Styles: styles/starlight.css.
+import { icons, type IconName } from './icons';
+
+interface Props {
+	name: IconName;
+}
+
+const { name } = Astro.props;
+---
+
+<span class="g-icon"
+	><svg
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		aria-hidden="true"
+		focusable="false"
+		set:html={icons[name]}
+	/></span
+>

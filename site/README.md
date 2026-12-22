@@ -78,4 +78,4 @@ environment that is removed when the PR closes. See `docs/engineering/operations
 | Shantell Sans (`@fontsource-variable/shantell-sans`) | SIL Open Font License 1.1 | Self-hosted font files. |
 | sharp | Apache-2.0 | Build time only (image processing), not shipped. |
 | Lighthouse CI | Apache-2.0 | CI only. |
-| AI app logos (`src/assets/vendors/`) | Trademarks of Anthropic, OpenAI, Google and Anysphere | Official files, unmodified, shown only as "works with" on the landing page and as the label of that app's guide illustration. Not covered by this repository's licence. |
+| AI app logos (`src/assets/vendors/`) | Trademarks of Anthropic, OpenAI, Google, Anysphere and Microsoft (the VS Code icon) | Official files, unmodified, shown only as "works with" on the landing page and to label that app's guide: its illustration, the sticker beside its title and its Get started card. The VS Code icon is used alone, as [its brand page](https://code.visualstudio.com/brand) allows in tutorials. Not covered by this repository's licence. |

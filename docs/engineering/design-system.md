@@ -189,7 +189,7 @@ The GIU letters in the co-brand keep their own colours. Pink is the University M
 
 ### Landing visuals and motion
 
-All visuals are HTML, CSS and inline SVG, local to the site. The only images are the AI apps' official logos (`site/src/assets/vendors/`), unmodified; Gemini's PNG is only resized to WebP at build time.
+All visuals are HTML, CSS and inline SVG, local to the site. The only images are the AI apps' official logos and the VS Code icon (`site/src/assets/vendors/`), unmodified; Gemini's PNG is only resized to WebP at build time.
 
 | Visual | Motion |
 |---|---|
@@ -216,6 +216,8 @@ The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as
 | The text is the guide | The written steps sit beside or under every illustration; the device is `aria-hidden`, and the handwritten line beside it says the current step |
 | Motion | Plays only while in view and the tab is visible, with a Pause button. With `prefers-reduced-motion: reduce` it starts paused on the final frame and Play steps through without movement; with JavaScript off the final frame is in the HTML |
 | Notebook frame | Every illustration sits on the same squared sheet as the page: Paper in Light; in Dark an Ink-900 sheet with Ink-850 grid lines, and each app in its own dark look (the vendors' dark marks are inverted to light), so nothing on the page stays light |
+| Typing | Typed text appears a whole character at a time with a caret after it (a 2 px bar in the app's accent; a block in terminals), line by line as it wraps: `scripts/demo.ts` splits each `typed` field into one span per character and times them with CSS variables. The caret blinks at the end. The GIU link is `pasted`, not typed: it appears at once with a short highlight, as the guide says to paste it. The answer streams in word by word, and a bullet appears with its first word |
+| Screen changes | The old screen fades out (150 ms) before the new one fades in (400 ms), so two screens' text never overlap |
 
 When an app renames a menu, change its screens in `demos.ts` and the written steps in its guide.
 
@@ -231,6 +233,8 @@ The Starlight pages (guides, FAQ, prompts, tools, privacy, terms) use the landin
 | Link cards, prompt cards, facts box, Previous / Next | Stickers: a 2.5 px outline (Ink on White; Ink-600 on Ink-850), 13 px radius. Link cards and Previous / Next also get the 5 px press shadow, lift and tilt half a degree on hover, and press down on click; the motion is off with reduced motion |
 | Asides | Post-its: Note on Post-it yellow, Tip on Post-it sky `#C4E1FF`, Caution on Post-it apricot `#FFD3B0`, Danger on Post-it pink `#FFCDE4` with an Ink outline. A slightly curled corner and the paper shadow, no tilt and no coloured side bar. Title in Shantell and Pen; body Ink; links Pen. In Dark the notes are dimmed: a deep tint of each colour (`#3A3517`, `#172C45`, `#3D2616`, `#3F1A2D`) with a 4 px top edge in the note's colour, Ink-100 body, and the note's colour for the title and links. Each keeps Starlight's icon and its label for screen readers |
 | Steps | Numbered stickers with an Ink outline, cycling Post-it, Sky, Pink and Apricot, joined by a dashed line |
+| App marks | A guide with `app:` in its frontmatter shows that app's official mark as a sticker beside its title, and the Get started cards show the same mark (`components/guide/marks.ts`, `AppCard.astro`). The marks are the vendors' own files, unaltered (VS Code's "stable" icon alone, as its brand page allows in tutorials; Claude Code uses the Claude mark), on a White sticker in Light and a Paper one in Dark, so they keep their colours in both themes |
+| Guide icons | `components/guide/GuideIcon.astro`: small line icons (`icons.ts`: copy, open, settings, add, paste, connect, remove, sign-in, ask, terminal, install, check, shield, clock) in the hand colour, before a step's action and, on a small tilted sticker, before a guide's headings. Inline SVG with no inline styles, hidden from screen readers. Written with no space before the text (`## <GuideIcon name="connect" />Add GIU`) so the heading keeps its anchor |
 | Sidebar | The current page is a pressed tab |
 
 Shantell appears only in the title note and the post-it titles, never in body text, and only through `--hand-font-late` (loaded after the first paint by `scripts/hand-font.ts`, imported by `ThemeSelect`), so it never delays LCP. Both stay on one line, so the late swap can't move the layout.

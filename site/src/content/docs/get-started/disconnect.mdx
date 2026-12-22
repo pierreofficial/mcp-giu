@@ -5,10 +5,11 @@ note: any time you want
 ---
 
 import { DISCONNECT_URL } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 You can stop GIU from reading your CMS at any time: from one app, or from everything at once.
 
-## One app
+## <GuideIcon name="remove" />One app
 
 Remove GIU in that app. Each guide shows where:
 
@@ -21,7 +22,7 @@ Remove GIU in that app. Each guide shows where:
 
 When the app tells the server, it deletes that app's connection and the encrypted form of your password it used at once. Your other apps keep working.
 
-## Every app at once
+## <GuideIcon name="shield" />Every app at once
 
 Lost your phone, or can't open your AI app? Use the server's **Disconnect all devices** page:
 
@@ -31,7 +32,7 @@ Lost your phone, or can't open your AI app? Use the server's **Disconnect all de
 
 This ends every connection and deletes your stored data on the server: your account, every connection with its encrypted password form and sign-in tokens, and everything kept about you.
 
-## What is deleted when
+## <GuideIcon name="clock" />What is deleted when
 
 - When your last connection ends, all your personal data on the server is deleted.
 - A connection you don't use for 90 days is deleted, even if you never remove it.

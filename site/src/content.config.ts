@@ -12,6 +12,9 @@ export const collections = {
 				// A short handwritten note under the page title (components/PageTitle.astro). Only a
 				// few words that repeat a fact from the page; at most one per page.
 				note: z.string().max(32).optional(),
+				// The app a guide is for: its mark shows as a sticker next to the title
+				// (components/guide/marks.ts).
+				app: z.enum(['claude', 'chatgpt', 'gemini', 'vscode', 'cursor', 'claude-code']).optional(),
 			}),
 		}),
 	}),

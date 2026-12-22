@@ -114,6 +114,89 @@ h1#_top {
 	stroke-linejoin: round;
 }
 
+/*
+ * A guide's app mark (PageTitle.astro, guide/AppCard.astro): the vendor's own mark on a light
+ * sticker. The sticker stays light in Dark too, like a label stuck on the page, so the marks keep
+ * their own colours and contrast without being altered.
+ */
+.title-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1rem;
+}
+.app-mark {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	height: 2.6rem;
+	padding: 0 0.85rem;
+	border: var(--stroke) solid var(--card-line);
+	border-radius: var(--radius-pill);
+	background: var(--white);
+	box-shadow: 0 3px 0 var(--card-line);
+	rotate: 2.5deg;
+}
+.app-mark-tight {
+	padding: 0 0.45rem;
+}
+.app-mark img {
+	display: block;
+}
+:root[data-theme='dark'] .app-mark {
+	border-color: var(--ink);
+	background: var(--paper);
+	box-shadow: 0 3px 0 var(--ink-600);
+}
+.app-card .app-mark {
+	height: 2.35rem;
+	rotate: -1.5deg;
+	box-shadow: none;
+}
+
+/*
+ * Guide icons (guide/GuideIcon.astro): a line icon in the hand colour before a step, and on a
+ * small tilted sticker before a heading, so "copy", "paste", "sign in" and "remove" are easy to
+ * find when scanning a guide.
+ */
+.g-icon {
+	display: inline-flex;
+	margin-inline-end: 0.4em;
+	color: var(--hand-ink);
+	vertical-align: -0.2em;
+}
+.g-icon svg {
+	width: 1.2em;
+	height: 1.2em;
+}
+.sl-markdown-content :is(h2, h3) .g-icon {
+	align-items: center;
+	justify-content: center;
+	width: 2.15rem;
+	height: 2.15rem;
+	margin-inline-end: 0.6rem;
+	border: var(--stroke) solid var(--card-line);
+	border-radius: var(--radius-sm);
+	background: var(--card-surface);
+	box-shadow: 0 3px 0 var(--card-line);
+	rotate: -4deg;
+	vertical-align: -0.15em;
+}
+.sl-markdown-content h3 .g-icon {
+	width: 1.8rem;
+	height: 1.8rem;
+	rotate: 3deg;
+	vertical-align: -0.1em;
+}
+.sl-markdown-content :is(h2, h3) .g-icon svg {
+	width: 1.2rem;
+	height: 1.2rem;
+}
+.sl-markdown-content h3 .g-icon svg {
+	width: 1rem;
+	height: 1rem;
+}
+
 /* The current page in the sidebar: a pressed sticker tab. */
 .sidebar-content a[aria-current='page'] {
 	border-radius: var(--radius-sm);

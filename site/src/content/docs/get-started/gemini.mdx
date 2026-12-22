@@ -1,5 +1,6 @@
 ---
 title: Gemini
+app: gemini
 description: Add GIU to the Gemini app or to Gemini CLI, sign in with your GIU account, and ask Gemini about your courses.
 note: use a personal Gmail
 ---
@@ -9,6 +10,7 @@ import AppDemo from '../../../components/guide/AppDemo.astro';
 import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import { MCP_URL, SERVER_NAME } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 Connect Gemini to your GIU courses. You add GIU once on gemini.google.com, and then it works in the Gemini app on your phone too. If you write code, you can use [Gemini CLI](#gemini-cli) instead.
 
@@ -23,7 +25,7 @@ Google's help page says custom apps are for the United States, but GIU students 
 
 <AppDemo app="gemini" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 <Tabs syncKey="device">
 <TabItem label="On your phone">
@@ -32,15 +34,15 @@ Google's help says to add custom apps on a computer. On a phone, the computer ve
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="phone-link" />
 
-2. Open [gemini.google.com/apps](https://gemini.google.com/apps) in Chrome and sign in with your personal Google account. If it opens the Gemini app or shows no **Custom apps**, open Chrome's **⋮** menu and tick **Desktop site**.
+2. <GuideIcon name="open" />Open [gemini.google.com/apps](https://gemini.google.com/apps) in Chrome and sign in with your personal Google account. If it opens the Gemini app or shows no **Custom apps**, open Chrome's **⋮** menu and tick **Desktop site**.
 
-3. Under **Custom apps**, tap **Add a custom app**.
+3. <GuideIcon name="add" />Under **Custom apps**, tap **Add a custom app**.
 
-4. Paste the link into the MCP server URL box, then tap **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+4. <GuideIcon name="paste" />Paste the link into the MCP server URL box, then tap **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
@@ -51,22 +53,22 @@ If you still can't see **Custom apps** on your phone, do these steps once on any
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="computer-link" />
 
-2. Open [gemini.google.com/apps](https://gemini.google.com/apps), or go to **Settings & help** → **Connected Apps**.
+2. <GuideIcon name="open" />Open [gemini.google.com/apps](https://gemini.google.com/apps), or go to **Settings & help** → **Connected Apps**.
 
-3. Under **Custom apps**, click **Add a custom app**.
+3. <GuideIcon name="add" />Under **Custom apps**, click **Add a custom app**.
 
-4. Paste the link into the MCP server URL box, then click **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+4. <GuideIcon name="paste" />Paste the link into the MCP server URL box, then click **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
 </TabItem>
 </Tabs>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 The GIU sign-in page opens in your browser.
 
@@ -76,7 +78,7 @@ The GIU sign-in page opens in your browser.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 Start a new chat on gemini.google.com or in the Gemini app. Type **@** and pick **GIU** so Gemini knows to use it, then ask:
 
@@ -94,19 +96,19 @@ Gemini now knows your courses. Ask it anything else: [example prompts](/prompts/
 - You changed your university password: [connect again](/faq/#password-changed).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 <Steps>
 
-1. Open [gemini.google.com/apps](https://gemini.google.com/apps) (**Settings & help** → **Connected Apps**).
+1. <GuideIcon name="open" />Open [gemini.google.com/apps](https://gemini.google.com/apps) (**Settings & help** → **Connected Apps**).
 
-2. Open GIU's details and choose **Disconnect** or **Remove**.
+2. <GuideIcon name="remove" />Open GIU's details and choose **Disconnect** or **Remove**.
 
 </Steps>
 
 This ends Gemini's connection to GIU. When Gemini tells the server, it deletes that connection and the encrypted form of your password it used at once. Your other apps keep working. To cut every app off at once, see [Disconnect](/get-started/disconnect/).
 
-## Gemini CLI
+## <GuideIcon name="terminal" />Gemini CLI
 
 Gemini CLI is Google's Gemini for the terminal, for people who write code. It's also a way in if the Gemini app's custom apps aren't available to you.
 
@@ -114,25 +116,25 @@ Gemini CLI is Google's Gemini for the terminal, for people who write code. It's 
 
 <AppDemo app="gemini-cli" />
 
-### Add GIU to Gemini CLI
+### <GuideIcon name="connect" />Add GIU to Gemini CLI
 
 <Steps>
 
-1. Install Gemini CLI, if you don't have it:
+1. <GuideIcon name="install" />Install Gemini CLI, if you don't have it:
 
    <CopyAddress id="gemini-install" value="npm install -g @google/gemini-cli" label="Install command" button="Copy command" done="Command copied. Paste it into your terminal." />
 
-2. Add GIU for your user, so it works in every folder:
+2. <GuideIcon name="terminal" />Add GIU for your user, so it works in every folder:
 
    <CopyAddress id="gemini-add" value={`gemini mcp add --scope user --transport http ${SERVER_NAME} ${MCP_URL}`} label="Add command" button="Copy command" done="Command copied. Paste it into your terminal." />
 
-3. Start Gemini CLI with `gemini`, then type <code>/mcp auth {SERVER_NAME}</code>. Your browser opens the GIU sign-in page: [sign in](#sign-in-with-your-giu-account) as above.
+3. <GuideIcon name="sign-in" />Start Gemini CLI with `gemini`, then type <code>/mcp auth {SERVER_NAME}</code>. Your browser opens the GIU sign-in page: [sign in](#sign-in-with-your-giu-account) as above.
 
-4. Back in the terminal, type `/mcp list`. GIU should show as ready.
+4. <GuideIcon name="check" />Back in the terminal, type `/mcp list`. GIU should show as ready.
 
 </Steps>
 
-### Ask Gemini CLI
+### <GuideIcon name="ask" />Ask Gemini CLI
 
 Ask the same first question:
 
@@ -142,7 +144,7 @@ Ask the same first question:
 
 Gemini CLI asks before it runs a tool. Pick one of the **always allow** options. To never be asked for GIU, add `"trust": true` to the `giu` server in `~/.gemini/settings.json`.
 
-### Remove GIU from Gemini CLI
+### <GuideIcon name="remove" />Remove GIU from Gemini CLI
 
 <CopyAddress id="gemini-remove" value={`gemini mcp remove --scope user ${SERVER_NAME}`} label="Remove command" button="Copy command" done="Command copied. Paste it into your terminal." />
 
