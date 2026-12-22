@@ -1,7 +1,7 @@
 ---
 id: T134
 title: Connector name GIU MCP in the guides
-status: In Progress
+status: In Review
 milestone: M13
 related_prds: [P12, P01]
 related_decisions: [D17]
@@ -35,10 +35,10 @@ The owner decided on 2026-12-23 that students should see "GIU MCP", the product'
 
 ## Acceptance criteria
 
-- [ ] Every step that tells a student to type a name says `GIU MCP` (chat apps) or `giu-mcp` (code apps and the ChatGPT desktop app), and the demos show the same.
-- [ ] Claude's settings link fills in "GIU MCP".
-- [ ] The VS Code and Cursor install links and the `mcp.json` example use `giu-mcp`.
-- [ ] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
+- [x] Every step that tells a student to type a name says `GIU MCP` (chat apps) or `giu-mcp` (code apps and the ChatGPT desktop app), and the demos show the same.
+- [x] Claude's settings link fills in "GIU MCP".
+- [x] The VS Code and Cursor install links and the `mcp.json` example use `giu-mcp`.
+- [x] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
 
 ## Notes
 
