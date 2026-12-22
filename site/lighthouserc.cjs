@@ -1,6 +1,8 @@
 // Lighthouse CI (D17 "Design and motion"): every built page on Lighthouse's default mobile
-// profile, served from dist/ by LHCI's own static server, held to the same budgets.
-// scripts/check-third-party.mjs then reads every page's network requests. Reports stay on
+// profile, served from dist/ by LHCI's own static server, held to the same budgets. Each page
+// runs three times and the budgets are checked on the median run, so one noisy simulation can't
+// pass or fail a page on its own; the limits themselves are unchanged.
+// scripts/check-third-party.mjs then reads every run's network requests. Reports stay on
 // disk (.lighthouseci/), never uploaded to a public server.
 const { readdirSync } = require('node:fs');
 const { join, relative, sep } = require('node:path');
@@ -30,12 +32,13 @@ module.exports = {
 		collect: {
 			staticDistDir: './dist',
 			url: pages(dist).map((path) => `http://localhost${path}`),
-			numberOfRuns: 1,
+			numberOfRuns: 3,
 			settings: {
 				chromeFlags: '--no-sandbox --headless=new',
 			},
 		},
 		assert: {
+			aggregationMethod: 'median-run',
 			assertions: budgets,
 		},
 		upload: {

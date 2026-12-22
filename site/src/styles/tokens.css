@@ -41,6 +41,12 @@
 	 */
 	--brand-font: 'Bricolage Grotesque Variable', 'Bricolage Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--hand-font: 'Shantell Sans Variable', 'Shantell Fallback', 'Comic Sans MS', cursive;
+	/*
+	 * The hand font for notes that share a page with the docs (guide demos, copy boxes): only the
+	 * fallback until scripts/hand-font.ts marks the page loaded, so the 80 KB Shantell file isn't
+	 * fetched before the first paint and doesn't count against the guide pages' LCP.
+	 */
+	--hand-font-late: 'Shantell Fallback', 'Comic Sans MS', cursive;
 	--font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
 	/* Type scale (rem; the display steps are fluid). */
@@ -89,6 +95,10 @@
 	--duration-fast: 150ms;
 	--duration-base: 240ms;
 	--duration-slow: 400ms;
+}
+
+:root[data-hand-font] {
+	--hand-font-late: var(--hand-font);
 }
 
 @font-face {
