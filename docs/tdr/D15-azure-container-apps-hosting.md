@@ -235,7 +235,7 @@ What survives a new revision or a restart, and what doesn't (owner request, 2026
 
 - Production starts on the app's default domain, `https://unimcp-web.<unique>.switzerlandnorth.azurecontainerapps.io`, with Azure's certificate and no setup. That URL is `PUBLIC_URL` (the OAuth issuer).
 - HTTP is redirected to HTTPS (`allowInsecure: false`).
-- Before the student launch it moves to a custom domain bought before M8 ([T068](../tasks/T068-domain-and-https.md)), with ACA's **free managed certificate**. It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
+- Before the student launch it moves to the custom domain `connect.giu.unimcp.online` ([T068](../tasks/T068-domain-and-https.md); domain `unimcp.online`, owner 2026-12-22), with ACA's **free managed certificate**, bound with SNI in staged Infra runs ([infra/README.md "Custom domain"](../../infra/README.md#custom-domain)). It is renewed automatically while the domain's DNS records keep pointing at the app ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
 - No Caddy is needed.
 
 ### Logs and monitoring

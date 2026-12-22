@@ -4,7 +4,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 
 | File | What it makes |
 |---|---|
-| `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
+| `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)). Also the Azure DNS zone `unimcp.online` (`dnsZoneName`) and the server's records `CNAME` and `TXT asuid.` ([Custom domain](#custom-domain)) |
 | `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB, the bot username `mcpuni_bot`, and the notifier's two switches `notifierSecretsReady` and `deployNotifier`, both on, with its key settings `notifierPublicKey` and `notifierKeyVersion` from `notifier-key` ([Notifier](#notifier)) |
 | `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
 | `naming.bicep` | The `unimcp` prefix, `<suffix>` and the Postgres server name, shared by `main.bicep` and `postgres-name.bicep` |
@@ -17,6 +17,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`, `SITE_URL` from `siteUrl`, empty meaning the Static Web App's default address, [T107](../docs/tasks/T107-server-links-to-website.md)), `unimcp-worker` (no ingress, only the app database URL, no `GIU_*`) and the manual job `unimcp-migrate` (`mcp-giu migrate`: the migrations as the admin, then the DML-only role `unimcp_app` that web and worker connect as). Each uses its own identity; the container secret is still called `database-url`. With `deployNotifier` and the key settings, also `unimcp-notifier` (`mcp-giu notifier`, 0.25 vCPU, 0.5 GiB, 1/1 replicas, no ingress, only the notifier's three secrets), and `web` then gets `NOTIFICATIONS_ENABLED=true` with the notifications public key |
 | `modules/alerts.bicep` | Action group `ag-unimcp-prod` (email), the log alert on `event == "alert"` (created with `skipQueryValidation`, see [Troubleshooting](#troubleshooting)) and the file share size alert. While the notifier runs (`notificationsLive`), also its four log alerts `alert-unimcp-prod-notifier-*`, with the queries in `modules/notifier-alerts/` ([Notifier](#notifier)) |
 | `modules/site.bicep` | The website ([D17](../docs/tdr/D17-static-website-on-azure-static-web-apps.md)): Static Web App `swa-unimcp-prod` (Free, `siteLocation`, East US 2) and its deploy identity `id-unimcp-site-deploy` with two federated credentials for the `website` environment (`github-website`, `github-website-ids`) and Contributor on the Static Web App only. The role assignment needs the owner, like the foundation's |
+| `modules/managed-certificate.bicep` | The ACA managed certificate `unimcp-web-<label>` (for example `unimcp-web-connect-giu`) for the server's custom hostname, validated by `CNAME`, in the environment `cae-unimcp-prod`. Deployed only at `serverDomainStage = 'hostname'` ([Custom domain](#custom-domain)) |
 
 `<suffix>` is five characters derived from the resource group and the location, so names stay the same on every deployment to that region and never collide with a deleted vault or workspace in another region.
 
@@ -136,6 +137,61 @@ The notifier gets `DATABASE_URL` (`database-url-notifier`), `TELEGRAM_BOT_TOKEN`
 - The key check fails on a test assignment: give `id-unimcp-web-prod` Key Vault Crypto User on the key (`az role assignment create --assignee <web principal ID> --role "Key Vault Crypto User" --scope <key resource ID>`), run Infra without `apply` and see the last step fail naming it, then delete the assignment and run it again.
 
 **To turn it off:** set `deployNotifier = false`, which also takes `NOTIFICATIONS_ENABLED` off `web`, and delete the app (`az containerapp delete -n unimcp-notifier -g rg-unimcp-prod`; Infra runs in incremental mode, so it doesn't delete it), or just pause it with `mcp-giu kill-switch --notifications on` ([operations](../docs/engineering/operations.md#notifications-switch)).
+
+## Custom domain
+
+The MCP server's own hostname, `connect.giu.unimcp.online` ([T068](../docs/tasks/T068-domain-and-https.md)). The domain `unimcp.online` is generic, one subdomain per university (owner, 2026-12-22): GIU's website is `giu.unimcp.online` ([T108](../docs/tasks/T108-website-custom-domain.md)) and the bare domain redirects to it.
+
+Three parameters in `production.bicepparam`:
+
+| Parameter | Value | Meaning |
+|---|---|---|
+| `dnsZoneName` | `unimcp.online` | The Azure DNS zone, created by hand on 2026-12-22 and adopted as it is (location `global`, tag `app=unimcp`): a what-if shows `NoChange` for it. Empty means no zone and no custom domain |
+| `serverHostLabel` | `connect.giu` | The server's host inside the zone. The records, the certificate name (`unimcp-web-connect-giu`), the binding and `PUBLIC_URL` all come from it |
+| `serverDomainStage` | `off`, `dns`, `hostname` or `live` | How far the rollout has gone, below |
+
+ACA adds a custom hostname in two steps: the hostname first, with no certificate, then the certificate's binding once the managed certificate is issued ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)). So each stage is one Infra run, and each only adds to the one before:
+
+| Stage | Adds | `PUBLIC_URL` |
+|---|---|---|
+| `off` | Nothing (the zone only, if `dnsZoneName` is set) | The default address |
+| `dns` | `CNAME connect.giu` → `unimcp-web`'s default address, and `TXT asuid.connect.giu` → the environment's custom domain verification ID | The default address |
+| `hostname` | The hostname on `unimcp-web` with binding `Disabled`, and the managed certificate. ACA checks both records over public DNS when the hostname is added, so the name servers must be delegated first. The deployment waits for the certificate (usually a few minutes, up to about 20) | The default address |
+| `live` | The certificate bound with SNI | `https://connect.giu.unimcp.online` |
+
+Going back from `live` unbinds the hostname and switches `PUBLIC_URL` back, which breaks every connector again. A new environment starts at `off` or `dns`, never `live`.
+
+What-if can't show the changes to `unimcp-web` or the certificate: their module gets values from other modules' outputs, so ARM reports it as `Ignore` (nested deployment short-circuited). It shows the zone and the records. Check the rest with `az` after the apply.
+
+### Rollout
+
+The owner runs each step; each stage change is a one-line PR to `production.bicepparam`, then **Actions → Infra** (what-if, then again with `apply`).
+
+1. **`dns`** (what `main` has after T068 merges). What-if: the zone `NoChange`, `CNAME/connect.giu` and `TXT/asuid.connect.giu` `Create`. Apply.
+2. **Check the delegation.** At Spaceship, the name servers are the zone's four (the `dnsNameServers` output). Then, from outside Azure:
+   ```powershell
+   nslookup -type=NS unimcp.online 8.8.8.8                 # ns1-08.azure-dns.com …
+   nslookup -type=CNAME connect.giu.unimcp.online 8.8.8.8   # unimcp-web.<env domain>
+   nslookup -type=TXT asuid.connect.giu.unimcp.online 8.8.8.8
+   ```
+   The `TXT` value must equal `az containerapp env show -n cae-unimcp-prod -g rg-unimcp-prod --query properties.customDomainConfiguration.customDomainVerificationId -o tsv`.
+3. **`hostname`.** Apply, then check:
+   ```powershell
+   az containerapp hostname list -n unimcp-web -g rg-unimcp-prod -o table          # connect.giu.unimcp.online, Disabled
+   az containerapp env certificate list -n cae-unimcp-prod -g rg-unimcp-prod --managed-certificates-only -o table   # unimcp-web-connect-giu, Succeeded
+   ```
+   If the certificate failed (usually DNS not propagated yet), wait and run the apply again.
+4. **`live`.** Apply, then check:
+   ```powershell
+   az containerapp hostname list -n unimcp-web -g rg-unimcp-prod -o table          # SniEnabled
+   curl.exe -sI https://connect.giu.unimcp.online/healthz                           # 200, with strict-transport-security
+   curl.exe -s https://connect.giu.unimcp.online/.well-known/oauth-authorization-server   # "issuer": "https://connect.giu.unimcp.online/"
+   curl.exe -sI http://connect.giu.unimcp.online/healthz                            # 301 to https
+   ```
+   Then add the connector again at `https://connect.giu.unimcp.online/mcp`: the old address no longer passes the host check on `/mcp`.
+5. **Right after `live`,** change the site's `SERVER_URL` (`site/src/config.ts`) to `https://connect.giu.unimcp.online` ([T108](../docs/tasks/T108-website-custom-domain.md) step 4), so the site shows the working address.
+
+`deploy.yml` only changes the image, and checks `/healthz` on the default address, which keeps working, so deploys keep the binding. The certificate renews itself while the `CNAME` points at `unimcp-web` ([operations: hosting](../docs/engineering/operations.md#hosting)).
 
 ## Region
 

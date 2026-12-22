@@ -40,7 +40,7 @@ Moved to M13 on 2026-12-21: the owner decided that the student guide lives on th
 ## How
 
 1. Use the results of [T072](T072-client-compatibility-check.md): which apps and plans work, and the exact menu names. Only apps that passed get a guide; the others are listed as "not supported yet" with the reason.
-2. One page per app, with numbered steps and an animated illustration of the app (Q2): a stylized, data-driven mockup that walks through adding GIU, and a chat where `list_courses` answers on made-up courses. Each is captioned "Illustration … Not a real screenshot", keeps the written steps as text beside it, and shows its final frame with `prefers-reduced-motion: reduce` or without JavaScript. Every page shows the server address from the site's `SERVER_URL` constant, with a copy button, so the switch to `mcp.<domain>` ([T108](T108-website-custom-domain.md)) is one change.
+2. One page per app, with numbered steps and an animated illustration of the app (Q2): a stylized, data-driven mockup that walks through adding GIU, and a chat where `list_courses` answers on made-up courses. Each is captioned "Illustration … Not a real screenshot", keeps the written steps as text beside it, and shows its final frame with `prefers-reduced-motion: reduce` or without JavaScript. Every page shows the server address from the site's `SERVER_URL` constant, with a copy button, so the switch to `connect.giu.unimcp.online` ([T108](T108-website-custom-domain.md)) is one change.
 3. Build the VS Code and Cursor install buttons from `SERVER_URL` (`vscode:mcp/install?...` and Cursor's install link) and test them on both apps.
 4. Give the Claude, ChatGPT and Gemini pages a phone-only flow, next to the computer flow:
    - a one-tap **Copy** button for the server address;

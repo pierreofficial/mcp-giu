@@ -1,7 +1,7 @@
 ---
 id: T068
 title: Domain and HTTPS
-status: Blocked
+status: In Progress
 milestone: M8
 related_prds: [P07]
 related_decisions: [D11, D15, D17]
@@ -18,13 +18,14 @@ issue: 69
 
 ## What
 
-Buy the production domain and make the infrastructure able to serve production on it:
+Give production its domain and make the infrastructure serve the MCP server on it:
 
-- its DNS records;
-- a custom hostname on Azure Container Apps;
+- the domain `unimcp.online` and its Azure DNS zone;
+- the server's DNS records;
+- a custom hostname on Azure Container Apps, `connect.giu.unimcp.online`;
 - ACA's free managed certificate.
 
-There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployment.md)). Production starts on its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)), used only by the owner, and moves to the custom domain before the student launch ([T069](T069-production-deployment.md)). In `infra/production.bicepparam` that is the `publicUrl` parameter plus the binding below.
+There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployment.md)). Production starts on its free `*.azurecontainerapps.io` address ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)), used only by the owner, and moves to the custom domain before the student launch ([T069](T069-production-deployment.md)). The website's hostnames are [T108](T108-website-custom-domain.md).
 
 ## Why
 
@@ -33,26 +34,32 @@ There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployme
 
 ## How
 
-**Owner steps:**
+**Domain layout** (owner, 2026-12-22, replacing "website on the bare domain, server on `mcp.<domain>`" of 2026-12-21; [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)): `unimcp.online` is generic, so it can later serve several universities, one subdomain each. For GIU:
 
-1. Choose and buy the domain (Q1) from a registrar, paid by the owner.
-2. Host its DNS in an Azure DNS zone in `rg-unimcp-prod`, about 0.50 USD a month, so records live in Bicep; set the registrar's name servers to the zone's. The website on the bare domain needs it: an apex `ALIAS` record to the Static Web App is an Azure DNS feature ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains), [T108](T108-website-custom-domain.md)).
+| Host | Serves | Task |
+|---|---|---|
+| `connect.giu.unimcp.online` | The MCP server: connector URL `https://connect.giu.unimcp.online/mcp`, `PUBLIC_URL` `https://connect.giu.unimcp.online` | This task |
+| `giu.unimcp.online` | The website | [T108](T108-website-custom-domain.md) |
+| `unimcp.online` | Redirects to `https://giu.unimcp.online` for now | [T108](T108-website-custom-domain.md) |
+
+The server's label is `connect.giu`, not `mcp.giu` (owner, 2026-12-22): it doesn't repeat "mcp", and "connect" says what it is to students who aren't technical. Azure resource names keep the `unimcp` prefix; the user-visible name stays "GIU MCP".
+
+**Owner steps (done):**
+
+1. Bought `unimcp.online` on Spaceship on 2026-12-22, with WHOIS privacy on (Q1).
+2. Hosted its DNS in Azure DNS (owner's choice), so records live in Bicep: the zone `unimcp.online` in `rg-unimcp-prod` (tag `app=unimcp`, name servers `ns1-08.azure-dns.com`, `ns2-08.azure-dns.net`, `ns3-08.azure-dns.org`, `ns4-08.azure-dns.info`), created by hand on 2026-12-22, and Spaceship's name servers set to these.
 
 **Agent steps:**
 
-3. Serve the server on `mcp.<domain>`, not the bare domain, which belongs to the public website ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains), owner, 2026-12-21).
-   - A subdomain needs only a `CNAME` to the app's address plus a `TXT` record `asuid.mcp` holding the environment's domain verification ID.
-   - The bare domain would need an `A` record to the environment's IP, which is not guaranteed static.
-   - The website's records on the bare domain and `www` are [T108](T108-website-custom-domain.md).
-4. Add custom-domain support to `infra/`:
-   - an optional `customDomain` parameter;
-   - the DNS records (if Azure DNS is used);
-   - the managed certificate (`Microsoft.App/managedEnvironments/managedCertificates`, CNAME validation);
-   - the hostname binding on the `web` app with SNI.
-   The binding is two steps (add the hostname, then bind the certificate once it is issued), so the deployment runs in that order ([managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)).
-   - When the parameter is set, `PUBLIC_URL` becomes `https://mcp.<domain>`.
-   - HTTP redirects to HTTPS.
-   - Add HSTS on the login, consent and disconnect pages if [security](../engineering/security.md#infrastructure) still proposes it.
+3. Serve the server on a subdomain, not the bare domain:
+   - a subdomain needs only a `CNAME` to the app's address plus a `TXT` record `asuid.<label>` holding the environment's custom domain verification ID;
+   - the bare domain would need an `A` record to the environment's IP, which is not guaranteed static.
+4. Add custom-domain support to `infra/` ([infra/README.md "Custom domain"](../../infra/README.md#custom-domain)):
+   - `dnsZoneName` (`unimcp.online`): the zone, adopted as it is (same name, location `global` and tags), so a what-if shows no change to it;
+   - `serverHostLabel` (`connect.giu`): the one place the server's host is named; the records, the certificate, the binding and `PUBLIC_URL` come from it;
+   - `serverDomainStage`: `off`, `dns` (the `CNAME` to `unimcp-web`'s default address and `TXT asuid.<label>`), `hostname` (also the hostname on `unimcp-web`, not bound, and the managed certificate `Microsoft.App/managedEnvironments/managedCertificates` with CNAME validation), `live` (the certificate bound with SNI, and `PUBLIC_URL` `https://<label>.<zone>`). The binding is two steps (add the hostname, then bind the certificate once it is issued; [managed certificates](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates)), so each stage is its own Infra run;
+   - HTTP redirects to HTTPS on every hostname (`allowInsecure: false`);
+   - HSTS: [security](../engineering/security.md#infrastructure) already has `web` send `Strict-Transport-Security` on every response when `PUBLIC_URL` is `https` ([T066](T066-security-review.md)), which covers the login, consent and disconnect pages on the new host. Nothing to add.
 5. Prove the flow on production with the final hostname, before the student launch:
    1. The certificate is issued and the page loads over HTTPS with a valid certificate.
    2. `/healthz` answers.
@@ -62,20 +69,22 @@ There is no staging environment (owner, 2026-12-21, [T064](T064-staging-deployme
    - the domain and DNS records;
    - that managed certificates renew themselves while the `CNAME` points at the app, and break if it is removed.
 
+When `PUBLIC_URL` switches, the website still shows the old server address until its `SERVER_URL` changes ([T108](T108-website-custom-domain.md) step 4), so that one-line site change goes out right after the `live` stage.
+
 ## Acceptance criteria
 
-- [ ] The domain is bought and its DNS is set up, with no personal data in public WHOIS (registrar privacy on).
-- [ ] `infra/` can bind a custom domain with an ACA managed certificate and sets `PUBLIC_URL` from it.
+- [x] The domain is bought and its DNS is set up, with no personal data in public WHOIS (registrar privacy on). `unimcp.online`, Spaceship, privacy on; Azure DNS zone in `rg-unimcp-prod` (owner, 2026-12-22).
+- [x] `infra/` can bind a custom domain with an ACA managed certificate and sets `PUBLIC_URL` from it (`serverDomainStage`, [infra/README.md "Custom domain"](../../infra/README.md#custom-domain)).
 - [ ] The flow was proven on production before the student launch: valid HTTPS certificate, `/healthz` 200, OAuth issuer on the custom domain.
-- [ ] operations names the domain, the records and the renewal condition.
+- [x] operations names the domain, the records and the renewal condition.
 
 ## Blockers
 
-- The domain name is not chosen or bought (Q1; the owner buys it before production).
+None. The production proof (step 5) waits for the staged rollout in [infra/README.md "Custom domain"](../../infra/README.md#custom-domain).
 
 ## Open questions
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service (for example around `unimcp`). The website uses the bare domain and the server `mcp.` ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)). | Open | |
+| Q1 | Which domain name, and which registrar? Suggested: a short neutral name that doesn't suggest GIU runs the service (for example around `unimcp`). | Answered | `unimcp.online`, bought on Spaceship on 2026-12-22 with WHOIS privacy on; DNS in Azure DNS. The domain is generic, one subdomain per university: website `giu.unimcp.online`, server `connect.giu.unimcp.online`, bare domain redirecting to the website ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)). (owner, 2026-12-22) |
 | Q2 | TLS: Caddy or the platform's certificates? | Answered | ACA's free managed certificate on the custom domain; production uses the free `azurecontainerapps.io` domain until then, with only the owner's account ([D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain)). (owner, 2026-12-20) |

@@ -22,7 +22,7 @@ On 2026-12-21 the owner chose to deploy production directly, without a separate 
 
 What is left here, before the student launch:
 
-- move `web` to the custom domain ([T068](T068-domain-and-https.md)): set `publicUrl` in `infra/production.bicepparam` and bind the domain;
+- move `web` to the custom domain ([T068](T068-domain-and-https.md)): take `serverDomainStage` in `infra/production.bicepparam` to `live`, which binds the domain and sets `PUBLIC_URL`;
 - the alert channels beyond email ([T062](T062-metrics-and-alerts.md), [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time));
 - the [launch checklist](../engineering/operations.md#launch-checklist).
 
@@ -52,7 +52,7 @@ Deploy production on Azure in its own resource group `rg-unimcp-prod` (Switzerla
 
 6. **Covered by T064** as `infra/production.bicepparam`, except the custom domain. Add `infra/prod.bicepparam`:
    - the same sizes as staging unless staging measurements say otherwise;
-   - `customDomain` set ([T068](T068-domain-and-https.md));
+   - the custom domain (`dnsZoneName`, `serverHostLabel`, `serverDomainStage`, [T068](T068-domain-and-https.md));
    - the backup settings from [T065](T065-daily-backups.md);
    - the alert channels from [T062](T062-metrics-and-alerts.md) and [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time).
    Apply the decisions on Q1 and Q2.
@@ -60,7 +60,7 @@ Deploy production on Azure in its own resource group `rg-unimcp-prod` (Switzerla
    1. re-tags the image already built for that commit (`ghcr.io/pierreofficial/mcp-giu:<sha>` → `:<tag>`), so production runs the exact image tested on staging;
    2. runs the `migrate` job;
    3. updates `web` and `worker`;
-   4. checks `https://<domain>/healthz`.
+   4. checks `https://connect.giu.unimcp.online/healthz`.
 8. **Covered by T064** ([operations](../engineering/operations.md#commands)). Document rollback: re-activate the previous revision, or deploy the previous tag. A migration is not rolled back automatically, so migrations stay backward compatible for one release.
 9. Follow the [launch checklist](../engineering/operations.md#launch-checklist):
    - kill switch tested on production;
