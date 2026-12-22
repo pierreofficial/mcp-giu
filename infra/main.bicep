@@ -251,6 +251,12 @@ module alerts 'modules/alerts.bicep' = {
     alertEmail: alertEmail
     fileServicesId: storage.outputs.fileServicesId
     fileShareAlertGiB: fileShareAlertGiB
+    // The notifier's rules (T126) exist only while it runs, so nothing changes or
+    // costs until notifications are turned on.
+    notifierAlerts: notificationsLive
+    notifierAlertRuleName: 'alert-${prefix}-${environmentName}-notifier'
+    notifierAppName: notifierAppName
+    notifierPrincipalId: keyVault.outputs.notifierPrincipalId
     tags: tags
   }
 }

@@ -1,0 +1,24 @@
+// Unwraps above the expected rate (T126, F1): in the last hour Key Vault unwrapped
+// with notifier-vault-key more often than the notifier says it asked to. Each round
+// unwraps at most once (notify_round) and each re-wrapped copy once
+// (notify_rewrap_done); 20% and 20 more allow for log delays. One row when above.
+let expected = toscalar(
+    ContainerAppConsoleLogs_CL
+    | where TimeGenerated > ago(1h)
+    | where ContainerAppName_s == "{notifier_app}"
+    | where Log_s has '"event": "notify_round"' or Log_s has '"event": "notify_rewrap_done"'
+    | extend entry = parse_json(Log_s)
+    | extend event = tostring(entry.event)
+    | summarize
+        rounds = countif(event == "notify_round"),
+        rewraps = sumif(toint(entry.rewrapped) + toint(entry.failed), event == "notify_rewrap_done")
+    | project coalesce(rounds, 0) + coalesce(rewraps, 0));
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where ResourceProvider == "MICROSOFT.KEYVAULT" and Category == "AuditEvent"
+| where OperationName in ("KeyUnwrap", "KeyDecrypt")
+| extend key_uri = strcat(tostring(column_ifexists("id_s", "")), " ", tostring(column_ifexists("requestUri_s", "")))
+| where key_uri contains "/keys/notifier-vault-key"
+| summarize unwraps = count()
+| extend expected = coalesce(expected, 0)
+| where unwraps > 1.2 * expected + 20
