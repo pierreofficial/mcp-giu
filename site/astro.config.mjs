@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import sitemap from '@astrojs/sitemap';
 import { PALETTE_SCRIPT } from './src/palette.mjs';
 
 // The free Static Web Apps address until the custom domain (T108).
@@ -22,6 +23,8 @@ export default defineConfig({
 		},
 	},
 	integrations: [
+		// Replaces Starlight's default sitemap only to keep the T104 design prototypes (noindex) out.
+		sitemap({ filter: (page) => !page.includes('/directions/') }),
 		starlight({
 			title: 'GIU MCP',
 			description:
