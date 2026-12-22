@@ -1,7 +1,7 @@
 ---
 id: T112
 title: Telegram bot setup
-status: Ready
+status: In Progress
 milestone: M14
 related_prds: [P13]
 related_decisions: [D18]
@@ -37,7 +37,7 @@ Every message and every link goes through the bot ([P13](../prd/P13-telegram-not
 
 - [ ] `getMe` with the stored token returns the expected username (manual check, recorded).
 - [ ] The token is only in Key Vault; a secret scan of the repository finds nothing.
-- [ ] The rotation steps are in operations.md.
+- [x] The rotation steps are in operations.md. _Evidence:_ [operations: rotating the bot token](../engineering/operations.md#rotating-the-bot-token).
 - [ ] Group joining is off and privacy mode is on; `getWebhookInfo` shows no webhook (manual check, recorded).
 
 ## Blockers

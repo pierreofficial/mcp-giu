@@ -13,6 +13,8 @@ from giu_cms_mcp.config import (
     load_job_lease,
     load_portal_user_agent,
     load_settings,
+    load_telegram_bot_token,
+    load_telegram_bot_username,
 )
 
 FAKE_USERNAME = "fake.student"
@@ -309,3 +311,39 @@ def test_the_hmac_key_is_read_as_bytes() -> None:
     settings = load_settings(FULL_ENV)
 
     assert settings.hmac_key().get_secret_value() == FAKE_HMAC_KEY.encode()
+
+
+FAKE_BOT_TOKEN = "42:fake-bot-token-for-the-tests-only-0000"
+
+
+@pytest.mark.parametrize("value", ["mcpuni_bot", "@mcpuni_bot", " mcpuni_bot "])
+def test_the_bot_username_is_read_without_the_at_sign(value: str) -> None:
+    assert load_telegram_bot_username({"TELEGRAM_BOT_USERNAME": value}) == "mcpuni_bot"
+
+
+def test_no_bot_username_means_no_bot() -> None:
+    assert load_telegram_bot_username({}) is None
+    assert load_telegram_bot_username({"TELEGRAM_BOT_USERNAME": " "}) is None
+
+
+@pytest.mark.parametrize("value", ["bot", "1mcpuni_bot", "mcpuni-bot", "x" * 33])
+def test_an_invalid_bot_username_names_its_variable(value: str) -> None:
+    with pytest.raises(ConfigError, match="TELEGRAM_BOT_USERNAME"):
+        load_telegram_bot_username({"TELEGRAM_BOT_USERNAME": value})
+
+
+def test_the_bot_token_is_a_secret() -> None:
+    token = load_telegram_bot_token({"TELEGRAM_BOT_TOKEN": f"{FAKE_BOT_TOKEN}\n"})
+
+    assert isinstance(token, Secret)
+    assert token.get_secret_value() == FAKE_BOT_TOKEN
+    assert FAKE_BOT_TOKEN not in f"{token} {token!r}"
+    assert load_telegram_bot_token({}) is None
+
+
+def test_an_invalid_bot_token_is_refused_without_printing_it() -> None:
+    value = "fake-bot-token-without-the-bot-id-part"
+    with pytest.raises(ConfigError, match="TELEGRAM_BOT_TOKEN") as error:
+        load_telegram_bot_token({"TELEGRAM_BOT_TOKEN": value})
+
+    assert value not in "".join(traceback.format_exception(error.value))

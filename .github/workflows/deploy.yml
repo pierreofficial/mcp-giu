@@ -3,9 +3,11 @@
 #
 # Runs after CI has passed on a push to main and published the image tagged with the
 # commit SHA. The job waits in the `production` GitHub environment until the owner
-# approves it (a required reviewer). Then it runs the migrate job, moves web to the new
-# image, checks https://<web>/healthz, and moves worker. If anything fails the run fails;
-# web's previous revision keeps serving (single revision mode), or is restored.
+# approves it (a required reviewer). Then it checks that only the notifier can unwrap
+# with notifier-vault-key (T124, F8), runs the migrate job, moves web to the new image,
+# checks https://<web>/healthz, and moves worker and the notifier (once it exists,
+# T124). If anything fails the run fails; web's previous revision keeps serving (single
+# revision mode), or is restored.
 #
 # Run it by hand with an older commit SHA to roll back to that image (migrations are
 # not undone).
@@ -57,7 +59,13 @@ jobs:
       WEB_APP: unimcp-web
       WORKER_APP: unimcp-worker
       MIGRATE_JOB: unimcp-migrate
+      NOTIFIER_APP: unimcp-notifier
+      NOTIFIER_IDENTITY: id-unimcp-notifier-prod
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Check the image tag
         run: |
           if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
@@ -82,6 +90,9 @@ jobs:
 
       - name: Install the containerapp CLI extension
         run: az extension add --name containerapp --upgrade --only-show-errors
+
+      - name: Check who can unwrap with the notifications key
+        run: python3 scripts/check_notifier_key_access.py
 
       - name: Run the migrations
         run: |
@@ -155,6 +166,16 @@ jobs:
 
       - name: Update worker
         run: az containerapp update -n "$WORKER_APP" -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
+
+      # The notifier exists only once Infra has run with deployNotifier (T117); until
+      # then there's nothing to move.
+      - name: Update the notifier
+        run: |
+          if ! az containerapp show -n "$NOTIFIER_APP" -g "$RESOURCE_GROUP" --query name -o tsv >/dev/null 2>&1; then
+            echo "$NOTIFIER_APP doesn't exist yet (deployNotifier is false); skipping"
+            exit 0
+          fi
+          az containerapp update -n "$NOTIFIER_APP" -g "$RESOURCE_GROUP" --image "$IMAGE" -o none
 
       - name: Put web back on the previous image
         if: failure() && steps.previous.outputs.image != ''

@@ -324,6 +324,7 @@ def test_web_settings_read_the_environment(public_url: str, expected: str) -> No
         ("SITE_URL", "https://giu-mcp.example.com/privacy/"),
         ("SITE_URL", "https://giu-mcp.example.com#top"),
         ("SITE_URL", "https://user:secret@giu-mcp.example.com"),
+        ("TELEGRAM_BOT_USERNAME", "mcpuni-bot"),
     ],
 )
 def test_web_settings_reject_invalid_values(name: str, value: str) -> None:
@@ -384,6 +385,14 @@ def test_web_settings_read_the_global_request_caps() -> None:
 
     assert (settings.cms_global_rps, settings.portal_global_rps) == (2.5, 3)
     assert load_web_settings({"GIU_CMS_GLOBAL_RPS": ""}).cms_global_rps == 5
+
+
+def test_web_settings_read_the_bot_username() -> None:
+    assert load_web_settings({}).telegram_bot_username is None
+
+    settings = load_web_settings({"TELEGRAM_BOT_USERNAME": "@mcpuni_bot"})
+
+    assert settings.telegram_bot_username == "mcpuni_bot"
 
 
 def test_web_settings_read_the_trusted_proxies() -> None:

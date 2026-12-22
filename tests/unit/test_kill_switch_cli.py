@@ -135,6 +135,51 @@ def test_portal_status_mentions_its_environment_override(
     assert "PORTAL_PAUSED is set" in out
 
 
+def test_notifications_switch_writes_its_own_setting(
+    store: FakeStore,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger=kill_switch_cli.__name__):
+        assert kill_switch_cli.main(["--notifications", "on"], ENV) == 0
+
+    assert store.flags == {"notifications_paused": True}
+    assert capsys.readouterr().out.startswith(
+        "Notifications switch: on since 2026-12-20 09:30:00 UTC."
+    )
+    assert caplog.records[-1].getMessage() == "notifications_switch_set"
+
+
+def test_notifications_status_mentions_its_environment_override(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {**ENV, "NOTIFICATIONS_PAUSED": "1"}
+
+    assert kill_switch_cli.main(["--notifications", "status"], env) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("Notifications switch: off")
+    assert "NOTIFICATIONS_PAUSED is set" in out
+
+
+def test_notifications_database_error_points_to_the_notifier(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.error = OperationalError("SELECT", {}, Exception("fake-db-password"))
+
+    assert kill_switch_cli.main(["--notifications", "on"], ENV) == 1
+
+    err = capsys.readouterr().err
+    assert "NOTIFICATIONS_PAUSED=1 for the notifier process" in err
+    assert "fake-db-password" not in err
+
+
+def test_only_one_switch_at_a_time(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        kill_switch_cli.main(["--portal", "--notifications", "on"], ENV)
+    assert "not allowed with" in capsys.readouterr().err
+
+
 def test_missing_database_url_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     assert kill_switch_cli.main(["status"], {}) == 1
     assert "DATABASE_URL" in capsys.readouterr().err

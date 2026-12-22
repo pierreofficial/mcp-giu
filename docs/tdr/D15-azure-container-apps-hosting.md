@@ -118,6 +118,7 @@ Azure resource names use the generic short prefix **`unimcp`** (for example `rg-
 | `app` (web) | ACA **container app** `unimcp-web`, external HTTPS ingress, target port 8000 | Command `mcp-giu web`. 0.5 vCPU and 1 GiB to start. **min 1, max 1 replica** (see [Scale](#scale-and-sizing)). Env: `DATABASE_URL`, `GIU_HMAC_KEY` (secrets); `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`, `FILE_STORE_DIR` (plain). Probes as in [operations](../engineering/operations.md#health-endpoint): readiness and startup on `GET /healthz` (timeout 3 s or more), liveness TCP on 8000 |
 | `worker` | ACA **container app** `unimcp-worker`, **no ingress** | Command `mcp-giu worker`. 1 vCPU and 2 GiB to start (OCR and LibreOffice). min 1, max 1 replica. Env: `DATABASE_URL` (secret) and `FILE_STORE_DIR` only. It gets **no `GIU_*` variable and no reference to the `GIU_HMAC_KEY` secret**; the worker refuses to start otherwise (D09) |
 | `migrate` | ACA **job** `unimcp-migrate`, manual trigger | Same image, command `mcp-giu migrate` (the Alembic upgrade as the admin, then the DML-only role `unimcp_app`, [T066](../engineering/security-review-T066.md#owner-decisions-2026-12-21), and, when `NOTIFIER_DB_PASSWORD` is set, the notifier role `unimcp_notifier`, [T113](../tasks/T113-notifications-data-model.md)), env `DATABASE_URL` (admin), `APP_DB_PASSWORD` and (M14) `NOTIFIER_DB_PASSWORD`. The deploy workflow starts it and waits for success before it updates `web` and `worker` |
+| (none) | ACA **container app** `unimcp-notifier`, **no ingress**, from M14 ([D18](D18-opt-in-notifications-key-and-background-checks.md), [T124](../tasks/T124-notifier-infrastructure.md)); created only once `deployNotifier` is on | Command `mcp-giu notifier`. 0.25 vCPU and 0.5 GiB, min 1, max 1 replica (it long-polls Telegram). Own identity `id-unimcp-notifier-prod`. Env: `DATABASE_URL` (role `unimcp_notifier`), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets); `NOTIFIER_VAULT_KEY_ID`, `AZURE_CLIENT_ID` (plain). No `GIU_*`, no `hmac-key` |
 | `postgres` | **Azure Database for PostgreSQL Flexible Server**, Burstable B1ms (1 vCore, 2 GiB), 32 GiB storage, **PostgreSQL 18** | Private access (VNet integration) in its own delegated subnet, no public endpoint ([security](../engineering/security.md#infrastructure)). TLS required and verified: `DATABASE_URL` ends in `?sslmode=verify-full&sslrootcert=/etc/ssl/azure-postgres-roots.pem` (the Azure roots, bundled in the image; T066 F9). Automatic backups ([T065](../tasks/T065-daily-backups.md)). Pinned to availability zone 1 ([Region](#region)). No high availability at launch |
 | `filestore` volume | **Azure Files** SMB share in a StorageV2 account (Standard, LRS), mounted at `/data/files` in `web` and `worker` | Environment storage definition with read-write access. Mount options set the owner to uid/gid `10001`. Details under [Azure Files](#azure-files-for-the-file-store) |
 | `.env` secrets | **Key Vault** (Standard), read by the apps through a user-assigned managed identity | ACA secrets are Key Vault references ([Secrets](#secrets)) |
@@ -182,6 +183,11 @@ All of it lives in one resource group per environment. Production, the only envi
 | `APP_DB_PASSWORD` (`unimcp_app`'s password, the one in `database-url-app`) | Key Vault secret `app-db-password` | `migrate` |
 | `NOTIFIER_DB_PASSWORD` (M14: `unimcp_notifier`'s password, the one in `database-url-notifier`, [T113](../tasks/T113-notifications-data-model.md)) | Key Vault secret `notifier-db-password` | `migrate` |
 | `GIU_HMAC_KEY` | Key Vault secret `hmac-key` | `web` only |
+| `DATABASE_URL` for the notifier (role `unimcp_notifier`, `sslmode=verify-full`) | Key Vault secret `database-url-notifier` | notifier |
+| `NOTIFIER_DB_PASSWORD` (`unimcp_notifier`'s password) | Key Vault secret `notifier-db-password` | `migrate` |
+| `TELEGRAM_BOT_TOKEN` | Key Vault secret `telegram-bot-token`, stored by hand by the owner (Bicep only references it) | notifier |
+| `NOTIFIER_HMAC_KEY` | Key Vault secret `notifier-hmac-key` | notifier |
+| (unwrap of notifications copies) | Key Vault key `notifier-vault-key`, RSA 2048, not exportable | notifier (Key Vault Crypto User on that key only) |
 | Postgres admin password | Key Vault secret `postgres-admin-password` | Nobody at runtime; used to create the server |
 | Storage account key | Not stored by us; Bicep passes it to the environment's storage definition | ACA platform (the mount) |
 
@@ -306,6 +312,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 |---|---|---|---|
 | ACA `web` + `worker` | 1.5 vCPU and 3 GiB allocated around the clock (3.9 M vCPU-s, 7.8 M GiB-s). Memory 0.000003 USD/GiB-s; vCPU 0.000003 USD/s idle, 0.000024 USD/s active. Free grant per subscription per month: 180,000 vCPU-s, 360,000 GiB-s, 2 M requests. Mostly idle (5–20 % of vCPU time at the active rate) | **37–49** | [ACA pricing](https://azure.microsoft.com/en-us/pricing/details/container-apps/), [ACA billing](https://learn.microsoft.com/en-us/azure/container-apps/billing) |
 | ACA `migrate` job | Seconds per deploy, active rate | < 0.10 | same |
+| ACA `notifier` (from M14, once `deployNotifier` is on) | 0.25 vCPU and 0.5 GiB around the clock (0.65 M vCPU-s, 1.3 M GiB-s; the free grant is already used by `web` and `worker`): memory about 3.90, vCPU 1.95 idle; 5–20 % of vCPU time active ([D18](D18-opt-in-notifications-key-and-background-checks.md), [T124](../tasks/T124-notifier-infrastructure.md)). Up to about 20 if it were active all the time | **7–9** | same |
 | Postgres Flexible Server | Burstable B1ms compute; 0.02189 USD an hour in Switzerland North | about 16 | [Flexible Server pricing](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/) |
 | Postgres storage | 32 GiB provisioned | about 4 | same |
 | Postgres backup storage | Free up to 100 % of provisioned storage (32 GiB); 7-day retention stays under it | 0 | same |
@@ -316,7 +323,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 | Private DNS zone (Postgres private access) | One zone | about 0.50 | Azure DNS pricing |
 | Container registry | GHCR public package | 0 | (ACR Basic would add about 5: [ACR pricing](https://azure.microsoft.com/en-us/pricing/details/container-registry/)) |
 | Outbound data | First 100 GB per month free; we send far less | 0 | Bandwidth pricing |
-| **Total, one environment** | | **about 55–80** | |
+| **Total, one environment** | | **about 55–80**; **about 62–89** with the notifier | |
 | Optional: NAT gateway for a static outbound IP | 0.045 USD per hour plus 0.045 USD per GB processed, plus a static public IP (about 3.65) | **+ about 37** | [NAT Gateway pricing](https://azure.microsoft.com/en-us/pricing/details/azure-nat-gateway/) |
 
 **What the estimate means:**
@@ -324,6 +331,7 @@ Plain `az` commands are kept only for one-off operator actions (kill switch, res
 - **A second environment** (a staging one, if added later) costs about the same again. The ACA free grant is per subscription, so it pays the full rate.
 - **Ways to cut cost:** a worker that scales to zero (about 20 USD saved, see [Scale](#scale-and-sizing)); for a staging environment, stopping its Postgres server and setting its apps to min 0 between uses.
 - **Budget gap:** D11's target was 5–20 USD a month at launch. That fitted a small VM. Container Apps plus a managed Postgres server costs more, and that is the price of the managed shape the owner chose. **Decided (owner, 2026-12-21):** one environment (production), worker always on, about 55–80 USD a month, budget alert 60 USD.
+- **The notifier** ([T124](../tasks/T124-notifier-infrastructure.md)) adds about 7–9 USD a month once it runs, so the total is about 62–89 USD, more often above the 60 USD budget. Raising the budget (for example to 70 USD, `scripts/azure-bootstrap.sh budget 70`) is the owner's choice; it only changes when the warning emails come.
 
 ## Options considered
 

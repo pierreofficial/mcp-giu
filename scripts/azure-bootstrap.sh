@@ -20,9 +20,13 @@
 #                      in Key Vault.
 #   secrets            Put hmac-key, database-url-admin (the Postgres admin, for the
 #                      migrate job), app-db-password and database-url-app (the
-#                      DML-only role unimcp_app, for web and worker) in Key Vault (never
+#                      DML-only role unimcp_app, for web and worker) in Key Vault, and
+#                      for the notifier (T124) notifier-hmac-key, notifier-db-password
+#                      and database-url-notifier (the role unimcp_notifier) (never
 #                      overwrites an existing secret), then give each app's identity
-#                      read access to its own secrets.
+#                      read access to its own secrets. The notifier's grants wait until
+#                      you have stored telegram-bot-token by hand (infra/README.md
+#                      "Notifier"); this script never sets it.
 #   apps <image-tag>   Full deployment with the web and worker apps and the migrate
 #                      job at that image tag (a commit SHA already on GHCR), then run
 #                      the migrate job.
@@ -55,6 +59,9 @@ ENV_SHORT="${RESOURCE_GROUP##*-}"
 DEPLOY_IDENTITY="id-unimcp-deploy-${ENV_SHORT}"
 WEB_APP="unimcp-web"
 MIGRATE_JOB="unimcp-migrate"
+# TODO(T113): placeholder until T113 names the secret with the unimcp_notifier role's
+# password; it must match notifierDbPasswordSecretName in infra/main.bicep.
+NOTIFIER_DB_PASSWORD_SECRET="notifier-db-password"
 BUDGET_NAME="unimcp"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PARAM_FILE="${PARAM_FILE:-${REPO_ROOT}/infra/production.bicepparam}"
@@ -388,10 +395,44 @@ postgres-admin-password, then rerun"
     set_secret_from_file "$vault" database-url-app "$SECRET_DIR/database-url-app"
   fi
 
+  # The notifier (D18, T124). Its HMAC key keys the hashes in its own tables, so like
+  # hmac-key it is kept once set.
+  if secret_exists "$vault" notifier-hmac-key; then
+    log "notifier-hmac-key exists; keeping it"
+  else
+    python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' >"$SECRET_DIR/notifier-hmac-key"
+    set_secret_from_file "$vault" notifier-hmac-key "$SECRET_DIR/notifier-hmac-key"
+  fi
+  # The role unimcp_notifier (owner decision O4). The migrate job creates it with this
+  # password (T113); only the notifier gets the URL.
+  if secret_exists "$vault" "$NOTIFIER_DB_PASSWORD_SECRET"; then
+    log "$NOTIFIER_DB_PASSWORD_SECRET exists; keeping it"
+  else
+    random_alnum >"$SECRET_DIR/notifier-db-password"
+    set_secret_from_file "$vault" "$NOTIFIER_DB_PASSWORD_SECRET" "$SECRET_DIR/notifier-db-password"
+  fi
+  if secret_exists "$vault" database-url-notifier; then
+    log "database-url-notifier exists; keeping it"
+  else
+    az_tsv keyvault secret show --vault-name "$vault" --name "$NOTIFIER_DB_PASSWORD_SECRET" --query value \
+      >"$SECRET_DIR/notifier-db-password"
+    printf 'postgresql://unimcp_notifier:%s@%s:5432/%s?%s' \
+      "$(cat "$SECRET_DIR/notifier-db-password")" "$fqdn" "$db" "$tls" >"$SECRET_DIR/database-url-notifier"
+    set_secret_from_file "$vault" database-url-notifier "$SECRET_DIR/database-url-notifier"
+  fi
+
   # Each app's identity gets read access to its own secrets, now that they exist
-  # (T066 F2).
+  # (T066 F2). The notifier's need telegram-bot-token too, which the owner stores by
+  # hand from BotFather (T112); a role assignment on a missing secret would fail.
+  local notifier_ready=false
+  if secret_exists "$vault" telegram-bot-token; then
+    notifier_ready=true
+  else
+    log "telegram-bot-token is not in $vault yet: the notifier's identity and the migrate \
+job don't get the notifier's secrets now. Store the token (infra/README.md \"Notifier\"), then rerun secrets"
+  fi
   log "granting the apps' identities their secrets"
-  deploy secret-access deployApps=false grantSecretAccess=true
+  deploy secret-access deployApps=false grantSecretAccess=true notifierSecretsReady="$notifier_ready"
 }
 
 run_migrations() {
@@ -491,7 +532,7 @@ main() {
       cmd_github
       ;;
     *)
-      sed -n '2,44p' "${BASH_SOURCE[0]}"
+      sed -n '2,48p' "${BASH_SOURCE[0]}"
       exit 2
       ;;
   esac

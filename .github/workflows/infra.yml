@@ -3,7 +3,8 @@
 # Always shows a what-if first. With apply ticked it then deploys infra/main.bicep with
 # infra/production.bicepparam. The apps keep the image they run now; role assignments
 # are left alone (the deploy identity is only Contributor, so scripts/azure-bootstrap.sh
-# makes them, run by the owner).
+# makes them, run by the owner). Last it checks that only the notifier can unwrap with
+# notifier-vault-key (T124, F8).
 #
 # Skipped until the owner has done the Azure setup (infra/README.md).
 name: Infra
@@ -39,6 +40,7 @@ jobs:
       ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
       # Azure names use the generic unimcp prefix (infra/main.bicep, D15 "Naming").
       WEB_APP: unimcp-web
+      NOTIFIER_IDENTITY: id-unimcp-notifier-prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,3 +79,6 @@ jobs:
           --name "infra-${GITHUB_RUN_ID}"
           --parameters infra/production.bicepparam
           -o none
+
+      - name: Check who can unwrap with the notifications key
+        run: python3 scripts/check_notifier_key_access.py

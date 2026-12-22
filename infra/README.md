@@ -5,16 +5,16 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | File | What it makes |
 |---|---|
 | `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
-| `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB |
+| `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB, the bot username `mcpuni_bot`, and the notifier's two switches `notifierSecretsReady` and `deployNotifier`, both off ([Notifier](#notifier)) |
 | `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
 | `naming.bicep` | The `unimcp` prefix, `<suffix>` and the Postgres server name, shared by `main.bicep` and `postgres-name.bicep` |
 | `postgres-name.bicep` | Creates nothing: outputs the Postgres server name `main.bicep` will use. `scripts/azure-bootstrap.sh foundation` deploys it to check whether that exact server exists |
 | `modules/postgres.bicep` | `psql-unimcp-prod-<suffix>-r3` (the `-r3` comes from `postgresServerNameRevision`): B1ms, PostgreSQL 18, 32 GiB, availability zone 1 (pinned), private access only, 7-day backups, database `unimcp`, admin login `unimcp` |
 | `modules/storage.bicep` | `stunimcpprod<suffix>`: Standard LRS, SMB share `files`, share soft delete 14 days, firewall open only to the ACA subnet and trusted Azure services (Azure Backup) |
 | `modules/backup.bicep` | Recovery Services vault `rsv-unimcp-prod` (LRS), policy `unimcp-files-daily` (a share snapshot a day at 02:00 UTC, kept 7 days) and the share `files` protected under it ([Backups](#backups)) |
-| `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection, `AuditEvent` logs to Log Analytics) and one identity per app, `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod`, each with Key Vault Secrets User on its own secrets only: web `database-url-app` and `hmac-key`, worker `database-url-app`, migrate `database-url-admin` and `app-db-password` (T066 F2). The role assignments need the owner (`deployRoleAssignments` and `grantSecretAccess`, which the `secrets` step sets) |
+| `modules/keyvault.bicep` | `kv-unimcp-prod-<suffix>` (RBAC, purge protection, `AuditEvent` logs to Log Analytics) and one identity per app, `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod`, each with Key Vault Secrets User on its own secrets only: web `database-url-app` and `hmac-key`, worker `database-url-app`, migrate `database-url-admin` and `app-db-password` (T066 F2). The notifier ([Notifier](#notifier)): identity `id-unimcp-notifier-prod`, the key `notifier-vault-key` (RSA 2048, not exportable; Key Vault Crypto User for the notifier only, on that key only) and, with `notifierSecretsReady`, read access to `database-url-notifier`, `telegram-bot-token` and `notifier-hmac-key` (and migrate to `notifier-db-password`). It never creates or changes a secret's value. The role assignments need the owner (`deployRoleAssignments` and `grantSecretAccess`, which the `secrets` step sets) |
 | `modules/environment.bicep` | Log Analytics `log-unimcp-prod-<suffix>` (0.15 GB a day, 30 days) and ACA environment `cae-unimcp-prod` (Consumption only), with the share as storage `files` |
-| `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`, `SITE_URL` from `siteUrl`, empty meaning the Static Web App's default address, [T107](../docs/tasks/T107-server-links-to-website.md)), `unimcp-worker` (no ingress, only the app database URL, no `GIU_*`) and the manual job `unimcp-migrate` (`mcp-giu migrate`: the migrations as the admin, then the DML-only role `unimcp_app` that web and worker connect as). Each uses its own identity; the container secret is still called `database-url` |
+| `modules/apps.bicep` | `unimcp-web` (external ingress on 8000, probes on `/healthz`, `SITE_URL` from `siteUrl`, empty meaning the Static Web App's default address, [T107](../docs/tasks/T107-server-links-to-website.md)), `unimcp-worker` (no ingress, only the app database URL, no `GIU_*`) and the manual job `unimcp-migrate` (`mcp-giu migrate`: the migrations as the admin, then the DML-only role `unimcp_app` that web and worker connect as). Each uses its own identity; the container secret is still called `database-url`. With `deployNotifier`, also `unimcp-notifier` (`mcp-giu notifier`, 0.25 vCPU, 0.5 GiB, 1/1 replicas, no ingress, only the notifier's three secrets) |
 | `modules/alerts.bicep` | Action group `ag-unimcp-prod` (email), the log alert on `event == "alert"` (created with `skipQueryValidation`, see [Troubleshooting](#troubleshooting)) and the file share size alert |
 | `modules/site.bicep` | The website ([D17](../docs/tdr/D17-static-website-on-azure-static-web-apps.md)): Static Web App `swa-unimcp-prod` (Free, `siteLocation`, East US 2) and its deploy identity `id-unimcp-site-deploy` with two federated credentials for the `website` environment (`github-website`, `github-website-ids`) and Contributor on the Static Web App only. The role assignment needs the owner, like the foundation's |
 
@@ -23,8 +23,8 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 The workflows that use it:
 
 - `.github/workflows/ci.yml` (job `publish`): on each push to `main`, after every check has passed, pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>`.
-- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker`. Run it by hand with an older SHA to roll back.
-- `.github/workflows/infra.yml` (manual): what-if of this folder against production, then deploys it if `apply` is ticked.
+- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then checks that only the notifier can unwrap with `notifier-vault-key` (`scripts/check_notifier_key_access.py`), runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker` and, once it exists, `unimcp-notifier`. Run it by hand with an older SHA to roll back.
+- `.github/workflows/infra.yml` (manual): what-if of this folder against production, then deploys it if `apply` is ticked, then runs the same key check.
 - `.github/workflows/site.yml`: builds `site/` and deploys it to `swa-unimcp-prod` as `id-unimcp-site-deploy` in the `website` environment ([operations: website](../docs/engineering/operations.md#website)). Skipped until the repository variable `SITE_AZURE_CLIENT_ID` is set ([Website](#website)).
 
 Both server deploy workflows are skipped until the repository variable `AZURE_CLIENT_ID` is set (step 9 below).
@@ -97,6 +97,33 @@ Done for production on 2026-12-21 ([T103](../docs/tasks/T103-website-scaffold-an
 1. Deploy `main.bicep` as the subscription owner with `deployRoleAssignments=true` (as `foundation` does), so the Contributor role on the Static Web App is assigned. The `infra.yml` workflow can't assign roles.
 2. **Settings → Environments → New environment `website`:** no required reviewers (the site deploys on merge, T103 Q2). Pull requests deploy previews from it, so leave *Deployment branches* open.
 3. **Settings → Secrets and variables → Actions → Variables:** add `SITE_AZURE_CLIENT_ID`, the `siteDeployClientId` output of the deployment. It turns the site's deploy jobs on. No deployment token goes into GitHub: the workflow reads it at run time.
+
+## Notifier
+
+Opt-in Telegram notifications ([D18](../docs/tdr/D18-opt-in-notifications-key-and-background-checks.md), [T124](../docs/tasks/T124-notifier-infrastructure.md); how it runs: [operations: Notifier](../docs/engineering/operations.md#notifier)). It goes live in three steps, so nothing references a secret that doesn't exist yet and no app runs a command the image doesn't have.
+
+**Now (this PR):** an Infra run creates the identity `id-unimcp-notifier-prod` and the key `notifier-vault-key`, and gives `web` the setting `TELEGRAM_BOT_USERNAME=mcpuni_bot`. Nothing else changes; no app is added.
+
+**1. After [T113](../docs/tasks/T113-notifications-data-model.md) is deployed** (its `migrate` creates `unimcp_notifier`), the owner:
+
+1. Stores the bot token from BotFather, from their own machine (paste it into `token.txt` with an editor, so it isn't in the shell history). Bicep and the scripts never set it:
+
+   ```sh
+   az keyvault secret set --vault-name kv-unimcp-prod-kdjza -n telegram-bot-token --file token.txt -o none && rm token.txt
+   ```
+
+2. Runs `scripts/azure-bootstrap.sh secrets`. It keeps every existing secret and adds `notifier-hmac-key` (32 random bytes), `notifier-db-password` and `database-url-notifier` (the role `unimcp_notifier`, `verify-full`), never printed. Because `telegram-bot-token` now exists, it then gives the notifier's identity its three secrets, migrate `notifier-db-password`, and the notifier Key Vault Crypto User on `notifier-vault-key`.
+3. Merges a PR that sets `notifierSecretsReady = true` in `production.bicepparam`, runs Infra (what-if, then `apply`), then Deploy (or `az containerapp job start -n unimcp-migrate -g rg-unimcp-prod`): `migrate` now has `NOTIFIER_DB_PASSWORD` and sets the role's password.
+
+**2. After [T117](../docs/tasks/T117-notifier-service-and-scheduler.md) is in the deployed image** (`mcp-giu notifier` exists): merge a PR that sets `deployNotifier = true`, run Infra without `apply` and check the what-if shows only `unimcp-notifier` being created, then with `apply`. From then on Deploy moves the notifier to each new image.
+
+**Checks** (T124 acceptance criteria; record the results in the task):
+
+- `az containerapp show -n unimcp-notifier -g rg-unimcp-prod --query "{ingress: properties.configuration.ingress, secrets: properties.configuration.secrets[].keyVaultUrl}"`: no ingress, and only `database-url-notifier`, `telegram-bot-token` and `notifier-hmac-key`.
+- From `web`, `unwrapKey` is refused: in `az containerapp exec -n unimcp-web -g rg-unimcp-prod`, get a token for `https://vault.azure.net` from the managed identity endpoint with `id-unimcp-web-prod`'s client ID and POST to `<key URI>/<version>/unwrapkey?api-version=7.4`; expect 403 `Forbidden`.
+- The key check fails on a test assignment: give `id-unimcp-web-prod` Key Vault Crypto User on the key (`az role assignment create --assignee <web principal ID> --role "Key Vault Crypto User" --scope <key resource ID>`), run Infra without `apply` and see the last step fail naming it, then delete the assignment and run it again.
+
+**To turn it off:** set `deployNotifier = false` and delete the app (`az containerapp delete -n unimcp-notifier -g rg-unimcp-prod`; Infra runs in incremental mode, so it doesn't delete it), or just pause it with `mcp-giu kill-switch --notifications on` ([operations](../docs/engineering/operations.md#notifications-switch)).
 
 ## Region
 
