@@ -215,7 +215,7 @@ The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as
 | Phone-first | Claude, ChatGPT and Gemini are drawn on a phone, as the guides lead with the phone browser; the coding apps in a computer window |
 | The text is the guide | The written steps sit beside or under every illustration; the device is `aria-hidden`, and the handwritten line beside it says the current step |
 | Motion | Plays only while in view and the tab is visible, with a Pause button. With `prefers-reduced-motion: reduce` it starts paused on the final frame and Play steps through without movement; with JavaScript off the final frame is in the HTML |
-| Notebook frame | Every illustration sits on the same squared Paper sheet as the landing page, in both themes |
+| Notebook frame | Every illustration sits on the same squared sheet as the page: Paper in Light; in Dark an Ink-900 sheet with Ink-850 grid lines, and each app in its own dark look (the vendors' dark marks are inverted to light), so nothing on the page stays light |
 
 When an app renames a menu, change its screens in `demos.ts` and the written steps in its guide.
 
@@ -229,18 +229,23 @@ The Starlight pages (guides, FAQ, prompts, tools, privacy, terms) use the landin
 | Page | Squared paper behind the content, 28 px cells (Paper-grid lines on Paper; Ink-850 lines on Ink). The header and sidebar stay plain |
 | Title | Bricolage at 800. A page may add one handwritten note under its title with `note:` in the frontmatter (32 characters at most, one line, a fact already on the page), in Shantell with a pen arrow. Pen on Paper, Sky-light on Ink |
 | Link cards, prompt cards, facts box, Previous / Next | Stickers: a 2.5 px outline (Ink on White; Ink-600 on Ink-850), 13 px radius. Link cards and Previous / Next also get the 5 px press shadow, lift and tilt half a degree on hover, and press down on click; the motion is off with reduced motion |
-| Asides | Post-its, the same in both themes: Note on Post-it yellow, Tip on Post-it sky `#C4E1FF`, Caution on Post-it apricot `#FFD3B0`, Danger on Post-it pink `#FFCDE4` with an Ink outline. A slightly curled corner and the paper shadow, no tilt and no coloured side bar. Title in Shantell and Pen; body Ink; links Pen. Each keeps Starlight's icon and its label for screen readers |
+| Asides | Post-its: Note on Post-it yellow, Tip on Post-it sky `#C4E1FF`, Caution on Post-it apricot `#FFD3B0`, Danger on Post-it pink `#FFCDE4` with an Ink outline. A slightly curled corner and the paper shadow, no tilt and no coloured side bar. Title in Shantell and Pen; body Ink; links Pen. In Dark the notes are dimmed: a deep tint of each colour (`#3A3517`, `#172C45`, `#3D2616`, `#3F1A2D`) with a 4 px top edge in the note's colour, Ink-100 body, and the note's colour for the title and links. Each keeps Starlight's icon and its label for screen readers |
 | Steps | Numbered stickers with an Ink outline, cycling Post-it, Sky, Pink and Apricot, joined by a dashed line |
 | Sidebar | The current page is a pressed tab |
 
 Shantell appears only in the title note and the post-it titles, never in body text, and only through `--hand-font-late` (loaded after the first paint by `scripts/hand-font.ts`, imported by `ThemeSelect`), so it never delays LCP. Both stay on one line, so the late swap can't move the layout.
 
-Contrast of the new pairs (the same in both themes, since post-its are paper in Dark too):
+Contrast of the new pairs (Light; and Dark, where the post-its, the copy box and the illustration sheet follow the theme):
 
 | Text | Background | Ratio |
 |---|---|---|
 | Ink | Post-it sky / apricot / pink | 13.46 / 13.14 / 13.06:1 |
 | Pen | Post-it yellow / sky / apricot / pink | 6.77 / 5.78 / 5.64 / 5.61:1 |
+| Ink-100 | Dark note / tip / caution / danger | 10.47 / 12.01 / 11.98 / 12.75:1 |
+| Post-it / Sky-light / Post-it apricot / Post-it pink | Its dark note (titles, links) | 10.72 / 8.26 / 10.22 / 10.81:1 |
+| Ink-100 / Ink-300 | Ink-900 (dark illustration sheet, its notes and caption) | 14.19 / 10.07:1 |
+| Ink-100 | Ink-850 (dark copy box) | 13.04:1 |
+| Ink | Sky (Copy prompt button in Dark; White on Sky was 2.51:1) | 7.25:1 |
 | Ink | White (light cards) | 18.16:1 |
 | Ink-600 | White (light card descriptions) | 6.70:1 |
 | White | Ink-850 (dark cards) | 15.37:1 |

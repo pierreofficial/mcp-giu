@@ -103,6 +103,10 @@ const needsGrades = tools.some(needsGradeAccess);
 		background: var(--sl-color-accent-low);
 		color: var(--sl-color-white);
 	}
+	/* Sky is too light for white text; Ink on Sky meets AA. */
+	:global(:root[data-theme='dark']) .prompt-copy:not(:hover) {
+		color: var(--ink);
+	}
 	.prompt-copy:focus-visible {
 		outline: 2px solid var(--sl-color-accent-high);
 		outline-offset: 2px;

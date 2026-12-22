@@ -205,10 +205,10 @@ h1#_top {
 }
 
 /*
- * Asides are post-its, in both themes: Ink text on a pastel note, a Pen title in the hand font,
- * and a paper shadow. Note is the brand Post-it yellow, Tip sky, Caution apricot and Danger pink
- * with an ink outline; each also keeps Starlight's own icon and label. Inside a note the docs'
- * colours are the light theme's, so links, bold text and code stay readable on it in Dark.
+ * Asides are post-its: Ink text on a pastel note, a Pen title in the hand font, and a paper
+ * shadow. Note is the brand Post-it yellow, Tip sky, Caution apricot and Danger pink with an ink
+ * outline; each also keeps Starlight's own icon and label. Inside a note the docs' colours are the
+ * light theme's, so links, bold text and code stay readable on it; Dark dims the notes (below).
  */
 .starlight-aside {
 	--postit-fill: var(--postit);
@@ -249,6 +249,47 @@ h1#_top {
 .starlight-aside__content a {
 	color: var(--pen);
 	font-weight: 600;
+}
+/*
+ * In Dark the post-its are dimmed, like notes under a desk lamp: a deep tint of each note's
+ * colour with a bright top edge, light text and the note's colour for the title and links, so
+ * no light block sits in a dark page. Every text pair meets AA (design-system.md).
+ */
+:root[data-theme='dark'] .starlight-aside {
+	--postit-fill: #3a3517;
+	--postit-edge: var(--postit);
+	--sl-color-white: var(--ink-100);
+	--sl-color-text: var(--ink-100);
+	--sl-color-text-accent: var(--postit-edge);
+	--sl-color-asides-text-accent: var(--postit-edge);
+	--sl-color-gray-2: var(--ink-300);
+	--sl-color-gray-3: var(--ink-400);
+	--sl-color-gray-5: var(--ink-600);
+	--sl-color-gray-6: var(--ink-700);
+	--sl-color-hairline-light: rgb(255 255 255 / 0.2);
+	--sl-color-hairline: rgb(255 255 255 / 0.12);
+	--sl-color-bg-inline-code: rgb(255 255 255 / 0.1);
+	border-block-start: 4px solid var(--postit-edge);
+	background: linear-gradient(rgb(255 255 255 / 0.04), transparent 2.5rem) var(--postit-fill);
+	color: var(--ink-100);
+	box-shadow: 0 14px 22px -14px rgb(0 0 0 / 0.8);
+}
+:root[data-theme='dark'] .starlight-aside--tip {
+	--postit-fill: #172c45;
+	--postit-edge: var(--sky-light);
+}
+:root[data-theme='dark'] .starlight-aside--caution {
+	--postit-fill: #3d2616;
+	--postit-edge: var(--postit-apricot);
+}
+:root[data-theme='dark'] .starlight-aside--danger {
+	--postit-fill: #3f1a2d;
+	--postit-edge: var(--postit-pink);
+	border: var(--stroke) solid var(--pink);
+	border-block-start-width: 4px;
+}
+:root[data-theme='dark'] :is(.starlight-aside__title, .starlight-aside__content a) {
+	color: var(--postit-edge);
 }
 
 /* Steps get numbered stickers in the landing page's colours, joined by a dashed pencil line. */
