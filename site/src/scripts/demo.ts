@@ -1,0 +1,128 @@
+// Plays the app illustrations of the get-started guides (components/guide/AppDemo.astro): one
+// screen after another, each with its typing and tap, then the chat with its streamed answer.
+// It plays only while on screen and the tab is visible, loops, and has a Pause button (WCAG
+// 2.2.2). With reduced motion it doesn't start by itself: the last screen stays, and Play steps
+// through the screens without movement. Without this script the last screen shows.
+
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const CHAR_MS = 38;
+const MAX_TYPE_MS = 1500;
+const HOLD_MS = 1300;
+const LAST_HOLD_MS = 2800;
+
+function typeTimes(root: Element): number {
+	// Fields are typed one after another; returns when the last one is done.
+	let at = 250;
+	for (const el of root.querySelectorAll<HTMLElement>('.typed')) {
+		const chars = Math.max(1, (el.textContent ?? '').length);
+		const ms = Math.min(MAX_TYPE_MS, chars * CHAR_MS);
+		el.style.setProperty('--chars', String(chars));
+		el.style.setProperty('--ms', `${ms}ms`);
+		el.style.setProperty('--at', `${at}ms`);
+		at += ms + 200;
+	}
+	return at;
+}
+
+function wrapWords(blocks: Iterable<HTMLElement>): number {
+	let i = 0;
+	for (const block of blocks) {
+		const words = (block.textContent ?? '').split(/\s+/).filter(Boolean);
+		block.textContent = '';
+		words.forEach((word, n) => {
+			const span = document.createElement('span');
+			span.className = 'w';
+			span.style.setProperty('--i', String(i++));
+			span.textContent = word;
+			block.append(span, n < words.length - 1 ? ' ' : '');
+		});
+	}
+	return i;
+}
+
+function setup(demo: HTMLElement) {
+	const frames = [...demo.querySelectorAll<HTMLElement>('[data-frame]')];
+	const chat = demo.hasAttribute('data-chat');
+	const says: string[] = JSON.parse(demo.dataset.says ?? '[]');
+	const sayEl = demo.querySelector<HTMLElement>('[data-say]');
+	const countEl = demo.querySelector<HTMLElement>('[data-count]');
+	const toggle = demo.querySelector<HTMLButtonElement>('[data-toggle]');
+	const toggleText = demo.querySelector<HTMLElement>('[data-toggle-text]');
+	const steps = says.length;
+	if (!steps || !toggle || !toggleText) return;
+
+	const typed = chat ? [typeTimes(demo.querySelector('.composer') ?? demo)] : frames.map(typeTimes);
+	const words = chat ? wrapWords(demo.querySelectorAll<HTMLElement>('[data-stream]')) : 0;
+
+	let step = steps - 1;
+	let timer = 0;
+	let tapTimer = 0;
+	let visible = false;
+	let paused = reduced.matches;
+
+	const duration = (i: number): number => {
+		const hold = i === steps - 1 ? LAST_HOLD_MS : HOLD_MS;
+		if (chat) return [typed[0] + 500, 1900, words * 45 + 900][i] + hold;
+		const kind = frames[i].classList;
+		return typed[i] + (kind.contains('k-note') ? 1100 : 900) + hold;
+	};
+
+	const show = (i: number) => {
+		step = i;
+		demo.dataset.step = String(i);
+		if (sayEl) sayEl.textContent = says[i];
+		if (countEl) countEl.textContent = `Step ${i + 1} of ${steps}`;
+		frames.forEach((frame, n) => {
+			frame.classList.toggle('on', n === i);
+			frame.classList.remove('tapped');
+		});
+		window.clearTimeout(tapTimer);
+		if (!chat && frames[i].querySelector('.tap')) {
+			tapTimer = window.setTimeout(() => frames[i].classList.add('tapped'), typed[i] + 350);
+		}
+	};
+
+	const stop = () => {
+		window.clearTimeout(timer);
+		window.clearTimeout(tapTimer);
+		demo.classList.remove('playing');
+	};
+
+	const tick = () => {
+		timer = window.setTimeout(() => {
+			show((step + 1) % steps);
+			tick();
+		}, duration(step));
+	};
+
+	const sync = () => {
+		const running = demo.classList.contains('playing');
+		const should = visible && !paused && !document.hidden;
+		if (should && !running) {
+			demo.classList.add('playing');
+			show(step === steps - 1 ? 0 : step);
+			tick();
+		} else if (!should && running) {
+			stop();
+		}
+		demo.toggleAttribute('data-paused', paused);
+		toggleText.textContent = paused ? 'Play' : 'Pause';
+	};
+
+	toggle.hidden = false;
+	toggle.addEventListener('click', () => {
+		paused = !paused;
+		sync();
+	});
+	document.addEventListener('visibilitychange', sync);
+	new IntersectionObserver(
+		([entry]) => {
+			visible = entry.isIntersecting;
+			sync();
+		},
+		{ threshold: 0.35 },
+	).observe(demo);
+	sync();
+}
+
+document.querySelectorAll<HTMLElement>('[data-demo]').forEach(setup);

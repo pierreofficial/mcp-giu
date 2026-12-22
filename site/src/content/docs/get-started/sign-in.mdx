@@ -1,0 +1,37 @@
+---
+title: Signing in
+description: What the GIU sign-in page asks for, what the grades box does, and how to tell it's the real page.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import AppDemo from '../../../components/guide/AppDemo.astro';
+import { SERVER_URL } from '../../../config';
+
+export const host = new URL(SERVER_URL).host;
+
+When you connect GIU in your AI app, a GIU sign-in page opens in your browser. It's how your AI app gets permission to read your CMS, without ever seeing your password.
+
+<AppDemo app="giu" caption="Illustration: the GIU sign-in page. Not a real screenshot; the page may look a little different." />
+
+## Check it's the real page
+
+The page's address starts with <code>{host}</code>. Its title says **Connect your GIU CMS to** and the name of your AI app. If the address is different, close the page and don't type your password.
+
+## What it asks for
+
+- **GIU username** and **Password**: the ones you use for the CMS. **Show password** lets you check what you typed.
+- **Let my assistant read my grades**: ticked when the page opens. Leave it ticked to ask about your grades, or untick it to keep them private. The latest sign-in decides for all your apps, and you can [change it later](/faq/#grade-access).
+
+The page also says what your assistant can do: it can read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen.
+
+## What happens when you tap Connect
+
+1. The page says **Checking…** while it asks the CMS whether your username and password are right. This takes a few seconds.
+2. If they're right, you're sent back to your AI app, connected. Go back to your guide and ask your first question.
+3. If not, the page tells you why: [what each message means](/faq/#sign-in-failed). The server can't lock your university account.
+
+**Cancel** sends you back to your AI app without connecting.
+
+<Aside title="What happens to your password">
+The server keeps an encrypted form of your password, only so it can sign in to the CMS for you, and deletes it when you [disconnect](/get-started/disconnect/). What you ask about is sent to your AI app's company, like everything else you tell your assistant. Details on the [privacy page](/privacy/).
+</Aside>

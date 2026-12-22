@@ -1,0 +1,110 @@
+---
+title: ChatGPT
+description: Add GIU to ChatGPT from your phone or computer, including on the free plan, sign in with your GIU account, and ask about your courses.
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import AppDemo from '../../../components/guide/AppDemo.astro';
+import CopyAddress from '../../../components/landing/CopyAddress.astro';
+import PromptCard from '../../../components/PromptCard.astro';
+
+Connect ChatGPT to your GIU courses in a few minutes. You add GIU once, on chatgpt.com or in the ChatGPT desktop app, and then it works everywhere you use ChatGPT, including the app on your phone.
+
+**You need:** a ChatGPT account (the free plan works) and your GIU username and password, the ones you use for the CMS.
+
+<AppDemo app="chatgpt" />
+
+## Add GIU
+
+<Tabs syncKey="device">
+<TabItem label="On your phone">
+
+Do this in your phone's web browser (Chrome or Safari), not in the ChatGPT app. Once you add GIU there, it shows up in the app by itself.
+
+<Steps>
+
+1. Copy the GIU link:
+
+   <CopyAddress id="phone-link" />
+
+2. Open [chatgpt.com](https://chatgpt.com/) in your browser and sign in. Open the menu, then **Plugins**.
+
+3. Tap **+**, then **Add custom MCP server**.
+
+4. Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+
+5. Tick **I understand and want to continue**, then tap **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+
+</Steps>
+
+<Aside type="tip" title="The link opened the ChatGPT app?">
+Go back, press and hold the link, and choose **Open in browser** (or **Open in new tab**).
+</Aside>
+
+</TabItem>
+<TabItem label="On a computer">
+
+<Steps>
+
+1. Copy the GIU link:
+
+   <CopyAddress id="computer-link" />
+
+2. Open [chatgpt.com](https://chatgpt.com/), then **Plugins** in the side menu.
+
+3. Click **+**, then **Add custom MCP server**.
+
+4. Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+
+5. Tick **I understand and want to continue**, then click **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+
+</Steps>
+
+**In the ChatGPT desktop app** you can add it there instead: **Settings** → **MCP servers** → **Add server**. Pick **Streamable HTTP**, paste the link, save, restart ChatGPT if it asks, then click **Authenticate** next to GIU.
+
+</TabItem>
+</Tabs>
+
+<Aside title="Your menus look different?">
+ChatGPT is changing where these settings live. If you don't see **Plugins**, go to **Settings** → **Apps** → **Advanced settings** and turn on **Developer mode**. Then go back to **Apps**, tap **Create**, and fill in the name, the link and **OAuth** as above.
+</Aside>
+
+## Sign in with your GIU account
+
+The GIU sign-in page opens in your browser.
+
+- Enter your GIU username and password, the ones you use for the CMS.
+- Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it to keep them private. [You can change it later](/faq/#grade-access).
+- Tap **Connect**. You're sent back to ChatGPT, and GIU shows as connected.
+
+What each part of the page means: [Signing in](/get-started/sign-in/).
+
+## Ask your first question
+
+Start a new chat. Tap **+** in the message box and pick **GIU** (it can be under **More**, or under **Developer mode** if you used it). Then ask:
+
+<PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
+
+<AppDemo app="chatgpt" kind="chat" />
+
+If ChatGPT asks you to confirm before it uses GIU, allow it, and choose to remember your choice when it offers to. Every GIU tool only reads, so it can't post, delete or change anything on the CMS. [Why it asks](/faq/#approve-every-tool-call).
+
+ChatGPT now knows your courses. Ask it anything else: [example prompts](/prompts/).
+
+<Aside type="caution" title="Something went wrong?">
+- The sign-in page says the sign-in failed or there were too many attempts: [what each message means](/faq/#sign-in-failed).
+- ChatGPT says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
+- You changed your university password: [connect again](/faq/#password-changed).
+</Aside>
+
+## Remove GIU
+
+<Steps>
+
+1. On chatgpt.com, open **Plugins** (or **Settings** → **Apps**).
+
+2. Open GIU and choose **Disconnect** or **Delete**. In the desktop app: **Settings** → **MCP servers**, then remove GIU.
+
+</Steps>
+
+This ends ChatGPT's connection to GIU. When ChatGPT tells the server, it deletes that connection and the encrypted form of your password it used at once. Your other apps keep working. To cut every app off at once, for example after losing your phone, see [Disconnect](/get-started/disconnect/).
