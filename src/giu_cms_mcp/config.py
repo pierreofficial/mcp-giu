@@ -24,6 +24,13 @@ DOWNLOAD_TIMEOUT_VARIABLE = "DOWNLOAD_TIMEOUT_SECONDS"
 DEFAULT_MAX_DOWNLOAD_BYTES = MAX_FILE_BYTES
 DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 120.0
 
+# Crash reclaim of worker jobs (T110 Q2): a running job's lease, renewed every
+# lease / 6, and the most claims of one job before it fails.
+JOB_LEASE_VARIABLE = "JOB_LEASE_SECONDS"
+JOB_MAX_ATTEMPTS_VARIABLE = "JOB_MAX_ATTEMPTS"
+DEFAULT_JOB_LEASE_SECONDS = 180
+DEFAULT_JOB_MAX_ATTEMPTS = 3
+
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
@@ -72,6 +79,19 @@ class DownloadLimits:
 
     max_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
     timeout_seconds: float = DEFAULT_DOWNLOAD_TIMEOUT_SECONDS
+
+
+@dataclass(frozen=True)
+class JobLease:
+    """How the worker finds jobs left `running` by a worker that died (T110)."""
+
+    lease_seconds: int = DEFAULT_JOB_LEASE_SECONDS
+    max_attempts: int = DEFAULT_JOB_MAX_ATTEMPTS
+
+    @property
+    def heartbeat_seconds(self) -> float:
+        """How often a running job's lease is renewed: six times per lease."""
+        return self.lease_seconds / 6
 
 
 @dataclass(frozen=True)
@@ -166,6 +186,23 @@ def load_max_download_bytes(environ: Mapping[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
     max_bytes = _read_positive(env, MAX_DOWNLOAD_BYTES_VARIABLE, int)
     return DEFAULT_MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes
+
+
+def load_job_lease(environ: Mapping[str, str] | None = None) -> JobLease:
+    """The job lease from `JOB_LEASE_SECONDS` and `JOB_MAX_ATTEMPTS` (T110).
+
+    Unset or empty variables keep the defaults (180 s, 3 claims). Raises
+    `ConfigError` naming a variable that is not a positive whole number.
+    """
+    env = os.environ if environ is None else environ
+    lease = _read_positive(env, JOB_LEASE_VARIABLE, int)
+    max_attempts = _read_positive(env, JOB_MAX_ATTEMPTS_VARIABLE, int)
+    return JobLease(
+        lease_seconds=DEFAULT_JOB_LEASE_SECONDS if lease is None else lease,
+        max_attempts=(
+            DEFAULT_JOB_MAX_ATTEMPTS if max_attempts is None else max_attempts
+        ),
+    )
 
 
 def load_portal_user_agent(environ: Mapping[str, str] | None = None) -> str:

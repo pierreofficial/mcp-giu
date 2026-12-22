@@ -7,8 +7,10 @@ from giu_cms_mcp.config import (
     DEFAULT_PORTAL_USER_AGENT,
     ConfigError,
     DownloadLimits,
+    JobLease,
     Secret,
     load_download_limits,
+    load_job_lease,
     load_portal_user_agent,
     load_settings,
 )
@@ -256,6 +258,33 @@ def test_download_limits_come_from_the_environment() -> None:
 def test_an_invalid_download_limit_names_its_variable(name: str, value: str) -> None:
     with pytest.raises(ConfigError, match=f"^{name} must be a positive number.$"):
         load_download_limits({name: value})
+
+
+def test_the_job_lease_defaults_to_3_minutes_and_3_claims() -> None:
+    lease = load_job_lease({})
+
+    assert lease == JobLease(lease_seconds=180, max_attempts=3)
+    assert lease.heartbeat_seconds == 30.0
+
+
+def test_the_job_lease_comes_from_the_environment() -> None:
+    env = {"JOB_LEASE_SECONDS": "600", "JOB_MAX_ATTEMPTS": "5"}
+
+    assert load_job_lease(env) == JobLease(lease_seconds=600, max_attempts=5)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("JOB_LEASE_SECONDS", "0"),
+        ("JOB_LEASE_SECONDS", "1.5"),
+        ("JOB_MAX_ATTEMPTS", "lots"),
+        ("JOB_MAX_ATTEMPTS", "-1"),
+    ],
+)
+def test_an_invalid_job_lease_names_its_variable(name: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=f"^{name} must be a positive number.$"):
+        load_job_lease({name: value})
 
 
 def test_the_hmac_key_is_required_only_when_used() -> None:

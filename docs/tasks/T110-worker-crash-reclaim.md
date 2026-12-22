@@ -13,7 +13,7 @@ issue: 256
 # T110: Worker crash reclaim
 
 **Related:** [P04](../prd/P04-file-reading.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)  
-**Engineering:** [data-model: jobs](../engineering/data-model.md#jobs), [operations: log events](../engineering/operations.md#log-events), [dev-setup: environment variables](../engineering/dev-setup.md#environment-variables)  
+**Engineering:** [data-model: jobs](../engineering/data-model.md#jobs), [operations: metrics from logs](../engineering/operations.md#metrics-from-logs), [dev-setup: environment variables](../engineering/dev-setup.md#environment-variables)  
 **Depends on:** [T027](T027-job-table-and-worker.md) (the job table and worker), [T101](T101-worker-priority-chunked-ocr.md) (job priority and OCR batches)
 
 ## What
@@ -38,24 +38,24 @@ A job left `running` by a worker that crashed, was killed or was stopped by a de
    - It selects `running` jobs whose `coalesce(heartbeat_at, locked_at)` is older than the lease, with `FOR UPDATE SKIP LOCKED`, and checks the same condition again in each `UPDATE`. A row being renewed or claimed is skipped and seen on the next run, so two workers never reclaim, or claim, the same job twice. Rows claimed before this task have no `heartbeat_at` and use `locked_at`.
    - A job with fewer than `JOB_MAX_ATTEMPTS` claims goes back to `queued` with `run_after = now()`, and `locked_at`, `locked_by` and `heartbeat_at` cleared. It keeps its priority, so it is claimed in the usual order.
    - A job with `JOB_MAX_ATTEMPTS` claims or more is marked `failed` with the error "The worker stopped N times while reading this file, so it was not tried again." (N is `JOB_MAX_ATTEMPTS`; Q3). For an `extract` or `ocr` job, its file becomes `failed` with the same error and the file's queued `ocr` batches are failed with it, as a failing OCR batch does today (`fail_file`, [T101](T101-worker-priority-chunked-ocr.md)). A `render` job is only marked `failed`: `view_page` already reports a failed render.
-   - It logs `jobs_reclaimed` and `jobs_abandoned` with the job ID and kind (no file names or payloads).
+   - It returns the jobs queued again and failed, by ID and kind (no file names or payloads), and the worker logs each one: `job_reclaimed` or `job_abandoned`.
 5. **When it runs (Q2).** The worker loop runs the reclaim on its first iteration (startup) and then every 60 seconds, like the retention sweep. A failing reclaim is logged (`job_reclaim_failed`) and the loop goes on.
 6. **Settings (Q2).** The worker reads `JOB_LEASE_SECONDS` (default 180) and `JOB_MAX_ATTEMPTS` (default 3, counting the first claim) from the environment. A value that isn't a positive integer stops the worker at startup. Defaults are well above the longest renewal gap: the in-process extract (PyMuPDF) can hold the GIL during a long call, so the lease is six renewal intervals; OCR and LibreOffice run in child processes and don't block the renewal.
 7. **Out of scope:** retrying a job whose handler failed (T027 Q3's no-retry rule stays), stopping a handler whose lease was lost, handing jobs back on SIGTERM, and deleting old job rows.
-8. **Docs.** Update the [data model](../engineering/data-model.md#jobs) (`heartbeat_at`, reclaim), [operations](../engineering/operations.md#log-events) (the new log events) and the [dev-setup](../engineering/dev-setup.md#environment-variables) environment variables table.
+8. **Docs.** Update the [data model](../engineering/data-model.md#jobs) (`heartbeat_at`, reclaim), [operations](../engineering/operations.md#metrics-from-logs) (the new log events) and the [dev-setup](../engineering/dev-setup.md#environment-variables) environment variables table.
 
 ## Acceptance criteria
 
-- [ ] Migration `0018` adds `jobs.heartbeat_at` and `jobs_running_idx`, and its downgrade removes them (test).
-- [ ] A job whose worker crashed (lease expired) is reclaimed, claimed again by another worker and completes `done` (test).
-- [ ] A crashed job already claimed `JOB_MAX_ATTEMPTS` times becomes `failed` with the error; for `extract` and `ocr` its file becomes `failed` and the file's queued OCR batches fail; a `render` job's file is unchanged (tests).
-- [ ] A `running` job with a fresh lease is not reclaimed, and a running handler renews its lease past the lease time (tests).
-- [ ] Concurrent reclaims and claims never claim or reclaim the same job twice (test).
-- [ ] After a reclaim, the old worker can't renew the lease or finish the job (test).
-- [ ] The worker reclaims at startup and every 60 seconds, and a failing reclaim doesn't stop the loop (tests).
-- [ ] `JOB_LEASE_SECONDS` and `JOB_MAX_ATTEMPTS` default to 180 and 3 and reject non-positive values (tests).
-- [ ] The data model, operations and dev-setup docs describe the lease, the reclaim, the settings and the log events.
-- [ ] Lint, format, type checks and the test suite pass, with coverage unchanged.
+- [x] Migration `0018` adds `jobs.heartbeat_at` and `jobs_running_idx`, and its downgrade removes them (test). `test_migration_0018_adds_and_removes_the_lease`.
+- [x] A job whose worker crashed (lease expired) is reclaimed, claimed again by another worker and completes `done` (test). `test_a_crashed_job_is_queued_again_and_completes` (attempts 2), `test_a_reclaimed_job_keeps_its_priority`, `test_the_worker_reclaims_a_crashed_job_at_startup`.
+- [x] A crashed job already claimed `JOB_MAX_ATTEMPTS` times becomes `failed` with the error; for `extract` and `ocr` its file becomes `failed` and the file's queued OCR batches fail; a `render` job's file is unchanged (tests). `test_a_job_past_its_last_attempt_fails_with_its_file` (extract and ocr), `test_an_abandoned_render_fails_the_job_only`; `test_an_abandoned_job_does_not_fail_a_file_read_since` leaves a `ready` file alone.
+- [x] A `running` job with a fresh lease is not reclaimed, and a running handler renews its lease past the lease time (tests). `test_a_job_with_a_fresh_lease_is_not_reclaimed`, `test_a_running_handler_keeps_its_lease_past_the_lease_time`, `test_a_job_claimed_before_the_lease_existed_uses_its_claim_time`.
+- [x] Concurrent reclaims and claims never claim or reclaim the same job twice (test). `test_concurrent_reclaims_and_claims_never_take_a_job_twice` (4 threads, 40 jobs), `test_reclaim_skips_a_job_whose_row_is_locked`.
+- [x] After a reclaim, the old worker can't renew the lease or finish the job (test). `test_the_old_claim_cannot_renew_or_finish_a_reclaimed_job`, `test_a_lost_lease_stops_renewing_and_the_result_is_dropped`.
+- [x] The worker reclaims at startup and every 60 seconds, and a failing reclaim doesn't stop the loop (tests). `test_reclaim_runs_at_once_then_every_interval`, `test_a_failing_reclaim_is_logged_and_the_jobs_go_on`, `test_reclaim_logs_each_job_without_its_payload`.
+- [x] `JOB_LEASE_SECONDS` and `JOB_MAX_ATTEMPTS` default to 180 and 3 and reject non-positive values (tests). `test_the_job_lease_defaults_to_3_minutes_and_3_claims`, `test_the_job_lease_comes_from_the_environment`, `test_an_invalid_job_lease_names_its_variable`, `test_worker_refuses_an_invalid_job_lease`.
+- [x] The data model, operations and dev-setup docs describe the lease, the reclaim, the settings and the log events.
+- [x] Lint, format, type checks and the test suite pass, with coverage unchanged. CI runs the locked versions.
 
 ## Blockers
 
