@@ -1,0 +1,16 @@
+---
+// Starlight's head plus two hints that make a docs page paint its text in the first frame:
+// - a preload for Bricolage Grotesque (Latin), so the browser fetches it with the stylesheets
+//   instead of after them. `?url` resolves to the same hashed file the @fontsource stylesheet
+//   uses, so it is downloaded once.
+// - `rel="expect"` on the page title, which holds the first paint until the parser has reached
+//   it. Without it, a throttled phone paints the header logo first and the intro paragraph a
+//   frame later, and Lighthouse's simulated LCP jumps from about 1.2 s to 2.1 s at random.
+//   Browsers without support ignore it.
+import Default from '@astrojs/starlight/components/Head.astro';
+import bricolageLatin from '@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url';
+---
+
+<Default />
+<link rel="preload" href={bricolageLatin} as="font" type="font/woff2" crossorigin />
+<link rel="expect" href="#_top" blocking="render" />

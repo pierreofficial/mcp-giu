@@ -18,6 +18,11 @@
 	--postit: #fff27a;
 	--white: #ffffff;
 
+	/* Post-it tints for the docs' callouts (Note is the brand Post-it). Ink text and Pen links on
+	   each meet AA; the pairs are in design-system.md. Never full Pink: that's the action colour. */
+	--postit-sky: #c4e1ff;
+	--postit-apricot: #ffd3b0;
+	--postit-pink: #ffcde4;
 	/* Ink ramp: surfaces and hairlines in the docs' dark mode, text on light. */
 	--ink-900: #1e1d23;
 	--ink-850: #25242b;

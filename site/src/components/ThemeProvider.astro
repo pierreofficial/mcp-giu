@@ -1,0 +1,12 @@
+---
+// Replaces Starlight's ThemeProvider: the site is light Paper unless the reader picked Dark in
+// the theme menu. It no longer follows the system setting (owner decision; see design-system.md).
+---
+
+{/* Inline, like Starlight's, so the page never flashes the wrong theme. */}
+<script is:inline>
+	(() => {
+		const stored = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		document.documentElement.dataset.theme = stored === 'dark' ? 'dark' : 'light';
+	})();
+</script>

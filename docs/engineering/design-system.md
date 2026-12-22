@@ -219,6 +219,33 @@ The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as
 
 When an app renames a menu, change its screens in `demos.ts` and the written steps in its guide.
 
+### Docs pages: the notebook
+
+The Starlight pages (guides, FAQ, prompts, tools, privacy, terms) use the landing page's notebook language through Starlight's own elements (owner, 2026-12-22), so a new page gets it with no page-specific styles. Everything is in `site/src/styles/starlight.css` plus three component overrides in `site/src/components/` (`ThemeProvider`, `ThemeSelect`, `PageTitle`); no extra CSS or script file is loaded.
+
+| Element | What it looks like |
+|---|---|
+| Theme | Light (Paper) by default, whatever the system setting; Dark only from the theme menu, which offers Light and Dark (no "Auto") and remembers the choice |
+| Page | Squared paper behind the content, 28 px cells (Paper-grid lines on Paper; Ink-850 lines on Ink). The header and sidebar stay plain |
+| Title | Bricolage at 800. A page may add one handwritten note under its title with `note:` in the frontmatter (32 characters at most, one line, a fact already on the page), in Shantell with a pen arrow. Pen on Paper, Sky-light on Ink |
+| Link cards, prompt cards, facts box, Previous / Next | Stickers: a 2.5 px outline (Ink on White; Ink-600 on Ink-850), 13 px radius. Link cards and Previous / Next also get the 5 px press shadow, lift and tilt half a degree on hover, and press down on click; the motion is off with reduced motion |
+| Asides | Post-its, the same in both themes: Note on Post-it yellow, Tip on Post-it sky `#C4E1FF`, Caution on Post-it apricot `#FFD3B0`, Danger on Post-it pink `#FFCDE4` with an Ink outline. A slightly curled corner and the paper shadow, no tilt and no coloured side bar. Title in Shantell and Pen; body Ink; links Pen. Each keeps Starlight's icon and its label for screen readers |
+| Steps | Numbered stickers with an Ink outline, cycling Post-it, Sky, Pink and Apricot, joined by a dashed line |
+| Sidebar | The current page is a pressed tab |
+
+Shantell appears only in the title note and the post-it titles, never in body text, and only through `--hand-font-late` (loaded after the first paint by `scripts/hand-font.ts`, imported by `ThemeSelect`), so it never delays LCP. Both stay on one line, so the late swap can't move the layout.
+
+Contrast of the new pairs (the same in both themes, since post-its are paper in Dark too):
+
+| Text | Background | Ratio |
+|---|---|---|
+| Ink | Post-it sky / apricot / pink | 13.46 / 13.14 / 13.06:1 |
+| Pen | Post-it yellow / sky / apricot / pink | 6.77 / 5.78 / 5.64 / 5.61:1 |
+| Ink | White (light cards) | 18.16:1 |
+| Ink-600 | White (light card descriptions) | 6.70:1 |
+| White | Ink-850 (dark cards) | 15.37:1 |
+| Ink-400 | Ink-850 (dark card descriptions) | 5.26:1 |
+
 ### Performance budget
 
 Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
@@ -231,6 +258,9 @@ Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T
 | Landing-page JavaScript, compressed | ≤ 60 KB |
 
 The landing page's JavaScript is the notebook motion script and the copy button: 2.0 KB gzip, measured at T104 (it was 50.6 KB with GSAP in the first concept). The hero never shifts the layout, and the largest element is the headline, which needs no script, so the motion is not on the path to LCP.
+
+On the docs pages the largest element is the intro paragraph. `components/Head.astro` preloads Bricolage and adds `<link rel="expect" href="#_top" blocking="render">`, so the header and the intro text paint in the same first frame. Without it, a throttled phone painted the logo first and the text a frame later, and Lighthouse's simulated LCP jumped from about 1.2 s to 2.1 s on random pages between runs. With it, every docs page measured 1.21–1.36 s across 3 local runs.
+
 ### Design skills
 
 Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.

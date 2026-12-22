@@ -46,7 +46,13 @@ export default defineConfig({
 			],
 			components: {
 				Footer: './src/components/Footer.astro',
+				// Preloads the brand font so the page text paints with the first frame.
+				Head: './src/components/Head.astro',
+				PageTitle: './src/components/PageTitle.astro',
 				SocialIcons: './src/components/SocialIcons.astro',
+				// Light Paper by default; Dark only when the reader picks it (design-system.md).
+				ThemeProvider: './src/components/ThemeProvider.astro',
+				ThemeSelect: './src/components/ThemeSelect.astro',
 			},
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/pierreofficial/mcp-giu' },
