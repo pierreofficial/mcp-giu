@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -29,6 +29,23 @@ from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault, VaultEntryNotFound
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.notifications import (
+    PER_USER_TABLES,
+    NotificationSettings,
+    NotifierCopy,
+    NotifyState,
+    Upstream,
+    add_link_code,
+    link_chat,
+    record_auth_failure,
+    record_sent,
+    save_copy,
+    save_fingerprint,
+    save_notification_settings,
+    save_seen_notification_id,
+    schedule_check,
+    set_notify_state,
+)
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
     connections,
@@ -374,6 +391,56 @@ def test_after_the_last_connection_no_personal_data_remains(
         "files": count(engine, "files"),
         "file_pages": count(engine, "file_pages"),
     } == shared
+
+
+def fill_notification_tables(engine: Engine, user_id: UUID) -> None:
+    """A row for the student in every notifications table (T113)."""
+    now = datetime.now(UTC)
+    key = secrets.token_bytes(32)
+    with engine.begin() as connection:
+        set_notify_state(connection, user_id, NotifyState.ON)
+        record_auth_failure(connection, user_id, Upstream.CMS, now)
+        link_chat(connection, user_id, 424242, now)
+        add_link_code(connection, user_id, secrets.token_bytes(32), now)
+        save_notification_settings(connection, user_id, NotificationSettings(), now)
+        save_copy(
+            connection,
+            user_id,
+            NotifierCopy(uuid4(), b"c" * 48, b"n" * 12, b"w" * 256, "v1", now),
+        )
+        schedule_check(connection, user_id, "grades", now)
+        save_fingerprint(connection, user_id, "grades", key, key, now)
+        save_seen_notification_id(connection, user_id, 7, now)
+        record_sent(connection, user_id, key, now)
+
+
+def test_the_last_disconnect_deletes_the_students_notifications_data(
+    engine: Engine,
+    vault: NtHashVault,
+    provider: GiuOAuthProvider,
+    client: OAuthClientInformationFull,
+) -> None:
+    grant, tokens = connect(vault, provider, client)
+    fill_notification_tables(engine, grant.user_id)
+    with engine.connect() as connection:
+        for table in PER_USER_TABLES:
+            assert connection.execute(
+                select(func.count())
+                .select_from(table)
+                .where(table.c.user_id == grant.user_id)
+            ).scalar_one(), table.name
+
+    loaded = access(provider, tokens)
+    assert loaded is not None
+    asyncio.run(provider.revoke_token(loaded))
+
+    assert rows_mentioning(engine, [str(grant.user_id)]) == {}
+    with engine.connect() as connection:
+        for table in PER_USER_TABLES:
+            assert (
+                connection.execute(select(func.count()).select_from(table)).scalar()
+                == 0
+            ), table.name
 
 
 def test_every_per_user_table_is_deleted_with_its_user(engine: Engine) -> None:
