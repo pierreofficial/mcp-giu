@@ -15,7 +15,9 @@
 // notifier-vault-key, scoped to that key alone, to unwrap students' notifications
 // copies. No other identity gets a role on the key: web wraps with the public key it
 // is given as a setting (T114, F8), and the deploy workflow fails if anyone else can
-// unwrap or decrypt with it (scripts/check_notifier_key_access.py).
+// unwrap or decrypt with it (scripts/check_notifier_key_access.py). The owner gets Key
+// Vault Reader on that key alone, to read its public part and version for
+// `scripts/azure-bootstrap.sh notifier-key` (T114): no crypto operation, no secret.
 
 param location string
 param vaultName string
@@ -34,7 +36,7 @@ param deployRoleAssignments bool
 @description('Create the apps\' secret-scoped role assignments. The secrets must exist first, so the bootstrap\'s first run passes false.')
 param grantSecretAccess bool
 
-@description('Object ID of the owner, who gets Key Vault Secrets Officer to set the secrets. Empty: no assignment.')
+@description('Object ID of the owner, who gets Key Vault Secrets Officer to set the secrets and Key Vault Reader on notifier-vault-key to read its public part. Empty: no assignment.')
 param ownerPrincipalId string
 
 @description('Name of the Key Vault secret with the unimcp_notifier role\'s password, which only migrate reads (T113 creates the role).')
@@ -46,6 +48,7 @@ param notifierSecretsReady bool
 var keyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
 var keyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 var keyVaultCryptoUser = '12338af0-0e69-4776-bea7-57ae8d297424'
+var keyVaultReader = '21090545-7ca7-4776-b22c-e363652d74d2'
 var grantSecrets = deployRoleAssignments && grantSecretAccess
 var grantNotifierSecrets = grantSecrets && notifierSecretsReady
 
@@ -281,6 +284,20 @@ resource ownerCanSetSecrets 'Microsoft.Authorization/roleAssignments@2022-04-01'
   name: guid(vault.id, ownerPrincipalId, keyVaultSecretsOfficer)
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsOfficer)
+    principalId: ownerPrincipalId
+    principalType: 'User'
+  }
+}
+
+// Secrets Officer covers secrets only, so `az keyvault key show` and `key download`
+// were refused (ForbiddenByRbac). Key Vault Reader's data actions are `*/read` and
+// secrets' readMetadata: on this key, its metadata and public part, never a secret's
+// value or an unwrap.
+resource ownerReadsKey 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRoleAssignments && !empty(ownerPrincipalId)) {
+  scope: notifierKey
+  name: guid(notifierKey.id, ownerPrincipalId, keyVaultReader)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultReader)
     principalId: ownerPrincipalId
     principalType: 'User'
   }
