@@ -5,7 +5,7 @@ status: In Review
 milestone: M7
 related_prds: [P08]
 related_decisions: [D15, D04, D12, D13]
-depends_on: [T064]
+depends_on: []
 pr: "https://github.com/pierreofficial/mcp-giu/pull/245"
 issue: 66
 ---
@@ -14,7 +14,7 @@ issue: 66
 
 **Related:** [P08](../prd/P08-privacy-and-trust.md), [D15](../tdr/D15-azure-container-apps-hosting.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D12](../tdr/D12-keep-originals-render-on-demand.md), [D13](../tdr/D13-student-archive-import.md)  
 **Engineering:** [operations: backups](../engineering/operations.md#backups)  
-**Depends on:** [T064](T064-staging-deployment.md). There is no staging environment (owner, 2026-12-21): production on Azure (`rg-unimcp-prod`, Switzerland North, Container Apps) is the only one and already runs, so this task went ahead without waiting for T064 to be `Done`.
+**Depends on:** none. [T064](T064-staging-deployment.md) was dropped: it was closed as won't do (production directly, no separate staging, owner 2026-12-21), and the production infrastructure it planned is in place. There is no staging environment (owner, 2026-12-21): production on Azure (`rg-unimcp-prod`, Switzerland North, Container Apps) is the only one and already runs, so this task went ahead without waiting for T064 to be `Done`.
 
 ## What
 

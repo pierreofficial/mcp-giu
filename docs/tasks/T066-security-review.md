@@ -5,7 +5,7 @@ status: In Review
 milestone: M8
 related_prds: [P08]
 related_decisions: [D04, D08, D09, D15]
-depends_on: [T064]
+depends_on: []
 pr: "https://github.com/pierreofficial/mcp-giu/pull/247"
 issue: 67
 ---
@@ -14,7 +14,7 @@ issue: 67
 
 **Related:** [P08](../prd/P08-privacy-and-trust.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D15](../tdr/D15-azure-container-apps-hosting.md)  
 **Engineering:** [security](../engineering/security.md), [security: before the repository goes public](../engineering/security.md#before-the-repository-goes-public), [operations: launch checklist](../engineering/operations.md#launch-checklist)  
-**Depends on:** [T064](T064-staging-deployment.md). There is no staging environment (owner decision, [D15 open points](../tdr/D15-azure-container-apps-hosting.md#open-points)): production in `rg-unimcp-prod` is the only environment, so the review ran against it and doesn't wait for a staging stack.  
+**Depends on:** none. [T064](T064-staging-deployment.md) was dropped: it was closed as won't do (production directly, no separate staging, owner 2026-12-21), and the production infrastructure it planned is in place. There is no staging environment (owner decision, [D15 open points](../tdr/D15-azure-container-apps-hosting.md#open-points)): production in `rg-unimcp-prod` is the only environment, so the review ran against it and doesn't wait for a staging stack.  
 **Report:** [security review T066](../engineering/security-review-T066.md)
 
 ## What

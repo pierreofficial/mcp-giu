@@ -111,7 +111,7 @@ az storage share-rm show -g rg-unimcp-prod --storage-account <storage account> -
 
 ### Measured results
 
-Still to do, on production before the beta launch ([T064](../tasks/T064-staging-deployment.md) step 11): cold start, CMS round trip and NTLM login from the ACA environment, one large PDF extraction and render, peak worker memory, the Postgres version actually created, and the alert channels.
+Still to do, on production before the beta launch ([T073](../tasks/T073-beta-launch.md); planned as [T064](../tasks/T064-staging-deployment.md) step 11, which closed as won't do): cold start, CMS round trip and NTLM login from the ACA environment, one large PDF extraction and render, peak worker memory, the Postgres version actually created, and the alert channels.
 ## Website
 
 The public website (M13, [P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) is a static site, separate from the MCP server. [T103](../tasks/T103-website-scaffold-and-deploy.md) set up the project and its pipeline; the pages are placeholders until the content tasks (T104 onwards).

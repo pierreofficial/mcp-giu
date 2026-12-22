@@ -5,7 +5,7 @@ status: Blocked
 milestone: M8
 related_prds: [P01]
 related_decisions: [D02, D11, D15]
-depends_on: [T064, T065, T062, T066, T068]
+depends_on: [T065, T062, T066, T068]
 pr: ""
 issue: 70
 ---
@@ -14,7 +14,7 @@ issue: 70
 
 **Related:** [P01](../prd/P01-product-overview.md), [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md)  
 **Engineering:** [operations: deployment](../engineering/operations.md#deployment), [operations: launch checklist](../engineering/operations.md#launch-checklist)  
-**Depends on:** [T064](T064-staging-deployment.md), [T065](T065-daily-backups.md), [T062](T062-metrics-and-alerts.md), [T066](T066-security-review.md), [T068](T068-domain-and-https.md)
+**Depends on:** [T065](T065-daily-backups.md), [T062](T062-metrics-and-alerts.md), [T066](T066-security-review.md), [T068](T068-domain-and-https.md). [T064](T064-staging-deployment.md) was dropped: it was closed as won't do (production directly, no separate staging, owner 2026-12-21), and the production infrastructure it planned is in place.
 
 ## Note: mostly covered by T064
 
