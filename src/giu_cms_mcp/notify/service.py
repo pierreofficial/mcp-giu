@@ -48,6 +48,7 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import ConfigError
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.notify.allow_list import Budget, NotifierTransport
+from giu_cms_mcp.notify.attendance_and_seats import attendance_and_seat_checks
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
 from giu_cms_mcp.notify.checks import Check
 from giu_cms_mcp.notify.copy_key import (
@@ -205,6 +206,7 @@ def registered_checks() -> dict[str, Check]:
     check stays scheduled and isn't run."""
     checks: dict[str, Check] = {}
     checks.update(grade_checks())
+    checks.update(attendance_and_seat_checks())  # T120
     return checks
 
 
