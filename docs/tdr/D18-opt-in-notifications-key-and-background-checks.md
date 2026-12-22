@@ -108,7 +108,7 @@ Settled by the owner and the coordinator after the first draft; they were open p
 | 6 | Warning before the 90-day connection expiry | Yes, on Telegram, 7 days and 1 day before (decision 1.4) | Owner |
 | 7 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window. No calendar guessing (decision 4.1) | Coordinator |
 | 8 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off. Messages are held and delivered when quiet hours end | Owner |
-| 9 | The bot | Display name "GIU Alerts", username `@unimcp_bot` (generic, so the same bot can serve other universities later); the owner confirms in BotFather | Owner |
+| 9 | The bot | Display name "GIU Alerts", username `@mcpuni_bot` (generic, so the same bot can serve other universities later); created by the owner in BotFather on 2026-12-22 | Owner |
 | 10 | Key Vault tier | **Standard** (software-protected key), not Premium or HSM. The key is RSA 2048: RSA 3072 and larger are "advanced" keys at 5 times the price per operation (0.15 instead of 0.03 USD per 10,000), which matters with no cache, and RSA 2048 with OAEP is fine for wrapping a data key. T111 can ask for a larger key | Coordinator |
 | 11 | Caching unwrapped data keys | No cache. Unwrap once per check round and overwrite the key after use (decision 1.6) | Coordinator |
 | 12 | GitHub issues for T111–T127 | Created after this record is accepted, not before | Coordinator |
@@ -166,7 +166,7 @@ These are **partial** supersessions. Each earlier record gets a short pointer no
   - A second NTLM session per opted-in student (the notifier's), so a few more logins a day toward the university.
   - In a rare race, a password change can cost two failed attempts instead of one (decision 2.4).
   - One more app, identity, key and secret to run and to review.
-- **Follow-up work:** tasks [T111](../tasks/T111-d18-security-review.md) to [T127](../tasks/T127-per-session-attendance-notifications.md) (milestone M14, [roadmap](../engineering/roadmap.md#m14-telegram-notifications)). **No code is written before the security review ([T111](../tasks/T111-d18-security-review.md)) is done and the owner accepts this record.**
+- **Follow-up work:** tasks [T111](../tasks/T111-d18-security-review.md) to [T127](../tasks/T127-per-session-attendance-notifications.md) (milestone M14, [roadmap](../engineering/roadmap.md#m14-telegram-notifications)). **No code is written before the security review ([T111](../tasks/T111-d18-security-review.md)) is done and the owner accepts this record.** The review is done ([report](../engineering/security-review-T111.md), 2026-12-22); its findings and owner decisions O1 to O5 are pending.
 - **Revisit if:** the university objects to background traffic; Key Vault unwrap latency or cost becomes a problem (a short in-memory cache of data keys was rejected on 2026-12-22; it would need a new review); more than about 1,800 students opt in ([P13 capacity](../prd/P13-telegram-notifications.md#capacity-and-cost)); or Telegram changes its terms.
 
 ## Evidence

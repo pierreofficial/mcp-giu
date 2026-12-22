@@ -14,7 +14,8 @@ issue: 267
 
 **Related:** [P13](../prd/P13-telegram-notifications.md), [P08](../prd/P08-privacy-and-trust.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md), [D10](../tdr/D10-on-demand-announcement-tracking.md)  
 **Engineering:** [security](../engineering/security.md#notifications-key-proposed-d18), [security review T066](../engineering/security-review-T066.md)  
-**Depends on:** none
+**Depends on:** none  
+**Report:** [security review T111](../engineering/security-review-T111.md)
 
 ## What
 
@@ -45,4 +46,12 @@ None. The design is written (D18, P13); the review can start.
 
 ## Open questions
 
-None.
+Steps 1–5 are done ([report](../engineering/security-review-T111.md), 2026-12-22). Step 6 waits for the owner's answers. The options and recommendations are in the [report](../engineering/security-review-T111.md#owner-decisions-needed).
+
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | O1: accept D18's main risk (a compromised notifier can log in as every opted-in student), with F1's hardening? | Open | |
+| Q2 | O2: may a password change cost at most one failed login per system (CMS, portal), or at most one in total? Is GIU's lockout threshold known? | Open | |
+| Q3 | O3: confirm a Telegram link with one tap (plus F3's safeguards), a 6-digit code typed back, or only from the sign-in page? | Open | |
+| Q4 | O4: give the notifier its own database login limited to its tables? | Open | |
+| Q5 | O5: move `notifier-vault-key` to a vault reachable only from the app network, or keep it in the current vault? | Open | |
