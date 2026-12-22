@@ -4,6 +4,7 @@ Variables are listed in docs/engineering/dev-setup.md#environment-variables.
 """
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -30,6 +31,17 @@ JOB_LEASE_VARIABLE = "JOB_LEASE_SECONDS"
 JOB_MAX_ATTEMPTS_VARIABLE = "JOB_MAX_ATTEMPTS"
 DEFAULT_JOB_LEASE_SECONDS = 180
 DEFAULT_JOB_MAX_ATTEMPTS = 3
+
+# The notifications bot (T112, D18). Not `GIU_*`: they aren't CMS credentials, and
+# the notifier gets no `GIU_*` variable (T124). web gets only the username; only the
+# notifier gets the token.
+TELEGRAM_BOT_USERNAME_VARIABLE = "TELEGRAM_BOT_USERNAME"
+TELEGRAM_BOT_TOKEN_VARIABLE = "TELEGRAM_BOT_TOKEN"
+_TELEGRAM_USERNAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{4,31}")
+_TELEGRAM_TOKEN = re.compile(r"[0-9]+:[A-Za-z0-9_-]{30,}")
+# The notifier's pause override, on whatever the `notifications_paused` row says (D18
+# decision 5).
+NOTIFICATIONS_PAUSED_VARIABLE = "NOTIFICATIONS_PAUSED"
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -223,6 +235,53 @@ def load_grade_access(environ: Mapping[str, str] | None = None) -> bool:
     """
     env = os.environ if environ is None else environ
     return _read_flag(env, "GIU_GRADE_ACCESS")
+
+
+def load_notifications_paused(environ: Mapping[str, str] | None = None) -> bool:
+    """`NOTIFICATIONS_PAUSED`: the notifier stays paused whatever the database says.
+
+    Off unless set to 1, true, yes or on; raises `ConfigError` for any other value.
+    """
+    env = os.environ if environ is None else environ
+    return _read_flag(env, NOTIFICATIONS_PAUSED_VARIABLE)
+
+
+def load_telegram_bot_username(environ: Mapping[str, str] | None = None) -> str | None:
+    """The notifications bot's username, `TELEGRAM_BOT_USERNAME` (T112), or None.
+
+    Not a secret: web shows it and links to `https://t.me/<username>`. A leading
+    `@` is dropped. Raises `ConfigError` unless it is a valid Telegram username.
+    """
+    env = os.environ if environ is None else environ
+    value = env.get(TELEGRAM_BOT_USERNAME_VARIABLE, "").strip().removeprefix("@")
+    if not value:
+        return None
+    if not _TELEGRAM_USERNAME.fullmatch(value):
+        raise ConfigError(
+            f"{TELEGRAM_BOT_USERNAME_VARIABLE} must be a Telegram username: 5 to 32 "
+            "letters, digits or underscores, starting with a letter."
+        )
+    return value
+
+
+def load_telegram_bot_token(
+    environ: Mapping[str, str] | None = None,
+) -> Secret[str] | None:
+    """The bot token from BotFather, `TELEGRAM_BOT_TOKEN` (T112), or None.
+
+    Only the notifier has it (Key Vault secret `telegram-bot-token`). Raises
+    `ConfigError`, without the value, unless it looks like `<bot id>:<secret>`.
+    """
+    env = os.environ if environ is None else environ
+    if not env.get(TELEGRAM_BOT_TOKEN_VARIABLE, "").strip():
+        return None
+    token = Secret(env[TELEGRAM_BOT_TOKEN_VARIABLE].strip())
+    if not _TELEGRAM_TOKEN.fullmatch(token.get_secret_value()):
+        raise ConfigError(
+            f"{TELEGRAM_BOT_TOKEN_VARIABLE} must be the token from BotFather: "
+            "the bot's ID, a colon, then the secret part."
+        )
+    return token
 
 
 def _read_positive[N: (int, float)](

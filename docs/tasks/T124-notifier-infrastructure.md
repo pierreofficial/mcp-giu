@@ -1,12 +1,12 @@
 ---
 id: T124
 title: Notifier infrastructure
-status: Ready
+status: In Review
 milestone: M14
 related_prds: [P13]
 related_decisions: [D18, D15]
 depends_on: [T111]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/287"
 issue: 280
 ---
 
@@ -50,4 +50,7 @@ None.
 
 ## Open questions
 
-None.
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | Name of the Key Vault secret with `unimcp_notifier`'s password, and the variable `migrate` reads it from | Answered | [T113](T113-notifications-data-model.md) (#290): the secret `notifier-db-password`, read by `migrate` as `NOTIFIER_DB_PASSWORD` (`store/notifier_role.py`; `NOTIFIER_DB_ROLE` is optional and defaults to `unimcp_notifier`, the user in `database-url-notifier`). `migrate` skips the notifier role while the variable is unset, so `notifierSecretsReady` can stay off |
+| Q2 | How to deploy the notifier before `mcp-giu notifier` exists ([T117](T117-notifier-service-and-scheduler.md)) | Answered | Two Bicep switches, both off: `notifierSecretsReady` (after T113 and the bot token) and `deployNotifier` (after T117). The identity, key and key role are created now ([infra/README](../../infra/README.md#notifier)) |

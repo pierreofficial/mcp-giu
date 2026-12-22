@@ -80,6 +80,23 @@ param workerMinReplicas int = 1
 @maxValue(1)
 param workerMaxReplicas int = 1
 
+@description('Give the notifier\'s identity its secrets (database-url-notifier, telegram-bot-token, notifier-hmac-key) and the migrate job the unimcp_notifier password (D18, T124). Only once those secrets exist: the bot token is stored by hand (T112), the others by scripts/azure-bootstrap.sh secrets.')
+param notifierSecretsReady bool = false
+
+@description('Create the notifier app (D18, T124). Only once the image has the `mcp-giu notifier` command (T117) and notifierSecretsReady is true; before that the app would crash-loop.')
+param deployNotifier bool = false
+
+@description('The notifier is one replica, always on: it long-polls Telegram and has no ingress, so nothing would wake it from zero (D18).')
+@minValue(1)
+@maxValue(1)
+param notifierMinReplicas int = 1
+@minValue(1)
+@maxValue(1)
+param notifierMaxReplicas int = 1
+
+@description('TELEGRAM_BOT_USERNAME of web: the notifications bot\'s username, without the @ (T112). Not a secret; the token is the Key Vault secret telegram-bot-token. Empty: no bot.')
+param telegramBotUsername string = ''
+
 @description('GIU_CMS_GLOBAL_RPS (decided 2026-12-20: 5).')
 param cmsGlobalRps int = 5
 @description('GIU_PORTAL_GLOBAL_RPS.')
@@ -112,6 +129,10 @@ var prefix = namePrefix
 var webAppName = '${prefix}-web'
 var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
+var notifierAppName = '${prefix}-notifier'
+// The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
+// (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
+var notifierDbPasswordSecretName = 'notifier-db-password'
 var pgServerName = postgresServerName(prefix, environmentName, suffix, postgresServerNameRevision)
 var tags = {
   app: prefix
@@ -179,6 +200,9 @@ module keyVault 'modules/keyvault.bicep' = {
     webIdentityName: 'id-${prefix}-web-${environmentName}'
     workerIdentityName: 'id-${prefix}-worker-${environmentName}'
     migrateIdentityName: 'id-${prefix}-migrate-${environmentName}'
+    notifierIdentityName: 'id-${prefix}-notifier-${environmentName}'
+    notifierDbPasswordSecretName: notifierDbPasswordSecretName
+    notifierSecretsReady: notifierSecretsReady || deployNotifier
     workspaceId: environment.outputs.workspaceId
     deployRoleAssignments: deployRoleAssignments
     grantSecretAccess: grantSecretAccess
@@ -245,11 +269,18 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     webAppName: webAppName
     workerAppName: workerAppName
     migrateJobName: migrateJobName
+    notifierAppName: notifierAppName
     environmentId: environment.outputs.environmentId
     storageName: environment.outputs.storageName
     webIdentityId: keyVault.outputs.webIdentityId
     workerIdentityId: keyVault.outputs.workerIdentityId
     migrateIdentityId: keyVault.outputs.migrateIdentityId
+    notifierIdentityId: keyVault.outputs.notifierIdentityId
+    notifierIdentityClientId: keyVault.outputs.notifierIdentityClientId
+    notifierKeyUri: keyVault.outputs.notifierKeyUri
+    notifierDbPasswordSecretName: notifierDbPasswordSecretName
+    notifierSecretsReady: notifierSecretsReady || deployNotifier
+    deployNotifier: deployNotifier
     vaultUri: keyVault.outputs.vaultUri
     image: '${imageRepository}:${imageTag}'
     publicUrl: effectivePublicUrl
@@ -257,10 +288,13 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     trustedProxies: acaSubnetPrefix
     cmsGlobalRps: cmsGlobalRps
     portalGlobalRps: portalGlobalRps
+    telegramBotUsername: telegramBotUsername
     webMinReplicas: webMinReplicas
     webMaxReplicas: webMaxReplicas
     workerMinReplicas: workerMinReplicas
     workerMaxReplicas: workerMaxReplicas
+    notifierMinReplicas: notifierMinReplicas
+    notifierMaxReplicas: notifierMaxReplicas
     tags: tags
   }
 }
@@ -277,5 +311,7 @@ output siteUrl string = effectiveSiteUrl
 output webAppName string = webAppName
 output workerAppName string = workerAppName
 output migrateJobName string = migrateJobName
+output notifierAppName string = notifierAppName
+output notifierKeyUri string = keyVault.outputs.notifierKeyUri
 output siteHostname string = site.outputs.defaultHostname
 output siteDeployClientId string = site.outputs.deployClientId

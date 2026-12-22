@@ -15,7 +15,7 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
 
 - **Region:** Europe (decided, [D11](../tdr/D11-hosting-region-and-provider.md)); Switzerland North since 2026-12-21, with a median TCP connect time of about 80 ms (p90 99 ms) to the CMS, which is hosted in Egypt ([D15 "Region"](../tdr/D15-azure-container-apps-hosting.md#region)).
 - **Provider: Azure** (decided 2026-12-20, [D15](../tdr/D15-azure-container-apps-hosting.md)), on the owner's own pay-as-you-go subscription, in Switzerland North:
-  - Azure Container Apps for `web`, `worker` and the `migrate` job;
+  - Azure Container Apps for `web`, `worker` and the `migrate` job, and later the `notifier` ([Notifier](#notifier), off until [T117](../tasks/T117-notifier-service-and-scheduler.md));
   - Azure Database for PostgreSQL Flexible Server (PostgreSQL 18);
   - an Azure Files share for `/data/files`;
   - Key Vault for secrets;
@@ -23,7 +23,7 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
   - Bicep for the infrastructure, deployed by GitHub Actions with OIDC.
 - **Domain:** production starts on the free `*.azurecontainerapps.io` HTTPS address. It gets its own domain before the student launch, with ACA's free managed certificate ([T068](../tasks/T068-domain-and-https.md)).
 - **Scale:** one `web` and one `worker` replica, both always on (the worker's minimum is a Bicep parameter). OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
-- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
+- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. The notifier adds about 7–9 USD once it runs ([Notifier](#notifier)). A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
 
 ## Deployment
 
@@ -34,14 +34,17 @@ flowchart LR
     PR[PR merged to main] --> CI[CI: checks, tests, image]
     CI --> PUB[Push ghcr.io/pierreofficial/mcp-giu:SHA]
     PUB --> OK{Owner approves<br/>production environment}
-    OK --> MIG[migrate job]
+    MIG[migrate job]
     MIG --> WEB[Update web, wait for /healthz]
     WEB --> WRK[Update worker]
+    WRK --> NTF[Update notifier,<br/>once it exists]
+    OK --> KEY[Check who can unwrap<br/>with notifier-vault-key]
+    KEY --> MIG
 ```
 
 - **Image:** on each push to `main`, after the checks, tests and image tests pass, CI pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>` (`.github/workflows/ci.yml`, job `publish`). No `latest` tag.
-- **Deploy** (`.github/workflows/deploy.yml`, GitHub environment `production`, Azure login by OIDC): after the owner approves, it runs the `migrate` job with the new tag and waits for it to succeed, updates `web` and waits until its new revision is ready and `https://<web address>/healthz` returns 200, then updates `worker`. If any step fails the run fails and `web` stays on, or is put back on, the previous image. Before the owner sets up Azure (repository variable `AZURE_CLIENT_ID` unset) the workflow skips without failing.
-- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job (`mcp-giu migrate`: the upgrade, then the app role `unimcp_app` with the password from `app-db-password`, then, when `NOTIFIER_DB_PASSWORD` is set, the notifier role `unimcp_notifier` with the password from `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md))). They are not undone on a rollback, so each one must keep working with the previous image.
+- **Deploy** (`.github/workflows/deploy.yml`, GitHub environment `production`, Azure login by OIDC): after the owner approves, it runs the `migrate` job with the new tag and waits for it to succeed, updates `web` and waits until its new revision is ready and `https://<web address>/healthz` returns 200, then updates `worker`, then the notifier if it exists ([Notifier](#notifier)). Before the migrations it fails if any identity other than the notifier can unwrap with `notifier-vault-key` ([The notifications key check](#the-notifications-key-check)). If any step fails the run fails and `web` stays on, or is put back on, the previous image. Before the owner sets up Azure (repository variable `AZURE_CLIENT_ID` unset) the workflow skips without failing.
+- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job (`mcp-giu migrate`: the upgrade, then the app role `unimcp_app` with the password from `app-db-password`, then, when `NOTIFIER_DB_PASSWORD` is set (from [`notifierSecretsReady`](#turning-it-on)), the notifier role `unimcp_notifier` with the password from `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md))). They are not undone on a rollback, so each one must keep working with the previous image.
 - **Infrastructure:** `infra/main.bicep` with `infra/production.bicepparam`, applied by the manual workflow `.github/workflows/infra.yml` (what-if, then apply when `apply` is ticked) or by `scripts/azure-bootstrap.sh`. The owner's first-time steps are in [`infra/README.md`](../../infra/README.md).
 - **Secrets** (database URLs, HMAC key) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
 
@@ -76,7 +79,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url-app`, `database-url-admin`, `app-db-password`, `hmac-key`, `postgres-admin-password`; `database-url` until the [T066 switch](#switching-to-per-app-identities-and-the-app-role-t066) is cleaned up). Access is logged to Log Analytics (`AuditEvent`) |
 | Identities | `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` (each reads only its own secrets, [Secrets](../tdr/D15-azure-container-apps-hosting.md#secrets)); `id-unimcp-apps-prod` (the shared identity before T066, until it is deleted); `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
-| Planned (M14, [T124](../tasks/T124-notifier-infrastructure.md)) | App `unimcp-notifier` (no ingress, 1 replica), identity `id-unimcp-notifier-prod`, Key Vault key `notifier-vault-key` and secrets `telegram-bot-token`, `notifier-hmac-key`, `database-url-notifier` (role `unimcp_notifier`), `notifier-db-password` (its password, for `migrate`) ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) |
+| Notifier (M14, [T124](../tasks/T124-notifier-infrastructure.md), [Notifier](#notifier)) | Identity `id-unimcp-notifier-prod`, Key Vault key `notifier-vault-key` (RSA 2048, not exportable) and secrets `telegram-bot-token` (stored by hand), `notifier-hmac-key`, `notifier-db-password` and `database-url-notifier` (role `unimcp_notifier`) ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). App `unimcp-notifier` (no ingress, 1 replica) only once `deployNotifier` is on |
 | Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
 | Website ([Website](#website)) | Static Web App `swa-unimcp-prod` (Free, East US 2: West Europe refused new Static Web Apps on 2026-12-21; the site is static and holds no personal data); identity `id-unimcp-site-deploy` (Switzerland North; GitHub Actions, federated with `environment:website` under both the name-based and the immutable-ID subject, Contributor on the Static Web App only) |
 
@@ -94,6 +97,8 @@ az containerapp revision list -n unimcp-web -g $RG -o table
 az containerapp logs show -n unimcp-web -g $RG --tail 100
 # Kill switch (see below)
 az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch on"
+# Notifications switch (see Notifier)
+az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch --notifications on"
 ```
 
 ### Caches and state across deploys
@@ -295,6 +300,80 @@ The student portal (M11) has its own switch, decided in [T088](../tasks/T088-por
 | `portal_switch_on` | A process saw the portal switch turn on, or started with `PORTAL_PAUSED` set (warning, and an [alert](#alerts)). Field `source` |
 | `portal_switch_off` | A process saw the portal switch turn off (info) |
 | `portal_request_paused` | A portal request was refused while the portal switch was on (info). Fields `method` and `path`, no query string |
+
+## Notifier
+
+Opt-in Telegram notifications (M14, [P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). The infrastructure is [T124](../tasks/T124-notifier-infrastructure.md); the service itself is [T117](../tasks/T117-notifier-service-and-scheduler.md).
+
+- **App:** `unimcp-notifier`, the same image with the command `mcp-giu notifier`, 0.25 vCPU and 0.5 GiB, exactly one replica, always on (it long-polls Telegram, so nothing would wake it from zero), **no ingress**.
+- **Identity:** `id-unimcp-notifier-prod`. It reads only `database-url-notifier`, `telegram-bot-token` and `notifier-hmac-key` (Key Vault Secrets User on each secret), and has Key Vault Crypto User on the key `notifier-vault-key` only. `web` has **no** role on the key ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)).
+- **Environment:** `DATABASE_URL` (the role `unimcp_notifier`, owner decision O4), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets), `NOTIFIER_VAULT_KEY_ID` (the key's URI, without a version) and `AZURE_CLIENT_ID` (its identity, for the managed-identity login). Nothing else: no `hmac-key`, no app or admin database URL, no `GIU_*` ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)).
+- **Database role:** `migrate` creates `unimcp_notifier` with the password in `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md)); only `migrate` reads that secret.
+- **Cost:** about 7–9 USD a month while it runs ([D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)); the identity and key cost nothing measurable.
+
+### Turning it on
+
+Two parameters in `infra/production.bicepparam` keep it off until each step is safe, because Container Apps fails a revision whose Key Vault secret is missing and a role assignment on a missing secret fails the deployment:
+
+| Parameter | What it does | Turn it on when |
+|---|---|---|
+| `notifierSecretsReady` | The notifier's identity gets its three secrets; `migrate` gets `NOTIFIER_DB_PASSWORD` (from `notifier-db-password`) to create `unimcp_notifier` | `telegram-bot-token`, `notifier-hmac-key`, `notifier-db-password` and `database-url-notifier` exist, and the image's `migrate` creates the role ([T113](../tasks/T113-notifications-data-model.md)) |
+| `deployNotifier` | Creates `unimcp-notifier` (and implies `notifierSecretsReady`) | The image has `mcp-giu notifier` ([T117](../tasks/T117-notifier-service-and-scheduler.md)) |
+
+The identity, the key and the key's role assignment don't wait: Infra creates the first two, and the owner's `scripts/azure-bootstrap.sh secrets` the role. The owner's steps are in [`infra/README.md`](../../infra/README.md#notifier).
+
+### Telegram bot
+
+- The bot is **GIU Alerts**, username `@mcpuni_bot` ([T112](../tasks/T112-telegram-bot-setup.md) Q1). `web` gets the username as `TELEGRAM_BOT_USERNAME` (`mcpuni_bot`, from `telegramBotUsername` in the Bicep), not a secret, for its links.
+- The token is only in Key Vault, as `telegram-bot-token`, readable only by the notifier's identity. It is never in the repository, `.env.example`, the workflow or the logs; the code reads it into a `Secret`.
+- Group joining is off and privacy mode on, so the bot works only in private chats. **Never set a webhook:** the notifier long-polls, and checks hourly that no webhook is set ([F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging), [T117](../tasks/T117-notifier-service-and-scheduler.md)).
+
+### Rotating the bot token
+
+Do it if the token may have leaked, or as a routine. Messages stop between steps 1 and 3, so do it in a quiet hour.
+
+1. In BotFather: `/revoke`, choose `@mcpuni_bot`. The old token stops working at once; copy the new one.
+2. Store it from your own machine, without it reaching the shell history (paste into the file with an editor):
+
+   ```sh
+   az keyvault secret set --vault-name kv-unimcp-prod-kdjza -n telegram-bot-token --file token.txt -o none && rm token.txt
+   ```
+
+3. Restart the notifier so it reads the new version (Key Vault references follow the latest version, but only a new or restarted revision reads it):
+
+   ```sh
+   az containerapp revision restart -n unimcp-notifier -g rg-unimcp-prod \
+     --revision "$(az containerapp show -n unimcp-notifier -g rg-unimcp-prod --query properties.latestRevisionName -o tsv)"
+   ```
+
+4. Check: the notifier's log shows no Telegram `401`, and `getMe` with the new token returns `mcpuni_bot`; `getWebhookInfo` shows no webhook.
+
+A leaked token needs more than this (who used it, what they sent): the runbook is [T126](../tasks/T126-notifications-monitoring-and-alerts.md)'s.
+
+### Notifications switch
+
+One setting stops **every** notifier check and message, without affecting tool calls ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5).
+
+- Stored as the `notifications_paused` row of the `settings` table ([data-model](data-model.md#settings)); a missing row counts as off. Override: `NOTIFICATIONS_PAUSED=1` in the notifier's environment, which works like `CMS_PAUSED` (forces it on for the process's lifetime).
+- The [kill switch](#kill-switch) and the [portal kill switch](#portal-kill-switch) stop the notifier's requests too.
+- The notifier checks it before every round ([T117](../tasks/T117-notifier-service-and-scheduler.md)).
+- Flip it with the same command and `--notifications` (on Azure in `web`, which has the database URL: `az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --notifications on"`):
+
+  ```sh
+  mcp-giu kill-switch --notifications on      # pause all notifications
+  mcp-giu kill-switch --notifications status  # on or off, and since when
+  mcp-giu kill-switch --notifications off     # resume
+  ```
+
+- Without the command, the same in SQL: `INSERT INTO settings (key, value) VALUES ('notifications_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`.
+
+| Event | When |
+|---|---|
+| `notifications_switch_set` | The command turned the notifications switch on (warning) or off (info). Field `paused` |
+
+### The notifications key check
+
+`scripts/check_notifier_key_access.py` runs in every Deploy (before the migrations) and at the end of every Infra run ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)). It lists every role assignment that applies to `notifier-vault-key`, inherited ones included, and fails if any principal other than `id-unimcp-notifier-prod` has a role whose data actions include `unwrapKey` or `decrypt` (wildcards counted, `notDataActions` subtracted, a role it can't read counted as allowing it). Before the key exists it passes with a notice. If it fails, remove the named assignment (owner) and run the workflow again.
 
 ## Backups
 

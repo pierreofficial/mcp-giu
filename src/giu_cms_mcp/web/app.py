@@ -46,7 +46,7 @@ pages), and `GET /privacy` and `GET /` redirect there (`giu_cms_mcp.web.website`
 T107).
 
 The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`,
-`GIU_TRUSTED_PROXIES` and `GIU_HMAC_KEY`
+`GIU_TRUSTED_PROXIES`, `TELEGRAM_BOT_USERNAME` and `GIU_HMAC_KEY`
 (docs/engineering/dev-setup.md#environment-variables).
 """
 
@@ -82,7 +82,11 @@ from giu_cms_mcp.auth.vault_source import VaultCredentialSource
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.rate_limiter import GLOBAL_REQUESTS_PER_SECOND, GlobalRateLimiter
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
-from giu_cms_mcp.config import ConfigError, load_settings
+from giu_cms_mcp.config import (
+    ConfigError,
+    load_settings,
+    load_telegram_bot_username,
+)
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.portal.kill_switch import (
     PortalKillSwitch,
@@ -155,6 +159,9 @@ class WebSettings:
     portal_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
     """`GIU_PORTAL_GLOBAL_RPS`: student portal requests per second for the whole
     server (T059)."""
+    telegram_bot_username: str | None = None
+    """`TELEGRAM_BOT_USERNAME`: the notifications bot students open, without the `@`
+    (T112). None: no bot."""
 
     @property
     def resource_url(self) -> str:
@@ -164,7 +171,7 @@ class WebSettings:
 
 def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
     """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`, `GIU_TRUSTED_PROXIES`,
-    `GIU_CMS_GLOBAL_RPS` and `GIU_PORTAL_GLOBAL_RPS`.
+    `GIU_CMS_GLOBAL_RPS`, `GIU_PORTAL_GLOBAL_RPS` and `TELEGRAM_BOT_USERNAME`.
 
     The variables come from `environ`, by default the process environment.
 
@@ -184,6 +191,7 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
         trusted_proxies=trusted_proxies,
         cms_global_rps=_parse_rps(env, CMS_GLOBAL_RPS_VARIABLE),
         portal_global_rps=_parse_rps(env, PORTAL_GLOBAL_RPS_VARIABLE),
+        telegram_bot_username=load_telegram_bot_username(env),
     )
 
 

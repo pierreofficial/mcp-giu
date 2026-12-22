@@ -46,6 +46,19 @@ param webMaxReplicas = 1
 param workerMinReplicas = 1
 param workerMaxReplicas = 1
 
+// The notifications bot (T112). Its token is the Key Vault secret telegram-bot-token,
+// stored by hand; never here.
+param telegramBotUsername = 'mcpuni_bot'
+
+// The notifier (D18, T124) stays off until its secrets exist (set
+// notifierSecretsReady) and the image has `mcp-giu notifier` (T117, then set
+// deployNotifier). The identity, the key notifier-vault-key and the key's role
+// assignment exist already (infra/README.md "Notifier").
+param notifierSecretsReady = false
+param deployNotifier = false
+param notifierMinReplicas = 1
+param notifierMaxReplicas = 1
+
 param cmsGlobalRps = 5
 param portalGlobalRps = 5
 
