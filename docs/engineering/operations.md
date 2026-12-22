@@ -297,7 +297,7 @@ Bicep creates the log alert and an action group with the email receiver ([D15](.
 3. **The channels**, all on that one rule (in Azure, one action group):
    - **Email:** the platform's email notification (action group email receiver).
    - **SMS and phone:** the platform's SMS and voice notifications, if they support the maintainers' country; otherwise a webhook to an SMS and voice provider (for example Twilio).
-   - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets.
+   - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets. Planned in [T128](../tasks/T128-ops-alerts-to-telegram.md).
    - **WhatsApp:** the same relay, calling the WhatsApp Business Cloud API (or Twilio's WhatsApp API). Business-initiated messages need an approved message template.
    - Keep every token (bot, WhatsApp, SMS provider) in Key Vault, never in the repo or the image.
 4. **Test on production before the beta launch** ([launch checklist](#launch-checklist)): turn the [kill switch](#flipping-it) on and call any tool that reads the CMS. The process logs a `kill_switch_on` alert when it sees the switch; confirm every channel receives it, then turn the switch off.
