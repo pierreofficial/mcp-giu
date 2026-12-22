@@ -206,6 +206,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T107](T107-server-links-to-website.md) | [#235](https://github.com/pierreofficial/mcp-giu/issues/235) | Server links to the website | In Review | `SITE_URL` setting; login, consent and disconnect pages link the website; `/privacy` and `/` redirect to it. |
 | [T108](T108-website-custom-domain.md) | [#236](https://github.com/pierreofficial/mcp-giu/issues/236) | Website custom domain | Blocked | The site on the bare domain with `www` redirecting, and the server address switched to `mcp.<domain>`. |
 | [T109](T109-tool-annotations-grades-default.md) | [#242](https://github.com/pierreofficial/mcp-giu/issues/242) | Read-only tool annotations and grades box ticked by default | In Review | Every tool annotated read-only so apps can approve them once; the consent page's grades box is ticked by default, with opt-out. |
+| [T110](T110-worker-crash-reclaim.md) | [#256](https://github.com/pierreofficial/mcp-giu/issues/256) | Worker crash reclaim | In Review | A heartbeat lease on running jobs; jobs of a crashed worker are queued again at startup and every minute, and fail with a clear error after 3 claims. |
 ## M10 order
 
 M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 1) measures first and optimises after:

@@ -3,7 +3,9 @@
 It processes bytes the web process already downloaded and has no code path to the CMS
 client and no credentials (D09). `job_handlers` maps each job kind to its handler;
 `extract` is added by T030, and `ocr` and `render` by later tasks. Between jobs it also
-runs the hourly retention sweep (T058), which deletes rows only.
+runs the hourly retention sweep (T058), which deletes rows only, and the reclaim of
+jobs left `running` by a worker that died (T110). While a job runs, a thread renews
+its lease, so a live job is never reclaimed however long it takes.
 """
 
 import logging
@@ -15,15 +17,22 @@ import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from types import FrameType
+from types import FrameType, TracebackType
 
 from sqlalchemy import Engine
 
-from giu_cms_mcp.config import ConfigError
+from giu_cms_mcp.config import ConfigError, JobLease, load_job_lease
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.cache import delete_expired_entries
 from giu_cms_mcp.store.db import create_engine
-from giu_cms_mcp.store.jobs import Job, claim_job, finish_job
+from giu_cms_mcp.store.jobs import (
+    Job,
+    Reclaim,
+    claim_job,
+    finish_job,
+    reclaim_stale_jobs,
+    renew_job_lease,
+)
 from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
@@ -37,6 +46,8 @@ Clock = Callable[[], datetime]
 
 POLL_INTERVAL_SECONDS = 1.0
 RETENTION_SWEEP_INTERVAL = timedelta(hours=1)
+RECLAIM_INTERVAL = timedelta(seconds=60)
+DEFAULT_JOB_LEASE = JobLease()
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +68,14 @@ def worker_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-def run_one(engine: Engine, worker: str, handlers: Mapping[str, Handler]) -> bool:
-    """Claim one due job and run it. Returns `False` when there was no job to claim."""
+def run_one(
+    engine: Engine,
+    worker: str,
+    handlers: Mapping[str, Handler],
+    lease: JobLease = DEFAULT_JOB_LEASE,
+) -> bool:
+    """Claim one due job and run it, renewing its lease meanwhile. Returns `False`
+    when there was no job to claim."""
     job = claim_job(engine, worker)
     if job is None:
         return False
@@ -66,7 +83,8 @@ def run_one(engine: Engine, worker: str, handlers: Mapping[str, Handler]) -> boo
         handler = handlers.get(job.kind)
         if handler is None:
             raise JobError(f"No handler for job kind {job.kind!r}")
-        handler(job)
+        with LeaseRenewal(engine, job, worker, lease.heartbeat_seconds):
+            handler(job)
     # A handler failure of any type must mark the job failed, not stop the worker.
     except Exception as exc:  # noqa: BLE001
         error = safe_error(exc)
@@ -77,6 +95,60 @@ def run_one(engine: Engine, worker: str, handlers: Mapping[str, Handler]) -> boo
     else:
         finish_job(engine, job, worker, "done")
     return True
+
+
+class LeaseRenewal:
+    """Renews a running job's lease every `interval` seconds in a daemon thread, from
+    entering the block until it ends (T110).
+
+    The handler is not interrupted if the lease is lost (the job was reclaimed): the
+    renewal stops, and `finish_job` then changes nothing.
+    """
+
+    def __init__(self, engine: Engine, job: Job, worker: str, interval: float) -> None:
+        self._engine = engine
+        self._job = job
+        self._worker = worker
+        self._interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._renew, name=f"job-lease-{job.id}", daemon=True
+        )
+
+    def __enter__(self) -> None:
+        self._thread.start()
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _renew(self) -> None:
+        job = self._job
+        while not self._stop.wait(self._interval):
+            try:
+                renewed = renew_job_lease(self._engine, job, self._worker)
+            # A failed renewal is tried again at the next interval; the lease has
+            # room for several.
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "job_lease_renewal_failed",
+                    extra={
+                        "job_id": job.id,
+                        "kind": job.kind,
+                        "error": safe_error(exc),
+                    },
+                )
+                continue
+            if not renewed:
+                logger.warning(
+                    "job_lease_lost", extra={"job_id": job.id, "kind": job.kind}
+                )
+                return
 
 
 def utc_now() -> datetime:
@@ -128,6 +200,51 @@ class RetentionSweep:
         return deleted
 
 
+class StaleJobReclaim:
+    """Runs `reclaim_stale_jobs` at most once per `interval`, the first time at
+    once, so jobs left by a worker that died are found at startup (T110).
+
+    Every worker runs it; overlapping runs are safe because each job row is
+    reclaimed under its row lock by one transaction only.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        lease: JobLease = DEFAULT_JOB_LEASE,
+        clock: Clock = utc_now,
+        interval: timedelta = RECLAIM_INTERVAL,
+    ) -> None:
+        self._engine = engine
+        self._lease = lease
+        self._clock = clock
+        self._interval = interval
+        self._last_run: datetime | None = None
+
+    def run_if_due(self) -> Reclaim | None:
+        """Reclaim if due. Returns the jobs queued again and failed, or `None` when
+        it was not due or failed."""
+        now = self._clock()
+        last = self._last_run
+        if last is not None and last <= now < last + self._interval:
+            return None
+        self._last_run = now
+        try:
+            reclaim = reclaim_stale_jobs(
+                self._engine, self._lease.lease_seconds, self._lease.max_attempts
+            )
+        # A failed reclaim is tried again at the next interval; it must not stop the
+        # jobs.
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("job_reclaim_failed", extra={"error": safe_error(exc)})
+            return None
+        for job in reclaim.requeued:
+            logger.warning("job_reclaimed", extra={"job_id": job.id, "kind": job.kind})
+        for job in reclaim.failed:
+            logger.warning("job_abandoned", extra={"job_id": job.id, "kind": job.kind})
+        return reclaim
+
+
 def run(
     engine: Engine,
     worker: str,
@@ -136,13 +253,17 @@ def run(
     poll_interval: float = POLL_INTERVAL_SECONDS,
     clock: Clock = utc_now,
     on_idle: Callable[[], None] | None = None,
+    lease: JobLease = DEFAULT_JOB_LEASE,
 ) -> None:
-    """Run jobs, and the retention sweep when due, until `stop` is set. The job in
-    progress is finished first. `on_idle` runs each time there is no job to claim."""
+    """Run jobs, the retention sweep and the stale job reclaim when due, until `stop`
+    is set. The job in progress is finished first. `on_idle` runs each time there is
+    no job to claim."""
     sweep = RetentionSweep(engine, clock)
+    reclaim = StaleJobReclaim(engine, lease, clock)
     while not stop.is_set():
         sweep.run_if_due()
-        if not run_one(engine, worker, handlers):
+        reclaim.run_if_due()
+        if not run_one(engine, worker, handlers, lease):
             if on_idle is not None:
                 on_idle()
             stop.wait(poll_interval)
@@ -152,6 +273,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     """`mcp-giu worker`: runs until SIGTERM or SIGINT."""
     try:
         settings = load_worker_settings(environ)
+        lease = load_job_lease(environ)
     except ConfigError as exc:
         print(f"mcp-giu worker: {exc}", file=sys.stderr)
         return 1
@@ -177,6 +299,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             stop,
             job_handlers(engine, store, ocr_process),
             on_idle=ocr_process.close,
+            lease=lease,
         )
     finally:
         ocr_process.close()

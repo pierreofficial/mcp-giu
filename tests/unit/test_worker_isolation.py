@@ -76,6 +76,14 @@ def test_worker_refuses_credentials_without_reading_them(
     assert FAKE_SECRET not in err
 
 
+def test_worker_refuses_an_invalid_job_lease(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    environ = {"DATABASE_URL": DATABASE_URL, "JOB_LEASE_SECONDS": "soon"}
+    assert main(environ) == 1
+    assert "JOB_LEASE_SECONDS must be a positive number." in capsys.readouterr().err
+
+
 def test_worker_process_does_not_load_the_cms_client() -> None:
     # A fresh interpreter, so modules other tests imported don't count.
     script = (

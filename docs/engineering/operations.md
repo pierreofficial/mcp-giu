@@ -98,7 +98,7 @@ az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch on"
 ### Caches and state across deploys
 
 - **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user and global rate limiters live in memory. After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of limits.
-- **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)).
+- **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)). A job that was running when the old worker stopped is queued again by the new worker once its lease (`JOB_LEASE_SECONDS`, 3 minutes) has run out, and runs again from the start ([T110](../tasks/T110-worker-crash-reclaim.md)).
 - **Kept for good:** the shared file cache (originals and page images) on the Azure Files share. It only grows; see [file cache size](#file-cache-size).
 
 ### File cache size
@@ -139,7 +139,7 @@ Roll back by reverting the change on `main`, or by opening an earlier successful
 | Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
 | Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
 | Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
-| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `portal_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `portal_auth_rejected`, `cms_request_failed`, `portal_request_failed`, `job_failed`, `kill_switch_on`, `portal_switch_on` |
+| Logs | JSON lines on stderr, without passwords, hashes, tokens or message contents ([security](security.md#logging-rules)). Events to watch: `alert`, `cms_request_blocked`, `portal_request_blocked`, `cms_layout_changed`, `cms_auth_rejected`, `portal_auth_rejected`, `cms_request_failed`, `portal_request_failed`, `job_failed`, `job_abandoned`, `kill_switch_on`, `portal_switch_on` |
 
 ### Metrics from logs
 
@@ -160,6 +160,9 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Parser breakage | `cms_layout_changed` (error) | `page` (the page type) |
 | Login attempts and blocks | `login_succeeded`, `login_wrong_credentials`, `login_limit_reached` | See [T053](../tasks/T053-login-page.md) and [security](security.md#login-page-protection) |
 | Failed jobs | `job_failed` (worker) | `job_id`, `kind`, `error` (the job's own message, or only the exception type) |
+| Jobs left `running` by a worker that died ([T110](../tasks/T110-worker-crash-reclaim.md)) | `job_reclaimed` (warning: queued again), `job_abandoned` (warning: failed after `JOB_MAX_ATTEMPTS` claims, with its file for `extract` and `ocr`) | `job_id`, `kind`. A few after a deploy or restart are expected; `job_abandoned` means a file crashes the worker every time |
+| A running job's lease | `job_lease_lost` (warning: the job was reclaimed while its handler still ran; its result is dropped), `job_lease_renewal_failed` (warning: retried at the next renewal) | `job_id`, `kind`; `error` (only the exception type) for a failed renewal. `job_lease_lost` means a worker was stalled longer than `JOB_LEASE_SECONDS` |
+| Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 
 ### Alerts
 
