@@ -80,6 +80,7 @@ from giu_cms_mcp.auth.login_guard import LoginGuard
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, load_web_notifier_key
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
+from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
@@ -95,6 +96,7 @@ from giu_cms_mcp.cms.rate_limiter import GLOBAL_REQUESTS_PER_SECOND, GlobalRateL
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import (
     ConfigError,
+    load_password_cycle,
     load_settings,
     load_telegram_bot_username,
 )
@@ -348,6 +350,7 @@ def create_hosted_server(
     archive_search: ArchiveSearchStore | None = None,
     grade_access: GradeAccessStore | None = None,
     notifications: TelegramNotifications | None = None,
+    password_notes: PasswordNotes | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -359,7 +362,8 @@ def create_hosted_server(
     keeps where a sync stopped (T049), all keyed by the token's user;
     `archive_search` searches the shared student archive (T081);
     `grade_access` says which students turned grade access on (T093);
-    `notifications` is Telegram notifications (T115), when they are enabled.
+    `notifications` is Telegram notifications (T115), when they are enabled;
+    `password_notes` adds the password expiry note to tool replies (T123).
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -379,6 +383,7 @@ def create_hosted_server(
         archive_search=archive_search,
         grade_access=grade_access,
         notifications=notifications,
+        password_notes=password_notes,
     )
 
 
@@ -448,6 +453,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         hasher = KeyedHasher(config.hmac_key())
         kill_switch = KillSwitch.from_settings(config)
         portal_kill_switch = PortalKillSwitch.from_settings(config)
+        password_cycle = load_password_cycle(environ)
     except ConfigError as exc:
         print(f"mcp-giu web: {exc}", file=sys.stderr)
         return 1
@@ -511,6 +517,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         archive_search=ArchiveSearch(engine),
         grade_access=GradeAccess(engine),
         notifications=notifications,
+        password_notes=PasswordNotes.from_engine(engine, password_cycle),
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

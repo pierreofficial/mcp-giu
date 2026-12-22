@@ -9,7 +9,8 @@ must see the same: no CMS credential or `hmac-key` ever reaches it (T111 F1).
 `SITE_URL` (optional) is linked from the bot's `/help`. Cadences are minutes,
 per category (P13 R9-R15); `NOTIFY_FAST_QUIET_DAYS` is how
 long exam seats and the transcript keep their faster cadence after the last new
-item (D18 decision 4.1).
+item (D18 decision 4.1). `PASSWORD_CYCLE_DAYS` is the password expiry estimate's
+cycle (T123).
 """
 
 import base64
@@ -29,12 +30,14 @@ from giu_cms_mcp.cms.rate_budget import (
 from giu_cms_mcp.config import (
     TELEGRAM_BOT_TOKEN_VARIABLE,
     ConfigError,
+    PasswordCycle,
     Secret,
     Settings,
     _missing_message,
     _read_flag,
     _read_positive,
     load_notifications_paused,
+    load_password_cycle,
     load_portal_user_agent,
     load_telegram_bot_token,
 )
@@ -93,6 +96,8 @@ class NotifierSettings:
     fast_quiet: timedelta = timedelta(days=DEFAULT_FAST_QUIET_DAYS)
     site_url: str | None = None
     """`SITE_URL`: the public website, linked from the bot's `/help` (T115)."""
+    password_cycle: PasswordCycle = field(default_factory=PasswordCycle)
+    """`PASSWORD_CYCLE_DAYS`: the expiry estimate's cycle (T123)."""
 
 
 def load_notifier_settings(
@@ -133,6 +138,7 @@ def load_notifier_settings(
             days=DEFAULT_FAST_QUIET_DAYS if quiet_days is None else quiet_days
         ),
         site_url=load_site_url(env),
+        password_cycle=load_password_cycle(env),
     )
 
 

@@ -31,7 +31,7 @@ Ranked by severity. **Planned** means the fix is written below and is now a How 
 | F9 | Low | Rotating `notifier-vault-key` as planned silently stops everyone's notifications | Planned, T114 and T126 |
 | F10 | Low | The unwrap key's vault accepts calls from the internet, so a stolen notifier token works from anywhere | Accepted (O5); revisit if the notifier gets ingress |
 | F11 | Low | The notifier would use `unimcp_app`, which can change every table | Planned (O4), T113 and T124 |
-| F12 | Low | Re-arming at sign-in is silent | Planned, T123 and T115 |
+| F12 | Low | Re-arming at sign-in is silent | Fixed, T123 (T115's `BACK_ON`) |
 | F13 | Info | Telegram sees announcement excerpts and exam seats, which can name other people | Recorded; privacy page, T125 |
 | F14 | Info | A hijacked Telegram account sees future messages and can only turn things off | Recorded, no change |
 | F15 | Info | RSA 2048 with OAEP-256 in the Standard vault | Confirmed, no change |
@@ -168,6 +168,8 @@ The Bot API puts the token in every request URL (`https://api.telegram.org/bot<t
 - The sign-in consent page shows "Telegram notifications will turn back on", with a box the student can untick, whenever a re-arm would happen.
 - Re-arm only from `auth_stopped`, never from `off`.
 - The "✅ Notifications are back on" message goes to the linked chat (P13 R25), so a stranger's chat would show up there too.
+
+**Done ([T123](../tasks/T123-password-expiry-estimate.md)).** After the authorization succeeds, a student whose notifications are `auth_stopped` with Telegram still linked gets a page with the box ticked; leaving it ticked writes the copy, turns notifications `on` and sets `users.rearmed_at`, unticking it (or leaving the page) keeps them stopped. `off`, `pending` and unlinked students never see it. The notifier sends `BACK_ON` to the linked chat once per re-arm, even in quiet hours.
 
 ### F13 (Info): Telegram sees what the messages say
 

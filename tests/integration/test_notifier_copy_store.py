@@ -186,8 +186,12 @@ def test_signing_in_again_rearms_only_auth_stopped_and_linked(engine: Engine) ->
     with engine.begin() as connection:
         for user_id in (stopped, unlinked, off):
             copy = seal_copy(credentials(), user_id, V1, T0)
-            assert rearm_copy(connection, user_id, copy) is (user_id == stopped)
+            assert rearm_copy(connection, user_id, copy, T0) is (user_id == stopped)
     assert state(engine, stopped) is NotifyState.ON and has_copy(engine, stopped)
+    with engine.connect() as connection:
+        rearmed = dict(connection.execute(select(users.c.id, users.c.rearmed_at)).all())
+    assert rearmed[stopped] == T0
+    assert rearmed[unlinked] is None and rearmed[off] is None
     assert state(engine, unlinked) is NotifyState.AUTH_STOPPED
     assert not has_copy(engine, unlinked)
     assert state(engine, off) is NotifyState.OFF and not has_copy(engine, off)

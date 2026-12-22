@@ -14,8 +14,10 @@ it checks that no webhook is set (a webhook would hide every message from
 `getUpdates`) and queues the connection-expiry warnings due (`notify.expiry`),
 each recorded as sent once Telegram accepted it. Every minute it queues the
 level 1 alerts due (`notify.auth_alert`, T122): a 401 seen by the notifier or by
-`web` stopped the student's notifications. Every minute it also logs
-`notify_budget`, its background use of each rate budget and its heartbeat (T126).
+`web` stopped the student's notifications, the "back on" message after a
+re-arm, and the password expiry warnings 7, 3 and 1 days before the estimate
+(`notify.password_expiry`, T123). Every minute it also logs `notify_budget`,
+its background use of each rate budget and its heartbeat (T126).
 A send Telegram refuses with 403
 (the student blocked the bot) unlinks the chat, as `/unlink` does.
 
@@ -50,12 +52,13 @@ from giu_cms_mcp.cms.kill_switch import (
 )
 from giu_cms_mcp.cms.rate_budget import SharedRateBudget, create_budget_engine
 from giu_cms_mcp.cms.session_pool import CmsCredentials
-from giu_cms_mcp.config import ConfigError
+from giu_cms_mcp.config import ConfigError, PasswordCycle
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.notify.allow_list import Budget, NotifierTransport
 from giu_cms_mcp.notify.announcement_changes import AnnouncementChangesCheck
 from giu_cms_mcp.notify.attendance_and_seats import attendance_and_seat_checks
 from giu_cms_mcp.notify.auth_alert import PASSWORD_STOPPED_CATEGORY, due_password_alerts
+from giu_cms_mcp.notify.back_on import BACK_ON_CATEGORY, due_back_on
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
 from giu_cms_mcp.notify.checks import Check
 from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
@@ -68,6 +71,10 @@ from giu_cms_mcp.notify.copy_key import (
 from giu_cms_mcp.notify.expiry import EXPIRY_CATEGORY, DueWarning, due_expiry_warnings
 from giu_cms_mcp.notify.grade_checks import adjust_course_grades_cadence, grade_checks
 from giu_cms_mcp.notify.keys import NotifyHasher
+from giu_cms_mcp.notify.password_expiry import (
+    PASSWORD_EXPIRY_CATEGORY,
+    due_password_warnings,
+)
 from giu_cms_mcp.notify.round import RoundContext, utc_now
 from giu_cms_mcp.notify.scheduler import Scheduler
 from giu_cms_mcp.notify.settings import NotifierSettings, load_notifier_settings
@@ -227,6 +234,38 @@ class PasswordAlerts(ExpiryWarnings):
 
     def due(self, now: datetime) -> list[DueWarning]:
         return due_password_alerts(self._engine, self._hasher, now)
+
+
+class BackOnMessages(ExpiryWarnings):
+    """Queues "✅ Notifications are back on." after a re-arm (T123, F12)."""
+
+    category = BACK_ON_CATEGORY
+    queued_event = "notify_back_on_queued"
+
+    def due(self, now: datetime) -> list[DueWarning]:
+        return due_back_on(self._engine, self._hasher, now)
+
+
+class PasswordExpiryWarnings(ExpiryWarnings):
+    """Queues the level 2 warnings due, 7, 3 and 1 days before the estimated
+    expiry (T123, P13 R26), once each per estimate."""
+
+    category = PASSWORD_EXPIRY_CATEGORY
+    queued_event = "notify_password_warnings_queued"
+
+    def __init__(
+        self,
+        engine: Engine,
+        hasher: NotifyHasher,
+        queue: SendQueue,
+        cycle: PasswordCycle,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None:
+        super().__init__(engine, hasher, queue, now)
+        self._cycle = cycle
+
+    def due(self, now: datetime) -> list[DueWarning]:
+        return due_password_warnings(self._engine, self._hasher, self._cycle, now)
 
 
 def registered_checks() -> dict[str, Check]:
@@ -437,6 +476,10 @@ async def serve(
     handle = command_handler(bot, queue, ctx.now)
     expiry = ExpiryWarnings(engine, ctx.hasher, queue, ctx.now)
     password_alerts = PasswordAlerts(engine, ctx.hasher, queue, ctx.now)
+    back_on = BackOnMessages(engine, ctx.hasher, queue, ctx.now)
+    password_warnings = PasswordExpiryWarnings(
+        engine, ctx.hasher, queue, settings.password_cycle, ctx.now
+    )
     scheduler = Scheduler(
         ctx,
         notifications_paused=notifications,
@@ -462,6 +505,8 @@ async def serve(
     async def password_stopped() -> None:
         if not notifications():
             await password_alerts.run_once()
+            await back_on.run_once()
+            await password_warnings.run_once()
 
     report = BudgetReport(host_budgets)
 

@@ -12,11 +12,11 @@ from uuid import UUID
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_cms import FAKE_USERNAME
-from sqlalchemy import Engine, func, insert, select, text, update
+from sqlalchemy import Engine, delete, func, insert, select, text, update
 from tool_harness import FakeCredentialSource, call
 from tool_harness import text as result_text
 
-from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey
+from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, stop_after_auth_failure
 from giu_cms_mcp.auth.telegram_link import (
     LinkOffer,
     LinkRefusal,
@@ -31,9 +31,12 @@ from giu_cms_mcp.store.notifications import (
     Category,
     NotificationSettings,
     NotifyState,
+    Upstream,
+    get_auth_health,
     get_notification_settings,
     load_copy,
     notify_schedule,
+    record_sign_in,
     telegram_link_codes,
 )
 from giu_cms_mcp.store.vault import users
@@ -302,6 +305,92 @@ def test_turning_off_deletes_the_copy_and_keeps_the_chat(
     assert view is not None and view.link is not None
     assert view.link.chat_id == CHAT
     assert asyncio.run(service.turn_off(user_id)) is False
+
+
+# Turning back on after a 401 (T123) -------------------------------------------
+
+
+def stopped_student(engine: Engine, service: TelegramNotifications) -> UUID:
+    """A linked student whose notifications a CMS 401 stopped."""
+    user_id = add_student(engine, grade_access=True)
+    press_start(engine, code_of(link(service, user_id)))
+    with engine.begin() as connection:
+        stop_after_auth_failure(connection, user_id, Upstream.CMS, T0)
+    assert state_of(engine, user_id) is NotifyState.AUTH_STOPPED
+    assert not has_copy(engine, user_id)
+    return user_id
+
+
+def rearmed_at(engine: Engine, user_id: UUID) -> datetime | None:
+    with engine.connect() as connection:
+        value: datetime | None = connection.execute(
+            select(users.c.rearmed_at).where(users.c.id == user_id)
+        ).scalar_one()
+    return value
+
+
+def test_a_sign_in_after_a_401_turns_notifications_back_on_when_confirmed(
+    engine: Engine, service: TelegramNotifications
+) -> None:
+    user_id = stopped_student(engine, service)
+    last_ok = T0 - timedelta(days=12)
+    with engine.begin() as connection:
+        connection.execute(delete(notify_schedule))
+        connection.execute(
+            update(users).where(users.c.id == user_id).values(last_auth_ok_at=last_ok)
+        )
+        # The sign-in (`auth.vault`): the estimate starts at the last login that
+        # worked before the 401 (Q1).
+        record_sign_in(connection, user_id, T0)
+        health = get_auth_health(connection, user_id)
+    assert health is not None and health.password_changed_at == last_ok
+    assert health.may_log_in(Upstream.CMS) and health.may_log_in(Upstream.PORTAL)
+    credentials = Credentials()
+
+    copy = asyncio.run(service.rearm_offer(user_id, credentials))
+
+    assert copy is not None and credentials.calls == 1
+    # The offer alone writes nothing: the student hasn't confirmed yet.
+    assert state_of(engine, user_id) is NotifyState.AUTH_STOPPED
+    assert not has_copy(engine, user_id)
+    assert rearmed_at(engine, user_id) is None
+
+    assert asyncio.run(service.rearm(user_id, copy)) is True
+
+    assert state_of(engine, user_id) is NotifyState.ON
+    assert rearmed_at(engine, user_id) == T0
+    with engine.connect() as connection:
+        assert load_copy(connection, user_id) == copy
+        scheduled = set(
+            connection.execute(
+                select(notify_schedule.c.category).where(
+                    notify_schedule.c.user_id == user_id
+                )
+            ).scalars()
+        )
+    assert {Category.CMS_CONTENT, Category.MIDTERMS} <= scheduled
+    # Already on: a second confirmation changes nothing.
+    assert asyncio.run(service.rearm(user_id, copy)) is False
+
+
+@pytest.mark.parametrize("state", [None, NotifyState.OFF, NotifyState.PENDING])
+def test_only_notifications_stopped_by_a_401_are_turned_back_on(
+    engine: Engine, service: TelegramNotifications, state: NotifyState | None
+) -> None:
+    user_id = add_student(engine, state=state)
+    credentials = Credentials()
+
+    assert asyncio.run(service.rearm_offer(user_id, credentials)) is None
+    assert credentials.calls == 0
+    assert asyncio.run(service.rearm_offer(uuid.uuid4(), credentials)) is None
+
+
+def test_an_unlinked_stopped_student_is_not_turned_back_on(
+    engine: Engine, service: TelegramNotifications
+) -> None:
+    user_id = add_student(engine, state=NotifyState.AUTH_STOPPED)
+
+    assert asyncio.run(service.rearm_offer(user_id, Credentials())) is None
 
 
 # The tools -------------------------------------------------------------------
