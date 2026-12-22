@@ -57,6 +57,7 @@ from giu_cms_mcp.notify.copy_key import (
     rewrap_copies,
 )
 from giu_cms_mcp.notify.expiry import EXPIRY_CATEGORY, DueWarning, due_expiry_warnings
+from giu_cms_mcp.notify.grade_checks import adjust_course_grades_cadence, grade_checks
 from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.round import RoundContext, utc_now
 from giu_cms_mcp.notify.scheduler import Scheduler
@@ -202,7 +203,9 @@ class ExpiryWarnings:
 def registered_checks() -> dict[str, Check]:
     """The categories' checks; T118-T121 add theirs here. A category with no
     check stays scheduled and isn't run."""
-    return {}
+    checks: dict[str, Check] = {}
+    checks.update(grade_checks())
+    return checks
 
 
 @dataclass
@@ -351,13 +354,14 @@ async def serve(
     )
 
     cms_client, portal_client = client_factories(settings, switches, host_budgets)
+    cadences = dict(settings.cadences)
     ctx = RoundContext(
         engine=engine,
         hasher=NotifyHasher(settings.hmac_key),
         unwrapper=keys.unwrapper,
         queue=queue,
         checks=registered_checks() if checks is None else checks,
-        cadences=settings.cadences,
+        cadences=cadences,
         fast_quiet=settings.fast_quiet,
         cms_client=cms_client,
         portal_client=portal_client,
@@ -383,12 +387,18 @@ async def serve(
         if not notifications():
             await expiry.run_once()
 
+    async def course_grades_cadence() -> None:
+        await adjust_course_grades_cadence(engine, cadences, settings.cadences)
+
     await refresh_switches()
     loops = [
         asyncio.create_task(_every(1.0, stop, refresh_switches)),
         asyncio.create_task(_every(PERIODIC_INTERVAL.total_seconds(), stop, webhook)),
         asyncio.create_task(
             _every(PERIODIC_INTERVAL.total_seconds(), stop, expiry_warnings)
+        ),
+        asyncio.create_task(
+            _every(PERIODIC_INTERVAL.total_seconds(), stop, course_grades_cadence)
         ),
         asyncio.create_task(queue.run(stop)),
         asyncio.create_task(scheduler.run(stop)),

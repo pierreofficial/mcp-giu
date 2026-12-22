@@ -1,0 +1,75 @@
+"""The grade checks' helpers (T121): cutting values out of names, reading the
+transcript lock message and the course-grades slow-down."""
+
+import pytest
+
+from giu_cms_mcp.notify.grade_checks import (
+    COURSE_GRADES_SLOW_AFTER,
+    SLOW_COURSE_GRADES,
+    course_grades_cadence,
+    course_name,
+    pending_evaluations,
+    without_values,
+)
+from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
+from giu_cms_mcp.store.notifications import Category
+
+
+@pytest.mark.parametrize(
+    ("name", "cut"),
+    [
+        ("Quiz 3", "Quiz 3"),
+        ("Quiz 3 (17.25/20)", "Quiz 3"),
+        ("Assignment 2 - 8 / 10", "Assignment 2"),
+        ("Project: 93%", "Project"),
+        ("Bonus 93 %", "Bonus"),
+        ("Quiz 4 [1.37]", "Quiz 4"),
+        ("Lab 5 18/", "Lab 5"),
+        ("17.25", ""),
+    ],
+)
+def test_without_values_cuts_anything_shaped_like_a_grade(name: str, cut: str) -> None:
+    assert without_values(name) == cut
+
+
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("CSE-40100.Computer Programming Lab", "CSE-40100.Computer Programming Lab"),
+        (
+            "MAT-20300.Mathematics III - Faculty of Engineering",
+            "MAT-20300.Mathematics III",
+        ),
+        ("93% - Faculty", "a course"),
+    ],
+)
+def test_course_name_is_the_label_before_the_faculty(label: str, name: str) -> None:
+    assert course_name(label) == name
+
+
+def lock_page(message: str) -> str:
+    return f"<html><body><span id='ContentPlaceHolder1_msgLbl'>{message}</span></body></html>"
+
+
+def test_pending_evaluations_are_the_names_after_the_last_colon() -> None:
+    message = (
+        "You have not evaluated the following staff members, to evaluate these "
+        "Staff kindly access the 'Evaluate Staff' item from the Home Page or "
+        "click here: Fake Lecturer One.Dr. Fake Two"
+    )
+    assert pending_evaluations(lock_page(message)) == [
+        "Fake Lecturer One",
+        "Dr. Fake Two",
+    ]
+
+
+@pytest.mark.parametrize("page", ["<html></html>", lock_page("click here: ")])
+def test_no_lock_message_means_no_names(page: str) -> None:
+    assert pending_evaluations(page) == []
+
+
+def test_course_grades_slow_to_twelve_hours_above_the_limit() -> None:
+    base = DEFAULT_CADENCES[Category.COURSE_GRADES]
+    assert course_grades_cadence(COURSE_GRADES_SLOW_AFTER, base) == base
+    slow = course_grades_cadence(COURSE_GRADES_SLOW_AFTER + 1, base)
+    assert slow.normal == SLOW_COURSE_GRADES

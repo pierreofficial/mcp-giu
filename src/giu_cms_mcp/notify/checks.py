@@ -52,6 +52,9 @@ class Item:
     """The course name, for summaries."""
     event: tuple[str, ...] | None = None
     """What identifies the event in the sent log; default `key` + `seen`."""
+    silent: bool = False
+    """A state to record, never news: a change is saved, not sent (e.g. the
+    transcript unlocking, so its next lock is news again)."""
 
 
 class Sessions(Protocol):
@@ -131,7 +134,7 @@ def evaluate(
         fingerprint = hasher.fingerprint(user_id, category, item.key, item.seen)
         if stored.get(item_key) == fingerprint:
             continue
-        if baseline:
+        if baseline or item.silent:
             save_fingerprint(connection, user_id, category, item_key, fingerprint, now)
             continue
         evaluation.changed += 1

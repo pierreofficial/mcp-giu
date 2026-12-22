@@ -223,6 +223,15 @@ def _templates(*templates: Template) -> Mapping[str, Template]:
 TEMPLATES = _templates(
     Template("new_item", "📢 New in {course}: {item}"),
     Template("summary", "📢 {count} new items in {courses}: {names}"),
+    # T121 (P13 R13-R16): grades say only that something is out, never a value.
+    Template("midterm_out", "📝 {course}: midterm grade is out"),
+    Template("course_grade_new", "📝 {course}: new grade: {item}"),
+    Template("course_grade_out", "📝 {course}: a new grade is out"),
+    Template("transcript_updated", "🎓 Your transcript was updated."),
+    Template(
+        "transcript_locked",
+        "🔒 Your transcript is locked until you finish {evaluations}",
+    ),
 )
 
 
