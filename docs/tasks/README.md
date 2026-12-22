@@ -224,6 +224,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T125](T125-notifications-privacy-and-website.md) | [#281](https://github.com/pierreofficial/mcp-giu/issues/281) | Notifications privacy page and website | Done | Privacy page rows and risk text, a website page and the sign-in page text. |
 | [T126](T126-notifications-monitoring-and-alerts.md) | [#282](https://github.com/pierreofficial/mcp-giu/issues/282) | Notifications monitoring and alerts | In Review | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
 | [T127](T127-per-session-attendance-notifications.md) | [#283](https://github.com/pierreofficial/mcp-giu/issues/283) | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
+| [T128](T128-ops-alerts-to-telegram.md) | [#305](https://github.com/pierreofficial/mcp-giu/issues/305) | Ops alerts to Telegram | Blocked | Every action group alert also reaches the owner on Telegram through a small relay; email stays the fallback. |
 
 ## M10 order
 

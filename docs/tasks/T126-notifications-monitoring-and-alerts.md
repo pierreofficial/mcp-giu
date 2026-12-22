@@ -80,5 +80,5 @@ None. [T117](T117-notifier-service-and-scheduler.md) and [T124](T124-notifier-in
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | The spec sends alerts "to the existing Telegram ops relay"; no such relay exists yet (the action group is email only, [wiring](../engineering/operations.md#wiring-the-channels-at-deploy-time)) | Open | The notifier's alerts use the same action group as every other alert, so they reach Telegram once the relay is added there; nothing in T126 depends on it. The relay is the launch checklist's "every channel" item. |
+| Q1 | The spec sends alerts "to the existing Telegram ops relay"; no such relay exists yet (the action group is email only, [wiring](../engineering/operations.md#wiring-the-channels-at-deploy-time)) | Open | The notifier's alerts use the same action group as every other alert, so they reach Telegram once the relay is added there; nothing in T126 depends on it. The relay is the launch checklist's "every channel" item, planned in [T128](T128-ops-alerts-to-telegram.md). |
 | Q2 | "Fires in a dry run", "tried once" and "rehearsed" on production | Open | Covered by tests and emulator dry runs here; the production part waits until the notifier is on ([owner checklist](#owner-checklist)). |
