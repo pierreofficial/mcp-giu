@@ -42,7 +42,7 @@ async function resolve(path) {
 	return undefined;
 }
 
-const site = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net';
+const site = 'https://giu.unimcp.online';
 const broken = [];
 let checked = 0;
 

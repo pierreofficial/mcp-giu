@@ -15,7 +15,7 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 
 ## MCP tools
 
-No tool changes anything in the CMS or the portal. Every tool is read-only except the three Telegram notification tools, which change only the student's GIU MCP notification settings. The [tools reference](https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.(https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
+No tool changes anything in the CMS or the portal. Every tool is read-only except the three Telegram notification tools, which change only the student's GIU MCP notification settings. The [tools reference](https://giu.unimcp.online/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
 
 | What it reads | Tools |
 |---|---|
