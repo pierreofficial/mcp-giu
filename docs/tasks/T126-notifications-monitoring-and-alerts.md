@@ -1,7 +1,7 @@
 ---
 id: T126
 title: Notifications monitoring and alerts
-status: Blocked
+status: In Progress
 milestone: M14
 related_prds: [P13]
 related_decisions: [D18]
