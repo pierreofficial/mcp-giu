@@ -22,6 +22,9 @@ param imageTag string = ''
 @description('PUBLIC_URL of web (scheme and host only). Empty: the free https://unimcp-web.<environment default domain> address. Set it when the custom domain arrives (T068).')
 param publicUrl string = ''
 
+@description('SITE_URL of web: the website\'s address (scheme and host only), which the sign-in pages link to and / and /privacy redirect to (T107). Empty: the Static Web App\'s default https address. Set it when the website gets its domain (T108).')
+param siteUrl string = ''
+
 @description('Email address of the alert action group and the owner.')
 param alertEmail string
 
@@ -233,6 +236,8 @@ var effectivePublicUrl = empty(publicUrl)
   ? 'https://${webAppName}.${environment.outputs.defaultDomain}'
   : publicUrl
 
+var effectiveSiteUrl = empty(siteUrl) ? 'https://${site.outputs.defaultHostname}' : siteUrl
+
 module apps 'modules/apps.bicep' = if (deployApps) {
   name: 'apps'
   params: {
@@ -248,6 +253,7 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     vaultUri: keyVault.outputs.vaultUri
     image: '${imageRepository}:${imageTag}'
     publicUrl: effectivePublicUrl
+    siteUrl: effectiveSiteUrl
     trustedProxies: acaSubnetPrefix
     cmsGlobalRps: cmsGlobalRps
     portalGlobalRps: portalGlobalRps
@@ -267,6 +273,7 @@ output databaseName string = postgres.outputs.databaseName
 output storageAccountName string = storage.outputs.accountName
 output backupVaultName string = backup.outputs.vaultName
 output publicUrl string = effectivePublicUrl
+output siteUrl string = effectiveSiteUrl
 output webAppName string = webAppName
 output workerAppName string = workerAppName
 output migrateJobName string = migrateJobName

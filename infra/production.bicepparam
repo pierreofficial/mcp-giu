@@ -28,6 +28,10 @@ param imageTag = readEnvironmentVariable('IMAGE_TAG', '')
 // Empty until the custom domain (T068): the free *.azurecontainerapps.io address.
 param publicUrl = ''
 
+// The website the sign-in pages link to and / and /privacy redirect to (T107). The
+// Static Web App's default address until the website gets its domain (T108).
+param siteUrl = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net'
+
 param alertEmail = readEnvironmentVariable('ALERT_EMAIL', '')
 param ownerPrincipalId = readEnvironmentVariable('OWNER_PRINCIPAL_ID', '')
 
