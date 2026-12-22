@@ -83,8 +83,19 @@ param workerMaxReplicas int = 1
 @description('Give the notifier\'s identity its secrets (database-url-notifier, telegram-bot-token, notifier-hmac-key) and the migrate job the unimcp_notifier password (D18, T124). Only once those secrets exist: the bot token is stored by hand (T112), the others by scripts/azure-bootstrap.sh secrets.')
 param notifierSecretsReady bool = false
 
-@description('Create the notifier app (D18, T124). Only once the image has the `mcp-giu notifier` command (T117) and notifierSecretsReady is true; before that the app would crash-loop.')
+@description('Create the notifier app and turn notifications on in web (D18, T124, T117). Only once the image has the `mcp-giu notifier` command (T117) and notifierSecretsReady is true; before that the app would crash-loop. Takes effect only with notifierPublicKey and notifierKeyVersion set (output notificationsLive).')
 param deployNotifier bool = false
+
+@description('NOTIFIER_PUBLIC_KEY of web and the notifier: the public part of the Key Vault key notifier-vault-key, as one line of base64 DER (or a PEM), which `scripts/azure-bootstrap.sh notifier-key` prints (T114). Not a secret. Empty: notifications stay off.')
+param notifierPublicKey string = ''
+
+@description('NOTIFIER_KEY_VERSION: the version of notifier-vault-key that notifierPublicKey is the public part of. The notifier refuses to start if they don\'t match (T111 F8). Empty: notifications stay off.')
+param notifierKeyVersion string = ''
+
+@description('NOTIFY_CMS_RPS of the notifier: its share of GIU_CMS_GLOBAL_RPS for background checks (T116, D18 decision 5). A string, because Bicep has no decimals.')
+param notifyCmsRps string = '2.5'
+@description('NOTIFY_PORTAL_RPS of the notifier: its share of GIU_PORTAL_GLOBAL_RPS (T116).')
+param notifyPortalRps string = '2.5'
 
 @description('The notifier is one replica, always on: it long-polls Telegram and has no ingress, so nothing would wake it from zero (D18).')
 @minValue(1)
@@ -133,6 +144,12 @@ var notifierAppName = '${prefix}-notifier'
 // The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
 // (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
 var notifierDbPasswordSecretName = 'notifier-db-password'
+// The notifier runs, and web offers notifications (NOTIFICATIONS_ENABLED), only
+// together and only with the key settings: web refuses to start with notifications on
+// and no key, and the notifier with no key (T114). Without the key, deployNotifier
+// creates nothing.
+var notifierKeySet = !empty(trim(notifierPublicKey)) && !empty(trim(notifierKeyVersion))
+var notificationsLive = deployNotifier && notifierKeySet
 var pgServerName = postgresServerName(prefix, environmentName, suffix, postgresServerNameRevision)
 var tags = {
   app: prefix
@@ -280,7 +297,11 @@ module apps 'modules/apps.bicep' = if (deployApps) {
     notifierKeyUri: keyVault.outputs.notifierKeyUri
     notifierDbPasswordSecretName: notifierDbPasswordSecretName
     notifierSecretsReady: notifierSecretsReady || deployNotifier
-    deployNotifier: deployNotifier
+    deployNotifier: notificationsLive
+    notifierPublicKey: notificationsLive ? trim(notifierPublicKey) : ''
+    notifierKeyVersion: notificationsLive ? trim(notifierKeyVersion) : ''
+    notifyCmsRps: notifyCmsRps
+    notifyPortalRps: notifyPortalRps
     vaultUri: keyVault.outputs.vaultUri
     image: '${imageRepository}:${imageTag}'
     publicUrl: effectivePublicUrl
@@ -313,5 +334,7 @@ output workerAppName string = workerAppName
 output migrateJobName string = migrateJobName
 output notifierAppName string = notifierAppName
 output notifierKeyUri string = keyVault.outputs.notifierKeyUri
+@description('Whether the notifier is deployed and web has NOTIFICATIONS_ENABLED: deployNotifier with the key settings.')
+output notificationsLive bool = notificationsLive
 output siteHostname string = site.outputs.defaultHostname
 output siteDeployClientId string = site.outputs.deployClientId

@@ -205,7 +205,7 @@ The first draft's other open points are decided ([decision 7](#7-points-decided-
 | # | Point | Decide in |
 |---|---|---|
 | 1 | The exact Postgres limiter design (one row per upstream and second, or a token bucket row with `SELECT ... FOR UPDATE`), and its latency cost per live request. **Decided in T116:** a token-bucket row per upstream with `SELECT ... FOR UPDATE`; the cost is measured in [operations](../engineering/operations.md#rate-limits) | [T116](../tasks/T116-shared-rate-budget.md) |
-| 2 | Whether the notifier keeps NTLM sessions warm between checks or logs in each time (fewer logins versus more memory) | [T117](../tasks/T117-notifier-service-and-scheduler.md) |
+| 2 | Whether the notifier keeps NTLM sessions warm between checks or logs in each time (fewer logins versus more memory). **Decided in T117:** log in each round and keep nothing between rounds (decision 1.6; a warm session would also hide the 401 of decision 2). Checks due soon on a system the round logs in to ride along, which roughly halves CMS logins and cuts portal logins by two thirds ([T117](../tasks/T117-notifier-service-and-scheduler.md#how-it-was-built)) | [T117](../tasks/T117-notifier-service-and-scheduler.md) |
 
 ## Related
 

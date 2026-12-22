@@ -1,10 +1,20 @@
-"""The texts GIU Alerts sends in Telegram (T115, P13).
+"""The texts GIU Alerts sends in Telegram (T115, T117, P13).
 
 Every message is plain text: the notifier sends it without `parse_mode`, so a
 student's Telegram name (untrusted, from Telegram) can't format or link anything.
 Category names come from `store.notifications.CATEGORY_LABELS`.
+
+The bot's replies (T115) are fixed texts. What a check found (T117-T121) goes
+through a template with named `{slots}`. Slot values are course and item names
+only: P13 R16 forbids any grade value, percentage, GPA or rank, and any password,
+hash, token or username, so no template may have a slot for one
+(`FORBIDDEN_SLOT_WORDS`, checked at import and by a test). Messages are English and
+short (R17). The checks (T118-T121) add their templates here.
 """
 
+import string
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import time
 
 from giu_cms_mcp.store.notifications import (
@@ -159,3 +169,98 @@ def expiry_warning_text(days: int) -> str:
         "Ask your AI app anything about GIU before then to stay connected; "
         "Telegram notifications stop too if it disconnects."
     )
+
+
+# What a check found (T117): templates with named slots.
+
+MAX_SLOT_CHARS = 80
+"""A slot value longer than this is cut, so one odd course name can't flood a chat."""
+MAX_MESSAGE_CHARS = 1000
+SUMMARY_THRESHOLD = 5
+"""P13 R19: more than this many new items from one check go as one summary."""
+SUMMARY_NAMES = 3
+"""How many course names a summary lists before "and N more"."""
+
+FORBIDDEN_SLOT_WORDS = (
+    "grade",
+    "mark",
+    "score",
+    "percent",
+    "gpa",
+    "rank",
+    "point",
+    "password",
+    "hash",
+    "token",
+    "username",
+    "user",
+    "code",
+)
+"""A slot whose name holds one of these could carry what P13 R16 forbids."""
+
+
+@dataclass(frozen=True)
+class Template:
+    name: str
+    text: str
+
+    @property
+    def slots(self) -> frozenset[str]:
+        return frozenset(
+            field for _, field, _, _ in string.Formatter().parse(self.text) if field
+        )
+
+
+def _templates(*templates: Template) -> Mapping[str, Template]:
+    found = {template.name: template for template in templates}
+    for template in templates:
+        for slot in template.slots:
+            if any(word in slot.lower() for word in FORBIDDEN_SLOT_WORDS):
+                raise ValueError(f"Template {template.name} has a forbidden slot.")
+    return found
+
+
+TEMPLATES = _templates(
+    Template("new_item", "📢 New in {course}: {item}"),
+    Template("summary", "📢 {count} new items in {courses}: {names}"),
+)
+
+
+def render(name: str, **values: str | int) -> str:
+    """Fill template `name`. Every slot must be given, and nothing else."""
+    template = TEMPLATES[name]
+    if set(values) != template.slots:
+        raise ValueError(f"Template {name} needs exactly its slots.")
+    clean = {key: _clean(value) for key, value in values.items()}
+    text = template.text.format(**clean)
+    if len(text) > MAX_MESSAGE_CHARS:
+        text = text[: MAX_MESSAGE_CHARS - 1] + "…"
+    return text
+
+
+def summary(courses: Sequence[str]) -> str:
+    """One message for more than `SUMMARY_THRESHOLD` new items (P13 R19).
+
+    `courses` has one entry per item; e.g. "📢 6 new items in 3 courses: Math,
+    Physics and Databases".
+    """
+    distinct = list(dict.fromkeys(course for course in courses if course))
+    shown = distinct[:SUMMARY_NAMES]
+    count = len(distinct)
+    where = f"{count} course{'s' if count != 1 else ''}"
+    if not shown:
+        where, names = "your courses", "open GIU to see them"
+    elif len(distinct) > SUMMARY_NAMES:
+        names = f"{', '.join(shown)} and {len(distinct) - SUMMARY_NAMES} more"
+    elif len(shown) == 1:
+        names = shown[0]
+    else:
+        names = f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return render("summary", count=len(courses), courses=where, names=names)
+
+
+def _clean(value: str | int) -> str:
+    text = " ".join(str(value).split())
+    if len(text) > MAX_SLOT_CHARS:
+        text = text[: MAX_SLOT_CHARS - 1] + "…"
+    return text

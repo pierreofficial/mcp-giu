@@ -1,0 +1,181 @@
+"""The check framework: what was seen, what changed, what to send (T117, P13 R18-R19).
+
+A check (T118-T121) reads one category's pages and returns `Item`s. Each has a
+stable identity (`key`), the parts whose change is news (`seen`) and its message.
+Only HMAC values are stored (`NotifyHasher`, D18 decision 4): the item key and a
+fingerprint of what was seen. `evaluate` compares them with what was stored:
+
+- the first check of a category is a silent baseline: everything is recorded,
+  nothing is sent (R18);
+- a new key or a changed fingerprint is news, unless its event is already in the
+  sent log (then only the fingerprint is caught up) or already queued;
+- more than `SUMMARY_THRESHOLD` news items go as one summary (R19).
+
+Fingerprints and sent-log rows of news are written only after Telegram accepted
+the message (`record_delivery`), so a failed or lost send is found again by the
+next check. Messages are never stored (T111 F6).
+"""
+
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID
+
+from sqlalchemy import Connection, Engine
+
+from giu_cms_mcp.cms.client import CmsClient
+from giu_cms_mcp.notify.keys import NotifyHasher
+from giu_cms_mcp.notify.messages import SUMMARY_THRESHOLD, summary
+from giu_cms_mcp.portal.client import PortalClient
+from giu_cms_mcp.store.notifications import (
+    RunResult,
+    Upstream,
+    get_fingerprints,
+    record_sent,
+    save_fingerprint,
+    was_sent,
+)
+
+
+@dataclass(frozen=True)
+class Item:
+    """One thing a check found, e.g. one exam seat or one announcement."""
+
+    key: tuple[str, ...]
+    """What identifies the item across checks, e.g. (course, exam)."""
+    seen: tuple[str, ...]
+    """What, when it changes, is news, e.g. (date, room, seat)."""
+    message: str
+    """The message for this item alone, from `notify.messages`."""
+    course: str = ""
+    """The course name, for summaries."""
+    event: tuple[str, ...] | None = None
+    """What identifies the event in the sent log; default `key` + `seen`."""
+
+
+class Sessions(Protocol):
+    """The round's logged-in clients, opened on first use (one login each)."""
+
+    async def cms(self) -> CmsClient: ...
+
+    async def portal(self) -> PortalClient: ...
+
+
+class Check(Protocol):
+    """One notification category."""
+
+    category: str
+    upstream: Upstream
+
+    async def fetch(self, sessions: Sessions) -> Sequence[Item]:
+        """Read the category's pages. Raises the clients' errors as they are."""
+        ...
+
+
+@dataclass(frozen=True)
+class News:
+    """One news item, ready to send."""
+
+    item_key: bytes
+    fingerprint: bytes
+    event_key: bytes
+    message: str
+    course: str
+
+
+@dataclass
+class Evaluation:
+    result: RunResult
+    news: list[News] = field(default_factory=list)
+    """Items to send, not in the sent log."""
+    changed: int = 0
+    """How many items were new or changed (news, sent or not)."""
+
+
+BASELINE_MARK = ("\x00baseline",)
+"""The key of a marker item saved with every baseline, so a category whose
+baseline found nothing still counts as baselined (no item can have this key)."""
+
+
+def evaluate(
+    connection: Connection,
+    hasher: NotifyHasher,
+    user_id: UUID,
+    category: str,
+    items: Sequence[Item],
+    *,
+    now: datetime,
+) -> Evaluation:
+    """Compare `items` with what was stored. Writes only the baseline and the
+    fingerprints of events already in the sent log; news is returned to send.
+
+    The category is baselined when it has stored fingerprints (the baseline
+    always stores `BASELINE_MARK`), whatever its last result was.
+    """
+    stored = get_fingerprints(connection, user_id, category)
+    baseline = not stored
+    evaluation = Evaluation(RunResult.BASELINE if baseline else RunResult.OK)
+    if baseline:
+        mark = hasher.item_key(user_id, category, BASELINE_MARK)
+        save_fingerprint(
+            connection,
+            user_id,
+            category,
+            mark,
+            hasher.fingerprint(user_id, category, BASELINE_MARK, ()),
+            now,
+        )
+    for item in items:
+        item_key = hasher.item_key(user_id, category, item.key)
+        fingerprint = hasher.fingerprint(user_id, category, item.key, item.seen)
+        if stored.get(item_key) == fingerprint:
+            continue
+        if baseline:
+            save_fingerprint(connection, user_id, category, item_key, fingerprint, now)
+            continue
+        evaluation.changed += 1
+        event = item.event if item.event is not None else (*item.key, *item.seen)
+        event_key = hasher.event_key(user_id, category, event)
+        if was_sent(connection, user_id, event_key):
+            save_fingerprint(connection, user_id, category, item_key, fingerprint, now)
+            continue
+        evaluation.news.append(
+            News(item_key, fingerprint, event_key, item.message, item.course)
+        )
+    return evaluation
+
+
+@dataclass(frozen=True)
+class Outgoing:
+    """One message and the news it covers."""
+
+    text: str
+    news: tuple[News, ...]
+
+
+def group_messages(news: Sequence[News]) -> list[Outgoing]:
+    """One message per item, or one summary above `SUMMARY_THRESHOLD` (R19)."""
+    if len(news) > SUMMARY_THRESHOLD:
+        return [Outgoing(summary([item.course for item in news]), tuple(news))]
+    return [Outgoing(item.message, (item,)) for item in news]
+
+
+def record_delivery(
+    engine: Engine,
+    user_id: UUID,
+    category: str,
+    news: Sequence[News],
+    now: Callable[[], datetime],
+) -> None:
+    """After a send: save the fingerprints and sent-log rows, in one transaction."""
+    at = now()
+    with engine.begin() as connection:
+        for item in news:
+            save_fingerprint(
+                connection, user_id, category, item.item_key, item.fingerprint, at
+            )
+            record_sent(connection, user_id, item.event_key, at)
+
+
+OnSent = Callable[[], Awaitable[None]]

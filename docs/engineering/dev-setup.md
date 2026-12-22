@@ -194,6 +194,18 @@ uv run python -c "import base64; from cryptography.hazmat.primitives import seri
 
 Then set in `.env`: `NOTIFICATIONS_ENABLED=1`, `NOTIFIER_PUBLIC_KEY=<the printed line>` and `NOTIFIER_KEY_VERSION=dev1` for `web`, and the same two plus `NOTIFIER_DEV_KEY_FILE=.notifier-dev-key.pem` for the notifier. The notifier refuses to start if the file isn't the private part of `NOTIFIER_PUBLIC_KEY`.
 
+### Notifier
+
+`mcp-giu notifier` runs the notification checks and the Telegram bot ([T117](../tasks/T117-notifier-service-and-scheduler.md), [operations](operations.md#what-it-runs)). docker compose doesn't start it. To run it by hand you need a test bot of your own from BotFather (never the production bot), the dev key above, and the `unimcp_notifier` role, which `uv run mcp-giu migrate` creates when `NOTIFIER_DB_PASSWORD` is set ([T113](../tasks/T113-notifications-data-model.md)). Run it in a shell without `GIU_USERNAME`, `GIU_PASSWORD` or `GIU_HMAC_KEY`: it refuses every `GIU_*` variable except the two global rate caps.
+
+```powershell
+$env:DATABASE_URL = "postgresql://unimcp_notifier:<NOTIFIER_DB_PASSWORD>@localhost:5432/giu"
+$env:TELEGRAM_BOT_TOKEN = "<your test bot's token>"
+$env:NOTIFIER_HMAC_KEY = uv run python -c "import secrets; print(secrets.token_urlsafe(32))"
+# plus NOTIFIER_PUBLIC_KEY, NOTIFIER_KEY_VERSION and NOTIFIER_DEV_KEY_FILE from above
+uv run mcp-giu notifier   # Ctrl+C to stop
+```
+
 ## Environment variables
 
 Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. `giu_cms_mcp.config.load_settings()` reads them and wraps each value in a `Secret`, whose `str`/`repr` print `***`. A missing required variable raises `ConfigError`, which names the variable and prints no value. An empty variable counts as unset. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
@@ -221,13 +233,16 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `GIU_PORTAL_GLOBAL_RPS` | Web, notifier | The same cap for the student portal, a separate budget because the portal is another server. Default `5`. Not a secret |
 | `NOTIFY_CMS_RPS`, `NOTIFY_PORTAL_RPS` | Notifier | The most background requests a second toward the CMS and the portal, within the global cap and only while live requests used less than half of it in the last second ([T116](../tasks/T116-shared-rate-budget.md), [operations](operations.md#rate-limits)). Default `2.5`, which allows 2 in any one second. A positive number, or `ConfigError`. Not secrets |
 | `PUBLIC_URL` | Web | The URL clients reach the server at: scheme, host and optional port only, like `https://mcp.example.com`. The MCP endpoint is `PUBLIC_URL/mcp`; it is also the OAuth issuer and resource, and the only `Host` accepted besides loopback. Default `http://localhost:8000`. Not a secret |
-| `SITE_URL` | Web | The public website's address: scheme, host and optional port only, like `https://giu-mcp.example.com`. The login, consent and disconnect pages link to its privacy and home pages, and `/privacy` and `/` redirect there ([T107](../tasks/T107-server-links-to-website.md)). Unset: no website links and no redirects (both paths 404). Production sets it in `infra/production.bicepparam`. Not a secret |
+| `SITE_URL` | Web, notifier | The public website's address: scheme, host and optional port only, like `https://giu-mcp.example.com`. The login, consent and disconnect pages link to its privacy and home pages, and `/privacy` and `/` redirect there ([T107](../tasks/T107-server-links-to-website.md)). Unset: no website links and no redirects (both paths 404). The notifier links its `/help` to `<SITE_URL>/notifications/` ([T115](../tasks/T115-telegram-link-flow.md)). Production sets it in `infra/production.bicepparam`. Not a secret |
 | `TELEGRAM_BOT_USERNAME` | Web | The notifications bot's username, with or without the `@`, like `mcpuni_bot` ([T112](../tasks/T112-telegram-bot-setup.md)); 5 to 32 letters, digits or `_`, starting with a letter, or `ConfigError`. Unset: no bot. Production sets it in `infra/production.bicepparam`. Not a secret |
 | `TELEGRAM_BOT_TOKEN` | Notifier | The bot's token from BotFather, read into a `Secret` (`load_telegram_bot_token()`); a value not shaped like `<digits>:<at least 30 characters>` raises `ConfigError` without the value. Production reads it from the Key Vault secret `telegram-bot-token`. Never in `.env.example`, never commit, never print |
 | `NOTIFICATIONS_PAUSED` | Notifier, `mcp-giu kill-switch --notifications` | The same as `CMS_PAUSED` for the [notifications switch](operations.md#notifications-switch): forces it on for the process's lifetime. Not a secret |
 | `NOTIFICATIONS_ENABLED` | Web | `1` (or `true`, `yes`, `on`) lets `web` write notifications copies ([T114](../tasks/T114-notifications-key.md)); it then requires `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION` and exits with code 1 if either is missing or invalid. Unset, empty or `0` (the default): no copy is ever written. Not a secret |
 | `NOTIFIER_PUBLIC_KEY`, `NOTIFIER_KEY_VERSION` | Web, notifier | The public part of the notifications key, as a PEM (literal `\n` sequences count as line breaks) or the base64 of its DER on one line, and its version. RSA, at least 2048 bits, exponent 65537, or `ConfigError` without the value. Production: [the notifications key](operations.md#the-notifications-key). In dev, any short name works as the version, like `dev1`. Not secrets |
 | `NOTIFIER_DEV_KEY_FILE` | Notifier (dev) | A PEM file with the private key matching `NOTIFIER_PUBLIC_KEY`, instead of Key Vault ([notifications key in dev](#notifications-key-in-dev)). Set it or `NOTIFIER_VAULT_KEY_ID`, never both. Never commit the file |
+| `NOTIFIER_HMAC_KEY` | Notifier | 32 random bytes in URL-safe base64 (`secrets.token_urlsafe(32)`), the key of the notifier's fingerprints ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)); anything else raises `ConfigError` without the value. Production reads it from the Key Vault secret `notifier-hmac-key`. A secret: never commit |
+| `NOTIFY_<CATEGORY>_MINUTES`, `NOTIFY_<CATEGORY>_FAST_MINUTES` | Notifier | How often each category is checked, in minutes, like `NOTIFY_CMS_CONTENT_MINUTES` or `NOTIFY_EXAM_SEATS_FAST_MINUTES`; the faster cadence exists only for `EXAM_SEATS` and `TRANSCRIPT`. Defaults (P13 R9–R15) in [operations](operations.md#what-it-runs). A positive whole number, or `ConfigError`. Not secrets |
+| `NOTIFY_FAST_QUIET_DAYS` | Notifier | Days without a new item after which exam seats and the transcript go back to their normal cadence ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). Default `3`. Not a secret |
 | `NOTIFIER_VAULT_KEY_ID`, `AZURE_CLIENT_ID` | Notifier (production) | The Key Vault key's URI without a version, like `https://kv-unimcp-prod-kdjza.vault.azure.net/keys/notifier-vault-key`, and the notifier identity's client ID for the managed-identity login. Set by the Bicep. Not secrets |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 

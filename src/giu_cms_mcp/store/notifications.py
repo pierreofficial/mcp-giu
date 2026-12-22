@@ -31,7 +31,7 @@ rate budget (`giu_cms_mcp.cms.rate_budget`, T116) owns its reads and writes.
 
 import hashlib
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from enum import StrEnum
@@ -53,10 +53,12 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     Uuid,
+    and_,
     case,
     delete,
     exists,
     func,
+    or_,
     select,
     text,
     update,
@@ -902,15 +904,19 @@ def unschedule_checks(
 
 
 def claim_due_checks(
-    connection: Connection, now: datetime, limit: int
+    connection: Connection,
+    now: datetime,
+    limit: int,
+    categories: Iterable[str] | None = None,
 ) -> list[DueCheck]:
     """Lock up to `limit` checks due at `now`, oldest first, for this transaction.
 
     Only students whose `notify_state` is `on` are picked: a pending copy is never
     used (T111). Rows another notifier transaction holds are skipped (`FOR UPDATE
-    SKIP LOCKED`). Quiet hours and the per-student lock are the caller's (T117).
+    SKIP LOCKED`). `categories` limits the claim (the portal switch leaves the CMS
+    ones). Quiet hours and the per-student lock are the caller's (T117).
     """
-    rows = connection.execute(
+    statement = (
         select(notify_schedule.c.user_id, notify_schedule.c.category)
         .join(users, users.c.id == notify_schedule.c.user_id)
         .where(
@@ -920,8 +926,98 @@ def claim_due_checks(
         .order_by(notify_schedule.c.next_due_at)
         .limit(limit)
         .with_for_update(of=notify_schedule, skip_locked=True)
-    ).all()
+    )
+    if categories is not None:
+        statement = statement.where(notify_schedule.c.category.in_(list(categories)))
+    rows = connection.execute(statement).all()
     return [DueCheck(row.user_id, row.category) for row in rows]
+
+
+def claim_soon_checks(
+    connection: Connection,
+    user_ids: Iterable[UUID],
+    deadlines: Mapping[str, datetime],
+) -> list[DueCheck]:
+    """Lock, for this transaction, the checks of `user_ids` due by their category's
+    deadline in `deadlines`, so a round can run them early, with checks that are
+    due anyway (T117: one login instead of one per category). Rows another
+    notifier transaction holds are skipped; this one's own claims come back too."""
+    students = list(user_ids)
+    if not students or not deadlines:
+        return []
+    statement = (
+        select(notify_schedule.c.user_id, notify_schedule.c.category)
+        .join(users, users.c.id == notify_schedule.c.user_id)
+        .where(
+            notify_schedule.c.user_id.in_(students),
+            users.c.notify_state == NotifyState.ON,
+            or_(
+                *(
+                    and_(
+                        notify_schedule.c.category == category,
+                        notify_schedule.c.next_due_at <= deadline,
+                    )
+                    for category, deadline in deadlines.items()
+                )
+            ),
+        )
+        .with_for_update(of=notify_schedule, skip_locked=True)
+    )
+    rows = connection.execute(statement).all()
+    return [DueCheck(row.user_id, row.category) for row in rows]
+
+
+def lease_checks(
+    connection: Connection, checks: Iterable[DueCheck], until: datetime
+) -> None:
+    """Move claimed checks' `next_due_at` to `until`, so no other notifier claims
+    them while this one runs them; `record_check` then sets the real next time."""
+    for check in checks:
+        connection.execute(
+            update(notify_schedule)
+            .where(
+                notify_schedule.c.user_id == check.user_id,
+                notify_schedule.c.category == check.category,
+            )
+            .values(next_due_at=until)
+        )
+
+
+def pull_in_checks(connection: Connection, category: str, latest: datetime) -> int:
+    """Bring every student's next `category` check forward to `latest` at most
+    (the faster cadence after a new exam seat or transcript change, P13 R12, R14)."""
+    return connection.execute(
+        update(notify_schedule)
+        .where(
+            notify_schedule.c.category == category,
+            notify_schedule.c.next_due_at > latest,
+        )
+        .values(next_due_at=latest)
+    ).rowcount
+
+
+def last_results(connection: Connection, user_id: UUID) -> dict[str, RunResult | None]:
+    """Each of the student's scheduled categories and its last result."""
+    rows = connection.execute(
+        select(notify_schedule.c.category, notify_schedule.c.last_result).where(
+            notify_schedule.c.user_id == user_id
+        )
+    ).all()
+    return {
+        row.category: None if row.last_result is None else RunResult(row.last_result)
+        for row in rows
+    }
+
+
+def lock_student_login(connection: Connection, user_id: UUID) -> None:
+    """Take the per-student login lock until this transaction ends (D18 decision
+    2.4, T111 F2): held from reading the auth flags, through the NTLM handshake, to
+    recording the result. The notifier takes it (T117); web's 401 handling (T122)
+    must take this same lock."""
+    key = f"student_login:{user_id}"
+    connection.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
+    )
 
 
 def record_check(

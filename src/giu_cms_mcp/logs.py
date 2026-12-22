@@ -43,6 +43,10 @@ _RECORD_ATTRIBUTES = frozenset(
 # Each pattern and its replacement, which keeps the scheme or cookie name so the line
 # still says what was removed.
 _SECRET_PATTERNS = (
+    # Telegram bot tokens, in a Bot API URL (`/bot<id>:<secret>/`) or bare (T117,
+    # T111 F4). First, so no other pattern cuts a token short.
+    (re.compile(r"\bbot\d+:[A-Za-z0-9_-]{30,}"), f"bot{REDACTED}"),
+    (re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{30,}"), REDACTED),
     # NT hashes (and any other bare 32-hex-digit value).
     (re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32}(?![0-9A-Fa-f])"), REDACTED),
     # Authorization header values: NTLM handshake messages, bearer tokens.
