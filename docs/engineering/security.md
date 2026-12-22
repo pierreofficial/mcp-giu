@@ -154,7 +154,7 @@ As a safety net the formatter writes a `Secret` as `***` and bytes as their size
 - Each app has its own identity, and each identity can read only its own Key Vault secrets: `web` the app database URL and `hmac-key`, `worker` the app database URL, `migrate` the admin database URL and the app role's password (T066 F2). Key Vault access is logged to Log Analytics (`AuditEvent`, T066 F7).
 - The worker keeps outbound internet access: the owner declined cutting it on 2026-12-21, because the worker needs to reach the CMS ([T066 Q3](../tasks/T066-security-review.md#open-questions)). It has no CMS credentials and no ingress, and the deck LibreOffice converts has its external links removed, so a PPTX can't make the worker fetch a URL or read a file. A read-only filesystem except the image volume is still proposed.
 - Daily backups; vault entries in backups stay useless without tokens.
-- Dependencies pinned with `uv`; base images pinned by digest; image rebuilt on each merge. GitHub: Dependabot alerts on, actions must be pinned to a full commit SHA, and `main` accepts only commits whose CI checks passed (T066 F6, F10).
+- Dependencies pinned with `uv`; base images pinned by digest; image rebuilt on each merge. GitHub: Dependabot alerts on, and weekly Dependabot version updates (`.github/dependabot.yml`: `uv`, `npm` for `site/`, `github-actions`, `docker`, `docker-compose`; minor and patch grouped), actions must be pinned to a full commit SHA, and `main` accepts only commits whose CI checks passed (T066 F6, F10).
 
 ## Before the repository goes public
 
