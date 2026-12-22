@@ -1,7 +1,7 @@
 ---
 id: T115
 title: Telegram link flow and notification settings
-status: In Progress
+status: In Review
 milestone: M14
 related_prds: [P13, P07]
 related_decisions: [D18]
