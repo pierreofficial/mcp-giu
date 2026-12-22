@@ -29,7 +29,7 @@ Passwords expire about every 30 days with no warning, and a 401 must never be re
 1. In the notifier: on a 401 from the CMS or the portal, in one transaction, delete the copy, set `users.notify_state` to `auth_stopped` and `users.auth_failed_at`, and for a CMS 401 apply the [D04](../tdr/D04-nt-hash-vault-per-connection-key.md) rule (all connections invalid).
 2. In `web`: the existing 401 handlers also delete the copy and set the same state.
 3. Both processes check the state before any NTLM login.
-4. Send once per stop, ignoring quiet hours: "🔒 Your GIU password stopped working (it probably expired). Change it from a university PC, then reconnect GIU MCP in your AI app."
+4. Send once per stop, held during quiet hours like every message (P13 R5; the student can only act from a university PC anyway): "🔒 Your GIU password stopped working (it probably expired). Change it from a university PC, then reconnect GIU MCP in your AI app."
 5. Record `users.last_auth_ok_at` on every successful NTLM login in both processes (used by [T123](T123-password-expiry-estimate.md)).
 
 ## Acceptance criteria
