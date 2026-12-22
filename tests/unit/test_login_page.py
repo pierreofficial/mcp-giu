@@ -55,6 +55,7 @@ pytestmark = pytest.mark.filterwarnings(
 
 SETTINGS = WebSettings()
 TEXT = load_strings()
+WEBSITE = "https://giu-mcp.example.com"
 REQUEST_ID = "req-1"
 CALLBACK = "https://client.example/callback"
 FAKE_NT_HASH = nt_hash_from_password(Secret(FAKE_PASSWORD)).get_secret_value()
@@ -175,6 +176,7 @@ def site(
     check: Any = None,
     client_ip: Any = None,
     on_signed_in: Any = None,
+    site_url: str | None = WEBSITE,
     **request: Any,
 ) -> Iterator[Site]:
     requests_ = FakeRequests()
@@ -189,6 +191,7 @@ def site(
         limiter=limiter,
         client_ip=client_ip,
         on_signed_in=on_signed_in,
+        site_url=site_url,
     )
     server = create_hosted_server(
         SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
@@ -873,7 +876,59 @@ def test_the_page_is_accessible_by_construction(fake_cms: FakeCms) -> None:
         "cancel",
     ]
     assert escape(TEXT["disclosure"]) in response.text
-    assert 'href="/privacy"' in response.text
+    assert 'href="/disconnect"' in response.text
+
+
+def website_links(html: str) -> dict[str, str]:
+    """The links to the website (T107), by text: `{text: href}`."""
+    return {
+        unescape(text): unescape(href)
+        for href, text in re.findall(
+            rf'<a href="({re.escape(WEBSITE)}[^"]*)" hreflang="en">([^<]+)</a>', html
+        )
+    }
+
+
+def test_the_page_links_to_the_website(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        english = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+        arabic = browser.get(LOGIN_PATH, params={"request": REQUEST_ID, "lang": "ar"})
+        expired = browser.get(LOGIN_PATH, params={"request": "unknown", "lang": "en"})
+
+    privacy = f"{WEBSITE}/privacy/"
+    assert website_links(english.text) == {
+        TEXT["how_this_works"]: f"{privacy}#password",
+        TEXT["privacy_link"]: privacy,
+        TEXT["privacy"]: privacy,
+        TEXT["about_site"]: f"{WEBSITE}/",
+    }
+    # The website is English only, and the Arabic links say so.
+    assert website_links(arabic.text) == {
+        AR["how_this_works"]: f"{privacy}#password",
+        AR["privacy_link"]: privacy,
+        AR["privacy"]: privacy,
+        AR["about_site"]: f"{WEBSITE}/",
+    }
+    assert all("(بالإنجليزية)" in text for text in website_links(arabic.text))
+    # Messages keep the footer links.
+    assert website_links(expired.text) == {
+        TEXT["privacy"]: privacy,
+        TEXT["about_site"]: f"{WEBSITE}/",
+    }
+    # No new CSP source is needed for plain links.
+    assert english.headers["content-security-policy"] == (
+        "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'"
+    )
+
+
+def test_without_a_site_url_the_page_has_no_website_links(fake_cms: FakeCms) -> None:
+    with site(fake_cms, site_url=None) as s, s.browser() as browser:
+        response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+
+    assert response.status_code == 200
+    assert "/privacy" not in response.text
+    assert 'hreflang="en">' not in response.text
     assert 'href="/disconnect"' in response.text
 
 

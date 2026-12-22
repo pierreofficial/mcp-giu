@@ -71,12 +71,11 @@ from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
+from giu_cms_mcp.web.website import home_url, privacy_url
 
 logger = logging.getLogger(__name__)
 
 ASSETS_PATH = "/assets"
-PRIVACY_PATH = "/privacy"
-"""The privacy page (T070)."""
 DISCONNECT_PATH = "/disconnect"
 """The disconnect page (T057)."""
 
@@ -355,11 +354,13 @@ class FormPage:
         limiter: LoginLimiter | None,
         client_ip: Callable[[HTTPConnection], str | None] | None,
         strings: Mapping[str, Mapping[str, str]] | None,
+        site_url: str | None,
     ) -> None:
         self._check: CredentialCheck = check or CmsCredentialCheck()
         self._limiter: LoginLimiter = limiter or NoLoginLimiter()
         self._client_ip = client_ip or ClientIp()
         self._secure = public_url.startswith("https://")
+        self._site_url = site_url
         texts = strings or {code: load_strings(code) for code in language.LANGUAGES}
         self._texts = {code: dict(texts[code]) for code in language.LANGUAGES}
 
@@ -498,11 +499,30 @@ class FormPage:
         body = f"<h1>{escape(t[title])}</h1><p>{escape(t[message])}</p>"
         return self._page(t[title], body, status, script=False)
 
+    def _website_link(self, url: str, key: str) -> str:
+        # The website is English only (T107); the Arabic link texts say so.
+        return f'<a href="{escape(url)}" hreflang="en">{escape(self._text[key])}</a>'
+
+    def _privacy_link(self, key: str, fragment: str = "", *, before: str = "") -> str:
+        """`before` and a link to the website's privacy page, or nothing without
+        `SITE_URL`."""
+        if self._site_url is None:
+            return ""
+        url = f"{privacy_url(self._site_url)}{fragment}"
+        return f"{before}{self._website_link(url, key)}"
+
     def _page(self, title: str, main: str, status: int, *, script: bool) -> Response:
         t = self._text
         script_tag = (
             f'<script src="{ASSETS_PATH}/login.js" defer></script>' if script else ""
         )
+        footer = [f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>']
+        footer.append(f"<li>{escape(t['not_affiliated'])}</li>")
+        if self._site_url is not None:
+            footer.insert(0, f"<li>{self._privacy_link('privacy')}</li>")
+            footer.append(
+                f"<li>{self._website_link(home_url(self._site_url), 'about_site')}</li>"
+            )
         html = (
             "<!doctype html>"
             f'<html lang="{escape(t["lang"])}" dir="{escape(t["dir"])}">'
@@ -517,9 +537,7 @@ class FormPage:
             f'<body><header class="top">{self._language_switch()}</header>'
             f'<main class="page">{main}</main>'
             f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
-            f'<li><a href="{PRIVACY_PATH}">{escape(t["privacy"])}</a></li>'
-            f'<li><a href="{DISCONNECT_PATH}">{escape(t["disconnect"])}</a></li>'
-            f"<li>{escape(t['not_affiliated'])}</li>"
+            f"{''.join(footer)}"
             "</ul></footer></body></html>"
         )
         return HTMLResponse(html, status_code=status, headers=PAGE_HEADERS)
@@ -529,7 +547,8 @@ class LoginPage(FormPage):
     """The login and consent page at `LOGIN_PATH` (GET shows it, POST submits it).
 
     `on_signed_in(user_id)` runs after each successful sign-in; if it fails, the
-    failure is logged and the sign-in still succeeds.
+    failure is logged and the sign-in still succeeds. With `site_url` (`SITE_URL`),
+    the page links to the website's privacy and home pages (T107).
     """
 
     def __init__(
@@ -543,6 +562,7 @@ class LoginPage(FormPage):
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
         strings: Mapping[str, Mapping[str, str]] | None = None,
         on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
+        site_url: str | None = None,
     ) -> None:
         super().__init__(
             public_url=public_url,
@@ -550,6 +570,7 @@ class LoginPage(FormPage):
             limiter=limiter,
             client_ip=client_ip,
             strings=strings,
+            site_url=site_url,
         )
         self._requests = requests
         self._on_signed_in = on_signed_in
@@ -821,8 +842,8 @@ class LoginPage(FormPage):
         parts.append(
             f'<div class="notice" role="note" aria-label="{escape(t["notice_label"])}">'
             '<span class="notice-icon" aria-hidden="true">i</span>'
-            f"<p>{escape(t['disclosure'])} "
-            f'<a href="{PRIVACY_PATH}#password">{escape(t["how_this_works"])}</a></p>'
+            f"<p>{escape(t['disclosure'])}"
+            f"{self._privacy_link('how_this_works', '#password', before=' ')}</p>"
             "</div>"
         )
         parts.append(
@@ -866,8 +887,8 @@ class LoginPage(FormPage):
             "</form>"
         )
         parts.append(
-            f'<p class="privacy-line">{escape(t["privacy_line"])} '
-            f'<a href="{PRIVACY_PATH}">{escape(t["privacy_link"])}</a></p>'
+            f'<p class="privacy-line">{escape(t["privacy_line"])}'
+            f"{self._privacy_link('privacy_link', before=' ')}</p>"
         )
         return self._page(title_text, "".join(parts), status, script=True)
 

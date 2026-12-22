@@ -37,6 +37,7 @@ pytestmark = pytest.mark.filterwarnings(
 
 SETTINGS = WebSettings()
 TEXT = load_strings()
+WEBSITE = "https://giu-mcp.example.com"
 USER_ID = UUID(int=7)
 
 
@@ -105,6 +106,7 @@ def site(
     disconnector: RecordingDisconnector | None = None,
     limiter: RecordingLimiter | None = None,
     public_url: str = SETTINGS.public_url,
+    site_url: str | None = WEBSITE,
 ) -> Iterator[Site]:
     users = users or Users()
     disconnector = disconnector or RecordingDisconnector()
@@ -115,6 +117,7 @@ def site(
         disconnector=disconnector,
         check=CmsCredentialCheck(transport=fake_cms),
         limiter=limiter,
+        site_url=site_url,
     )
     server = create_hosted_server(
         SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
@@ -337,7 +340,10 @@ def test_the_page_is_accessible_and_strict(fake_cms: FakeCms) -> None:
     assert 'autocomplete="current-password"' in html
     assert '<form class="login" method="post" action="/disconnect"' in html
     assert escape(TEXT["disconnect_one"]) in html
-    assert 'href="/privacy"' in html
+    privacy = f'<a href="{WEBSITE}/privacy/" hreflang="en">'
+    assert f"{privacy}{TEXT['privacy_link']}</a>" in html
+    assert f"{privacy}{TEXT['privacy']}</a>" in html
+    assert f'<a href="{WEBSITE}/" hreflang="en">About GIU MCP</a>' in html
     headers = response.headers
     assert headers["cache-control"] == "no-store"
     assert "frame-ancestors 'none'" in headers["content-security-policy"]
@@ -376,6 +382,11 @@ def test_the_page_and_its_messages_are_in_arabic(fake_cms: FakeCms) -> None:
 
     assert '<html lang="ar" dir="rtl">' in page.text
     assert page.headers["content-language"] == "ar"
+    assert (
+        f'<a href="{WEBSITE}/privacy/" hreflang="en">{AR["privacy_link"]}</a>'
+        in page.text
+    )
+    assert f'<a href="{WEBSITE}/" hreflang="en">{AR["about_site"]}</a>' in page.text
     assert f'<label for="username">{AR["username_label"]}</label>' in page.text
     assert escape(AR["disconnect_intro"]) in page.text
     assert 'href="/disconnect?lang=en" hreflang="en" lang="en">EN</a>' in page.text
