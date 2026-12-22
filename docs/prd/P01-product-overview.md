@@ -78,7 +78,7 @@ Checked in M8 ([T072](../tasks/T072-client-compatibility-check.md), 2026-12-21).
 - **An official university service.** This is an independent student project. University IT is not contacted (accepted risk, see [operations](../engineering/operations.md#known-risks)).
 - **A separate app or website for browsing the CMS.** The only UI is the login, consent and disconnect pages, plus a public informational website (guides, privacy, [P12](P12-public-website.md)) that never shows CMS content. The AI client is the interface.
 - **Video transcription.** Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV); they are returned as links only and never downloaded.
-- **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([D10](../tdr/D10-on-demand-announcement-tracking.md)).
+- **Background monitoring or push alerts.** The server contacts the CMS only while serving a student's request ([D10](../tdr/D10-on-demand-announcement-tracking.md)). Proposed exception: opt-in Telegram notifications ([P13](P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)).
 - **Supporting other universities or CMSs.**
 
 ## Capabilities (one PRD each)
@@ -94,6 +94,7 @@ Checked in M8 ([T072](../tasks/T072-client-compatibility-check.md), 2026-12-21).
 | [P08](P08-privacy-and-trust.md) | What is stored, privacy page, risk disclosure | (pages and policy) |
 | [P09](P09-student-archive.md) | Shared student archive (past exams and quizzes) imported by the owner, CMS preferred (M9) | `search_archive` |
 | [P12](P12-public-website.md) | Public website: landing page, get-started guides, prompts, tools reference, privacy and terms (M13) | (static site) |
+| [P13](P13-telegram-notifications.md) | Opt-in Telegram notifications for new CMS content, announcements, attendance warnings, exam seats and grades (no values), and password-expiry warnings (M14, proposed) | `telegram_link`, `get_notification_settings`, `set_notification_settings` |
 
 ## Example questions the product must handle
 

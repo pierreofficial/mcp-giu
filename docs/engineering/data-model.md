@@ -160,7 +160,7 @@ Index: `(user_id, course_id, season_id, id)`. Added by migration `0012` ([T045](
 
 Rules:
 
-- A version is recorded only when a request of that user fetches the course page from the CMS (any tool that reads it, for example `get_announcements` or `get_course`); a page served from the [per-user cache](#cache_entries) records nothing. There is no background polling.
+- A version is recorded only when a request of that user fetches the course page from the CMS (any tool that reads it, for example `get_announcements` or `get_course`); a page served from the [per-user cache](#cache_entries) records nothing. There is no background polling (proposed exception: the notifier of [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) also records versions for students who opt in to Telegram notifications).
 - A new row is stored only when `content_hash` differs from the user's latest version for the course and season. The first row is the baseline: no diff, and the response says tracking starts now.
 - The diff is a Markdown list, one line per change: `Added:`, `Removed:` and `Changed: old → new` for text lines; table rows are matched by their first cell, so a changed cell shows as one line for its row (`Dr. Ahmed row: Sun 10 → Tue 12`), with `Added row:`, `Removed row:` and `Header row:` for the rest. A change in layout only shows as `Only the formatting changed.`
 - "Changed since you last looked" lists every diff stored after the last version `get_announcements` showed, oldest first, each with its `seen_at`; showing them sets `shown_at` on the latest version. Other tools don't mark versions as shown.
@@ -317,6 +317,97 @@ A path whose content changed is not updated in place: the old entry is removed (
 
 Duplicates of CMS files are not stored as a flag: they are detected at search and read time, for every student, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if it arrived after the import ([T080](../tasks/T080-archive-duplicate-hiding.md)). An archive file is a duplicate if a CMS `files` row has the same `sha256` (in any status, since its bytes are already in the cache), or a `ready` CMS row has the same non-null `text_sha256` (the same text after normalising whitespace and case). File names are never compared. The predicate is `giu_cms_mcp.store.archive.cms_duplicate(files)`: queries over archive files add `~cms_duplicate(files)`. `is_hidden_duplicate(connection, file_id)` checks one file, and `get_visible_archive_entry(connection, entry_id)` returns an entry only if its file is not hidden, for archive search ([T081](../tasks/T081-search-archive-tool.md)) and reading ([T082](../tasks/T082-archive-file-reading.md)).
 
+## Notifications (proposed, D18)
+
+Proposed for M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)); created by one migration in [T113](../tasks/T113-notifications-data-model.md) once D18 is accepted. Every per-user table references `users.id` with `ON DELETE CASCADE`. No table stores a grade value, a message text or a plain username.
+
+New `users` columns, for **every** student:
+
+| Column | Type | Notes |
+|---|---|---|
+| `last_auth_ok_at` | timestamptz null | Last successful NTLM login (CMS or portal) by `web` or the notifier; not every request |
+| `auth_failed_at` | timestamptz null | First 401 since the last successful sign-in. Both `web` and the notifier read it before an NTLM login and don't log in while it is set; a new sign-in clears it |
+| `password_changed_at` | timestamptz null | Estimated password change: on a sign-in while `auth_failed_at` is set, the `last_auth_ok_at` before the 401. Next expiry = this + the `password_cycle_days` setting (default 30, [T123](../tasks/T123-password-expiry-estimate.md)). Null in the first cycle |
+| `notify_state` | text null | Null (never turned on), `pending` (waiting for Start in Telegram), `on`, `auth_stopped` (first 401) or `off` |
+
+### `telegram_links`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid PK → users, cascade | One linked chat per student |
+| `chat_id` | bigint unique | Telegram private chat ID |
+| `linked_at` | timestamptz | |
+
+### `telegram_link_codes`
+
+| Column | Type | Notes |
+|---|---|---|
+| `code_hash` | bytea PK | SHA-256 of the one-time code in the `t.me/<bot>?start=<code>` link; the code itself is not stored |
+| `user_id` | uuid → users, cascade | |
+| `expires_at` | timestamptz | 30 minutes after creation. An unused expired code is deleted with any pending notifications copy |
+
+### `notification_settings`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid PK → users, cascade | |
+| `categories` | text[] | Categories turned on ([P13](../prd/P13-telegram-notifications.md) R9–R15); grade categories also need grade access |
+| `quiet_start`, `quiet_end` | time null | Quiet hours, Africa/Cairo; default 00:00 and 07:00; null means turned off. Messages found then are held and sent when they end |
+| `updated_at` | timestamptz | |
+
+### `notifier_vault`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid PK → users, cascade | One notifications copy per student |
+| `id` | uuid unique | Part of the associated data |
+| `ciphertext`, `nonce` | bytea | AES-256-GCM of the username and NT hash |
+| `wrapped_key` | bytea | Data key wrapped with RSA-OAEP-256 under `notifier-vault-key` |
+| `key_version` | text | Key Vault key version used to wrap |
+| `created_at` | timestamptz | |
+
+### `notify_schedule`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id`, `category` | PK; `user_id` → users, cascade | |
+| `next_due_at` | timestamptz | Indexed. The notifier claims due rows with `FOR UPDATE SKIP LOCKED` |
+| `last_run_at`, `last_result` | timestamptz null, text null | `ok`, `baseline`, `closed`, `locked` (transcript), `rate_limited` or `error` |
+
+### `notify_fingerprints`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id`, `category`, `item_key` | PK; `user_id` → users, cascade | `item_key`: HMAC-SHA256 with `notifier-hmac-key` of the item's identity (for example course and grade element) |
+| `fingerprint` | bytea | HMAC-SHA256 of what was seen (for a grade, the value too); no value is stored |
+| `seen_at` | timestamptz | |
+
+### `notify_seen_feed`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid PK → users, cascade | |
+| `max_notification_id` | bigint | Highest CMS notificationId seen in the feed |
+| `updated_at` | timestamptz | |
+
+### `notify_sent_log`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id`, `event_key` | PK; `user_id` → users, cascade | `event_key`: HMAC of the event, so it is never sent twice |
+| `sent_at` | timestamptz | Indexed; rows older than 90 days are deleted by the worker's hourly sweep |
+
+### `rate_budget`
+
+Shared by `web` and the notifier ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5); no personal data.
+
+| Column | Type | Notes |
+|---|---|---|
+| `upstream`, `window_start` | PK | `cms` or `portal`; the start of a one-second window |
+| `live`, `background` | int | Requests sent in that window by live tool calls and by the notifier |
+
+Rows older than a minute are deleted as new windows are written.
+
 ## Settings
 
 ### `settings`
@@ -333,6 +424,8 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 |---|---|
 | `cms_paused` | `true` or `false`; seeded `false` by the migration. Kill switch ([operations](operations.md#kill-switch)); a missing row counts as off. The `CMS_PAUSED` environment variable can force it on |
 | `portal_paused` | `true` or `false`. The student portal's own kill switch ([operations](operations.md#portal-kill-switch), [T088](../tasks/T088-portal-client.md)); not seeded: a missing row counts as off, and `mcp-giu kill-switch --portal` creates it. The `PORTAL_PAUSED` environment variable can force it on |
+| `notifications_paused` | Proposed (M14, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)): `true` or `false`; stops every notifier check and message. A missing row counts as off. The `NOTIFICATIONS_PAUSED` environment variable can force it on |
+| `notify_fast` | Proposed (M14): for `exam_seats` and `transcript`, when the notifier last found a new item for any student. The faster cadence applies until that time plus the quiet window ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). No personal data |
 
 ## Retention summary
 
@@ -346,5 +439,6 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
 | `files`, `file_pages`, images | Permanent (shared, no personal data), except student-archive files removed as below |
 | `login_attempts` | 1 hour |
+| Notifications tables (proposed, [above](#notifications-proposed-d18)) | Deleted with the user. `notifier_vault` also at once when notifications are turned off, Telegram is unlinked or the first 401 is seen; `telegram_link_codes` after 30 minutes; `notify_sent_log` after 90 days; `rate_budget` after a minute |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Student archive: `archive_entries` and the archive's `files` and `file_pages` rows, page images and originals (M9) | Shared; kept until the file is removed from the owner's folder and the folder is re-imported. That deletes the entry and, when no other entry has the same content, the file's row, jobs, page text, page images and original (an original also used by a CMS file is kept) ([T075](../tasks/T075-archive-storage.md) Q2) |

@@ -37,7 +37,7 @@ All students. Mostly during revision and when looking for a half-remembered deta
 | R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
 | R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)). `search` returns 10 hits per page |
 | R10 | `sync` is never triggered automatically in the background. It runs only when the student's assistant calls it |
-| R11 | If the CMS session expires during `sync`, the sync stops and saves its position, then resumes on the student's next tool call. The server never keeps a vault key to continue in the background |
+| R11 | If the CMS session expires during `sync`, the sync stops and saves its position, then resumes on the student's next tool call. The server never keeps a vault key to continue in the background. The opt-in notifications copy proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) is never used for `sync` either |
 
 ## Non-goals
 

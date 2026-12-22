@@ -19,6 +19,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M11 | Student portal | Done 2026-12-21 |
 | M12 | Student portal details | Done 2026-12-21 (live checks still open in T097, T099 and T100) |
 | M13 | Public website | Not started (planned 2026-12-21) |
+| M14 | Telegram notifications | Proposed 2026-12-22 (design in review: D18 and P13; nothing starts before the security review T111) |
 
 ```mermaid
 flowchart LR
@@ -36,6 +37,7 @@ flowchart LR
     M5 --> M10[M10 File reading quality]
     M6 --> M13[M13 Website]
     M13 --> M8
+    M12 --> M14[M14 Notifications]
 ```
 
 ## Feasibility (done 2026-12-19)
@@ -225,3 +227,25 @@ Tasks [T103](../tasks/T103-website-scaffold-and-deploy.md) to [T108](../tasks/T1
 - The site has everything an AI app directory asks for: a website, a privacy policy URL and a support contact.
 
 Can start any time after M6; deploying needs the owner's Azure steps ([T103](../tasks/T103-website-scaffold-and-deploy.md)), and the custom domain needs [T068](../tasks/T068-domain-and-https.md). The beta launch ([T073](../tasks/T073-beta-launch.md)) waits for M13. PRD: [P12](../prd/P12-public-website.md). Decision: [D17](../tdr/D17-static-website-on-azure-static-web-apps.md).
+
+## M14: Telegram notifications
+
+**Scope:** opt-in Telegram notifications and password-expiry warnings ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)):
+
+- a security review of D18 before any code ([T111](../tasks/T111-d18-security-review.md));
+- the bot, the data model, the opt-in notifications key, and the link flow from the assistant and the sign-in page;
+- a separate `notifier` Container App that checks the CMS notification feed, edited announcements, attendance warnings, exam seats, midterm results, the transcript and course grades on a schedule, within half of the global rate caps, with live requests first;
+- the password-stopped message (level 1) and the expiry estimate with Telegram warnings and an AI reply note (level 2);
+- the privacy page, website copy, monitoring and alerts.
+
+Tasks [T111](../tasks/T111-d18-security-review.md) to [T126](../tasks/T126-notifications-monitoring-and-alerts.md). Phase 2, per-session attendance, is [T127](../tasks/T127-per-session-attendance-notifications.md). Order: [tasks README](../tasks/README.md#m14-order).
+
+**Done when:**
+
+- D18 is accepted after the security review, and every review finding is fixed or recorded.
+- A student can link Telegram, gets one message per new item in each phase 1 category, and never sees a grade value in Telegram.
+- The first 401 causes exactly one failed attempt and one message; a sign-in after it re-arms notifications and starts the expiry warnings.
+- Under load, live tool calls keep at least half of each global cap, and the total stays at the cap.
+- The privacy page lists every new stored item before the feature is offered.
+
+Builds on M11 and M12 (the portal tools it reuses) and M6 (login). Can run in parallel with M8 and M13, but students are offered it only after the beta launch ([T073](../tasks/T073-beta-launch.md)). PRD: [P13](../prd/P13-telegram-notifications.md). Decision: [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md).

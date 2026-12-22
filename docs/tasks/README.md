@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M13 are described in the [roadmap](../engineering/roadmap.md).
+Tasks split the plan into focused pieces of work. Each task solves **one problem**, follows the scope in the [PRDs](../prd/) and [decision records](../tdr/), and is numbered `TXXX` in sequence. Milestones M1–M14 are described in the [roadmap](../engineering/roadmap.md).
 
 Each task file has front matter (`id`, `title`, `status`, `milestone`, `related_prds`, `related_decisions`, `depends_on`, `pr`, `issue`) and these sections, in order: **What**, **Why**, **How**, **Acceptance criteria**, **Blockers**, **Open questions**. New tasks start from [`_template.md`](_template.md). Tasks contain no assumptions: anything the plan and docs don't decide is an open question, and every answer is recorded in the task's Open questions table.
 
@@ -37,7 +37,7 @@ Every task has one GitHub issue, titled `TXXX: <task title>`, and that issue is 
 | GitHub issue | The user story, a short summary, the acceptance checklist, the open questions or blockers, and the PR link (the PR closes the issue). |
 | Project `Status` field | The status. It always matches the task's `status:` front matter. |
 
-Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M13: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
+Labels: one `area:` label (`cms`, `tools`, `files`, `storage`, `auth`, `ops`, `docs`) and one `type:` label (`feature`, `infra`, `security`, `docs`). The milestone is the task's `milestone` (`M1: ...` to `M14: ...`). Dependencies in `depends_on` are native issue dependencies ("blocked by").
 
 **Who sets the status:**
 
@@ -207,6 +207,24 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T108](T108-website-custom-domain.md) | [#236](https://github.com/pierreofficial/mcp-giu/issues/236) | Website custom domain | Blocked | The site on the bare domain with `www` redirecting, and the server address switched to `mcp.<domain>`. |
 | [T109](T109-tool-annotations-grades-default.md) | [#242](https://github.com/pierreofficial/mcp-giu/issues/242) | Read-only tool annotations and grades box ticked by default | In Review | Every tool annotated read-only so apps can approve them once; the consent page's grades box is ticked by default, with opt-out. |
 | [T110](T110-worker-crash-reclaim.md) | [#256](https://github.com/pierreofficial/mcp-giu/issues/256) | Worker crash reclaim | In Review | A heartbeat lease on running jobs; jobs of a crashed worker are queued again at startup and every minute, and fail with a clear error after 3 claims. |
+| [T111](T111-d18-security-review.md) | — | D18 security review | Ready | Security review of the opt-in notifications key and background checks before any code; the owner accepts or rejects D18. |
+| [T112](T112-telegram-bot-setup.md) | — | Telegram bot setup | Blocked | The bot in BotFather, its token in Key Vault (notifier only), its username as a `web` setting. |
+| [T113](T113-notifications-data-model.md) | — | Notifications data model and migrations | Blocked | Tables for links, settings, the notifications copy, schedule, fingerprints, sent log and the shared rate budget; new `users` columns. |
+| [T114](T114-notifications-key.md) | — | Notifications key: wrap and unwrap | Blocked | `web` wraps the opt-in copy with the public Key Vault key; only the notifier can unwrap; every deletion path. |
+| [T115](T115-telegram-link-flow.md) | — | Telegram link flow and notification settings | Blocked | Link from the assistant or the sign-in page with a one-time code; categories, quiet hours, `/stop`, `/unlink`. |
+| [T116](T116-shared-rate-budget.md) | — | Shared rate budget with live priority | Blocked | One Postgres-backed budget per upstream for `web` and the notifier: 5 a second in total, background at most 2.5, live first. |
+| [T117](T117-notifier-service-and-scheduler.md) | — | Notifier service and scheduler | Blocked | `mcp-giu notifier`: due checks, fingerprints, baseline, dedup, summaries, quiet hours, Telegram send queue. |
+| [T118](T118-cms-feed-notifications.md) | — | CMS new-content and announcement notifications | Blocked | New rows in the CMS notification feed, every 15 minutes. |
+| [T119](T119-announcement-change-notifications.md) | — | Announcement change notifications | Blocked | On "Update: Announcement", fetch that course page and send what changed. |
+| [T120](T120-attendance-and-exam-seat-notifications.md) | — | Attendance-warning and exam-seat notifications | Blocked | New or higher attendance warnings and published or changed exam seats. |
+| [T121](T121-grade-notifications.md) | — | Grade notifications: midterms, transcript, course grades | Blocked | "Grade is out" messages without values, for students with grade access. |
+| [T122](T122-password-stopped-alert.md) | — | Password stopped working alert (level 1) | Blocked | The first 401 stops notifications, deletes the copy and sends one message. |
+| [T123](T123-password-expiry-estimate.md) | — | Password expiry estimate, warnings and AI reply note (level 2) | Blocked | Estimate the next expiry after a re-sign-in; Telegram warnings at 7, 3 and 1 days; a note in AI replies; re-arm. |
+| [T124](T124-notifier-infrastructure.md) | — | Notifier infrastructure | Blocked | `unimcp-notifier` Container App, its identity, `notifier-vault-key` and secrets with least permissions. |
+| [T125](T125-notifications-privacy-and-website.md) | — | Notifications privacy page and website | Blocked | Privacy page rows and risk text, a website page and the sign-in page text. |
+| [T126](T126-notifications-monitoring-and-alerts.md) | — | Notifications monitoring and alerts | Blocked | Metrics, alerts on 401 and unwrap spikes, and the runbook. |
+| [T127](T127-per-session-attendance-notifications.md) | — | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
+
 ## M10 order
 
 M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 1) measures first and optimises after:
@@ -228,3 +246,14 @@ M13 ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azu
 4. [T071](T071-student-guide.md) (guides) after T104 and the client results of [T072](T072-client-compatibility-check.md).
 5. [T108](T108-website-custom-domain.md) when the domain exists ([T068](T068-domain-and-https.md)); the server moves to `mcp.<domain>` before any student connects.
 6. The beta launch ([T073](T073-beta-launch.md)) waits for all of M13.
+
+## M14 order
+
+M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) is proposed. GitHub issues are created only after the owner accepts D18:
+
+1. [T111](T111-d18-security-review.md) first: the security review. Nothing else starts until D18 is accepted.
+2. In parallel after T111: [T112](T112-telegram-bot-setup.md) (bot), [T113](T113-notifications-data-model.md) (tables), [T124](T124-notifier-infrastructure.md) (infrastructure) and [T125](T125-notifications-privacy-and-website.md) (privacy page and website).
+3. [T114](T114-notifications-key.md) and [T116](T116-shared-rate-budget.md) after T113; then [T115](T115-telegram-link-flow.md) (after T112 and T114) and [T117](T117-notifier-service-and-scheduler.md) (after T114 and T116).
+4. The checks after T117, in any order: [T118](T118-cms-feed-notifications.md) → [T119](T119-announcement-change-notifications.md), [T120](T120-attendance-and-exam-seat-notifications.md), [T121](T121-grade-notifications.md); and [T122](T122-password-stopped-alert.md) → [T123](T123-password-expiry-estimate.md) (also after T115).
+5. [T126](T126-notifications-monitoring-and-alerts.md) after T117 and T124. Students are offered the feature only when T125 is live and after the beta launch ([T073](T073-beta-launch.md)).
+6. Phase 2: [T127](T127-per-session-attendance-notifications.md), after phase 1 runs in production.
