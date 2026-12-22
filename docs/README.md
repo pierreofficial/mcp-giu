@@ -37,13 +37,13 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D01](tdr/D01-http-scraping-with-ntlm.md) | HTTP scraping with NTLM | Accepted |
 | [D02](tdr/D02-hosted-remote-mcp-as-production.md) | Hosted remote MCP as production | Accepted |
 | [D03](tdr/D03-python-fastmcp-streamable-http.md) | Python 3.12, FastMCP and Streamable HTTP | Accepted |
-| [D04](tdr/D04-nt-hash-vault-per-connection-key.md) | NT-hash vault with a per-connection key | Accepted (point 8 would get an opt-in exception under proposed D18) |
+| [D04](tdr/D04-nt-hash-vault-per-connection-key.md) | NT-hash vault with a per-connection key | Accepted (point 8 has an opt-in exception under D18) |
 | [D05](tdr/D05-postgres-storage-and-search.md) | Postgres for storage, jobs and search | Accepted |
 | [D06](tdr/D06-shared-file-cache-access-rule.md) | Shared file cache with an access rule | Accepted (point 5 superseded by D12) |
 | [D07](tdr/D07-hybrid-file-reading-libreoffice.md) | Hybrid file reading with LibreOffice | Accepted |
 | [D08](tdr/D08-read-only-request-allow-list.md) | Read-only request allow-list | Accepted |
-| [D09](tdr/D09-web-owns-cms-worker-has-no-credentials.md) | Web owns the CMS, worker has no credentials | Accepted (proposed D18 would add a `notifier` process) |
-| [D10](tdr/D10-on-demand-announcement-tracking.md) | On-demand announcement tracking | Accepted (proposed D18 would add opt-in background checks) |
+| [D09](tdr/D09-web-owns-cms-worker-has-no-credentials.md) | Web owns the CMS, worker has no credentials | Accepted (D18 adds a `notifier` process) |
+| [D10](tdr/D10-on-demand-announcement-tracking.md) | On-demand announcement tracking | Accepted (D18 adds opt-in background checks) |
 | [D11](tdr/D11-hosting-region-and-provider.md) | Hosting region and provider | Accepted (region) / Superseded by D15 (provider) |
 | [D12](tdr/D12-keep-originals-render-on-demand.md) | Keep original downloads and render pages on demand | Accepted |
 | [D13](tdr/D13-student-archive-import.md) | Student archive imported once into the shared pipeline | Accepted |
@@ -51,7 +51,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D15](tdr/D15-azure-container-apps-hosting.md) | Azure Container Apps and Postgres Flexible Server hosting | Accepted |
 | [D16](tdr/D16-portal-access.md) | Portal access: vault credentials, GET-only first, read-only postbacks open | Accepted |
 | [D17](tdr/D17-static-website-on-azure-static-web-apps.md) | Static website on Azure Static Web Apps with Astro and Starlight | Proposed |
-| [D18](tdr/D18-opt-in-notifications-key-and-background-checks.md) | Opt-in notifications key and background checks | Proposed |
+| [D18](tdr/D18-opt-in-notifications-key-and-background-checks.md) | Opt-in notifications key and background checks | Accepted |
 
 ## Engineering docs
 

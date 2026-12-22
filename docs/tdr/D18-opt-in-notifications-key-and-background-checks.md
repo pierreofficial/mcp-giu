@@ -1,7 +1,7 @@
 ---
 id: D18
 title: Opt-in notifications key and background checks
-status: Proposed
+status: Accepted
 date: 2026-12-22
 deciders: pierreofficial
 related_prds: [P13, P03, P05, P07, P08, P11]
@@ -58,13 +58,13 @@ Facts that shape the decision:
    - for a CMS 401, the [D04](D04-nt-hash-vault-per-connection-key.md) rule also applies: all of the student's connections are marked `invalid` and their vault entries deleted, exactly as if `web` had seen it. (A portal 401 leaves the connections alone, as in [T088](../tasks/T088-portal-client.md), but still stops notifications.)
    - one Telegram message tells the student their password stopped working ([P13](../prd/P13-telegram-notifications.md), level 1).
 3. **The reverse:** when `web` sees a 401 for a student, it also deletes the notifications copy and marks the notifications `auth_stopped`.
-4. **Both processes check a shared flag before a login.** Before an NTLM login, `web` and the notifier read the student's state in Postgres; neither logs in once the other has recorded a 401. One race remains: if both start a login in the same instant, the account can see two failed attempts instead of one. That is still below any Active Directory lockout threshold we know of, and it can only happen once per password change.
+4. **One login at a time per student, across both processes** (changed by the security review, [decision 8](#8-security-review-decisions-2026-12-22)). Before an NTLM login, `web` and the notifier take a per-student Postgres advisory lock (`pg_advisory_xact_lock`) and hold it from reading the student's flags, through the NTLM handshake, to recording the result. The flags are per system, `cms_auth_failed_at` and `portal_auth_failed_at`: a CMS 401 sets both (an expired password fails everywhere), a portal 401 only the portal one, so the student keeps the CMS tools ([T088](../tasks/T088-portal-client.md)). Neither process logs in to a system whose flag is set, and the notifier logs in to the CMS first in a round. So a password change costs **at most one failed attempt per system** (at most two), even when both processes start at once. GIU's lockout threshold is unknown, so nothing is ever retried after a 401.
 
 ### 3. The `notifier` process
 
 1. **A new process, same image:** `mcp-giu notifier`, run as its own Container App (`unimcp-notifier`, min 1, max 1 replica, no ingress) with its own managed identity (`id-unimcp-notifier-prod`).
-2. **What it holds:** the app database URL, the Telegram bot token (Key Vault secret `telegram-bot-token`, readable by the notifier only), the fingerprint key (`notifier-hmac-key`, below), and unwrap permission on `notifier-vault-key`. `web` holds only the bot's **username** (not secret) to build links. The worker gets nothing new and still has no credentials.
-3. **What it runs:** the same `cms/` and `portal/` clients as `web`, with the same allow-lists, kill switches, error-page detection, no-retry-on-401 and logging rules. It adds no new CMS or portal request type: it reads only pages the existing tools read (notification feed, course page, attendance warnings, exam seats, midterm results, course grades postback, transcript postback, service status).
+2. **What it holds:** its own database URL (`database-url-notifier`, the role `unimcp_notifier`, which can reach only the tables the notifier needs, [decision 8](#8-security-review-decisions-2026-12-22)), the Telegram bot token (Key Vault secret `telegram-bot-token`, readable by the notifier only), the fingerprint key (`notifier-hmac-key`, below), and unwrap permission on `notifier-vault-key`. `web` holds only the bot's **username** (not secret) to build links. The worker gets nothing new and still has no credentials.
+3. **What it runs:** the same `cms/` and `portal/` clients as `web`, with the same kill switches, error-page detection, no-retry-on-401 and logging rules, but a **narrower allow-list**: only the pages listed here, no file or download path ([decision 8](#8-security-review-decisions-2026-12-22)). It adds no new CMS or portal request type: it reads only pages the existing tools read (notification feed, course page, attendance warnings, exam seats, midterm results, course grades postback, transcript postback, service status).
 4. **Telegram by long polling.** The notifier calls `getUpdates` and `sendMessage`. It has no ingress, so it can't be reached from the internet. `web` never talks to Telegram.
 5. **Its own pause switch.** A `notifications_paused` setting (and `NOTIFICATIONS_PAUSED` override) stops all checks and messages. The CMS and portal kill switches also stop it, as they stop `web`.
 
@@ -72,7 +72,7 @@ Facts that shape the decision:
 
 1. **Cadences are settings**, per category ([P13](../prd/P13-telegram-notifications.md) has the table): the CMS feed every 15 minutes; attendance warnings, exam seats and midterm results hourly; the transcript daily; per-course grades every 6 hours. **No calendar guessing:** exam seats switch to every 15 minutes and the transcript to every 2 hours only after the notifier finds the first new item in that category for any opted-in student (seats and results come out for everyone in the same days). They go back to the normal cadence after a quiet window with no new item for anyone (setting, default 3 days). The rate budget still wins: when it is full, checks run later, never more often. A due list in Postgres says when each student's category is next due; the notifier claims due rows with `FOR UPDATE SKIP LOCKED`.
 2. **Closed services are skipped.** A portal page that redirects to `SystemMessage.aspx` is "closed"; the category waits for its next turn with no message. A transcript locked by pending evaluations is not an error: the student gets one message saying so (once per lock).
-3. **Only fingerprints are stored.** For each item the notifier stores a keyed fingerprint (HMAC-SHA256 with `notifier-hmac-key`, a secret only the notifier holds) of what it saw: for a grade, of the course, element and value. A plain hash of a grade could be reversed by guessing the few possible values; a keyed one can't without the key. **No grade value is stored by the notifier**, and none is ever sent to Telegram.
+3. **Only fingerprints are stored.** For each item the notifier stores a keyed fingerprint (HMAC-SHA256 with `notifier-hmac-key`, a secret only the notifier holds) of what it saw: for a grade, of the course, element and value. Every HMAC input is length-prefixed and starts with a purpose tag, the user ID and the category, so equal grades give different fingerprints for different students ([decision 8](#8-security-review-decisions-2026-12-22)). A plain hash of a grade could be reversed by guessing the few possible values; a keyed one can't without the key. **No grade value is stored by the notifier**, and none is ever sent to Telegram.
 4. **Silent baseline.** The first check of a category after a student turns notifications on records fingerprints and sends nothing. After a re-arm, the next check compares with the old fingerprints and sends **one summary message** if anything changed while notifications were stopped.
 5. **No floods.** If one check finds more than 5 new items for a student, they go as one summary message.
 6. **Sent once.** A sent-message log, keyed by a fingerprint of the event, means the same event is never sent twice, even after a crash or a re-arm.
@@ -107,11 +107,33 @@ Settled by the owner and the coordinator after the first draft; they were open p
 | 5 | Detail in attendance and seat messages | The warning level, and the exam's date, time, hall and seat. Still no grade values | Owner |
 | 6 | Warning before the 90-day connection expiry | Yes, on Telegram, 7 days and 1 day before (decision 1.4) | Owner |
 | 7 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window. No calendar guessing (decision 4.1) | Coordinator |
-| 8 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off. Messages are held and delivered when quiet hours end | Owner |
+| 8 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off. What changed is sent when quiet hours end (checks wait, [decision 8](#8-security-review-decisions-2026-12-22)) | Owner |
 | 9 | The bot | Display name "GIU Alerts", username `@mcpuni_bot` (generic, so the same bot can serve other universities later); created by the owner in BotFather on 2026-12-22 | Owner |
-| 10 | Key Vault tier | **Standard** (software-protected key), not Premium or HSM. The key is RSA 2048: RSA 3072 and larger are "advanced" keys at 5 times the price per operation (0.15 instead of 0.03 USD per 10,000), which matters with no cache, and RSA 2048 with OAEP is fine for wrapping a data key. T111 can ask for a larger key | Coordinator |
+| 10 | Key Vault tier | **Standard** (software-protected key), not Premium or HSM. The key is RSA 2048: RSA 3072 and larger are "advanced" keys at 5 times the price per operation (0.15 instead of 0.03 USD per 10,000), which matters with no cache, and RSA 2048 with OAEP is fine for wrapping a data key. The T111 review confirmed it (F15) | Coordinator |
 | 11 | Caching unwrapped data keys | No cache. Unwrap once per check round and overwrite the key after use (decision 1.6) | Coordinator |
-| 12 | GitHub issues for T111–T127 | Created on 2026-12-22 (#267–#283); T112–T127 stay `Blocked` until this record is accepted | Coordinator |
+| 12 | GitHub issues for T111–T127 | Created on 2026-12-22 (#267–#283); T112–T127 were `Blocked` until this record was accepted | Coordinator |
+
+### 8. Security review decisions (2026-12-22)
+
+The [T111 security review](../engineering/security-review-T111.md) found 16 points (1 high, 4 medium, 7 low, 4 informational). The owner accepted this record on 2026-12-22 and answered its five questions, each as the review recommended. Every fix is a How step and an acceptance criterion in the named task.
+
+| # | Question | Answer | Where |
+|---|---|---|---|
+| O1 | The main risk: a compromised notifier can log in as every opted-in student | Accepted, with hardening: a compromise runbook (pause, delete every copy, remove the unwrap role, tell students to change their password), a narrower allow-list in the notifier, and no other secret in its container | [T126](../tasks/T126-notifications-monitoring-and-alerts.md), [T117](../tasks/T117-notifier-service-and-scheduler.md), [T124](../tasks/T124-notifier-infrastructure.md); decision 3.3 |
+| O2 | Failed logins a password change may cost | At most one per system (CMS, portal), so at most two. GIU's lockout threshold is **unknown**, so the design assumes a low one | [T122](../tasks/T122-password-stopped-alert.md), [T113](../tasks/T113-notifications-data-model.md); decision 2.4 |
+| O3 | Confirming a Telegram link | One tap on Start, with safeguards: the old chat is warned, the linked Telegram name is shown, a new code cancels older ones, the code is redeemed atomically, private chats only, a chat linked to another student is refused | [T115](../tasks/T115-telegram-link-flow.md), [T112](../tasks/T112-telegram-bot-setup.md) |
+| O4 | The notifier's database login | Its own role, `unimcp_notifier`, limited to the tables it needs, through the secret `database-url-notifier` | [T113](../tasks/T113-notifications-data-model.md), [T124](../tasks/T124-notifier-infrastructure.md); decision 3.2 |
+| O5 | The unwrap key's vault | Stays in the current vault, which accepts public networks ([T066 F8](../engineering/security-review-T066.md#f8-low-owner-key-vault-accepts-public-networks)); revisit if the notifier ever gets ingress | No change |
+
+Other changes from the review:
+
+- **Fingerprints** and sent-log keys include a purpose tag, the user ID and the category (decision 4.3, F5).
+- **Quiet hours:** no check runs for a student during their quiet hours; the first check after them finds what changed. Fingerprints and the sent log are written only after a send succeeds, and retries stay in memory, so no message text is ever stored (F6). This is how messages are "held" (decision 7.8, P13 R5).
+- **`web` has no Key Vault permission** on `notifier-vault-key`: its public part and version are deployed as settings, and a check fails the deploy if any identity but the notifier can unwrap (F8).
+- **Key rotation re-wraps** every copy with the new version instead of dropping them (F9).
+- **The bot token is a full secret,** not "messaging only": with it someone could read link codes, redirect the bot's updates and message students as the bot. The log scrubber recognises it, the notifier checks every hour that no webhook is set, and the runbook covers revoking it (F4).
+- **Re-arming at sign-in** is shown on the consent page with a box to opt out, and happens only from `auth_stopped` (F12).
+- **RSA 2048 and no cache are confirmed** (F15, F16). Plan a move to RSA 3072 before 2030, with the re-wrap above.
 
 ## What this changes in earlier decisions
 
@@ -164,9 +186,9 @@ These are **partial** supersessions. Each earlier record gets a short pointer no
   - More traffic toward the university, all from one non-static IP: up to about 2.5 requests a second per upstream around the clock at full capacity. A block would stop live use too; the kill switches and `notifications_paused` are the response.
   - Telegram (a third party) learns that a chat ID receives GIU MCP messages, and sees the message text: course codes, content titles and announcement excerpts. Never grade values or credentials.
   - A second NTLM session per opted-in student (the notifier's), so a few more logins a day toward the university.
-  - In a rare race, a password change can cost two failed attempts instead of one (decision 2.4).
+  - A password change can cost one failed attempt per system (CMS, portal), so at most two (decision 2.4). GIU's lockout threshold is unknown.
   - One more app, identity, key and secret to run and to review.
-- **Follow-up work:** tasks [T111](../tasks/T111-d18-security-review.md) to [T127](../tasks/T127-per-session-attendance-notifications.md) (milestone M14, [roadmap](../engineering/roadmap.md#m14-telegram-notifications)). **No code is written before the security review ([T111](../tasks/T111-d18-security-review.md)) is done and the owner accepts this record.** The review is done ([report](../engineering/security-review-T111.md), 2026-12-22); its findings and owner decisions O1 to O5 are pending.
+- **Follow-up work:** tasks [T111](../tasks/T111-d18-security-review.md) to [T127](../tasks/T127-per-session-attendance-notifications.md) (milestone M14, [roadmap](../engineering/roadmap.md#m14-telegram-notifications)). **No code is written before the security review ([T111](../tasks/T111-d18-security-review.md)) is done and the owner accepts this record.** The review is done ([report](../engineering/security-review-T111.md)) and the owner accepted this record on 2026-12-22 ([decision 8](#8-security-review-decisions-2026-12-22)).
 - **Revisit if:** the university objects to background traffic; Key Vault unwrap latency or cost becomes a problem (a short in-memory cache of data keys was rejected on 2026-12-22; it would need a new review); more than about 1,800 students opt in ([P13 capacity](../prd/P13-telegram-notifications.md#capacity-and-cost)); or Telegram changes its terms.
 
 ## Evidence
@@ -189,4 +211,4 @@ The first draft's other open points are decided ([decision 7](#7-points-decided-
 
 - PRDs: [P13](../prd/P13-telegram-notifications.md) (the product), [P03](../prd/P03-announcements-notifications.md), [P05](../prd/P05-search-and-sync.md), [P07](../prd/P07-student-login-and-onboarding.md), [P08](../prd/P08-privacy-and-trust.md), [P11](../prd/P11-student-portal.md)
 - TDRs: [D04](D04-nt-hash-vault-per-connection-key.md), [D09](D09-web-owns-cms-worker-has-no-credentials.md), [D10](D10-on-demand-announcement-tracking.md), [D15](D15-azure-container-apps-hosting.md), [D16](D16-portal-access.md)
-- Engineering docs: [security](../engineering/security.md#notifications-key-proposed-d18), [data-model](../engineering/data-model.md#notifications-proposed-d18), [architecture](../engineering/architecture.md), [operations](../engineering/operations.md#rate-limits)
+- Engineering docs: [security](../engineering/security.md#notifications-key-d18), [data-model](../engineering/data-model.md#notifications-d18), [architecture](../engineering/architecture.md), [operations](../engineering/operations.md#rate-limits)

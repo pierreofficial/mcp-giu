@@ -19,7 +19,7 @@ Delivery milestones from the plan. Each one ships through one or more PRs to `ma
 | M11 | Student portal | Done 2026-12-21 |
 | M12 | Student portal details | Done 2026-12-21 (live checks still open in T097, T099 and T100) |
 | M13 | Public website | Not started (planned 2026-12-21) |
-| M14 | Telegram notifications | Proposed 2026-12-22 (design in review: D18 and P13; nothing starts before the security review T111) |
+| M14 | Telegram notifications | Planned (D18 accepted 2026-12-22 after the security review T111) |
 
 ```mermaid
 flowchart LR

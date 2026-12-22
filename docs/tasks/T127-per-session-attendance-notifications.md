@@ -34,7 +34,7 @@ Phase 2 of [P13](../prd/P13-telegram-notifications.md) (owner, 2026-12-22): warn
 
 ## Blockers
 
-Phase 2: waits for phase 1 in production and the owner's go-ahead. Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+Phase 2: waits for phase 1 in production and the owner's go-ahead. Phase 2: waits for phase 1 in production, [T120](T120-attendance-and-exam-seat-notifications.md) and the owner's go-ahead.
 
 ## Open questions
 

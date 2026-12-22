@@ -38,7 +38,7 @@ When the feed shows "Update: Announcement" for a course, the notifier fetches th
 
 ## Blockers
 
-Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+Waits for [T118](T118-cms-feed-notifications.md).
 
 ## Open questions
 

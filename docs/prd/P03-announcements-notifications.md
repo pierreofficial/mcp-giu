@@ -74,7 +74,7 @@ All students, every week of the semester.
 - Push notifications, email digests or alerts when the student is not asking. The product only answers when asked.
 - Background polling of the CMS (see R8).
 
-> **Note (2026-12-22):** opt-in Telegram notifications are proposed in [P13](P13-telegram-notifications.md) and [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md). For students who opt in, a `notifier` process would check the CMS notification feed on a schedule and store announcement versions in the same history (R8 and the two non-goals above stay true for everyone else).
+> **Note (2026-12-22):** opt-in Telegram notifications are planned in [P13](P13-telegram-notifications.md) and [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) (accepted 2026-12-22). For students who opt in, a `notifier` process will check the CMS notification feed on a schedule and stores announcement versions in the same history (R8 and the two non-goals above stay true for everyone else).
 - Interpreting announcement text into structured events on the server, including deadline detection (R15).
 
 ## Acceptance criteria
