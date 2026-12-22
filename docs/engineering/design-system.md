@@ -258,6 +258,9 @@ Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T
 | Landing-page JavaScript, compressed | ≤ 60 KB |
 
 The landing page's JavaScript is the notebook motion script and the copy button: 2.0 KB gzip, measured at T104 (it was 50.6 KB with GSAP in the first concept). The hero never shifts the layout, and the largest element is the headline, which needs no script, so the motion is not on the path to LCP.
+
+On the docs pages the largest element is the intro paragraph. `components/Head.astro` preloads Bricolage and adds `<link rel="expect" href="#_top" blocking="render">`, so the header and the intro text paint in the same first frame. Without it, a throttled phone painted the logo first and the text a frame later, and Lighthouse's simulated LCP jumped from about 1.2 s to 2.1 s on random pages between runs. With it, every docs page measured 1.21–1.36 s across 3 local runs.
+
 ### Design skills
 
 Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.
