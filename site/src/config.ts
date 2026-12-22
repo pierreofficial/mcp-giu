@@ -1,9 +1,9 @@
 /**
- * The MCP server's address, the one place the site names it (D17 decision 2.4). It is
- * production's free Container Apps address until the custom domain; T108 changes it to
- * https://connect.giu.unimcp.online once T068's hostname is live.
+ * The MCP server's address, the one place the site names it (D17 decision 2.4): its own
+ * domain since T068's hostname went live. It must equal the server's PUBLIC_URL, the only
+ * host accepted on /mcp.
  */
-export const SERVER_URL = 'https://unimcp-web.calmforest-8e1c99e5.switzerlandnorth.azurecontainerapps.io';
+export const SERVER_URL = 'https://connect.giu.unimcp.online';
 
 /** The address students add to their AI app. */
 export const MCP_URL = `${SERVER_URL}/mcp`;
