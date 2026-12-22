@@ -1,7 +1,7 @@
 ---
 id: T071
 title: Get-started guides on the website
-status: Ready
+status: In Review
 milestone: M13
 related_prds: [P07, P12]
 related_decisions: [D02, D17]
