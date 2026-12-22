@@ -239,7 +239,7 @@ src/giu_cms_mcp/
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch
-  web/          app factory, routes (/mcp, OAuth, login, privacy redirect, health at /healthz in health.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
+  web/          app factory, routes (/mcp, OAuth, login, privacy redirect, health at /healthz in health.py, brand icons at the root in icons.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
   auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), login attempt limiter (login_limiter.py), token → UserContext
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive; portal: schedule, attendance_warnings, exam_seats, grades, evaluations, portal_service_status), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection

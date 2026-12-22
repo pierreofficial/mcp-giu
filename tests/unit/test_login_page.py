@@ -1100,6 +1100,15 @@ def test_serves_its_stylesheet_and_script(fake_cms: FakeCms) -> None:
     assert missing.status_code == traversal.status_code == 404
 
 
+def test_the_page_links_the_brand_icons(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        page = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
+
+    assert '<link rel="icon" href="/favicon.ico" sizes="32x32">' in page
+    assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
+    assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
+
+
 class _Structure(HTMLParser):
     def __init__(self) -> None:
         super().__init__()

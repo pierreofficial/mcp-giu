@@ -23,6 +23,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from importlib import metadata
 from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -30,7 +31,7 @@ from mcp.server.auth.provider import OAuthAuthorizationServerProvider, TokenVeri
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent
 
 from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
@@ -49,7 +50,20 @@ from giu_cms_mcp.user_context import (
 
 logger = logging.getLogger(__name__)
 
-SERVER_NAME = "giu-cms"
+SERVER_NAME = "giu-mcp"
+SERVER_TITLE = "GIU MCP"
+"""The name AI apps show for the connector (T131, docs/brand/brand-guidelines.md)."""
+SERVER_DESCRIPTION = (
+    "Read-only access to a GIU student's CMS courses, files and announcements. "
+    "Unofficial: not affiliated with German International University."
+)
+ICON_FILES = (
+    ("icon-192.png", "image/png", "192x192"),
+    ("icon-512.png", "image/png", "512x512"),
+    ("favicon.svg", "image/svg+xml", "any"),
+)
+"""The brand icons in `serverInfo.icons`, served by `giu_cms_mcp.web.icons` at the
+root of `PUBLIC_URL` (T131)."""
 READING_GUIDANCE = (
     "To read course files: call `outline` first, read each file with `read_file` "
     'until its footer says "End of file", cite page or slide numbers, and call '
@@ -211,6 +225,22 @@ async def _resume_sync(context: Context[ServerState, Any]) -> None:
         logger.warning("sync_resume_failed", extra={"error_type": type(error).__name__})
 
 
+def server_version() -> str:
+    """The installed `mcp-giu` version, or "0" when the package isn't installed."""
+    try:
+        return metadata.version("mcp-giu")
+    except metadata.PackageNotFoundError:
+        return "0"
+
+
+def server_icons(public_url: str) -> list[Icon]:
+    """`ICON_FILES` as absolute URLs at the root of `public_url`."""
+    return [
+        Icon(src=f"{public_url}/{name}", mime_type=media_type, sizes=[size])
+        for name, media_type, size in ICON_FILES
+    ]
+
+
 def create_server(
     source: CredentialSource,
     resolve_user_id: UserIdResolver,
@@ -229,11 +259,18 @@ def create_server(
     grade_access: GradeAccessStore | None = None,
     notifications: TelegramNotifications | None = None,
     password_notes: PasswordNotes | None = None,
+    public_url: str | None = None,
+    website_url: str | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool and study prompt (T087).
 
     The session pool is built from `source` when the server starts and closed
     when it stops. No CMS request is sent until a tool needs one.
+
+    The `initialize` answer names the server `SERVER_TITLE` with the package
+    version (T131). With `public_url` (hosted mode) it also lists the brand
+    icons served at that address; `website_url` is the public website, or the
+    server's own address without one.
 
     `auth` with either `token_verifier` or `auth_server_provider` is for hosted
     mode: over Streamable HTTP every request to `/mcp` must carry a bearer token
@@ -306,6 +343,11 @@ def create_server(
 
     server: GiuServer = _MeteredServer(
         SERVER_NAME,
+        title=SERVER_TITLE,
+        description=SERVER_DESCRIPTION,
+        website_url=website_url or public_url,
+        icons=server_icons(public_url) if public_url else None,
+        version=server_version(),
         instructions=INSTRUCTIONS,
         lifespan=lifespan,
         auth=auth,

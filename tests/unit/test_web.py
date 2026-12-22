@@ -28,7 +28,13 @@ from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import ConfigError, Secret
-from giu_cms_mcp.server import SERVER_NAME, GiuServer, ServerState, user_context
+from giu_cms_mcp.server import (
+    SERVER_NAME,
+    GiuServer,
+    ServerState,
+    server_version,
+    user_context,
+)
 from giu_cms_mcp.web.app import (
     DEFAULT_PUBLIC_URL,
     WebSettings,
@@ -38,6 +44,7 @@ from giu_cms_mcp.web.app import (
     main,
     token_user_id,
 )
+from giu_cms_mcp.web.icons import ICONS, add_icons
 from giu_cms_mcp.web.website import add_website_redirects
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -376,6 +383,55 @@ def test_without_a_site_url_nothing_redirects(fake_cms: FakeCms) -> None:
         responses = [httpx2.get(f"{url}/privacy"), httpx2.get(f"{url}/")]
 
     assert [r.status_code for r in responses] == [404, 404]
+
+
+def test_initialize_names_the_server_with_its_website_and_icons(
+    fake_cms: FakeCms,
+) -> None:
+    settings = WebSettings(site_url="https://giu-mcp.example.com")
+    server = create_hosted_server(
+        settings,
+        token_verifier=StaticTokens(),
+        source=NoCredentials(),
+        pool_factory=fake_pool_factory(fake_cms),
+    )
+
+    async def run(url: str) -> Any:
+        async with Client(f"{url}/mcp", auth=BearerAuth("alice-token")) as client:
+            return client.server_info
+
+    with serve(create_web_app(settings, server)) as url:
+        info = asyncio.run(run(url))
+
+    assert info is not None
+    assert (info.name, info.title) == (SERVER_NAME, "GIU MCP")
+    assert info.version == server_version() != ""
+    assert info.website_url == "https://giu-mcp.example.com/"
+    assert [(i.src, i.mime_type, i.sizes) for i in info.icons or []] == [
+        (f"{DEFAULT_PUBLIC_URL}/icon-192.png", "image/png", ["192x192"]),
+        (f"{DEFAULT_PUBLIC_URL}/icon-512.png", "image/png", ["512x512"]),
+        (f"{DEFAULT_PUBLIC_URL}/favicon.svg", "image/svg+xml", ["any"]),
+    ]
+
+
+def test_serves_the_brand_icons_without_a_token(fake_cms: FakeCms) -> None:
+    server = hosted_server(fake_cms)
+    add_icons(server)
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        icons = {name: httpx2.get(f"{url}/{name}") for name in ICONS}
+        missing = httpx2.get(f"{url}/icon-1024.png")
+
+    for name, response in icons.items():
+        assert response.status_code == 200, name
+        assert response.headers["content-type"] == ICONS[name]
+        assert response.headers["cache-control"] == "public, max-age=86400"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["content-security-policy"] == "default-src 'none'"
+    assert icons["icon-512.png"].content.startswith(b"\x89PNG")
+    assert icons["favicon.svg"].content.startswith(b"<svg")
+    assert missing.status_code == 404
+    assert fake_cms.requests == []
 
 
 def test_web_settings_read_the_global_request_caps() -> None:

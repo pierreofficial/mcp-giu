@@ -45,6 +45,10 @@ With `SITE_URL` set, the pages link to the public website (its privacy and home
 pages), and `GET /privacy` and `GET /` redirect there (`giu_cms_mcp.web.website`,
 T107).
 
+The `initialize` answer names the server "GIU MCP" with its version, website and
+icons, and the brand icons are served at the root, such as `/favicon.ico` and
+`/icon-512.png` (`giu_cms_mcp.web.icons`, T131), so AI apps show the logo.
+
 The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`,
 `GIU_TRUSTED_PROXIES`, `TELEGRAM_BOT_USERNAME` and `GIU_HMAC_KEY`
 (docs/engineering/dev-setup.md#environment-variables).
@@ -133,9 +137,10 @@ from giu_cms_mcp.web.client_ip import (
 )
 from giu_cms_mcp.web.disconnect import DisconnectPage, add_disconnect_page
 from giu_cms_mcp.web.health import DatabaseCheck, add_health_check
+from giu_cms_mcp.web.icons import add_icons
 from giu_cms_mcp.web.login import LoginPage, add_login_page
 from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
-from giu_cms_mcp.web.website import add_website_redirects
+from giu_cms_mcp.web.website import add_website_redirects, home_url
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +389,8 @@ def create_hosted_server(
         grade_access=grade_access,
         notifications=notifications,
         password_notes=password_notes,
+        public_url=settings.public_url,
+        website_url=home_url(settings.site_url) if settings.site_url else None,
     )
 
 
@@ -546,6 +553,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     if settings.site_url is not None:
         add_website_redirects(server, settings.site_url)
     add_health_check(server, DatabaseCheck(engine))
+    add_icons(server)
     app = create_web_app(settings, server)
     # Replaces the handler the SDK installs when the server is created.
     configure_logging("web")
