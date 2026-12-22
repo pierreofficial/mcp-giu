@@ -108,7 +108,7 @@ Settled by the owner and the coordinator after the first draft; they were open p
 | 6 | Warning before the 90-day connection expiry | Yes, on Telegram, 7 days and 1 day before (decision 1.4) | Owner |
 | 7 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window. No calendar guessing (decision 4.1) | Coordinator |
 | 8 | Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off. Messages are held and delivered when quiet hours end | Owner |
-| 9 | The bot | Display name "GIU MCP", username `@giu_mcp_bot` (fallback `@giumcp_bot` if taken); the owner confirms in BotFather | Owner |
+| 9 | The bot | Display name "GIU Alerts", username `@unimcp_bot` (generic, so the same bot can serve other universities later); the owner confirms in BotFather | Owner |
 | 10 | Key Vault tier | **Standard** (software-protected key), not Premium or HSM. The key is RSA 2048: RSA 3072 and larger are "advanced" keys at 5 times the price per operation (0.15 instead of 0.03 USD per 10,000), which matters with no cache, and RSA 2048 with OAEP is fine for wrapping a data key. T111 can ask for a larger key | Coordinator |
 | 11 | Caching unwrapped data keys | No cache. Unwrap once per check round and overwrite the key after use (decision 1.6) | Coordinator |
 | 12 | GitHub issues for T111–T127 | Created after this record is accepted, not before | Coordinator |
