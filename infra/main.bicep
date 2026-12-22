@@ -28,7 +28,7 @@ param siteUrl string = ''
 @description('Email address of the alert action group and the owner.')
 param alertEmail string
 
-@description('Object ID of the owner (az ad signed-in-user show --query id). Gets Key Vault Secrets Officer when deployRoleAssignments is true.')
+@description('Object ID of the owner (az ad signed-in-user show --query id). Gets Key Vault Secrets Officer, and Key Vault Reader on notifier-vault-key, when deployRoleAssignments is true.')
 param ownerPrincipalId string = ''
 
 @description('Deploy web, worker and migrate. False on the first bootstrap run, before the Key Vault secrets exist.')

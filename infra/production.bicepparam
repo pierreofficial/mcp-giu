@@ -53,8 +53,9 @@ param telegramBotUsername = 'mcpuni_bot'
 // The notifier (D18, T124) stays off until its secrets exist (set
 // notifierSecretsReady), then deployNotifier with the key settings below runs it and
 // turns notifications on in web (T117). The identity, the key notifier-vault-key and
-// the key's role assignment exist already (infra/README.md "Notifier").
-param notifierSecretsReady = false
+// the key's role assignment exist already (infra/README.md "Notifier"). The owner ran
+// `scripts/azure-bootstrap.sh secrets` with all four notifier secrets on 2026-12-22.
+param notifierSecretsReady = true
 param deployNotifier = false
 // The public part of notifier-vault-key and its version, from
 // `scripts/azure-bootstrap.sh notifier-key` (T114). Not secrets. Empty: nothing runs.
