@@ -4,15 +4,18 @@ Two `SharedRateBudget`s on two engines stand for `web` and the notifier.
 """
 
 import asyncio
+import dataclasses
 import logging
 import math
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 
+from giu_cms_mcp.cms import rate_budget
 from giu_cms_mcp.cms.rate_budget import (
     BackgroundStats,
     Priority,
@@ -48,6 +51,24 @@ def engines(migrated_engine: Engine) -> Iterator[tuple[Engine, Engine]]:
         connection.execute(text(RESET))
 
 
+@pytest.fixture
+def frozen_db_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pins the database clock each decision reads to its first reading.
+
+    The waits are then the budget's own arithmetic, not that less the time the
+    database took to answer the earlier requests (seconds on a slow CI runner).
+    """
+    first: list[float] = []
+    read_row = rate_budget._row
+
+    def frozen_row(values: Sequence[Any]) -> Any:
+        row = read_row(values)
+        first.append(row.now)
+        return dataclasses.replace(row, now=first[0])
+
+    monkeypatch.setattr(rate_budget, "_row", frozen_row)
+
+
 def counters(engine: Engine, upstream: str = "cms") -> tuple[int, int, int]:
     with engine.connect() as connection:
         live_sent, live_refused, background_sent = connection.execute(
@@ -69,7 +90,9 @@ def test_the_migration_seeds_one_row_per_upstream(migrated_engine: Engine) -> No
 
 
 def test_live_requests_wait_up_to_2_seconds_then_are_refused(
-    engines: tuple[Engine, Engine], caplog: pytest.LogCaptureFixture
+    engines: tuple[Engine, Engine],
+    frozen_db_clock: None,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     budget = SharedRateBudget(engines[0], upstream="cms")
 
@@ -77,9 +100,9 @@ def test_live_requests_wait_up_to_2_seconds_then_are_refused(
     with caplog.at_level(logging.WARNING), pytest.raises(RateLimitedError):
         budget.reserve()
 
-    assert waits[:5] == [0, 0, 0, 0, 0]
-    assert 0.9 < waits[5] <= 1
-    assert 1.9 < waits[14] <= 2
+    # 5 a second: 5 now, 5 a second later, 5 two seconds later; the next would wait
+    # 3 seconds, more than the 2 allowed.
+    assert waits == pytest.approx([0] * 5 + [1] * 5 + [2] * 5, abs=1e-6)
     assert counters(engines[0]) == (15, 1, 0)
     [record] = [r for r in caplog.records if r.message == "global_rate_limited"]
     assert record.__dict__["refused_total"] == 1
@@ -222,7 +245,7 @@ def test_background_requests_wait_while_live_ones_use_half_the_cap(
 
 
 def test_live_requests_still_get_the_rest_of_the_cap_after_background_ones(
-    engines: tuple[Engine, Engine],
+    engines: tuple[Engine, Engine], frozen_db_clock: None
 ) -> None:
     web = SharedRateBudget(engines[0], upstream="cms")
     notifier = SharedRateBudget(engines[1], upstream="cms")
@@ -231,8 +254,7 @@ def test_live_requests_still_get_the_rest_of_the_cap_after_background_ones(
 
     waits = [web.reserve() for _ in range(4)]
 
-    assert waits[:3] == [0, 0, 0]
-    assert 0.9 < waits[3] <= 1
+    assert waits == pytest.approx([0, 0, 0, 1], abs=1e-6)
 
 
 def test_aacquire_takes_a_live_slot_by_default(
