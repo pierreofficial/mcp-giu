@@ -22,3 +22,11 @@ export const SUPPORT_EMAIL = 'pierre.remon.raafat@gmail.com';
 
 /** Where bugs are reported (T070 Q2). */
 export const ISSUES_URL = 'https://github.com/pierreofficial/mcp-giu/issues';
+
+/** The header's site links, on the landing page and the docs pages (T104 step 6). */
+export const NAV_LINKS = [
+	{ label: 'Get started', href: '/get-started/' },
+	{ label: 'Prompts', href: '/prompts/' },
+	{ label: 'Tools', href: '/tools/' },
+	{ label: 'FAQ', href: '/faq/' },
+];

@@ -1,0 +1,111 @@
+---
+// The link students paste into their AI app, with its copy button (T104 setup step 3). The
+// result is announced in a polite live region, so screen-reader users hear that it was copied.
+import { MCP_URL } from '../../config';
+---
+
+<div class="address" data-copy-root>
+	<p class="label" id="address-label">The link</p>
+	<div class="field">
+		<code id="address-value" aria-labelledby="address-label address-value">{MCP_URL}</code>
+		<button type="button" class="copy" data-copy-value={MCP_URL} aria-describedby="address-label">
+			<svg viewBox="0 0 16 16" aria-hidden="true"
+				><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-6A1.25 1.25 0 0 0 2 3.25v6A1.25 1.25 0 0 0 3.25 10.5h.25"></path></svg
+			>
+			<span data-copy-text>Copy link</span>
+		</button>
+	</div>
+	<p class="status" role="status" aria-live="polite" data-copy-status></p>
+</div>
+
+<script>
+	import '../../scripts/copy';
+</script>
+
+<style>
+	.label {
+		margin: 0 0 var(--space-2);
+		font-family: var(--hand-font);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--ink-soft);
+	}
+	.field {
+		display: flex;
+		align-items: stretch;
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-md);
+		background: var(--white);
+		box-shadow: 0 4px 0 var(--ink);
+	}
+	code {
+		flex: 1;
+		min-width: 0;
+		padding: var(--space-3) var(--space-4);
+		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+		line-height: 1.5;
+		color: var(--ink);
+		overflow-wrap: anywhere;
+		user-select: all;
+	}
+	.copy {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-shrink: 0;
+		justify-content: center;
+		min-width: 8.5rem;
+		margin: var(--space-1);
+		padding: 0 var(--space-4);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--pink);
+		color: var(--ink);
+		font: 700 var(--text-sm) / 1 var(--brand-font);
+		cursor: pointer;
+		transition:
+			translate var(--duration-fast) var(--ease-out),
+			box-shadow var(--duration-fast) var(--ease-out);
+		box-shadow: 0 3px 0 var(--ink);
+	}
+	.copy:hover {
+		translate: 0 -1px;
+		box-shadow: 0 4px 0 var(--ink);
+	}
+	.copy:active {
+		translate: 0 2px;
+		box-shadow: 0 1px 0 var(--ink);
+	}
+	.copy:focus-visible {
+		outline: 3px solid var(--pen);
+		outline-offset: 2px;
+	}
+	.copy svg {
+		width: 1rem;
+		height: 1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+	}
+	.status {
+		min-height: 1.5em;
+		margin: var(--space-2) 0 0;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--pen);
+	}
+	@media (max-width: 30rem) {
+		.field {
+			flex-direction: column;
+		}
+		.copy {
+			min-height: 2.75rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.copy {
+			transition: none;
+		}
+	}
+</style>

@@ -1,28 +1,125 @@
 /*
- * Design tokens of the website: the Ink & Lapis palette and the type of the University MCP
- * brand (docs/brand/brand-guidelines.md, sections 4 and 5). The landing page uses these
- * directly; starlight.css maps the docs theme onto them, so both feel like one site.
+ * Design tokens of the website (T104), the one file every page reads: the "Sticker notebook"
+ * palette and type of the brand (docs/brand/brand-guidelines.md, sections 4 and 5), plus the
+ * type scale, spacing, radius, shadow and motion. The landing page uses them directly;
+ * starlight.css maps the docs theme onto them, so both feel like one site. The contrast of
+ * every text pair is recorded in docs/engineering/design-system.md.
  */
 :root {
-	--brand-ink: #0e1630;
-	--brand-lapis: #2f42d8;
-	--brand-lapis-light: #97a3ff;
-	--brand-paper: #f6f5f1;
-	--brand-mist: #8a90a3;
+	/* Brand colours (brand guidelines, section 4). */
+	--paper: #fbfbf8;
+	--paper-grid: #dfe6ee;
+	--ink: #16151a;
+	--ink-soft: #4a4950;
+	--pen: #2342c9;
+	--pink: #ff6fb5;
+	--sky: #4fa8ff;
+	--apricot: #ffb27a;
+	--postit: #fff27a;
+	--white: #ffffff;
+
+	/* Ink ramp: surfaces and hairlines in the docs' dark mode, text on light. */
+	--ink-900: #1e1d23;
+	--ink-850: #25242b;
+	--ink-700: #34333c;
+	--ink-600: #5c5b64;
+	--ink-400: #9796a0;
+	--ink-300: #c9c8cf;
+	--ink-100: #ececef;
+	--paper-200: #f1f1f4;
+
+	/* Accent roles: on Paper the accent is Pen blue, on Ink it is Sky. Pink is the action. */
+	--pen-wash: #dfe4fb;
+	--pen-deep: #13246e;
+	--sky-light: #94cbff;
+	--sky-low: #14325c;
 
 	/*
-	 * Inter's optical-size axis turns into Inter Display at heading sizes. The fallback face
-	 * is a local sans scaled to Inter's metrics, so text keeps its size and line breaks when
-	 * Inter arrives and the page does not shift (Lighthouse CLS budget).
+	 * Bricolage Grotesque for display and text, Shantell Sans for the handwritten notes. Each
+	 * fallback face is a local sans scaled to the web font's metrics, so text keeps its size and
+	 * line breaks when the font arrives and the page does not shift (Lighthouse CLS budget).
 	 */
-	--brand-font: 'Inter Variable', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--brand-font: 'Bricolage Grotesque Variable', 'Bricolage Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--hand-font: 'Shantell Sans Variable', 'Shantell Fallback', 'Comic Sans MS', cursive;
+	--font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+	/* Type scale (rem; the display steps are fluid). */
+	--text-xs: 0.8125rem;
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-md: 1.125rem;
+	--text-lg: 1.375rem;
+	--text-xl: clamp(1.75rem, 1.2rem + 2.2vw, 2.5rem);
+	--text-display: clamp(3.1rem, 1.2rem + 5.6vw, 6rem);
+	--leading-tight: 0.95;
+	--leading-snug: 1.15;
+	--leading-body: 1.55;
+	--tracking-display: -0.035em;
+	--tracking-heading: -0.02em;
+
+	/* Spacing: a 4 px base. */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2rem;
+	--space-7: 3rem;
+	--space-8: 4rem;
+	--space-9: 6rem;
+	--space-10: 8rem;
+	--measure: 90rem;
+
+	/* Radius. */
+	--radius-sm: 0.5rem;
+	--radius-md: 0.8rem;
+	--radius-lg: 1.4rem;
+	--radius-pill: 999px;
+
+	/* Borders and shadows: ink outlines, vinyl stickers, paper on a desk. */
+	--stroke: 2.5px;
+	--shadow-press: 0 5px 0 var(--ink);
+	--shadow-sticker: 0 0 0 5px var(--white), 0 10px 20px -10px rgb(22 21 26 / 0.55);
+	--shadow-paper: 0 14px 22px -14px rgb(22 21 26 / 0.55);
+
+	/* Motion: springy, like a sticker slapped on. Off with reduced motion. */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+	--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+	--duration-fast: 150ms;
+	--duration-base: 240ms;
+	--duration-slow: 400ms;
 }
 
 @font-face {
-	font-family: 'Inter Fallback';
+	font-family: 'Bricolage Fallback';
 	src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Arimo');
-	size-adjust: 107.12%;
-	ascent-override: 90.44%;
-	descent-override: 22.52%;
+	size-adjust: 105.43%;
+	ascent-override: 88.21%;
+	descent-override: 25.61%;
 	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'Shantell Fallback';
+	src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Arimo');
+	size-adjust: 113.28%;
+	ascent-override: 90.04%;
+	descent-override: 28.25%;
+	line-gap-override: 0%;
+}
+
+/*
+ * Page transitions: the browser's own cross-document view transitions (a short cross-fade),
+ * with no script. Astro's ClientRouter is not used because Starlight does not support it.
+ * Off with reduced motion.
+ */
+@media (prefers-reduced-motion: no-preference) {
+	@view-transition {
+		navigation: auto;
+	}
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: var(--duration-base);
+		animation-timing-function: var(--ease-out);
+	}
 }

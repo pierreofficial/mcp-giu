@@ -36,16 +36,17 @@ export default defineConfig({
 				{ tag: 'link', attrs: { rel: 'icon', href: '/favicon.ico', sizes: '48x48' } },
 				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
 				{ tag: 'link', attrs: { rel: 'manifest', href: '/site.webmanifest' } },
-				{ tag: 'meta', attrs: { name: 'theme-color', content: '#0E1630' } },
+				{ tag: 'meta', attrs: { name: 'theme-color', content: '#FBFBF8' } },
 			],
 			customCss: [
-				// Inter with its optical-size axis: large headings render as Inter Display.
-				'@fontsource-variable/inter/opsz.css',
+				// Bricolage Grotesque, the brand face (brand guidelines, section 5).
+				'@fontsource-variable/bricolage-grotesque/wght.css',
 				'./src/styles/tokens.css',
 				'./src/styles/starlight.css',
 			],
 			components: {
 				Footer: './src/components/Footer.astro',
+				SocialIcons: './src/components/SocialIcons.astro',
 			},
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/pierreofficial/mcp-giu' },

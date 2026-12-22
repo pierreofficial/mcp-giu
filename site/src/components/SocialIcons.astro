@@ -1,0 +1,38 @@
+---
+// The header's site links on the docs pages (T104 step 6), placed before Starlight's own
+// social links. On narrow screens Starlight hides this group; the sidebar menu has the links.
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+import { NAV_LINKS } from '../config';
+
+const current = Astro.url.pathname;
+---
+
+<nav class="site-nav" aria-label="Site">
+	{
+		NAV_LINKS.map(({ label, href }) => (
+			<a href={href} aria-current={current.startsWith(href) ? 'page' : undefined}>
+				{label}
+			</a>
+		))
+	}
+</nav>
+<Default />
+
+<style>
+	.site-nav {
+		display: flex;
+		gap: var(--space-5);
+		margin-inline-end: var(--space-2);
+	}
+	.site-nav a {
+		color: var(--sl-color-gray-2);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.site-nav a:hover,
+	.site-nav a[aria-current='page'] {
+		color: var(--sl-color-white);
+	}
+</style>
