@@ -13,6 +13,18 @@ from sqlalchemy import Engine, insert, select, text
 
 from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.jobs import Job, jobs
+from giu_cms_mcp.store.notifications import (
+    LINK_CODE_LIFETIME,
+    SENT_LOG_RETENTION,
+    NotifierCopy,
+    NotifyState,
+    add_link_code,
+    load_copy,
+    record_sent,
+    save_copy,
+    set_notify_state,
+    was_sent,
+)
 from giu_cms_mcp.store.oauth import oauth_clients
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
@@ -138,6 +150,42 @@ def test_worker_deletes_connections_unused_for_90_days_and_keeps_recent_ones(
     assert "Retention sweep deleted 1 expired connection(s)" in caplog.text
     assert str(unused) not in caplog.text
     assert str(recent) not in caplog.text
+
+
+def test_worker_deletes_old_sent_log_rows_and_abandoned_link_codes(
+    engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    abandoned = add_connection(engine, T0)
+    with engine.begin() as connection:
+        set_notify_state(connection, abandoned, NotifyState.PENDING)
+        save_copy(
+            connection,
+            abandoned,
+            NotifierCopy(uuid4(), b"c" * 48, b"n" * 12, b"w" * 256, "v1", T0),
+        )
+        add_link_code(
+            connection, abandoned, secrets.token_bytes(32), T0 - LINK_CODE_LIFETIME
+        )
+        record_sent(
+            connection,
+            abandoned,
+            b"o" * 32,
+            T0 - SENT_LOG_RETENTION - timedelta(hours=1),
+        )
+        record_sent(connection, abandoned, b"n" * 32, T0)
+    caplog.set_level("INFO", logger=loop.__name__)
+
+    run_until_one_job_is_done(engine, FakeClock(T0))
+
+    with engine.connect() as connection:
+        assert load_copy(connection, abandoned) is None
+        assert was_sent(connection, abandoned, b"n" * 32)
+        assert not was_sent(connection, abandoned, b"o" * 32)
+    assert (
+        "1 expired link code(s) with 1 pending notifications copy(ies),"
+        " and 1 old sent-log row(s)"
+    ) in caplog.text
+    assert str(abandoned) not in caplog.text
 
 
 def test_sweep_runs_once_per_interval_on_the_clock(engine: Engine) -> None:

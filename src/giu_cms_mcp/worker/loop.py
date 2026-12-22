@@ -33,6 +33,10 @@ from giu_cms_mcp.store.jobs import (
     reclaim_stale_jobs,
     renew_job_lease,
 )
+from giu_cms_mcp.store.notifications import (
+    delete_expired_link_codes,
+    delete_old_sent_log,
+)
 from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
@@ -157,7 +161,8 @@ def utc_now() -> datetime:
 
 class RetentionSweep:
     """Runs `delete_expired_connections` at most once per `interval` (T058), then
-    deletes expired per-user cache entries (T041).
+    deletes expired per-user cache entries (T041), expired Telegram link codes with
+    any pending notifications copy, and sent-log rows older than 90 days (T113).
 
     Every worker runs it; overlapping runs are safe because each connection row is
     deleted by one transaction only, and a user is deleted under its row lock once
@@ -187,15 +192,21 @@ class RetentionSweep:
         try:
             deleted = delete_expired_connections(self._engine, now)
             entries = delete_expired_entries(self._engine, now)
+            codes = delete_expired_link_codes(self._engine, now)
+            sent = delete_old_sent_log(self._engine, now)
         # A failed sweep is retried at the next interval; it must not stop the jobs.
         except Exception as exc:  # noqa: BLE001
             logger.warning("Retention sweep failed: %s", safe_error(exc))
             return None
         logger.info(
-            "Retention sweep deleted %d expired connection(s) and %d expired cache "
-            "entries",
+            "Retention sweep deleted %d expired connection(s), %d expired cache "
+            "entries, %d expired link code(s) with %d pending notifications "
+            "copy(ies), and %d old sent-log row(s)",
             deleted,
             entries,
+            codes.codes,
+            codes.copies,
+            sent,
         )
         return deleted
 
