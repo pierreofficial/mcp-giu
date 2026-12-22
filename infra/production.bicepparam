@@ -25,8 +25,18 @@ param postgresServerNameRevision = 'r3'
 // The deploy workflow and the bootstrap script pass the image tag (commit SHA).
 param imageTag = readEnvironmentVariable('IMAGE_TAG', '')
 
-// Empty until the custom domain (T068): the free *.azurecontainerapps.io address.
+// Empty: the free *.azurecontainerapps.io address until serverDomainStage is live,
+// which makes PUBLIC_URL https://connect.giu.unimcp.online and ignores this (T068).
 param publicUrl = ''
+
+// The project's domain, bought by the owner on 2026-12-22, its DNS in Azure DNS (T068).
+// It is generic, one subdomain per university (owner, 2026-12-22): for GIU the server
+// is connect.giu.unimcp.online and the website giu.unimcp.online (T108).
+param dnsZoneName = 'unimcp.online'
+param serverHostLabel = 'connect.giu'
+// off, dns, hostname, live: one stage per Infra run (infra/README.md "Custom domain").
+// live switches PUBLIC_URL, the OAuth issuer, so the owner re-adds his connector.
+param serverDomainStage = 'dns'
 
 // The website the sign-in pages link to and / and /privacy redirect to (T107). The
 // Static Web App's default address until the website gets its domain (T108).
