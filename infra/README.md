@@ -5,7 +5,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 | File | What it makes |
 |---|---|
 | `main.bicep` | Everything below, in one resource group. `environmentName` (`prod`) goes into every name, so another environment can be added with its own parameter file. Names use the generic `unimcp` prefix ([Naming](#naming)) |
-| `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB, the bot username `mcpuni_bot`, and the notifier's two switches `notifierSecretsReady` (on) and `deployNotifier` (off), with its key settings `notifierPublicKey` and `notifierKeyVersion`, empty ([Notifier](#notifier)) |
+| `production.bicepparam` | Production: `rg-unimcp-prod`, Switzerland North ([Region](#region)), web 1/1 replicas, worker 1/1 (always on), file share quota 100 GiB with an alert at 50 GiB, the bot username `mcpuni_bot`, and the notifier's two switches `notifierSecretsReady` and `deployNotifier`, both on, with its key settings `notifierPublicKey` and `notifierKeyVersion` from `notifier-key` ([Notifier](#notifier)) |
 | `modules/network.bicep` | VNet `vnet-unimcp-prod` (`10.40.0.0/24`): ACA subnet `10.40.0.0/27` with the Storage service endpoint, Postgres subnet `10.40.0.32/28` (delegated), private DNS zone |
 | `naming.bicep` | The `unimcp` prefix, `<suffix>` and the Postgres server name, shared by `main.bicep` and `postgres-name.bicep` |
 | `postgres-name.bicep` | Creates nothing: outputs the Postgres server name `main.bicep` will use. `scripts/azure-bootstrap.sh foundation` deploys it to check whether that exact server exists |
