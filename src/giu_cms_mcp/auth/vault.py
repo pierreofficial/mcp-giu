@@ -37,10 +37,12 @@ from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
+from giu_cms_mcp.auth.notifier_vault import stop_after_auth_failure
 from giu_cms_mcp.auth.oauth import CONNECTION_KEY_BYTES, ConnectionGrant
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.grade_access import set_grade_access
+from giu_cms_mcp.store.notifications import Upstream, record_sign_in
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
     connections,
@@ -253,6 +255,8 @@ class NtHashVault:
                 ).scalar_one()
                 # The latest sign-in decides (T093 Q1); off clears cached grades.
                 set_grade_access(connection, user_id, on=student.grade_access, now=now)
+                # The password works: clear the 401 flags a CMS or portal 401 set.
+                record_sign_in(connection, user_id, now)
                 nonce, ciphertext = seal(
                     credentials,
                     connection_key,
@@ -386,11 +390,29 @@ class NtHashVault:
                             vault_entries.c.connection_id.in_(ids)
                         )
                     )
+                # D18 decision 2.3: the notifications copy goes in the same
+                # transaction, and notifications become `auth_stopped`.
+                stop_after_auth_failure(connection, user_id, Upstream.CMS, self._now())
                 return len(ids)
 
         count = await asyncio.to_thread(store)
         logger.warning("vault_user_invalidated", extra={"connections": count})
         return count
+
+    async def portal_refused(self, user_id: UUID) -> None:
+        """The portal rejected the user's password (401): record it, delete the
+        notifications copy and mark notifications `auth_stopped` (D18 decision 2.3).
+
+        The connections stay: the same hash may still work on the CMS (T088).
+        """
+
+        def store() -> None:
+            with self._engine.begin() as connection:
+                stop_after_auth_failure(
+                    connection, user_id, Upstream.PORTAL, self._now()
+                )
+
+        await asyncio.to_thread(store)
 
     # Disconnect and delete (T057)
 

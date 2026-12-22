@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 
 import pytest
 import requests
@@ -124,6 +124,7 @@ def pool(
     rate_limiter: RateLimiter | None = None,
     global_limiter: GlobalRateLimiter | None = None,
     portal_global_limiter: GlobalRateLimiter | None = None,
+    on_portal_refused: Callable[[str], Awaitable[object]] | None = None,
 ) -> tuple[SessionPool, Source]:
     source = Source()
 
@@ -152,6 +153,7 @@ def pool(
             global_limiter=global_limiter,
             portal_global_limiter=portal_global_limiter,
             clock=clock or Clock(),
+            on_portal_refused=on_portal_refused,
         ),
         source,
     )
@@ -584,6 +586,36 @@ def test_a_portal_401_pauses_that_student_for_an_hour_only(
     paused = [r for r in caplog.records if r.getMessage() == "portal_user_paused"]
     assert [r.__dict__["seconds"] for r in paused] == [PORTAL_AUTH_PAUSE_SECONDS]
     assert USER not in str(paused[0].__dict__)
+
+
+def test_a_portal_401_calls_the_refused_hook_once_and_survives_its_failure(
+    fake_portal: FakePortal, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[str] = []
+
+    async def on_portal_refused(user_id: str) -> None:
+        calls.append(user_id)
+        raise RuntimeError(f"database down for {user_id}")
+
+    sessions, source = pool(fake_portal, on_portal_refused=on_portal_refused)
+    ctx = UserContext(USER, sessions)
+    wrong_password(fake_portal)
+
+    async def run() -> None:
+        for _ in range(2):
+            with pytest.raises(PortalAuthError):
+                await ctx.portal_get(SCHEDULE_PATH)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(run())
+
+    assert calls == [USER]
+    assert source.invalidated == []
+    [failed] = [
+        r for r in caplog.records if r.getMessage() == "portal_refused_hook_failed"
+    ]
+    assert failed.__dict__["error"] == "RuntimeError"
+    assert USER not in str(failed.__dict__)
 
 
 def test_reconnecting_lifts_the_portal_pause(fake_portal: FakePortal) -> None:

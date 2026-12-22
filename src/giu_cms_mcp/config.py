@@ -42,6 +42,15 @@ _TELEGRAM_TOKEN = re.compile(r"[0-9]+:[A-Za-z0-9_-]{30,}")
 # The notifier's pause override, on whatever the `notifications_paused` row says (D18
 # decision 5).
 NOTIFICATIONS_PAUSED_VARIABLE = "NOTIFICATIONS_PAUSED"
+# The notifications key (T114, D18). web gets only the public key and its version
+# (non-secret) and turns notifications on with the switch; the notifier also gets
+# the Key Vault key's URI and its identity, or a local private key file in dev mode.
+NOTIFICATIONS_ENABLED_VARIABLE = "NOTIFICATIONS_ENABLED"
+NOTIFIER_PUBLIC_KEY_VARIABLE = "NOTIFIER_PUBLIC_KEY"
+NOTIFIER_KEY_VERSION_VARIABLE = "NOTIFIER_KEY_VERSION"
+NOTIFIER_VAULT_KEY_ID_VARIABLE = "NOTIFIER_VAULT_KEY_ID"
+NOTIFIER_DEV_KEY_FILE_VARIABLE = "NOTIFIER_DEV_KEY_FILE"
+AZURE_CLIENT_ID_VARIABLE = "AZURE_CLIENT_ID"
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -244,6 +253,17 @@ def load_notifications_paused(environ: Mapping[str, str] | None = None) -> bool:
     """
     env = os.environ if environ is None else environ
     return _read_flag(env, NOTIFICATIONS_PAUSED_VARIABLE)
+
+
+def load_notifications_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """`NOTIFICATIONS_ENABLED`: web offers notifications and writes copies (T114).
+
+    Off unless set to 1, true, yes or on; raises `ConfigError` for any other value.
+    When on, web needs `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION` to start
+    (`giu_cms_mcp.auth.notifier_vault.load_notifier_public_key`).
+    """
+    env = os.environ if environ is None else environ
+    return _read_flag(env, NOTIFICATIONS_ENABLED_VARIABLE)
 
 
 def load_telegram_bot_username(environ: Mapping[str, str] | None = None) -> str | None:

@@ -8,5 +8,6 @@
 
 # Never, even inside allowed folders.
 **/.env*
+**/*.pem
 **/__pycache__
 **/*.py[cod]

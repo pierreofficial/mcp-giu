@@ -571,12 +571,89 @@ def load_copy(connection: Connection, user_id: UUID) -> NotifierCopy | None:
     )
 
 
-def delete_copy(connection: Connection, user_id: UUID) -> bool:
-    """Delete the student's copy. True if there was one."""
+def delete_copy(
+    connection: Connection, user_id: UUID, *, copy_id: UUID | None = None
+) -> bool:
+    """Delete the student's copy, or only copy `copy_id` if given (so a newer copy
+    written meanwhile is kept). True if one was deleted."""
+    statement = delete(notifier_vault).where(notifier_vault.c.user_id == user_id)
+    if copy_id is not None:
+        statement = statement.where(notifier_vault.c.id == copy_id)
+    return connection.execute(statement).rowcount > 0
+
+
+def copies_to_rewrap(
+    connection: Connection,
+    key_version: str,
+    limit: int,
+    *,
+    after: UUID | None = None,
+) -> list[tuple[UUID, NotifierCopy]]:
+    """Up to `limit` copies wrapped under any version but `key_version`, as
+    (user ID, copy) in user ID order, from after the user ID `after`; locked until
+    the transaction ends (`FOR UPDATE SKIP LOCKED`, so two re-wraps never take the
+    same copy). For key rotation (T114, T111 F9)."""
+    query = select(
+        notifier_vault.c.user_id,
+        notifier_vault.c.id,
+        notifier_vault.c.ciphertext,
+        notifier_vault.c.nonce,
+        notifier_vault.c.wrapped_key,
+        notifier_vault.c.key_version,
+        notifier_vault.c.created_at,
+    ).where(notifier_vault.c.key_version != key_version)
+    if after is not None:
+        query = query.where(notifier_vault.c.user_id > after)
+    rows = connection.execute(
+        query.order_by(notifier_vault.c.user_id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    ).all()
+    return [
+        (
+            row.user_id,
+            NotifierCopy(
+                row.id,
+                row.ciphertext,
+                row.nonce,
+                row.wrapped_key,
+                row.key_version,
+                row.created_at,
+            ),
+        )
+        for row in rows
+    ]
+
+
+def update_wrapped_key(
+    connection: Connection,
+    user_id: UUID,
+    copy_id: UUID,
+    wrapped_key: bytes,
+    key_version: str,
+) -> bool:
+    """Replace the wrapped data key of the student's copy `copy_id` (key rotation).
+
+    The ciphertext stays: the key version isn't part of the associated data. False
+    if the student's copy is gone or was replaced by a new one meanwhile.
+    """
     result = connection.execute(
-        delete(notifier_vault).where(notifier_vault.c.user_id == user_id)
+        update(notifier_vault)
+        .where(notifier_vault.c.user_id == user_id, notifier_vault.c.id == copy_id)
+        .values(wrapped_key=wrapped_key, key_version=key_version)
     )
     return result.rowcount > 0
+
+
+def count_copies_by_version(connection: Connection) -> dict[str, int]:
+    """How many copies each key version wraps. An old version can be disabled in
+    Key Vault once it is no longer here (T111 F9)."""
+    rows = connection.execute(
+        select(notifier_vault.c.key_version, func.count()).group_by(
+            notifier_vault.c.key_version
+        )
+    ).all()
+    return {version: count for version, count in rows}
 
 
 # Schedule
