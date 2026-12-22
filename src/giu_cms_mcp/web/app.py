@@ -41,7 +41,11 @@ Login attempts are limited per username and per client IP in Postgres
 `GET /healthz` (`giu_cms_mcp.web.health`, T063) needs no token: it answers 200 when
 Postgres answers `SELECT 1` in time and 503 otherwise, without any CMS request.
 
-The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`,
+With `SITE_URL` set, the pages link to the public website (its privacy and home
+pages), and `GET /privacy` and `GET /` redirect there (`giu_cms_mcp.web.website`,
+T107).
+
+The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`,
 `GIU_TRUSTED_PROXIES` and `GIU_HMAC_KEY`
 (docs/engineering/dev-setup.md#environment-variables).
 """
@@ -113,6 +117,7 @@ from giu_cms_mcp.web.disconnect import DisconnectPage, add_disconnect_page
 from giu_cms_mcp.web.health import DatabaseCheck, add_health_check
 from giu_cms_mcp.web.login import LoginPage, add_login_page
 from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
+from giu_cms_mcp.web.website import add_website_redirects
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +125,7 @@ MCP_PATH = "/mcp"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_PUBLIC_URL = "http://localhost:8000"
+SITE_URL_VARIABLE = "SITE_URL"
 # Web-only: the worker never talks to the CMS or the portal (D09).
 CMS_GLOBAL_RPS_VARIABLE = "GIU_CMS_GLOBAL_RPS"
 PORTAL_GLOBAL_RPS_VARIABLE = "GIU_PORTAL_GLOBAL_RPS"
@@ -138,6 +144,10 @@ class WebSettings:
     port: int = DEFAULT_PORT
     public_url: str = DEFAULT_PUBLIC_URL
     """Scheme, host and port only, without a trailing slash: `https://mcp.example.com`."""
+    site_url: str | None = None
+    """`SITE_URL`: the public website, in the same form as `public_url` (T107). None
+    (local development): the pages leave the website links out and nothing redirects
+    there."""
     trusted_proxies: tuple[Network, ...] = ()
     """The reverse proxies whose `X-Forwarded-For` gives the client IP (`client_ip`)."""
     cms_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
@@ -153,7 +163,7 @@ class WebSettings:
 
 
 def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
-    """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `GIU_TRUSTED_PROXIES`,
+    """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`, `GIU_TRUSTED_PROXIES`,
     `GIU_CMS_GLOBAL_RPS` and `GIU_PORTAL_GLOBAL_RPS`.
 
     The variables come from `environ`, by default the process environment.
@@ -164,11 +174,13 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
     host = env.get("WEB_HOST") or DEFAULT_HOST
     port = _parse_port(env.get("WEB_PORT"))
     public_url = _parse_public_url(env.get("PUBLIC_URL"))
+    site_url = env.get(SITE_URL_VARIABLE)
     trusted_proxies = parse_trusted_proxies(env.get(TRUSTED_PROXIES_VARIABLE))
     return WebSettings(
         host=host,
         port=port,
         public_url=public_url,
+        site_url=_parse_site_url(site_url) if site_url else None,
         trusted_proxies=trusted_proxies,
         cms_global_rps=_parse_rps(env, CMS_GLOBAL_RPS_VARIABLE),
         portal_global_rps=_parse_rps(env, PORTAL_GLOBAL_RPS_VARIABLE),
@@ -199,24 +211,41 @@ def _parse_port(value: str | None) -> int:
 def _parse_public_url(value: str | None) -> str:
     if not value:
         return DEFAULT_PUBLIC_URL
+    origin = _origin(value)
+    if origin is None:
+        raise ConfigError(
+            "PUBLIC_URL must be the server's public URL with scheme, host and "
+            "optional port only, like https://mcp.example.com."
+        )
+    return origin
+
+
+def _parse_site_url(value: str) -> str:
+    origin = _origin(value)
+    if origin is None:
+        raise ConfigError(
+            f"{SITE_URL_VARIABLE} must be the website's address with scheme, host and "
+            "optional port only, like https://example.com."
+        )
+    return origin
+
+
+def _origin(value: str) -> str | None:
+    """`value` as `scheme://host[:port]`, or None if it is more or less than that."""
     try:
         url = urlsplit(value)
         port = url.port
     except ValueError:
-        url, port = None, None
+        return None
     if (
-        url is None
-        or url.scheme not in ("http", "https")
+        url.scheme not in ("http", "https")
         or not url.hostname
         or url.path not in ("", "/")
         or url.query
         or url.fragment
         or url.username is not None
     ):
-        raise ConfigError(
-            "PUBLIC_URL must be the server's public URL with scheme, host and "
-            "optional port only, like https://mcp.example.com."
-        )
+        return None
     host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
     # Without the scheme's default port, as clients send it in the Host header.
     if port is not None and port != _DEFAULT_PORTS[url.scheme]:
@@ -439,6 +468,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         limiter=limiter,
         client_ip=client_ip,
         on_signed_in=lambda user_id: pool.reset(str(user_id)),
+        site_url=settings.site_url,
     )
     add_login_page(server, page)
     add_disconnect_page(
@@ -449,8 +479,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
             disconnector=disconnector,
             limiter=limiter,
             client_ip=client_ip,
+            site_url=settings.site_url,
         ),
     )
+    if settings.site_url is not None:
+        add_website_redirects(server, settings.site_url)
     add_health_check(server, DatabaseCheck(engine))
     app = create_web_app(settings, server)
     # Replaces the handler the SDK installs when the server is created.

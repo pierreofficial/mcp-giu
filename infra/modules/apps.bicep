@@ -19,6 +19,8 @@ param migrateIdentityId string
 param vaultUri string
 param image string
 param publicUrl string
+@description('SITE_URL of web: the website\'s address, which the sign-in pages link to and / and /privacy redirect to (T107).')
+param siteUrl string
 param trustedProxies string
 param cmsGlobalRps int
 param portalGlobalRps int
@@ -112,6 +114,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'GIU_HMAC_KEY', secretRef: 'hmac-key' }
             { name: 'PUBLIC_URL', value: publicUrl }
+            { name: 'SITE_URL', value: siteUrl }
             { name: 'GIU_TRUSTED_PROXIES', value: trustedProxies }
             { name: 'GIU_CMS_GLOBAL_RPS', value: string(cmsGlobalRps) }
             { name: 'GIU_PORTAL_GLOBAL_RPS', value: string(portalGlobalRps) }

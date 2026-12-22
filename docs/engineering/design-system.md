@@ -107,7 +107,7 @@ States:
 
 ### Privacy page
 
-Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). It lives on the public website at /privacy/, not on the server, and uses the [website](#website)'s design with no animation ([T070](../tasks/T070-privacy-and-risk-page.md)). The server's pages link to it, and the server's /privacy redirects there ([T107](../tasks/T107-server-links-to-website.md)). Headings in this order, short paragraphs and tables:
+Public, no login needed ([P08](../prd/P08-privacy-and-trust.md)). It lives on the public website at /privacy/, not on the server, and uses the [website](#website)'s design with no animation ([T070](../tasks/T070-privacy-and-risk-page.md)). The server's pages link to it, and the server's /privacy redirects there (its / redirects to the website's home page, [T107](../tasks/T107-server-links-to-website.md)). Headings in this order, short paragraphs and tables:
 
 1. Who runs this and that it isn't affiliated with GIU.
 2. What we store, why, and for how long (table mirroring [data-model retention](data-model.md#retention-summary)).

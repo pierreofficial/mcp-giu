@@ -40,7 +40,6 @@ from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.web.login import (
     DISCONNECT_PATH,
     MAX_FIELD_LENGTH,
-    PRIVACY_PATH,
     CheckEvents,
     CredentialCheck,
     FormError,
@@ -97,6 +96,7 @@ class DisconnectPage(FormPage):
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
         strings: Mapping[str, Mapping[str, str]] | None = None,
+        site_url: str | None = None,
     ) -> None:
         super().__init__(
             public_url=public_url,
@@ -104,6 +104,7 @@ class DisconnectPage(FormPage):
             limiter=limiter,
             client_ip=client_ip,
             strings=strings,
+            site_url=site_url,
         )
         self._users = users
         self._disconnector = disconnector
@@ -257,8 +258,8 @@ class DisconnectPage(FormPage):
             "</form>"
         )
         parts.append(
-            f'<p class="privacy-line">{escape(t["disconnect_kept"])} '
-            f'<a href="{PRIVACY_PATH}">{escape(t["privacy_link"])}</a></p>'
+            f'<p class="privacy-line">{escape(t["disconnect_kept"])}'
+            f"{self._privacy_link('privacy_link', before=' ')}</p>"
         )
         return self._page(t["disconnect_title"], "".join(parts), status, script=True)
 

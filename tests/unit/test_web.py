@@ -38,6 +38,7 @@ from giu_cms_mcp.web.app import (
     main,
     token_user_id,
 )
+from giu_cms_mcp.web.website import add_website_redirects
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -318,12 +319,59 @@ def test_web_settings_read_the_environment(public_url: str, expected: str) -> No
         ("GIU_CMS_GLOBAL_RPS", "inf"),
         ("GIU_PORTAL_GLOBAL_RPS", "0"),
         ("GIU_PORTAL_GLOBAL_RPS", "five"),
+        ("SITE_URL", "giu-mcp.example.com"),
+        ("SITE_URL", "ftp://giu-mcp.example.com"),
+        ("SITE_URL", "https://giu-mcp.example.com/privacy/"),
+        ("SITE_URL", "https://giu-mcp.example.com#top"),
+        ("SITE_URL", "https://user:secret@giu-mcp.example.com"),
     ],
 )
 def test_web_settings_reject_invalid_values(name: str, value: str) -> None:
     with pytest.raises(ConfigError, match=name) as exc:
         load_web_settings({name: value})
     assert "secret" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("site_url", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("https://giu-mcp.example.com", "https://giu-mcp.example.com"),
+        ("https://GIU-MCP.Example.com/", "https://giu-mcp.example.com"),
+        ("http://localhost:4321", "http://localhost:4321"),
+    ],
+)
+def test_web_settings_read_the_site_url(
+    site_url: str | None, expected: str | None
+) -> None:
+    env = {} if site_url is None else {"SITE_URL": site_url}
+
+    assert load_web_settings(env).site_url == expected
+
+
+def test_privacy_and_home_redirect_to_the_website(fake_cms: FakeCms) -> None:
+    server = hosted_server(fake_cms)
+    add_website_redirects(server, "https://giu-mcp.example.com")
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        privacy = httpx2.get(f"{url}/privacy")
+        home = httpx2.get(f"{url}/")
+        mcp = httpx2.post(f"{url}/mcp", json=PING, headers=MCP_HEADERS)
+
+    assert privacy.status_code == 302
+    assert privacy.headers["location"] == "https://giu-mcp.example.com/privacy/"
+    assert home.status_code == 302
+    assert home.headers["location"] == "https://giu-mcp.example.com/"
+    assert mcp.status_code == 401
+    assert fake_cms.requests == []
+
+
+def test_without_a_site_url_nothing_redirects(fake_cms: FakeCms) -> None:
+    with serve(create_web_app(SETTINGS, hosted_server(fake_cms))) as url:
+        responses = [httpx2.get(f"{url}/privacy"), httpx2.get(f"{url}/")]
+
+    assert [r.status_code for r in responses] == [404, 404]
 
 
 def test_web_settings_read_the_global_request_caps() -> None:
@@ -411,6 +459,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
         "WEB_HOST": "127.0.0.1",
         "WEB_PORT": str(port),
         "PUBLIC_URL": f"http://localhost:{port}",
+        "SITE_URL": "https://giu-mcp.example.com",
         "GIU_HMAC_KEY": "fake-hmac-key-" * 3,
     }
     stderr_path = tmp_path / "stderr.txt"
@@ -441,6 +490,7 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
             )
             login = httpx2.get(f"http://127.0.0.1:{port}/login?request=x")
             health = httpx2.get(f"http://127.0.0.1:{port}/healthz", timeout=10)
+            privacy = httpx2.get(f"http://127.0.0.1:{port}/privacy")
         finally:
             process.terminate()
             process.wait(timeout=30)
@@ -452,6 +502,10 @@ def test_web_process_serves_mcp_and_the_authorization_server(tmp_path: Path) -> 
     # The login page is served; the request ID is unknown, so it has expired.
     assert login.status_code == 400
     assert "expired" in login.text
+    # SITE_URL reaches the pages and the redirects (T107).
+    assert 'href="https://giu-mcp.example.com/privacy/"' in login.text
+    assert privacy.status_code == 302
+    assert privacy.headers["location"] == "https://giu-mcp.example.com/privacy/"
     # The health check is wired in, and reports the database down.
     assert health.status_code == 503
     assert health.json() == {"status": "unavailable"}
