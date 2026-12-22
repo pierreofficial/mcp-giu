@@ -1,18 +1,38 @@
 ---
-// The link students paste into their AI app, with its copy button (T104 setup step 3). The
-// result is announced in a polite live region, so screen-reader users hear that it was copied.
+// Text to copy with its copy button: the link students paste into their AI app (T104 setup step 3)
+// or, in the guides, a command (T071). The result is announced in a polite live region, so
+// screen-reader users hear that it was copied. Ids come from `id`, so a page can hold several.
+import '@fontsource-variable/shantell-sans/wght.css';
 import { MCP_URL } from '../../config';
+
+interface Props {
+	/** Prefix of the element ids; must be unique on the page. */
+	id?: string;
+	value?: string;
+	label?: string;
+	button?: string;
+	/** Announced after copying. */
+	done?: string;
+}
+
+const {
+	id = 'address',
+	value = MCP_URL,
+	label = 'The link',
+	button = 'Copy link',
+	done = 'Link copied. Paste it into your AI app.',
+} = Astro.props;
 ---
 
-<div class="address" data-copy-root>
-	<p class="label" id="address-label">The link</p>
+<div class="address not-content" data-copy-root>
+	<p class="label" id={`${id}-label`}>{label}</p>
 	<div class="field">
-		<code id="address-value" aria-labelledby="address-label address-value">{MCP_URL}</code>
-		<button type="button" class="copy" data-copy-value={MCP_URL} aria-describedby="address-label">
+		<code id={`${id}-value`} aria-labelledby={`${id}-label ${id}-value`}>{value}</code>
+		<button type="button" class="copy" data-copy-value={value} data-copy-done={done} aria-describedby={`${id}-label`}>
 			<svg viewBox="0 0 16 16" aria-hidden="true"
 				><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-6A1.25 1.25 0 0 0 2 3.25v6A1.25 1.25 0 0 0 3.25 10.5h.25"></path></svg
 			>
-			<span data-copy-text>Copy link</span>
+			<span data-copy-text>{button}</span>
 		</button>
 	</div>
 	<p class="status" role="status" aria-live="polite" data-copy-status></p>
@@ -46,7 +66,9 @@ import { MCP_URL } from '../../config';
 		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--ink);
+		background: none;
 		overflow-wrap: anywhere;
+		white-space: pre-wrap;
 		user-select: all;
 	}
 	.copy {
@@ -94,6 +116,19 @@ import { MCP_URL } from '../../config';
 		font-size: var(--text-sm);
 		font-weight: 600;
 		color: var(--pen);
+	}
+	/* The docs' dark theme (Ink): the field stays a white sticker, the words around it go light. */
+	:global(:root[data-theme='dark']) .label {
+		color: var(--ink-300);
+	}
+	:global(:root[data-theme='dark']) .status {
+		color: var(--sky-light);
+	}
+	:global(:root[data-theme='dark']) .field {
+		box-shadow: 0 4px 0 var(--sky);
+	}
+	:global(:root[data-theme='dark']) .copy:focus-visible {
+		outline-color: var(--sky);
 	}
 	@media (max-width: 30rem) {
 		.field {

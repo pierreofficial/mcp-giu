@@ -137,12 +137,12 @@ The public website for students ([P12](../prd/P12-public-website.md), [D17](../t
 | Principle | What it means here |
 |---|---|
 | One focal moment | The hero: a phone with "Your AI app" answering from made-up DEMO 204 files, citing the slides, while stickers slap on and the margin notes draw themselves. Everything else is quieter: sections rise in as they enter, hover and focus states, a short cross-fade between pages |
-| One motion runtime | CSS animations and transitions, one small script (`scripts/notebook.ts`) that adds classes, and the browser's cross-document View Transitions (Astro's `ClientRouter` is not used: Starlight does not support it). No animation library |
+| One motion runtime | CSS animations and transitions, small scripts that add classes (`scripts/notebook.ts` on the landing page, `scripts/demo.ts` in the guides), and the browser's cross-document View Transitions (Astro's `ClientRouter` is not used: Starlight does not support it). No animation library |
 | Reduced motion | `prefers-reduced-motion: reduce` shows every final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML. Nothing that moves changes the layout |
 | Accessible | WCAG 2.2 AA, as in [Principles](#principles): keyboard, visible focus, contrast, labelled copy buttons with an announced result, alt text on every logo and image |
 | Mobile-first | Most students arrive on a phone, from a link a friend shared |
 | Self-hosted | Fonts, images and logos are bundled at build time. No CDN, tracker, analytics script or third-party request ([P08](../prd/P08-privacy-and-trust.md) R10) |
-| Honest | Made-up data only in the demo and prompts. AI-app logos appear only as "works with", unmodified, and only the container around them moves. "Independent student project, not affiliated with GIU" in the footer of every page |
+| Honest | Made-up data only in the demo, the guide illustrations and prompts. AI-app logos appear only as "works with" or as the label of that app's guide illustration, unmodified, and only the container around them moves. "Independent student project, not affiliated with GIU" in the footer of every page |
 | One look | The custom landing page and the Starlight docs pages share the same tokens, so the site feels like one product |
 
 ### Website tokens
@@ -203,6 +203,22 @@ All visuals are HTML, CSS and inline SVG, local to the site. The only images are
 | Setup | The settings mock pastes in the link, the button presses and "Connected ✓" slaps on |
 
 With `prefers-reduced-motion: reduce` or JavaScript off, every visual shows its final frame and nothing moves; content is never hidden before the script runs (only sections below the fold wait for the reveal).
+
+### Guide illustrations
+
+The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as an animated illustration instead of screenshots (owner, 2026-12-22). One component, `components/guide/AppDemo.astro`, draws every app from data in `components/guide/demos.ts`; `scripts/demo.ts` plays it.
+
+| Rule | What it means |
+|---|---|
+| An illustration, not a screenshot | Each app's look is evoked with its colours and type (Claude, ChatGPT, Gemini, VS Code, Cursor, Claude Code, Gemini CLI), not copied. A yellow "Illustration" post-it and the caption "Not a real screenshot" mark every one. Gemini shows its name, not Google's mark |
+| Two kinds | `connect`: the real steps to add GIU (menus, the pasted link, the GIU sign-in, Connected). `chat`: the student asks, `GIU · list_courses` runs, the answer streams in on made-up DEMO courses |
+| Phone-first | Claude, ChatGPT and Gemini are drawn on a phone, as the guides lead with the phone browser; the coding apps in a computer window |
+| The text is the guide | The written steps sit beside or under every illustration; the device is `aria-hidden`, and the handwritten line beside it says the current step |
+| Motion | Plays only while in view and the tab is visible, with a Pause button. With `prefers-reduced-motion: reduce` it starts paused on the final frame and Play steps through without movement; with JavaScript off the final frame is in the HTML |
+| Notebook frame | Every illustration sits on the same squared Paper sheet as the landing page, in both themes |
+
+When an app renames a menu, change its screens in `demos.ts` and the written steps in its guide.
+
 ### Performance budget
 
 Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):

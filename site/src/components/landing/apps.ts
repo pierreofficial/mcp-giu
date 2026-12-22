@@ -39,7 +39,7 @@ export const chatApps = [
 	{
 		name: 'ChatGPT',
 		where: 'Web, desktop and phone. The free plan works.',
-		how: 'Settings → Apps → Advanced settings → turn on Developer mode → Create.',
+		how: 'Plugins → + → Add custom MCP server (older menus: Settings → Apps → Developer mode → Create).',
 		href: '/get-started/chatgpt/',
 		guide: 'ChatGPT guide',
 	},
@@ -47,8 +47,8 @@ export const chatApps = [
 		name: 'Gemini',
 		where: 'Web and phone. Needs a personal Google account (not your university one), and you must be 18 or older.',
 		how: 'Settings → Connected apps → Add a custom app.',
-		href: '/faq/#which-apps',
-		guide: 'Gemini in the FAQ',
+		href: '/get-started/gemini/',
+		guide: 'Gemini guide',
 	},
 ];
 
@@ -57,5 +57,5 @@ export const codeApps = [
 	{ name: 'VS Code', note: 'with GitHub Copilot', href: '/get-started/vscode/' },
 	{ name: 'Cursor', note: '', href: '/get-started/cursor/' },
 	{ name: 'Claude Code', note: '', href: '/get-started/claude-code/' },
-	{ name: 'Gemini CLI', note: '', href: '/faq/#which-apps' },
+	{ name: 'Gemini CLI', note: '', href: '/get-started/gemini/#gemini-cli' },
 ];

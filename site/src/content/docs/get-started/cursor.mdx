@@ -1,0 +1,70 @@
+---
+title: Cursor
+description: Add GIU to Cursor, sign in with your GIU account, and ask Cursor's agent about your courses.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppDemo from '../../../components/guide/AppDemo.astro';
+import CopyAddress from '../../../components/landing/CopyAddress.astro';
+import InstallButton from '../../../components/guide/InstallButton.astro';
+import PromptCard from '../../../components/PromptCard.astro';
+import { CURSOR_INSTALL_URL, MCP_URL, SERVER_NAME } from '../../../config';
+
+export const mcpJson = JSON.stringify({ mcpServers: { [SERVER_NAME]: { url: MCP_URL } } }, null, 2);
+
+Use GIU from Cursor's agent, on your computer.
+
+**You need:** [Cursor](https://cursor.com/) (the free Hobby plan works) and your GIU username and password, the ones you use for the CMS.
+
+<AppDemo app="cursor" />
+
+## Add GIU
+
+The quick way: click the button. Cursor opens and asks to add GIU; click **Install**.
+
+<InstallButton href={CURSOR_INSTALL_URL} label="Add GIU to Cursor" />
+
+Or add it by hand:
+
+<Steps>
+
+1. In Cursor, open **Cursor Settings** → **Tools & MCP** and click **New MCP Server**. Cursor opens a file called `mcp.json`.
+
+2. Copy this, replace everything in the file with it, and save:
+
+   <CopyAddress id="cursor-json" value={mcpJson} label="mcp.json" button="Copy" done="Copied. Paste it into mcp.json and save." />
+
+   If `mcp.json` already lists other servers, add only the `giu` line inside `mcpServers`.
+
+</Steps>
+
+## Sign in with your GIU account
+
+Back in **Tools & MCP**, click **Connect** next to `giu` (it says it needs a sign-in). The GIU sign-in page opens in your browser:
+
+- Enter your GIU username and password.
+- Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it. [You can change it later](/faq/#grade-access).
+- Click **Connect**, then go back to Cursor. The switch next to `giu` is on.
+
+What each part of the page means: [Signing in](/get-started/sign-in/).
+
+## Ask your first question
+
+Open the agent chat (<kbd>Ctrl</kbd>+<kbd>I</kbd>, or <kbd>Cmd</kbd>+<kbd>I</kbd> on a Mac) and ask:
+
+<PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
+
+<AppDemo app="cursor" kind="chat" />
+
+Cursor asks before it runs a tool. To stop the questions, go to **Cursor Settings** → **Agents** and turn on auto-run, or add the GIU tools to the MCP allowlist. Every GIU tool only reads. [Why it asks](/faq/#approve-every-tool-call).
+
+<Aside type="caution" title="Something went wrong?">
+- The sign-in page says the sign-in failed or there were too many attempts: [what each message means](/faq/#sign-in-failed).
+- Cursor says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
+</Aside>
+
+## Remove GIU
+
+In **Cursor Settings** → **Tools & MCP**, hover over `giu` and delete it (or remove its line from `mcp.json`).
+
+Your other apps keep working. To make the server forget this connection right away, or to cut every app off at once, use [Disconnect](/get-started/disconnect/).
