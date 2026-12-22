@@ -1,12 +1,12 @@
 ---
 id: T125
 title: Notifications privacy page and website
-status: Ready
+status: Done
 milestone: M14
 related_prds: [P13, P08, P12]
 related_decisions: [D18, D17]
 depends_on: [T111]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/289"
 issue: 281
 ---
 
@@ -35,9 +35,17 @@ Students must understand the risk of the notifications copy before opting in ([P
 
 ## Acceptance criteria
 
-- [ ] The privacy page lists every new stored item (review against data-model).
-- [ ] The website page and the sign-in text are live before the feature is announced.
-- [ ] The "never asks for your password or a code" line and the Telegram note are on the privacy and website pages (review).
+- [x] The privacy page lists every new stored item (review against data-model).
+- [x] The website page and the sign-in text are live before the feature is announced.
+- [x] The "never asks for your password or a code" line and the Telegram note are on the privacy and website pages (review).
+
+## Notes
+
+- Privacy page: a "When you use Telegram notifications" table (`#notifications-data`) with P08 D13 to D18, and a `## Telegram notifications` section with the risk, what Telegram sees (announcement excerpts that can name other people, exam seats, password warnings), "GIU Alerts never asks for your password or a code", and how to turn it off.
+- Website: `/notifications/` (sidebar "Telegram notifications"), an FAQ entry (`/faq/#telegram`) and a line on the Signing in guide (`site/src/content/docs/get-started/sign-in.mdx`). The page has a `messages` illustration of the GIU Alerts chat ([design system](../engineering/design-system.md#guide-illustrations)).
+- Not live yet: `NOTIFICATIONS_LIVE` in `site/src/config.ts` is `false`, so the pages say "coming soon", describe the turn-on steps in the future tense and never link to the bot. Set it to `true` at launch; the bot name is `TELEGRAM_BOT` there too.
+- Sign-in text: the box's label, risk hint and the re-arm note are the `telegram_*` strings in `web/strings/en.json` and `ar.json`; [T115](T115-telegram-link-flow.md) adds the box and shows them.
+- `/help` linking to `/notifications/` is built with the bot commands in [T115](T115-telegram-link-flow.md) and [T117](T117-notifier-service-and-scheduler.md).
 
 ## Blockers
 

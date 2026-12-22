@@ -210,8 +210,8 @@ The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as
 
 | Rule | What it means |
 |---|---|
-| An illustration, not a screenshot | Each app's look is evoked with its colours and type (Claude, ChatGPT, Gemini, VS Code, Cursor, Claude Code, Gemini CLI), not copied. A yellow "Illustration" post-it and the caption "Not a real screenshot" mark every one. Gemini shows its name, not Google's mark |
-| Two kinds | `connect`: the real steps to add GIU (menus, the pasted link, the GIU sign-in, Connected). `chat`: the student asks, `GIU · list_courses` runs, the answer streams in on made-up DEMO courses |
+| An illustration, not a screenshot | Each app's look is evoked with its colours and type (Claude, ChatGPT, Gemini, VS Code, Cursor, Claude Code, Gemini CLI, Telegram), not copied. A yellow "Illustration" post-it and the caption "Not a real screenshot" mark every one. Gemini shows its name, not Google's mark; Telegram shows only the GIU Alerts chat, not Telegram's logo |
+| Three kinds | `connect`: the real steps to add GIU (menus, the pasted link, the GIU sign-in, Connected). `chat`: the student asks, `GIU · list_courses` runs, the answer streams in on made-up DEMO courses. `messages`: the GIU Alerts bot chat on [Telegram notifications](../tasks/T125-notifications-privacy-and-website.md), with the Start button, the welcome and made-up updates; the newest bubble pops in |
 | Phone-first | Claude, ChatGPT and Gemini are drawn on a phone, as the guides lead with the phone browser; the coding apps in a computer window |
 | The text is the guide | The written steps sit beside or under every illustration; the device is `aria-hidden`, and the handwritten line beside it says the current step |
 | Motion | Plays only while in view and the tab is visible, with a Pause button. With `prefers-reduced-motion: reduce` it starts paused on the final frame and Play steps through without movement; with JavaScript off the final frame is in the HTML |

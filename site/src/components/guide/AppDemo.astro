@@ -163,6 +163,31 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 										<p>{frame.text}</p>
 									</div>
 								)}
+								{frame.kind === 'messages' && (
+									<div class="tg">
+										<p class="tg-head">
+											<span class="av">G</span>
+											<span class="rt">
+												<span>{frame.title}</span>
+												<small>bot</small>
+											</span>
+										</p>
+										<div class="tg-msgs">
+											{frame.messages.map((message, at) => (
+												<p class:list={['bub', { new: at === frame.messages.length - 1 }]}>{message}</p>
+											))}
+										</div>
+										{frame.start ? (
+											<p class="tg-start">
+												<span class="btn tap">Start</span>
+											</p>
+										) : (
+											<p class="composer">
+												<span class="ph">Message</span>
+											</p>
+										)}
+									</div>
+								)}
 							</div>
 						))
 					}
@@ -400,6 +425,27 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		--me: #1a1f29;
 		--surface: #161a22;
 		--ok-fg: #8fd49a;
+	}
+	.screen[data-app='telegram'] {
+		--bg: #dfe8f1;
+		--fg: #121418;
+		--muted: #5b6571;
+		--line: #cfd8e2;
+		--surface: #ffffff;
+		--accent: #2a6fb0;
+		--me: #ffffff;
+		--hi: rgb(42 111 176 / 0.14);
+	}
+	:global(:root[data-theme='dark']) .screen[data-app='telegram'] {
+		--bg: #0e1621;
+		--fg: #e9eef3;
+		--muted: #9aa7b4;
+		--line: #26323f;
+		--surface: #17212b;
+		--accent: #6ab2f2;
+		--accent-fg: #0e1621;
+		--me: #182533;
+		--hi: rgb(106 178 242 / 0.18);
 	}
 	.screen.term {
 		--body: var(--font-mono);
@@ -714,6 +760,79 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 		font: 700 1.05rem / 1.2 var(--head);
 	}
 
+	/* A messaging chat with a bot (Telegram notifications, T125). */
+	.k-messages {
+		padding: 0 !important;
+	}
+	.tg {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+	}
+	.tg-head {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 1.1rem 0.8rem 0.5rem;
+		background: var(--surface);
+		border-block-end: 1px solid var(--line);
+	}
+	.av {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.8rem;
+		height: 1.8rem;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-fg);
+		font: 800 0.85rem / 1 var(--brand-font);
+	}
+	.rt {
+		display: grid;
+		font-weight: 600;
+		line-height: 1.2;
+	}
+	.rt small {
+		color: var(--muted);
+		font-size: 0.66rem;
+		font-weight: 400;
+	}
+	.tg-msgs {
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		gap: 0.4rem;
+		flex: 1;
+		min-height: 0;
+		padding: 0.6rem 0.7rem;
+		overflow: hidden;
+	}
+	.bub {
+		align-self: start;
+		max-width: 88%;
+		padding: 0.4rem 0.6rem;
+		border-radius: 0.8rem 0.8rem 0.8rem 0.25rem;
+		background: var(--me);
+		color: var(--fg);
+		box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
+		font-size: 0.72rem;
+	}
+	.tg-start {
+		padding: 0.6rem 0.8rem 0.8rem;
+		background: var(--surface);
+		text-align: center;
+	}
+	.tg-start .btn {
+		display: block;
+		border-radius: 0.5rem;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.tg .composer {
+		margin: 0.4rem 0.6rem 0.7rem;
+	}
+
 	/* The chat. */
 	.chat {
 		gap: 0.6rem;
@@ -932,6 +1051,10 @@ const windowTitle = chat ? `${demo.name} · chat` : demo.name;
 	}
 	.playing .done .big {
 		animation: pop 0.5s var(--ease-out-expo) both;
+	}
+	.playing .on .bub.new {
+		transform-origin: 0 100%;
+		animation: pop 0.45s 0.2s var(--ease-out-expo) both;
 	}
 	@keyframes finger {
 		0% {

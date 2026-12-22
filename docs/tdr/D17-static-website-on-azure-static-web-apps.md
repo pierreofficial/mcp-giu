@@ -70,7 +70,7 @@ flowchart LR
 1. **Astro** with **Starlight** for the docs pages (get started, prompts, tools, privacy, terms, FAQ). Starlight gives the sidebar, search (Pagefind, built at build time, no external service), dark mode and accessible defaults. Node LTS and npm; the lockfile is committed.
 2. **The landing page is a custom Astro page**, not Starlight's default splash, so its design and its one animated moment are free. The docs pages use Starlight with a theme mapped to the same design tokens, so both feel like one site.
 3. **Folder:** `site/` in this repository, so a tool change and its docs land in the same PR. Its own `package.json`; the Python project is unchanged. (Confirmed by the owner, [T103](../tasks/T103-website-scaffold-and-deploy.md) Q1.)
-4. **Routes:** `/` (landing), `/get-started/` with one page per client, `/prompts/`, `/tools/`, `/privacy/`, `/terms/`, `/faq/`. The privacy page keeps the anchors the server links to (`#password`).
+4. **Routes:** `/` (landing), `/get-started/` with one page per client, `/prompts/`, `/tools/`, `/privacy/`, `/terms/`, `/faq/`, `/notifications/` (Telegram notifications, [T125](../tasks/T125-notifications-privacy-and-website.md)). The privacy page keeps the anchors the server links to (`#password`).
 5. **Every asset is self-hosted:** fonts (from npm packages, with their licence), images, GSAP and Three.js are bundled at build time. No CDN, no tracker, no third-party request from any page ([design-system](../engineering/design-system.md#website)).
 
 ### 4. Tools reference data

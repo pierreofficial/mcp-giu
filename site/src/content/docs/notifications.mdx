@@ -1,0 +1,151 @@
+---
+title: Telegram notifications
+description: Get a short Telegram message when your GIU courses change, such as new slides, exam seats or attendance warnings. What is sent, the risk, and how to turn it on and off.
+note: never asks for your password
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import AppDemo from '../../components/guide/AppDemo.astro';
+import { NOTIFICATIONS_LIVE, TELEGRAM_BOT, TELEGRAM_BOT_NAME } from '../../config';
+
+{/* T125: while NOTIFICATIONS_LIVE is false this page explains the feature but never links to the
+    bot, so nobody can try to turn it on before it launches. */}
+
+{!NOTIFICATIONS_LIVE && (
+  <Aside title="Coming soon">
+    Telegram notifications aren't switched on yet. This page explains how they'll work, so you can
+    decide before they're offered. Nothing on this page needs doing today.
+  </Aside>
+)}
+
+Stop checking the CMS every hour. With Telegram notifications on, GIU MCP checks the CMS and the
+student portal for you and sends you a short Telegram message when something new shows up: new
+lecture slides, a changed announcement, your exam seat, an attendance warning.
+
+They're **off unless you turn them on**, and you can turn them off at any time.
+
+<AppDemo
+  app="telegram"
+  caption="Illustration with made-up courses: messages from GIU Alerts in Telegram. Not a real screenshot; Telegram may look a little different."
+/>
+
+## What you get
+
+<div class="data-table notify-table">
+
+| When | Example message | How often it's checked |
+| --- | --- | --- |
+| New content or a new announcement on the CMS | 📢 DEMO 201: new content: Lecture 7 slides | Every 15 minutes |
+| An announcement changed | ✏️ DEMO 201 announcement changed: "Quiz moved from Sunday to Tuesday" | With the above |
+| A new attendance warning, or a higher level | ⚠️ DEMO 230: new attendance warning (level 2). Level 3 means the course is dropped | Every hour |
+| Your exam seats are out, or changed | 🪑 Exam seats: DEMO 230 final, Mon 13 Jan, 09:00, hall B3, seat 42 | Every hour, more often when seats are coming out |
+| A new grade is out (only with [grade access](/faq/#grade-access)) | 📝 DEMO 214: new grade: Quiz 3 | Every 1 to 6 hours |
+| Your transcript changed (only with grade access) | 🎓 Your transcript was updated. | Daily, more often around finals |
+
+</div>
+
+Good to know:
+
+- **Grades are never in a message.** A grade message only says that something is out. Ask your AI
+  app for the grade itself.
+- **Only what's new.** The first check after you turn notifications on just looks; nothing that was
+  already there is sent. The same thing is never sent twice.
+- **No flood.** More than 5 new things at once come as one summary, like "📢 6 new items in 3
+  courses".
+- **Quiet hours.** Nothing arrives between **00:00 and 07:00** (Cairo time). What changed at night
+  comes in the morning. You can change the hours or turn them off.
+- **Pick what you want.** Every kind of update is on at first. Ask your AI app to turn one off,
+  for example "Stop new-content notifications", or send **/status** to the bot to see what's on.
+
+## What a message never contains
+
+A grade, a percentage, your GPA or rank, your password, a code, or your username. Messages link
+only to GIU MCP's own pages and the CMS or portal home page.
+
+## Before you turn it on: the risk
+
+To check while your AI app is closed, GIU MCP must be able to log in as you on its own. So it keeps
+a **second encrypted copy of your password**, locked with a key that only the notifications
+service can use.
+
+In plain words: if someone broke into our notifications service, they could use that copy to log
+in to the CMS and the student portal as you, **grades included**, until you change your university
+password. That's the trade for getting messages while your AI app is closed. If it ever happened,
+notifications would stop, every copy would be deleted and you'd be told to change your password.
+
+Also, messages go through **Telegram**, so Telegram, the company, can read them, like any Telegram
+message. An announcement excerpt can include other people's names, such as a teacher's, and an
+exam-seat message shows your exam, hall and seat.
+
+The copy is deleted the moment you turn notifications off. The details are on the
+[privacy page](/privacy/#telegram-notifications).
+
+## How to turn it on
+
+{NOTIFICATIONS_LIVE ? (
+  <ol>
+    <li>
+      Ask your AI app: <strong>"Notify me on Telegram"</strong>. You can also tick{' '}
+      <strong>Notify me on Telegram</strong> on the GIU sign-in page.
+    </li>
+    <li>Read the risk it shows you, then open the Telegram link it gives you.</li>
+    <li>
+      Telegram opens <strong>{TELEGRAM_BOT_NAME}</strong> (<strong>@{TELEGRAM_BOT}</strong>). Tap{' '}
+      <strong>Start</strong>.
+    </li>
+    <li>The bot says you're linked, what it will send, and your quiet hours. That's it.</li>
+  </ol>
+) : (
+  <ol>
+    <li>
+      Once they launch, you'll ask your AI app <strong>"Notify me on Telegram"</strong>, or tick{' '}
+      <strong>Notify me on Telegram</strong> on the GIU sign-in page.
+    </li>
+    <li>You'll read the risk, then open the Telegram link it gives you.</li>
+    <li>
+      Telegram opens <strong>{TELEGRAM_BOT_NAME}</strong> (<strong>@{TELEGRAM_BOT}</strong>). You
+      tap <strong>Start</strong>.
+    </li>
+    <li>The bot says you're linked, what it will send, and your quiet hours.</li>
+  </ol>
+)}
+
+<Aside type="caution" title="Don't share your link">
+The link works once, for 30 minutes. Whoever opens it first gets your notifications, so don't
+forward it or post it in a group. If you did, ask your AI app for a new link: linking a new chat
+replaces the old one.
+</Aside>
+
+## How to turn it off
+
+- Send **/stop** to the bot. Notifications stop and the password copy is deleted at once.
+- Send **/unlink** to also forget your Telegram chat. **Blocking the bot** does the same.
+- Or ask your AI app: "Turn off my Telegram notifications".
+
+GIU MCP disconnects you after **90 days** without using it, and that deletes everything,
+notifications included. Checks by the notifications don't count as use. So 7 days and 1 day before,
+the bot warns you: ask your AI app anything about GIU to stay connected.
+
+## When your password changes or expires
+
+- **Your password stopped working.** The first time the university refuses your password,
+  notifications stop at once and nothing is tried again, so your account can't be locked. The copy
+  is deleted, and you get one message: change your password from a university PC, then reconnect
+  GIU MCP in your AI app.
+- **Back on by themselves.** When you sign in again, notifications turn back on without relinking,
+  and the bot says "✅ Notifications are back on." The sign-in page tells you, with a box you can
+  untick.
+- **Before it expires.** Once GIU MCP has seen you change your password, it can guess when the next
+  one is due. The bot then warns you about 7, 3 and 1 days before, like "⏳ Your GIU password
+  probably expires in about 7 days". It's an estimate, so change it early.
+
+## Stay safe
+
+- The real bot is **@{TELEGRAM_BOT}**, named **{TELEGRAM_BOT_NAME}**. Check the @ name before you
+  tap Start.
+- **{TELEGRAM_BOT_NAME} never asks for your password or a code.** If a message does, it isn't us:
+  don't answer it, and [tell us](/faq/#contact).
+- Send **/help** to the bot at any time; it links back to this page.
+
+Everything kept for notifications, and for how long, is on the
+[privacy page](/privacy/#notifications-data).

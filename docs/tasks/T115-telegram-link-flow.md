@@ -27,7 +27,7 @@ Opt-in linking is the only way notifications start ([D18](../tdr/D18-opt-in-noti
 ## How
 
 1. Tools `telegram_link`, `get_notification_settings` and `set_notification_settings`, annotated as changing GIU MCP settings only; `telegram_link` is **not** annotated read-only. `get_notification_settings` shows the linked Telegram name. `telegram_link` returns the risk text of P13 R2 and the link.
-2. A "Notify me on Telegram" box on the sign-in consent page (unticked by default); after sign-in, a page shows the risk text and the link.
+2. A "Notify me on Telegram" box on the sign-in consent page (unticked by default); after sign-in, a page shows the risk text and the link. Its label, risk hint, the link to the website page and the re-arm note are the `telegram_*` strings in `web/strings/en.json` and `ar.json` ([T125](T125-notifications-privacy-and-website.md)).
 3. Link codes as in P13 R3. The copy stays pending until `/start <code>` arrives, and is deleted when the code expires.
 4. In the notifier ([T117](T117-notifier-service-and-scheduler.md)): `/start <code>`, `/start`, `/stop`, `/unlink`, `/status`, `/help`. A "blocked by the user" send error counts as `/unlink`.
 5. Grade categories only with grade access; turning grade access off turns them off (P13 R6).
@@ -35,7 +35,7 @@ Opt-in linking is the only way notifications start ([D18](../tdr/D18-opt-in-noti
 7. The notifier warns a student with Telegram linked 7 days and 1 day before their last connection expires after 90 days unused ([P13](../prd/P13-telegram-notifications.md) R34, Q2), once each, through the sent log.
 8. Synthetic tests for every path; update the tool list and the website's tools reference ([T105](T105-generated-tools-reference.md)).
 9. Link safeguards (owner decision O3: one tap on Start, [F3](../engineering/security-review-T111.md#f3-medium-planned-whoever-opens-a-link-first-gets-the-notifications)): a new code deletes the student's earlier unused codes; `/start <code>` redeems it atomically (`DELETE ... RETURNING`) in the link transaction; only private chats can link; a chat already linked to another student is refused with "/unlink first"; on a relink the old chat gets one message that notifications moved; the welcome message shows the linked Telegram name.
-10. The welcome message and `/help` say "GIU Alerts never asks for your password or a code" ([F4](../engineering/security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)).
+10. The welcome message and `/help` say "GIU Alerts never asks for your password or a code" ([F4](../engineering/security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)); `/help` links to the website page `/notifications/` ([T125](T125-notifications-privacy-and-website.md)).
 11. The "✅ Notifications are back on" message of [T123](T123-password-expiry-estimate.md) goes to the linked chat ([F12](../engineering/security-review-T111.md#f12-low-planned-re-arming-at-sign-in-is-silent)).
 
 ## Acceptance criteria

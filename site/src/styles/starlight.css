@@ -356,4 +356,14 @@ starlight-theme-select:has([value='dark']:not(:checked)) .sl-theme-icon-dark {
 	.sl-markdown-content .data-table td:nth-child(3)::before {
 		content: 'How long';
 	}
+	/* The notifications page's table (T125) has its own column names. */
+	.sl-markdown-content .data-table.notify-table td:nth-child(1)::before {
+		content: 'When';
+	}
+	.sl-markdown-content .data-table.notify-table td:nth-child(2)::before {
+		content: 'Example message';
+	}
+	.sl-markdown-content .data-table.notify-table td:nth-child(3)::before {
+		content: 'How often it’s checked';
+	}
 }
