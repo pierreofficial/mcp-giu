@@ -310,14 +310,21 @@ def test_opening_notifications_copies_logs_no_credential_or_key(
     asyncio.run(run())
 
     entries = lines(log_stream)
-    assert [(e["event"], e.get("reason")) for e in entries] == [
+    events = [e for e in entries if e["event"] != "alert"]
+    assert [(e["event"], e.get("reason")) for e in events] == [
         ("notify_unwrap_failed", "unavailable"),
         ("notify_unwrap_failed", "corrupt"),
         ("notify_unwrap_message_failed", None),
         ("notify_unwrap_failed", "refused"),
         ("notify_unwrap_message_failed", None),
     ]
-    assert entries[2]["error"] == "RuntimeError"
+    assert events[2]["error"] == "RuntimeError"
+    # T126: each reason raises its own alert, with the same fields only.
+    assert [(e["rule"], e.get("reason")) for e in entries if e["event"] == "alert"] == [
+        ("notify_unwrap_failed", "unavailable"),
+        ("notify_unwrap_failed", "corrupt"),
+        ("notify_unwrap_failed", "refused"),
+    ]
     material = [copy.ciphertext, copy.wrapped_key, copy.nonce, *data_keys]
     secrets = [
         FAKE_USERNAME,

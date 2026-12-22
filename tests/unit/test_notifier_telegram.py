@@ -208,6 +208,37 @@ async def test_polling_confirms_each_batch_and_survives_a_bad_handler() -> None:
     assert offsets == [None, 7, 7, 8]
 
 
+@run_async
+async def test_a_409_on_get_updates_is_logged_as_a_conflict(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    bot, fake = api(
+        (409, {"ok": False, "description": "Conflict: terminated by other getUpdates"}),
+        (502, {}),
+        (200, {"ok": True, "result": []}),
+    )
+    fake.on_empty = lambda: loop.call_soon_threadsafe(stop.set)
+
+    async def handle(update: TelegramUpdate) -> None:
+        pass
+
+    async def sleep(seconds: float) -> None:
+        pass
+
+    with caplog.at_level(logging.INFO):
+        await asyncio.wait_for(
+            poll_updates(bot, handle, stop, timeout=0, sleep=sleep), 5
+        )
+    events = [(r.getMessage(), r.levelno) for r in caplog.records]
+    assert events == [
+        ("notify_poll_conflict", logging.ERROR),
+        ("notify_poll_failed", logging.WARNING),
+    ]
+    assert "Conflict" not in caplog.text
+
+
 # The send queue
 
 
@@ -297,7 +328,9 @@ async def test_an_event_already_queued_is_not_queued_again() -> None:
 
 
 @run_async
-async def test_429_waits_retry_after_then_sends() -> None:
+async def test_429_waits_retry_after_then_sends(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     clock = Clock()
     telegram = Telegram(clock, TelegramRetryAfter(12))
     queue = queue_for(telegram)
@@ -307,9 +340,14 @@ async def test_429_waits_retry_after_then_sends() -> None:
         recorded.append(clock.now)
 
     queue.put(OutgoingMessage(1, "x", "exam_seats", (b"k",), on_sent))
-    await queue.drain()
+    with caplog.at_level(logging.INFO):
+        await queue.drain()
     assert telegram.sent == [(12.0, 1, "x")]
     assert recorded == [12.0]
+    [throttled] = [
+        r for r in caplog.records if r.getMessage() == "notify_send_throttled"
+    ]
+    assert throttled.__dict__["retry_after"] == 12
 
 
 @run_async

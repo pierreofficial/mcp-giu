@@ -16,7 +16,9 @@ from requests.adapters import BaseAdapter
 
 from giu_cms_mcp.alerts import (
     AUTH_REJECTED_SPIKE,
+    AUTH_STOPPED_SPIKE,
     DEFAULT_COOLDOWN_SECONDS,
+    SEND_THROTTLED_SPIKE,
     AlertMonitor,
     Spike,
 )
@@ -320,6 +322,47 @@ def test_the_portal_switch_alerts_like_the_kill_switch(
     [alert] = alerts(log_stream)
     assert alert["rule"] == "portal_switch_on"
     assert alert["source"] == "database"
+
+
+def test_notifier_events_that_alert_at_once(
+    log_stream: io.StringIO,
+) -> None:
+    logger.error("notify_webhook_set")
+    logger.error("notify_poll_conflict")
+    logger.error("notify_unwrap_failed", extra={"reason": "refused"})
+    logger.error("notify_unwrap_failed", extra={"reason": "refused"})
+    logger.warning("notify_unwrap_failed", extra={"reason": "unavailable"})
+    logger.warning("notify_poll_failed", extra={"error": "TelegramUnavailable"})
+
+    assert [(a["rule"], a.get("reason"), a["count"]) for a in alerts(log_stream)] == [
+        ("notify_webhook_set", None, 1),
+        ("notify_poll_conflict", None, 1),
+        ("notify_unwrap_failed", "refused", 1),
+        ("notify_unwrap_failed", "unavailable", 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("event", "rule", "spike"),
+    [
+        ("notify_auth_stopped", "notify_auth_stopped_spike", AUTH_STOPPED_SPIKE),
+        ("notify_send_throttled", "notify_send_throttled_spike", SEND_THROTTLED_SPIKE),
+    ],
+)
+def test_notifier_spikes_alert_once_within_their_window(
+    log_stream: io.StringIO, clock: Clock, event: str, rule: str, spike: Spike
+) -> None:
+    logger.warning(event)
+    clock.now += spike.window_seconds
+    for _ in range(spike.threshold - 1):
+        logger.warning(event)
+    assert alerts(log_stream) == []
+    for _ in range(spike.threshold):
+        logger.warning(event)
+
+    [alert] = alerts(log_stream)
+    assert (alert["rule"], alert["count"]) == (rule, spike.threshold)
+    assert alert["window_seconds"] == spike.window_seconds
 
 
 def test_an_alert_copies_only_its_own_fields(log_stream: io.StringIO) -> None:

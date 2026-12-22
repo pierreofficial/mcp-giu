@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from giu_cms_mcp.cms.rate_budget import (
+    BackgroundStats,
     Priority,
     RateBudgetBusy,
     RateBudgetUnavailable,
@@ -192,6 +193,12 @@ def test_background_requests_keep_to_their_own_cap(
     # 2.5 a second lets at most 2 through in any one second.
     assert all(b - a > 0.95 for a, b in zip(sent, sent[2:], strict=False))
     assert counters(engines[1], "portal") == (0, 0, 5)
+    # The bucket holds 2, so the later ones waited (T126 `notify_budget`); how many
+    # depends on how fast the database answered.
+    stats = budget.take_background_stats()
+    assert (stats.slots, stats.busy) == (5, 0)
+    assert 2 <= stats.waited <= 3
+    assert budget.take_background_stats() == BackgroundStats()
 
 
 def test_background_requests_wait_while_live_ones_use_half_the_cap(
@@ -208,6 +215,10 @@ def test_background_requests_wait_while_live_ones_use_half_the_cap(
     # A second later the live requests have left the window.
     notifier.acquire(priority=Priority.BACKGROUND, timeout=2)
     assert counters(engines[0]) == (3, 0, 1)
+    assert notifier.take_background_stats() == BackgroundStats(
+        slots=1, waited=1, busy=1
+    )
+    assert web.take_background_stats() == BackgroundStats()
 
 
 def test_live_requests_still_get_the_rest_of_the_cap_after_background_ones(
@@ -236,3 +247,4 @@ def test_aacquire_takes_a_live_slot_by_default(
     asyncio.run(acquire_both())
 
     assert counters(engines[0]) == (1, 0, 1)
+    assert budget.take_background_stats() == BackgroundStats(slots=1)
