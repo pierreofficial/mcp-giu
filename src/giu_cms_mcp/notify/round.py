@@ -31,7 +31,7 @@ import logging
 import random
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import time as day_time
 from uuid import UUID
@@ -49,6 +49,8 @@ from giu_cms_mcp.notify.checks import (
     Check,
     Item,
     News,
+    Student,
+    details_for,
     evaluate,
     grouping_for,
     record_delivery,
@@ -549,20 +551,20 @@ async def _run_check(
         raise await sessions.stopped(Upstream.CMS) from None
     except PortalAuthError:
         raise await sessions.stopped(Upstream.PORTAL) from None
-    except PortalServiceClosed:
-        result = RunResult.CLOSED
-    except (RateBudgetBusy, RateBudgetUnavailable):
-        result = RunResult.RATE_LIMITED
     except Exception as exc:  # noqa: BLE001 - one check's failure is its result
-        logger.warning(
-            "notify_check_failed",
-            extra={"category": category, "error": type(exc).__name__},
-        )
-        result = RunResult.ERROR
+        result = _failed(category, exc)
     else:
         result, news = await asyncio.to_thread(
             _store_result, ctx, user_id, category, items, plan
         )
+        try:
+            news = await _detailed(ctx, user_id, check, sessions, plan, items, news)
+        except (AuthStopped, CmsPausedError):
+            raise
+        except CmsAuthError:
+            raise await sessions.stopped(Upstream.CMS) from None
+        except Exception as exc:  # noqa: BLE001 - news found again next check
+            result, news = _failed(category, exc), []
     if news:
         _queue_news(ctx, user_id, category, plan.chat_id, news)
     if result not in (RunResult.OK, RunResult.BASELINE):
@@ -578,6 +580,48 @@ async def _run_check(
         },
     )
     return result
+
+
+def _failed(category: str, exc: Exception) -> RunResult:
+    """The result of a check that raised `exc`, logged with its type only."""
+    if isinstance(exc, PortalServiceClosed):
+        return RunResult.CLOSED
+    if isinstance(exc, (RateBudgetBusy, RateBudgetUnavailable)):
+        return RunResult.RATE_LIMITED
+    logger.warning(
+        "notify_check_failed",
+        extra={"category": category, "error": type(exc).__name__},
+    )
+    return RunResult.ERROR
+
+
+async def _detailed(
+    ctx: RoundContext,
+    user_id: UUID,
+    check: Check,
+    sessions: RoundSessions,
+    plan: _Plan,
+    items: Sequence[Item],
+    news: list[News],
+) -> list[News]:
+    """`news` with the messages the check's `details` gives, read only for news
+    that will be queued now (`details_for`, T119)."""
+    details = details_for(check)
+    if details is None or plan.chat_id is None:
+        return news
+    fresh = {item.key for item in news if not ctx.queue.is_pending(item.event_key)}
+    if not fresh:
+        return news
+    found = await details(
+        sessions,
+        Student(user_id, ctx.engine, ctx.now),
+        [item for item in items if item.key in fresh],
+    )
+    messages = {item.key: item.message for item in found}
+    return [
+        replace(item, message=messages[item.key]) if item.key in messages else item
+        for item in news
+    ]
 
 
 def _store_result(

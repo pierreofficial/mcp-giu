@@ -50,6 +50,7 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import ConfigError
 from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.notify.allow_list import Budget, NotifierTransport
+from giu_cms_mcp.notify.announcement_changes import AnnouncementChangesCheck
 from giu_cms_mcp.notify.attendance_and_seats import attendance_and_seat_checks
 from giu_cms_mcp.notify.auth_alert import PASSWORD_STOPPED_CATEGORY, due_password_alerts
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
@@ -227,6 +228,7 @@ def registered_checks() -> dict[str, Check]:
     """The categories' checks; T118-T121 add theirs here. A category with no
     check stays scheduled and isn't run."""
     checks: dict[str, Check] = {Category.CMS_CONTENT: CmsFeedCheck()}
+    checks[Category.ANNOUNCEMENT_CHANGES] = AnnouncementChangesCheck()  # T119
     checks.update(grade_checks())
     checks.update(attendance_and_seat_checks())  # T120
     return checks

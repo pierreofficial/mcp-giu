@@ -31,8 +31,8 @@ from pydantic import TypeAdapter
 
 from giu_cms_mcp.parsers.all_courses import Season
 from giu_cms_mcp.parsers.announcements import (
-    NO_ANNOUNCEMENTS,
     announcements_markdown,
+    history_markdown,
     link_url,
 )
 from giu_cms_mcp.parsers.course_page import (
@@ -221,13 +221,6 @@ async def cached_course_page(
         course_page_key(course.course_id, season.season_id), _COURSE_PAGE
     )
     return None if found is None else found.value
-
-
-def history_markdown(announcements_html: str) -> str:
-    """The announcements block as stored in the history: Markdown with headings from
-    level 1, or empty when the block shows nothing."""
-    markdown = announcements_markdown(announcements_html)
-    return "" if markdown == NO_ANNOUNCEMENTS else markdown
 
 
 def course_not_found(course: Course, season: Season) -> str:

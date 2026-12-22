@@ -5,16 +5,20 @@ Each row is an `Item` keyed by its notificationId, with `feed_id` set, so the
 framework sends only rows above the highest notificationId stored in
 `notify_seen_feed` and the first check is a silent baseline (`checks.evaluate`).
 
-"Update: Announcement" rows (an edited announcement) are left to T119. The
-detail page (`NotificationStn.aspx`) is never requested: the notifier's
-allow-list doesn't name it (D18 decision 3.3).
+"Update: Announcement" rows (an edited announcement) are left to T119's
+`AnnouncementChangesCheck`, which reads the same feed: `read_feed` keeps a
+round's feed for its client, so a round checking both categories requests the
+page once. The detail page (`NotificationStn.aspx`) is never requested: the
+notifier's allow-list doesn't name it (D18 decision 3.3).
 """
 
 import asyncio
 import re
+import weakref
 from collections.abc import Sequence
 from datetime import datetime
 
+from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.notify.checks import Item, Sessions
 from giu_cms_mcp.notify.messages import render
 from giu_cms_mcp.parsers.notifications import (
@@ -83,10 +87,26 @@ class CmsFeedCheck:
     upstream: Upstream = Upstream.CMS
 
     async def fetch(self, sessions: Sessions) -> Sequence[Item]:
-        client = await sessions.cms()
-        response = await asyncio.to_thread(
-            client.get, NOTIFICATIONS_PATH, allow_redirects=False
-        )
-        response.raise_for_status()
-        rows = parse_notifications(response.text)
+        rows = await read_feed(sessions)
         return [feed_item(row) for row in rows if not is_announcement_update(row)]
+
+
+_FEEDS: dict[int, tuple[weakref.ref[CmsClient], list[Notification]]] = {}
+"""Each round's feed, by `id` of its client, while the client lives."""
+
+
+async def read_feed(sessions: Sessions) -> list[Notification]:
+    """The feed's rows, requested once per round's client: a round's client is
+    logged in for that round only, so a later round reads the page again."""
+    client = await sessions.cms()
+    key = id(client)
+    found = _FEEDS.get(key)
+    if found is not None and found[0]() is client:
+        return found[1]
+    response = await asyncio.to_thread(
+        client.get, NOTIFICATIONS_PATH, allow_redirects=False
+    )
+    response.raise_for_status()
+    rows = parse_notifications(response.text)
+    _FEEDS[key] = (weakref.ref(client, lambda _: _FEEDS.pop(key, None)), rows)
+    return rows
