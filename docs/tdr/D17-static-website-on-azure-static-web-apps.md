@@ -168,7 +168,7 @@ The skills are **not vendored** into this repository. A build session fetches ea
   - The server stays small: it serves only OAuth and its three pages.
 - **Negative / trade-offs:**
   - One more Azure resource and one more toolchain (Node) to keep updated. The resource is free.
-  - The website is English only, while the server's own pages are English and Arabic.
+  - The website is English only; the server's own pages were English and Arabic until [T132](../tasks/T132-sign-in-page-redesign.md) made them English only too.
   - The site has no SLA on the Free plan.
   - The server address must be final (`connect.giu.unimcp.online`) before any student connects, which makes T068 a hard dependency of the beta launch.
   - The design ambition costs build time and needs the performance budget to keep it honest on phones.

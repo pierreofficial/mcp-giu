@@ -17,54 +17,39 @@ Product requirements: [P07](../prd/P07-student-login-and-onboarding.md), [P08](.
 | Simple | One task per page, one main button. No navigation menus, no marketing (that is the [website](#website)'s job) |
 | Accessible | Target WCAG 2.2 AA: labelled inputs, visible focus, contrast ≥ 4.5:1, works by keyboard and screen reader, errors announced (`aria-live`) and linked to fields |
 | Mobile-first | Most students will connect from the Claude mobile app or a phone browser. Single column, min 16 px text (no iOS zoom), tap targets ≥ 44 px |
-| Bilingual | English and Arabic. Strings live in one file per language. Layout uses `dir` and CSS logical properties (`margin-inline-start`, `padding-inline`) so RTL works without a second stylesheet |
-| Trustworthy | Plain language about what happens to the password. Our own domain visible. No third-party trackers, fonts, analytics or CDNs; all assets self-hosted |
+| English only | Like the website (T107). All text lives in `src/giu_cms_mcp/web/strings/en.json`, so wording is changed in one place. Layout still uses CSS logical properties (`margin-inline-start`, `padding-inline`) |
+| Trustworthy | Plain language about what happens to the password. Our own domain and logo visible. No third-party trackers, fonts, analytics or CDNs; all assets self-hosted (the font too) |
+| On brand | The website's "sticker notebook" look ([brand guidelines](../brand/brand-guidelines.md), `site/src/styles/tokens.css`): grid paper, one white card with an ink outline and a hard shadow, Bricolage Grotesque, pink pill buttons that press down, a post-it notice. Youthful but calm: no gradients, no animation beyond the button press (none with `prefers-reduced-motion`) ([T132](../tasks/T132-sign-in-page-redesign.md)) |
 | Light | Server-rendered HTML with a small CSS file; no JavaScript framework. Pages work with JavaScript disabled |
 
 ### Tokens
 
-The values in `src/giu_cms_mcp/web/assets/site.css`, the one stylesheet of all pages ([T053](../tasks/T053-login-page.md)).
+The values in `src/giu_cms_mcp/web/assets/site.css`, the one stylesheet of all pages ([T053](../tasks/T053-login-page.md), restyled in [T132](../tasks/T132-sign-in-page-redesign.md)). They copy the website's tokens; when those change, change these too.
 
 | Token | Value | Use |
 |---|---|---|
-| `--font` | `system-ui, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif` | All text (system fonts, Arabic-capable) |
-| `--text-base` | 16 px, line height 1.5 | Body |
-| `--text-lg` | 20 px | Page title |
-| `--space-1..4` | 4 / 8 / 16 / 24 px | Spacing scale |
-| `--radius` | 8 px | Inputs, buttons, notices |
-| `--color-text` / `--color-muted` / `--color-bg` | `#1a1a1a` / `#4a4a4a` / `#ffffff` | Text, secondary text, background |
-| `--color-border` | `#6b6b6b` | Input borders (≥ 3:1 on white) |
-| `--color-primary` / `--color-focus` | `#0b57d0` (hover `#0842a0`) | Main button, links, focus outline |
-| `--color-danger` | `#b3261e` | Errors, "delete" actions |
-| `--color-notice-bg` / `--color-notice-border` | `#fff6cc` / `#8a6d00` | The password disclosure box |
-| `--max-width` | 28 rem | Keeps lines short on desktop |
-| `--tap` | 44 px | Minimum height of buttons and inputs |
+| `--font` | `"Bricolage Grotesque"`, then a local sans scaled to its metrics, then `system-ui` | All text. The variable Latin woff2 (41 KB, SIL OFL, `web/assets/bricolage-grotesque-OFL.txt`) is served from `/assets` and preloaded; `font-display: swap` |
+| `--text-sm` / `--text-base` / `--text-md` / `--text-xl` | 14 / 16 / 18 px / `clamp(24px, …, 30px)` | Hints / body and inputs (16 px, no iOS zoom) / the Telegram benefit / page title |
+| `--space-1..6` | 4 / 8 / 12 / 16 / 24 / 32 px | Spacing scale |
+| `--radius-sm` / `-md` / `-lg` / `-pill` | 8 / 13 / 22 px / pill | Checkboxes / inputs, notices / the card / buttons |
+| `--stroke` | 2.5 px | Ink outline of the card, inputs, buttons and notices |
+| `--shadow-press` | `0 5px 0` ink | Hard shadow under the card and buttons; a pressed button moves down onto it |
+| `--paper` / `--paper-grid` | `#fbfbf8` / `#dfe6ee` | Page background with a 28 px grid |
+| `--ink` / `--ink-soft` | `#16151a` / `#4a4950` | Text, outlines / hints (≥ 7:1 on white) |
+| `--pen` / `--pen-deep` / `--pen-wash` | `#2342c9` / `#13246e` / `#dfe4fb` | Links, checkboxes, focus outline / hover / the Telegram option's background |
+| `--pink` | `#ff6fb5` | Primary button (ink text, ≈ 7.5:1) and the title's highlight |
+| `--postit` / `--postit-pink` | `#fff27a` / `#ffcde4` | The password notice / the error summary |
+| `--danger` | `#b3261e` | Error text and outlines |
+| `--max-width` | 30 rem | Keeps lines short on desktop |
+| `--tap` | 44 px | Minimum height of buttons, inputs and checkboxes' rows |
+
+The logo at the top of every page is the website's horizontal lockup (`site/src/assets/brand/umcp-x-giu-horizontal-light.svg`, copied to `web/assets/logo.svg`); it is an image, not a link, so it never takes the student out of the sign-in. Windows high-contrast mode (`forced-colors`) keeps the outlines and drops the shadows.
 
 Dark mode via `prefers-color-scheme` is optional; the pages are light only for now.
 
-### Languages
+### Language
 
-The pages are in English and Arabic. Page text lives in `src/giu_cms_mcp/web/strings/<lang>.json` (`en.json`, `ar.json`); `ar.json` has every key of `en.json`. Each file also sets the page's `lang` and `dir` (`ar`, `rtl`), its name in the language switch (`EN`, `عربي`) and the switch's label. `tests/unit/test_language.py` checks that every English string has an Arabic one with the same placeholders.
-
-A page is shown in the first language that applies (`giu_cms_mcp.web.language`):
-
-1. `?lang=en` or `?lang=ar` in the URL, which is where the language switch links.
-2. The `giu_lang` cookie, set when the URL chose the language, so the choice persists for a year. It holds only `en` or `ar`, and is `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` with the `__Host-` prefix over HTTPS. It is only set by the switch, never from the browser's preference.
-3. The browser's `Accept-Language` (`ar-EG` counts as Arabic; quality values are honoured).
-4. English.
-
-Unknown values are ignored. Every response says its language in `Content-Language`.
-
-The language switch sits at the top of every page, before the main content: a `<nav>` labelled "Language" with the current language marked `aria-current` and a link to the other one (`hreflang` and `lang` set). It is a plain link, so it works without JavaScript. On the login page the link keeps the sign-in request (`?request=<id>&lang=ar`), so switching never loses the sign-in; text typed into the form is not kept.
-
-Right to left:
-
-- Arabic pages render with `<html lang="ar" dir="rtl">`; the layout mirrors through logical properties.
-- The username and password inputs are `dir="ltr"` (GIU usernames and passwords are Latin) but aligned to the right on Arabic pages, under their label.
-- The redirect host in the consent title is an isolated `<bdi dir="ltr">`, so it reads correctly inside Arabic text.
-- Arabic text gets a taller line height (1.7).
-- Numbers use Western digits (as GIU and the CMS do).
-- Waits use the language's plural forms (CLDR): Arabic has separate strings for 1, 2, 3–10 and 11–99 (`_one`, `_two`, `_few`, `_many`), and `_other` for the rest; English has `_one` and `_other`.
+The pages are in English only, like the website ([T132](../tasks/T132-sign-in-page-redesign.md); they were English and Arabic from T053 to T132). There is no language switch, cookie or `Accept-Language` handling; every page is `<html lang="en">`. Waits use `_one` and `_other` strings. The redirect host in the consent title stays an isolated `<bdi dir="ltr">`, and the username and password inputs `dir="ltr"`.
 
 ### Components
 
@@ -100,7 +85,7 @@ Content, top to bottom:
 3. **Notice box (password disclosure):** "We don't store your password. We store an encrypted form of it (its NT hash), locked with a key that only your AI app holds. That form can still log in to some university services, so disconnect when you stop using this. Changing your university password also cuts access." Link: "How this works" → privacy page.
 4. **Form:** username, password, primary button "Connect", and a secondary "Cancel" that sends the student back to the AI app (`access_denied`).
    - Below the password, a checkbox "Let my assistant read my grades", **ticked** when the page opens, with the hint "Your AI app can then read your grades from the student portal. Untick it to keep your grades private; to turn this off later, connect again without ticking it." The student can untick it (opt-out); grade access is on only if the box is ticked when the form is sent. It sets grade access for the student, so the latest sign-in decides; when the form is shown again after an error, the box keeps the state the student sent ([T093](../tasks/T093-get-midterm-results.md), pre-ticked since [T109](../tasks/T109-tool-annotations-grades-default.md)).
-   - Below it, only when notifications are set up (`NOTIFICATIONS_ENABLED` with the notifier key and the bot name), a checkbox "Notify me on Telegram", **unticked** when the page opens, with the risk hint and a link to the website's notifications page. It keeps the state the student sent when the form is shown again after an error ([T115](../tasks/T115-telegram-link-flow.md)).
+   - Below it, only when notifications are set up (`NOTIFICATIONS_ENABLED` with the notifier key and the bot name), the "Notify me on Telegram" option, **ticked** when the page opens (owner decision 2026-12-23, [T132](../tasks/T132-sign-in-page-redesign.md); unticked before). It is a tinted card so it stands out: the checkbox and label with a "Free" badge, then in larger type what it brings ("Get a Telegram message when new slides or announcements are posted, an attendance warning or your exam seat appears, or a new grade is out (never the grade itself). You finish in Telegram by pressing Start. Untick to skip."), then, after a dashed line and in smaller type, the full risk hint (P13 R2) and a link to the website's notifications page. Both texts are linked to the checkbox with `aria-describedby`. It keeps the state the student sent when the form is shown again after an error ([T115](../tasks/T115-telegram-link-flow.md)). Leaving it ticked only starts the link: notifications turn on when the student presses Start in Telegram ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 1.3 amendment).
    - After a successful sign-in with the box ticked, a page "One more step: open GIU Alerts" replaces the redirect: what will happen, "This link works once, for 30 minutes. Don't share it", a primary link "Open GIU Alerts in Telegram" (new tab) and a secondary link "Continue to {client}" to the AI app (it expires with the sign-in code after 5 minutes). If the link couldn't be made, a short failure page with the same continue link; the sign-in itself never fails because of notifications. If notifications are already on, the box changes nothing and the browser goes straight back.
 5. **Privacy line:** "Content you ask about is sent to your AI provider." Link to the privacy page.
 6. **Footer.**

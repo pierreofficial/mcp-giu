@@ -334,16 +334,17 @@ def test_the_page_is_accessible_and_strict(fake_cms: FakeCms) -> None:
         response = browser.get(DISCONNECT_PATH)
 
     html = response.text
-    assert '<html lang="en" dir="ltr">' in html
+    assert '<html lang="en">' in html
+    assert 'class="language"' not in html and "content-language" not in response.headers
     assert '<label for="username">GIU username</label>' in html
     assert '<label for="password">Password</label>' in html
     assert 'autocomplete="current-password"' in html
     assert '<form class="login" method="post" action="/disconnect"' in html
     assert escape(TEXT["disconnect_one"]) in html
-    privacy = f'<a href="{WEBSITE}/privacy/" hreflang="en">'
+    privacy = f'<a href="{WEBSITE}/privacy/">'
     assert f"{privacy}{TEXT['privacy_link']}</a>" in html
     assert f"{privacy}{TEXT['privacy']}</a>" in html
-    assert f'<a href="{WEBSITE}/" hreflang="en">About GIU MCP</a>' in html
+    assert f'<a href="{WEBSITE}/">About GIU MCP</a>' in html
     headers = response.headers
     assert headers["cache-control"] == "no-store"
     assert "frame-ancestors 'none'" in headers["content-security-policy"]
@@ -366,47 +367,6 @@ def test_every_string_the_page_uses_exists() -> None:
     for title, message in re.findall(r'_message\(\s*\d+, "(\w+)", "(\w+)"\)', source):
         used |= {title, message}
     assert len(used) > 10 and used <= TEXT.keys()
-
-
-AR = load_strings("ar")
-
-
-def test_the_page_and_its_messages_are_in_arabic(fake_cms: FakeCms) -> None:
-    with site(fake_cms) as s, s.browser() as browser:
-        browser.headers["accept-language"] = "ar"
-        page = browser.get(DISCONNECT_PATH)
-        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)
-        assert csrf
-        wrong = submit(browser, csrf.group(1), password="Wrong-Passw0rd!")
-        done = submit(browser, csrf.group(1))
-
-    assert '<html lang="ar" dir="rtl">' in page.text
-    assert page.headers["content-language"] == "ar"
-    assert (
-        f'<a href="{WEBSITE}/privacy/" hreflang="en">{AR["privacy_link"]}</a>'
-        in page.text
-    )
-    assert f'<a href="{WEBSITE}/" hreflang="en">{AR["about_site"]}</a>' in page.text
-    assert f'<label for="username">{AR["username_label"]}</label>' in page.text
-    assert escape(AR["disconnect_intro"]) in page.text
-    assert 'href="/disconnect?lang=en" hreflang="en" lang="en">EN</a>' in page.text
-    assert error_messages(wrong.text) == [AR["wrong_credentials"]]
-    assert '<html lang="ar" dir="rtl">' in done.text
-    assert escape(AR["disconnected_all"]) in done.text
-    assert s.disconnector.disconnected == [USER_ID]
-
-
-def test_the_language_switch_is_saved_for_the_disconnect_page(
-    fake_cms: FakeCms,
-) -> None:
-    with site(fake_cms) as s, s.browser() as browser:
-        chosen = browser.get(DISCONNECT_PATH, params={"lang": "ar"})
-        again = browser.get(DISCONNECT_PATH)
-
-    cookies = chosen.headers.get_list("set-cookie")
-    assert any(c.startswith("giu_lang=ar;") for c in cookies)
-    assert any(c.startswith("giu_disconnect=") for c in cookies)
-    assert '<html lang="ar" dir="rtl">' in again.text
 
 
 class FakeVault:

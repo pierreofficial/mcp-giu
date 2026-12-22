@@ -84,7 +84,6 @@ class DisconnectPage(FormPage):
 
     _events = _EVENTS
     _logger = logger
-    _path = DISCONNECT_PATH
 
     def __init__(
         self,
@@ -95,7 +94,7 @@ class DisconnectPage(FormPage):
         check: CredentialCheck | None = None,
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
-        strings: Mapping[str, Mapping[str, str]] | None = None,
+        strings: Mapping[str, str] | None = None,
         site_url: str | None = None,
     ) -> None:
         super().__init__(

@@ -1,27 +1,62 @@
-/* Shared stylesheet of the web pages (docs/engineering/design-system.md#web-pages).
-   Logical properties only (margin-inline, padding-block...), so `dir="rtl"` works
-   without a second stylesheet. */
+/* Shared stylesheet of the server's pages: sign-in, Telegram, disconnect and their
+   messages (docs/engineering/design-system.md#web-pages). The website's "sticker
+   notebook" look (site/src/styles/tokens.css): grid paper, an ink-outlined sticker
+   card, Bricolage Grotesque, pink pill buttons. Mobile first; no third-party
+   requests (the font is served from /assets). */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/assets/bricolage-grotesque-latin-wght.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* A local sans scaled to Bricolage's metrics, so nothing moves when it arrives. */
+@font-face {
+  font-family: "Bricolage Fallback";
+  src: local("Arial"), local("Helvetica"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 105.43%;
+  ascent-override: 88.21%;
+  descent-override: 25.61%;
+  line-gap-override: 0%;
+}
 
 :root {
-  --font: system-ui, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif;
+  --paper: #fbfbf8;
+  --paper-grid: #dfe6ee;
+  --ink: #16151a;
+  --ink-soft: #4a4950;
+  --pen: #2342c9;
+  --pen-deep: #13246e;
+  --pen-wash: #dfe4fb;
+  --pink: #ff6fb5;
+  --postit: #fff27a;
+  --postit-pink: #ffcde4;
+  --white: #ffffff;
+  --danger: #b3261e;
+  --font: "Bricolage Grotesque", "Bricolage Fallback", system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --text-sm: 0.875rem;
   --text-base: 1rem;
-  --text-lg: 1.25rem;
+  --text-md: 1.125rem;
+  --text-xl: clamp(1.5rem, 1.2rem + 1.4vw, 1.9rem);
   --space-1: 0.25rem;
   --space-2: 0.5rem;
-  --space-3: 1rem;
-  --space-4: 1.5rem;
-  --radius: 0.5rem;
-  --color-text: #1a1a1a;
-  --color-muted: #4a4a4a;
-  --color-bg: #ffffff;
-  --color-border: #6b6b6b;
-  --color-primary: #0b57d0;
-  --color-primary-hover: #0842a0;
-  --color-danger: #b3261e;
-  --color-notice-bg: #fff6cc;
-  --color-notice-border: #8a6d00;
-  --color-focus: #0b57d0;
-  --max-width: 28rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.8rem;
+  --radius-lg: 1.4rem;
+  --radius-pill: 999px;
+  --stroke: 2.5px;
+  --shadow-press: 0 5px 0 var(--ink);
+  --shadow-press-small: 0 3px 0 var(--ink);
+  --shadow-paper: 0 14px 22px -14px rgb(22 21 26 / 0.55);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --max-width: 30rem;
   --tap: 2.75rem;
 }
 
@@ -34,112 +69,115 @@
 html {
   font-family: var(--font);
   font-size: 100%;
-  line-height: 1.5;
-  color: var(--color-text);
-  background: var(--color-bg);
+  line-height: 1.55;
+  color: var(--ink);
+  background-color: var(--paper);
+  /* Grid paper, as on the website. */
+  background-image:
+    linear-gradient(var(--paper-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--paper-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
+  min-block-size: 100vh;
   font-size: var(--text-base);
 }
 
-.page,
 .top,
+.page,
 .footer {
   max-inline-size: var(--max-width);
   margin-inline: auto;
-  padding-inline: var(--space-3);
 }
 
-.language ul {
+.top {
   display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.language li {
-  display: flex;
-  align-items: center;
   justify-content: center;
-  min-block-size: var(--tap);
-  min-inline-size: var(--tap);
+  padding-block: var(--space-5) var(--space-4);
+  padding-inline: var(--space-4);
 }
 
-.language a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: var(--tap);
-  min-inline-size: var(--tap);
-  padding-inline: var(--space-2);
+.brand {
+  display: block;
+  inline-size: auto;
+  block-size: 2rem;
+  max-inline-size: 100%;
 }
 
-.language [aria-current="true"] {
-  font-weight: 700;
-  padding-inline: var(--space-2);
-}
-
-/* Usernames and passwords are Latin even on Arabic pages; keep them aligned with
-   the label above them. */
-[dir="rtl"] input[dir="ltr"] {
-  text-align: right;
-}
-
-html:lang(ar) {
-  line-height: 1.7;
-}
-
+/* The sheet: a white sticker card with an ink outline on the grid paper. */
 .page {
-  padding-block: var(--space-2) var(--space-3);
+  margin-inline: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  background: var(--white);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-press), var(--shadow-paper);
 }
 
 h1 {
-  font-size: var(--text-lg);
-  line-height: 1.3;
-  margin-block: 0 var(--space-3);
+  font-size: var(--text-xl);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin-block: 0 var(--space-4);
   overflow-wrap: anywhere;
+}
+
+/* The AI app's name, under a highlighter stroke. */
+.client {
+  background: linear-gradient(transparent 55%, var(--postit-pink) 55%);
+  padding-inline: 0.1em;
+}
+
+.client-host {
+  font-size: 0.6em;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+  white-space: nowrap;
 }
 
 h2 {
   font-size: var(--text-base);
+  font-weight: 700;
   margin-block: 0 var(--space-2);
 }
 
 p {
-  margin-block: 0 var(--space-3);
+  margin-block: 0 var(--space-4);
 }
 
 a {
-  color: var(--color-primary);
+  color: var(--pen);
   text-decoration-thickness: 0.0625rem;
   text-underline-offset: 0.15em;
 }
 
 a:hover {
-  color: var(--color-primary-hover);
+  color: var(--pen-deep);
   text-decoration-thickness: 0.125rem;
 }
 
 :focus-visible {
-  outline: 0.1875rem solid var(--color-focus);
-  outline-offset: 0.125rem;
+  outline: 3px solid var(--pen);
+  outline-offset: 3px;
 }
 
+/* The password notice: a post-it. */
 .notice {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-items: flex-start;
-  margin-block: 0 var(--space-4);
-  padding: var(--space-3);
-  background: var(--color-notice-bg);
-  border: 0.0625rem solid var(--color-notice-border);
-  border-radius: var(--radius);
+  margin-block: 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  background: var(--postit);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-md);
 }
 
 .notice p {
@@ -151,68 +189,79 @@ a:hover {
   inline-size: 1.5rem;
   block-size: 1.5rem;
   border-radius: 50%;
-  border: 0.125rem solid currentColor;
-  font-weight: 700;
+  border: 2px solid currentColor;
+  font-weight: 800;
   line-height: 1.25rem;
   text-align: center;
+  background: var(--white);
 }
 
 .error-summary {
-  margin-block: 0 var(--space-4);
-  padding: var(--space-3);
-  border: 0.1875rem solid var(--color-danger);
-  border-radius: var(--radius);
+  margin-block: 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  background: var(--postit-pink);
+  border: 3px solid var(--danger);
+  border-radius: var(--radius-md);
 }
 
 .error-summary ul {
   margin: 0;
-  padding-inline-start: var(--space-4);
+  padding-inline-start: var(--space-5);
 }
 
 .error-summary a {
-  color: var(--color-danger);
+  color: var(--danger);
   font-weight: 700;
 }
 
 .field {
-  margin-block: 0 var(--space-4);
+  margin-block: 0 var(--space-5);
 }
 
 label {
   display: block;
   font-weight: 700;
-  margin-block-end: var(--space-1);
+  margin-block-end: var(--space-2);
 }
 
 input[type="text"],
 input[type="password"] {
   display: block;
   inline-size: 100%;
-  min-block-size: var(--tap);
+  min-block-size: 3rem;
   padding-block: var(--space-2);
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-3);
+  /* 16 px or more, so phones don't zoom into the field. */
   font: inherit;
+  font-size: var(--text-md);
   color: inherit;
-  background: var(--color-bg);
-  border: 0.125rem solid var(--color-border);
-  border-radius: var(--radius);
+  background: var(--white);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-md);
+}
+
+input[type="text"]:focus-visible,
+input[type="password"]:focus-visible {
+  outline-offset: 1px;
+  background: #fffef0;
 }
 
 input[aria-invalid="true"] {
-  border-color: var(--color-danger);
+  border-color: var(--danger);
+  border-width: 3px;
 }
 
 .field-error {
   margin-block: var(--space-1) 0;
-  color: var(--color-danger);
+  color: var(--danger);
   font-weight: 700;
 }
 
-/* The grades box (T093, T109): the box beside its label, the hint under the label. */
+/* A tickbox beside its label, the hints under the label. */
 .checkbox-field {
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: var(--space-2);
+  column-gap: var(--space-3);
   align-items: start;
 }
 
@@ -220,17 +269,64 @@ input[aria-invalid="true"] {
   inline-size: 1.5rem;
   block-size: 1.5rem;
   margin: 0;
-  accent-color: var(--color-primary);
+  margin-block-start: 0.1rem;
+  accent-color: var(--pen);
+  cursor: pointer;
 }
 
 .checkbox-field label {
   margin-block-end: 0;
+  cursor: pointer;
 }
 
 .field-hint {
   grid-column: 2;
   margin-block: var(--space-1) 0;
-  color: var(--color-muted);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+/* The Telegram option (T115, T132): a card of its own, the benefit first, the
+   risk under it in smaller type. */
+.option {
+  padding: var(--space-4);
+  background: var(--pen-wash);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-press-small);
+}
+
+.option label {
+  font-size: var(--text-md);
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.option-badge {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  vertical-align: 0.15em;
+  background: var(--postit);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+}
+
+.option-benefit {
+  grid-column: 2;
+  margin-block: var(--space-2) 0;
+  color: var(--ink);
+}
+
+.option .field-hint {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1.5px dashed rgb(22 21 26 / 0.35);
 }
 
 .password-row {
@@ -246,10 +342,11 @@ input[aria-invalid="true"] {
 button {
   min-block-size: var(--tap);
   padding-block: var(--space-2);
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-4);
   font: inherit;
   font-weight: 700;
-  border-radius: var(--radius);
+  color: var(--ink);
+  border-radius: var(--radius-pill);
   cursor: pointer;
 }
 
@@ -259,77 +356,114 @@ button[hidden] {
 
 .show-password {
   flex: none;
-  color: var(--color-primary);
-  background: var(--color-bg);
-  border: 0.125rem solid var(--color-primary);
+  min-block-size: 3rem;
+  font-size: var(--text-sm);
+  background: var(--white);
+  border: var(--stroke) solid var(--ink);
+}
+
+.show-password:hover {
+  background: var(--pen-wash);
 }
 
 .actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  margin-block-start: var(--space-6);
 }
 
-.primary {
+.actions + p {
+  margin-block-start: var(--space-4);
+  color: var(--ink-soft);
+}
+
+.primary,
+.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   inline-size: 100%;
-  color: #ffffff;
-  background: var(--color-primary);
-  border: 0.125rem solid var(--color-primary);
+  min-block-size: 3.25rem;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-5);
+  font-size: var(--text-md);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius-pill);
 }
 
-.primary:hover {
-  background: var(--color-primary-hover);
+/* The action: Pink, pressed into the page. */
+.primary {
+  background: var(--pink);
+  box-shadow: var(--shadow-press);
+}
+
+.secondary {
+  background: var(--white);
+  box-shadow: var(--shadow-press-small);
+}
+
+a.primary:hover,
+a.secondary:hover {
+  color: var(--ink);
+}
+
+.primary:active,
+.secondary:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--ink);
 }
 
 .primary:disabled {
   cursor: progress;
-  opacity: 0.85;
+  background: var(--postit-pink);
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--ink);
 }
 
-.secondary {
-  inline-size: 100%;
-  color: var(--color-primary);
-  background: var(--color-bg);
-  border: 0.125rem solid var(--color-primary);
-}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .primary,
+  .secondary {
+    transition:
+      transform 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out);
+  }
 
-/* Links that look like the buttons: the Telegram page after sign-in (T115). */
-a.primary,
-a.secondary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: var(--tap);
-  padding-block: var(--space-2);
-  padding-inline: var(--space-3);
-  font-weight: 700;
-  text-align: center;
-  text-decoration: none;
-  border-radius: var(--radius);
-}
+  .primary:hover:not(:disabled) {
+    transform: rotate(-1deg) translateY(-1px);
+  }
 
-a.primary:hover {
-  color: #ffffff;
+  .secondary:hover {
+    transform: rotate(1deg);
+  }
 }
 
 .privacy-line {
-  margin-block: var(--space-4) 0;
-  color: var(--color-muted);
+  margin-block: var(--space-5) 0;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
 }
 
 .footer {
-  padding-block: var(--space-3) var(--space-4);
-  border-block-start: 0.0625rem solid #d0d0d0;
+  padding-block: var(--space-4) var(--space-6);
+  padding-inline: var(--space-4);
 }
 
 .footer ul {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  justify-content: center;
+  gap: 0 var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--color-muted);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
 }
 
 .footer li {
@@ -338,9 +472,39 @@ a.primary:hover {
   min-block-size: var(--tap);
 }
 
-@media (min-width: 40rem) {
+.footer a {
+  color: var(--ink);
+}
+
+@media (min-width: 36rem) {
+  .top {
+    padding-block-start: var(--space-6);
+  }
+
+  .brand {
+    block-size: 2.5rem;
+  }
+
   .page {
-    padding-block-start: var(--space-4);
-    margin-block-start: var(--space-4);
+    margin-inline: auto;
+    padding: var(--space-6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary:active,
+  .secondary:active,
+  .primary:disabled {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .page,
+  .notice,
+  .option,
+  .primary,
+  .secondary {
+    border-color: CanvasText;
   }
 }

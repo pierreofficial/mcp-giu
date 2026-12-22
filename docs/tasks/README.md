@@ -228,6 +228,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T129](T129-phone-settings-links.md) | [#316](https://github.com/pierreofficial/mcp-giu/issues/316) | Phone-friendly settings links in the guides | In Review | Copy-the-settings-link button, links that keep the phone in the browser, and Claude's pre-filled form in the phone guides. |
 | [T130](T130-notifications-pages-match-the-bot.md) | [#318](https://github.com/pierreofficial/mcp-giu/issues/318) | Notifications pages match the real messages | In Review | The notifications pages show the real GIU Alerts messages, with an animated chat, icon cards and a ticked-by-default sign-in box. |
 | [T131](T131-connector-name-and-logo.md) | [#319](https://github.com/pierreofficial/mcp-giu/issues/319) | Connector name and logo in AI apps | In Review | The MCP server introduces itself as "GIU MCP" with its icons, and serves the brand icons at its root. |
+| [T132](T132-sign-in-page-redesign.md) | [#320](https://github.com/pierreofficial/mcp-giu/issues/320) | Sign-in page redesign | In Progress | The server's pages get the website's look and logo, become English only, and the Telegram box is ticked by default. |
 
 ## M10 order
 

@@ -59,7 +59,7 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 
 ## Non-goals
 
-- Arabic pages. The website is English only (owner, 2026-12-21). The server's login, consent and disconnect pages stay bilingual ([design-system](../engineering/design-system.md#languages)).
+- Arabic pages. The website is English only (owner, 2026-12-21). The server's login, consent and disconnect pages are English only too since [T132](../tasks/T132-sign-in-page-redesign.md) ([design-system](../engineering/design-system.md#language)).
 - Accounts, sign-in or any backend on the website. Students sign in only on the server's consent page.
 - Browsing CMS content on the website. The AI client stays the interface ([P01](P01-product-overview.md#non-goals)).
 - Analytics or tracking scripts.
