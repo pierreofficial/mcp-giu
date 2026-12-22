@@ -5,7 +5,7 @@ description: Use when adding a new MCP tool or changing an existing tool's input
 
 # Add or change an MCP tool
 
-Tools are the product. Every tool is read-only, runs as the calling student, and returns Markdown the AI can act on. Read these first:
+Tools are the product. Every tool runs as the calling student, returns Markdown the AI can act on, and never changes anything in the student's CMS or portal account. Every tool is read-only, except the Telegram notification tools (`telegram_link`, `set_notification_settings`, [T115](../../../docs/tasks/T115-telegram-link-flow.md)), which change only GIU MCP's own notification settings and use the `SETTINGS_ONLY` annotations. Read these first:
 
 - The PRD that owns the tool ([docs/prd/](../../../docs/prd/)). If no PRD covers it, write or update one first ([write-prd-tdr skill](../write-prd-tdr/SKILL.md)).
 - [docs/engineering/design-system.md](../../../docs/engineering/design-system.md#mcp-tool-output-conventions): output format, IDs, chunking, errors.
