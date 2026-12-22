@@ -33,6 +33,7 @@ from giu_cms_mcp.cms.client import CmsAuthError
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.store.notifications import NotifierCopy
 from giu_cms_mcp.web import login
 from giu_cms_mcp.web.app import (
     WebSettings,
@@ -162,13 +163,23 @@ TELEGRAM_URL = "https://t.me/mcpuni_bot?start=the-secret-code"
 
 
 class FakeLinks:
-    """Records `start_link` calls; answers with `result` (or raises it)."""
+    """Records `start_link` calls; answers with `result` (or raises it).
 
-    def __init__(self, result: LinkOffer | LinkRefusal | Exception | None = None):
+    `rearm_copy` is what `rearm_offer` answers: a sign-in that would turn
+    notifications back on (T123) when set."""
+
+    def __init__(
+        self,
+        result: LinkOffer | LinkRefusal | Exception | None = None,
+        rearm_copy: NotifierCopy | None = None,
+    ):
         self.result = result or LinkOffer(
             TELEGRAM_URL, datetime(2026, 9, 1, 12, 30, tzinfo=UTC), relink=False
         )
         self.calls: list[tuple[UUID, CmsCredentials, bool]] = []
+        self.rearm_copy = rearm_copy
+        self.offers: list[tuple[UUID, CmsCredentials]] = []
+        self.rearmed: list[tuple[UUID, NotifierCopy]] = []
 
     async def start_link(
         self,
@@ -181,6 +192,26 @@ class FakeLinks:
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
+
+    async def rearm_offer(
+        self, user_id: UUID, credentials: Callable[[], Awaitable[CmsCredentials]]
+    ) -> NotifierCopy | None:
+        self.offers.append((user_id, await credentials()))
+        return self.rearm_copy
+
+    async def rearm(self, user_id: UUID, copy: NotifierCopy) -> bool:
+        self.rearmed.append((user_id, copy))
+        return True
+
+
+COPY = NotifierCopy(
+    UUID(int=9),
+    b"sealed",
+    b"n" * 12,
+    b"wrapped",
+    "v1",
+    datetime(2026, 9, 1, tzinfo=UTC),
+)
 
 
 @dataclasses.dataclass
@@ -449,6 +480,109 @@ def test_a_telegram_link_that_fails_still_signs_in(
     assert len(s.requests.completed) == 1
     events = [r.getMessage() for r in caplog.records if r.name == login.__name__]
     assert events[-1] in {"login_telegram_link_refused", "login_telegram_link_failed"}
+
+
+def rearm_box(html: str) -> str | None:
+    box = re.search(r'<input id="telegram_rearm"[^>]*>', html)
+    return box.group(0) if box else None
+
+
+def rearm_form(html: str) -> dict[str, str]:
+    """The re-arm page's hidden fields."""
+    return dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', html))
+
+
+def test_signing_in_after_a_401_asks_to_turn_notifications_back_on(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    links = FakeLinks(rearm_copy=COPY)
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        # The Telegram box is ticked too: turning back on needs no new link.
+        page = submit(browser, open_form(browser), telegram_notify=True)
+        box = rearm_box(page.text)
+        assert page.status_code == 200
+        assert box and "checked" in box
+        assert escape(TEXT["telegram_rearm_title"]) in page.text
+        assert links.rearmed == [] and links.calls == []
+        assert FAKE_NT_HASH not in page.text and FAKE_PASSWORD not in page.text
+
+        hidden = rearm_form(page.text)
+        response = browser.post(
+            LOGIN_PATH, data=hidden | {"action": "rearm", "telegram_rearm": "on"}
+        )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{CALLBACK}?code=the-code&state=s"
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    [(user_id, credentials)] = links.offers
+    assert user_id == UUID(int=2)
+    assert credentials.nt_hash.get_secret_value() == FAKE_NT_HASH
+    assert links.rearmed == [(UUID(int=2), COPY)]
+    assert s.page._rearms == {} and s.page._bindings == {}
+    events = [r.getMessage() for r in caplog.records if r.name == login.__name__]
+    assert events[-2:] == ["login_succeeded", "login_rearm_shown"]
+
+
+def test_an_unticked_rearm_box_leaves_notifications_stopped(
+    fake_cms: FakeCms,
+) -> None:
+    links = FakeLinks(rearm_copy=COPY)
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        page = submit(browser, open_form(browser))
+        response = browser.post(
+            LOGIN_PATH, data=rearm_form(page.text) | {"action": "rearm"}
+        )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{CALLBACK}?code=the-code&state=s"
+    assert links.rearmed == []
+    assert s.page._rearms == {}
+
+
+def test_no_rearm_page_unless_notifications_were_stopped(fake_cms: FakeCms) -> None:
+    links = FakeLinks()
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser))
+
+    assert response.status_code == 303
+    assert len(links.offers) == 1
+    assert links.rearmed == []
+
+
+def test_only_the_signing_in_browser_can_turn_notifications_back_on(
+    fake_cms: FakeCms,
+) -> None:
+    links = FakeLinks(rearm_copy=COPY)
+    with site(fake_cms, notifications=links) as s:
+        with s.browser() as browser:
+            hidden = rearm_form(submit(browser, open_form(browser)).text)
+        data = hidden | {"action": "rearm", "telegram_rearm": "on"}
+        with s.browser() as other:
+            refused = other.post(LOGIN_PATH, data=data)
+        with s.browser() as other:
+            unknown = other.post(LOGIN_PATH, data=data | {"request": "req-9"})
+
+    assert refused.status_code == 403
+    assert unknown.status_code == 400
+    assert links.rearmed == []
+
+
+def test_an_abandoned_rearm_page_lapses(
+    fake_cms: FakeCms, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    links = FakeLinks(rearm_copy=COPY)
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        hidden = rearm_form(submit(browser, open_form(browser)).text)
+        later = time.time() + 3600
+        monkeypatch.setattr(time, "time", lambda: later)
+        response = browser.post(
+            LOGIN_PATH, data=hidden | {"action": "rearm", "telegram_rearm": "on"}
+        )
+
+    assert response.status_code == 400
+    assert links.rearmed == []
+    assert s.page._rearms == {}
 
 
 def test_a_refused_sign_in_keeps_the_telegram_box_ticked(fake_cms: FakeCms) -> None:

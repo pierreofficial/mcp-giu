@@ -55,6 +55,8 @@ users = Table(
     Column("portal_auth_failed_at", DateTime(timezone=True), nullable=True),
     Column("password_changed_at", DateTime(timezone=True), nullable=True),
     Column("notify_state", Text, nullable=True),
+    # Migration 0022 (T123): when notifications last turned back on after a 401.
+    Column("rearmed_at", DateTime(timezone=True), nullable=True),
     CheckConstraint(
         "notify_state IN ('pending', 'on', 'auth_stopped', 'off')",
         name="users_notify_state_check",

@@ -22,6 +22,9 @@ at most one login per system, then each category's check. In order:
    transcript while it holds. A closed service is recorded as `closed` and nothing
    is sent (P13 R21); a busy rate budget delays the check (the budget wins over
    the cadence).
+7. After a re-arm (T123): "back on" is queued first, and the news of categories
+   last checked before the re-arm is held and sent at the end as one message
+   (P13 R20, `rearm_summary`), unless a 401 stopped the round again.
 
 Logged per check: `notify_check` with the category, result and duration only.
 """
@@ -45,6 +48,7 @@ from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.kill_switch import CmsPausedError
 from giu_cms_mcp.cms.rate_budget import RateBudgetBusy, RateBudgetUnavailable
 from giu_cms_mcp.cms.session_pool import CmsCredentials
+from giu_cms_mcp.notify.back_on import BACK_ON_CATEGORY, back_on_for
 from giu_cms_mcp.notify.checks import (
     Check,
     Item,
@@ -56,7 +60,9 @@ from giu_cms_mcp.notify.checks import (
     record_delivery,
 )
 from giu_cms_mcp.notify.copy_key import KeyUnwrapper, open_round
+from giu_cms_mcp.notify.expiry import DueWarning
 from giu_cms_mcp.notify.keys import NotifyHasher
+from giu_cms_mcp.notify.messages import rearm_summary
 from giu_cms_mcp.notify.settings import Cadence
 from giu_cms_mcp.notify.telegram import OutgoingMessage, SendQueue
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, PortalServiceClosed
@@ -75,8 +81,10 @@ from giu_cms_mcp.store.notifications import (
     get_notification_settings,
     linked_chat,
     lock_student_login,
+    notify_schedule,
     pull_in_checks,
     record_check,
+    record_sent,
     schedule_check,
     unschedule_checks,
 )
@@ -96,6 +104,8 @@ BUSY_RETRY = timedelta(minutes=1)
 QUIET_SPREAD_SECONDS = 600
 """Checks held by quiet hours resume over this many seconds after the window."""
 QUIET_TZ = ZoneInfo(QUIET_HOURS_TIME_ZONE)
+REARM_SUMMARY_CATEGORY = "rearm_summary"
+"""The send queue's category for the summary after a re-arm (T123)."""
 
 AuthRefused = Callable[[Connection, UUID, Upstream, datetime], object]
 
@@ -354,6 +364,33 @@ class _Plan:
     run: list[str]
     quiet_end: datetime | None
     fast_since: dict[str, datetime]
+    back_on: DueWarning | None = None
+    """"Notifications are back on", if a re-arm's is still to send (T123)."""
+    catch_up: frozenset[str] = frozenset()
+    """Categories last checked before the re-arm: their news is held and sent as
+    one summary at the end of the round (P13 R20, D18 decision 4)."""
+    held: list[tuple[str, News]] = field(default_factory=list)
+
+
+def _catch_up(
+    connection: Connection, user_id: UUID, categories: Sequence[str]
+) -> frozenset[str]:
+    rearmed_at = connection.execute(
+        select(users.c.rearmed_at).where(users.c.id == user_id)
+    ).scalar_one_or_none()
+    if rearmed_at is None or not categories:
+        return frozenset()
+    rows = connection.execute(
+        select(notify_schedule.c.category, notify_schedule.c.last_run_at).where(
+            notify_schedule.c.user_id == user_id,
+            notify_schedule.c.category.in_(list(categories)),
+        )
+    ).all()
+    return frozenset(
+        row.category
+        for row in rows
+        if row.last_run_at is not None and row.last_run_at < rearmed_at
+    )
 
 
 def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
@@ -386,6 +423,8 @@ def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
             run=wanted,
             quiet_end=quiet_until(now, start, end),
             fast_since=read_notify_fast(connection),
+            back_on=back_on_for(connection, ctx.hasher, user_id, now),
+            catch_up=_catch_up(connection, user_id, wanted),
         )
 
 
@@ -425,6 +464,8 @@ async def _locked_round(
     plan = await asyncio.to_thread(_plan, ctx, user_id, categories)
     if plan.state is not NotifyState.ON:
         return RoundOutcome(False, reason="not_on")
+    if plan.back_on is not None:
+        _queue_back_on(ctx, plan.back_on)
     known = [category for category in plan.run if category in ctx.checks]
     unknown = [category for category in plan.run if category not in ctx.checks]
     if unknown:
@@ -482,6 +523,19 @@ def _reschedule_each(
 
 
 async def _run_checks(
+    ctx: RoundContext,
+    user_id: UUID,
+    categories: list[str],
+    plan: _Plan,
+    sessions: RoundSessions,
+    outcome: RoundOutcome,
+) -> None:
+    await _check_each(ctx, user_id, categories, plan, sessions, outcome)
+    if outcome.reason != "auth_stopped":
+        _queue_catch_up(ctx, user_id, plan)
+
+
+async def _check_each(
     ctx: RoundContext,
     user_id: UUID,
     categories: list[str],
@@ -566,7 +620,10 @@ async def _run_check(
         except Exception as exc:  # noqa: BLE001 - news found again next check
             result, news = _failed(category, exc), []
     if news:
-        _queue_news(ctx, user_id, category, plan.chat_id, news)
+        if category in plan.catch_up:
+            plan.held.extend((category, item) for item in news)
+        else:
+            _queue_news(ctx, user_id, category, plan.chat_id, news)
     if result not in (RunResult.OK, RunResult.BASELINE):
         await asyncio.to_thread(
             _record_all, ctx, user_id, [category], result, plan.fast_since
@@ -681,3 +738,59 @@ def _delivery(
         )
 
     return on_sent
+
+
+def _queue_back_on(ctx: RoundContext, message: DueWarning) -> None:
+    def write() -> None:
+        with ctx.engine.begin() as connection:
+            record_sent(connection, message.user_id, message.event_key, ctx.now())
+
+    async def on_sent() -> None:
+        await asyncio.to_thread(write)
+
+    ctx.queue.put(
+        OutgoingMessage(
+            message.chat_id,
+            message.text,
+            BACK_ON_CATEGORY,
+            (message.event_key,),
+            on_sent=on_sent,
+        )
+    )
+
+
+def _queue_catch_up(ctx: RoundContext, user_id: UUID, plan: _Plan) -> None:
+    """What changed while notifications were stopped, as one message (P13 R20):
+    one item's own message, or `rearm_summary` with course names only."""
+    held = [
+        (category, item)
+        for category, item in plan.held
+        if not ctx.queue.is_pending(item.event_key)
+    ]
+    plan.held.clear()
+    if plan.chat_id is None or not held:
+        return
+    if len(held) == 1:
+        category, item = held[0]
+        text = grouping_for(ctx.checks[category])([item])[0].text
+    else:
+        text = rearm_summary([item.course for _, item in held])
+    by_category: dict[str, list[News]] = {}
+    for category, item in held:
+        by_category.setdefault(category, []).append(item)
+
+    async def on_sent() -> None:
+        for category, news in by_category.items():
+            await asyncio.to_thread(
+                record_delivery, ctx.engine, user_id, category, news, ctx.now
+            )
+
+    ctx.queue.put(
+        OutgoingMessage(
+            plan.chat_id,
+            text,
+            REARM_SUMMARY_CATEGORY,
+            event_keys=tuple(item.event_key for _, item in held),
+            on_sent=on_sent,
+        )
+    )

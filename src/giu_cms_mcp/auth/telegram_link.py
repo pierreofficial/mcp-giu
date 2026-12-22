@@ -8,6 +8,8 @@
   30 minutes. Only the code's hash is stored. If notifications are already `on`,
   only a new link is made (to link another Telegram account), and no copy.
 - `view`, `update_settings` and `turn_off` read and change the student's settings.
+- `rearm_offer` and `rearm` turn notifications stopped by a 401 back on when the
+  student signs in again and keeps the box ticked (T123, P13 R25, F12).
 
 Telegram itself is never called from `web`: the bot (`notify.bot`, run by the
 notifier) answers `/start <code>`. Nothing here imports the notifier's unwrap code.
@@ -27,6 +29,7 @@ from sqlalchemy import Connection, Engine, select
 
 from giu_cms_mcp.auth.notifier_vault import (
     NotifierPublicKey,
+    rearm_copy,
     seal_copy,
     stop_notifications,
     write_pending_copy,
@@ -161,6 +164,56 @@ class TelegramNotifications:
         return LinkOffer(
             f"https://t.me/{self.bot_username}?start={code}", expires_at, relink
         )
+
+    async def rearm_offer(
+        self, user_id: UUID, credentials: CredentialsGetter
+    ) -> NotifierCopy | None:
+        """A new copy, sealed now, if signing in would turn notifications back on:
+        they are `auth_stopped` and Telegram is still linked (T123, P13 R25). None
+        otherwise; `off` and `pending` are never turned back on.
+
+        Nothing is written: `rearm` stores the copy once the student confirms.
+        """
+        if not await asyncio.to_thread(self._can_rearm, user_id):
+            return None
+        return seal_copy(await credentials(), user_id, self._public_key, self._clock())
+
+    async def rearm(self, user_id: UUID, copy: NotifierCopy) -> bool:
+        """Store `copy` and turn notifications back on, if they are still
+        `auth_stopped` with Telegram linked. True if they were turned on."""
+        rearmed = await asyncio.to_thread(self._rearm, user_id, copy)
+        logger.info("telegram_notifications_rearmed", extra={"rearmed": rearmed})
+        return rearmed
+
+    def _can_rearm(self, user_id: UUID) -> bool:
+        with self._engine.connect() as connection:
+            row = _user_row(connection, user_id, lock=False)
+            if row is None or row[0] is not NotifyState.AUTH_STOPPED:
+                return False
+            return get_telegram_link(connection, user_id) is not None
+
+    def _rearm(self, user_id: UUID, copy: NotifierCopy) -> bool:
+        now = self._clock()
+        with self._engine.begin() as connection:
+            if not rearm_copy(connection, user_id, copy, now):
+                return False
+            row = _user_row(connection, user_id, lock=False)
+            grade_access = row is not None and row[1]
+            settings = ensure_notification_settings(
+                connection, user_id, grade_access=grade_access, now=now
+            )
+            # Grade access may have changed with this sign-in (P13 R6).
+            sync_schedule(
+                connection,
+                user_id,
+                [
+                    c
+                    for c in settings.categories
+                    if grade_access or c not in GRADE_CATEGORIES
+                ],
+                now,
+            )
+        return True
 
     async def view(self, user_id: UUID) -> NotificationsView | None:
         return await asyncio.to_thread(self._view, user_id)

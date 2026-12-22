@@ -22,7 +22,7 @@ from fake_portal import (
     FakePortal,
     FakeStudyYear,
 )
-from sqlalchemy import Engine, delete, insert, select, text
+from sqlalchemy import Engine, delete, insert, select, text, update
 
 from giu_cms_mcp.auth.notifier_vault import (
     NotifierPublicKey,
@@ -38,6 +38,7 @@ from giu_cms_mcp.notify.allow_list import check_notifier_request
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
 from giu_cms_mcp.notify.grade_checks import grade_checks
 from giu_cms_mcp.notify.keys import NotifyHasher
+from giu_cms_mcp.notify.messages import BACK_ON
 from giu_cms_mcp.notify.round import RoundContext, RoundOutcome, run_round
 from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
 from giu_cms_mcp.notify.telegram import SendQueue
@@ -406,6 +407,26 @@ def test_distinctive_values_reach_no_message_and_no_log(
             "📢 6 new items in 1 course: CSE-40100.Computer Programming Lab",
         ]
     )
+
+    # A 401 stopped notifications and the student turned them back on (T123):
+    # the news found while they were stopped is one summary, course names only.
+    with grades.engine.begin() as connection:
+        connection.execute(
+            update(users)
+            .where(users.c.id == user_id)
+            .values(rearmed_at=grades.at + timedelta(minutes=1))
+        )
+    grades.course(CSEN).percentage = "93.2500"
+    grades.data.study_years[-1].rows.append(("CSEN 402 Lab", "93%", "4"))
+    grades.course(CSEN).rows.append(
+        FakeGradeRow("Quiz", "Quiz 10 (17.25/20)", "17.25 / 20", "Fake TA One")
+    )
+    grades.round(user_id, *GRADES)
+    rearmed = grades.take()
+    assert rearmed[0] == BACK_ON
+    [catch_up] = rearmed[1:]
+    assert catch_up.startswith("📢 While notifications were stopped: 3 updates")
+    sent += rearmed
 
     # The lock message, and a failing check's log line.
     monkeypatch.setattr(

@@ -16,6 +16,7 @@ announcements version. Course pages and notifications read from the CMS are
 added to the caller's full-text index (T043) in the server's `SearchStore`.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -24,12 +25,14 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import CallToolResult, InputRequiredResult
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
 
+from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
@@ -94,6 +97,8 @@ class ServerState:
     notifications: TelegramNotifications | None = None
     credentials: CredentialSource | None = None
     """The pool's credential source, for sealing the notifications copy (T115)."""
+    password_notes: PasswordNotes | None = None
+    """The password expiry note on tool replies (T123), in hosted mode."""
 
 
 type GiuServer = MCPServer[ServerState]
@@ -153,7 +158,42 @@ class _MeteredServer(MCPServer[ServerState]):
             and not result.is_error
         ):
             await _resume_sync(context)
+        if (
+            context is not None
+            and isinstance(result, CallToolResult)
+            and not result.is_error
+        ):
+            await _add_password_note(context, result)
         return result
+
+
+def _connection_key(user_id: str) -> str:
+    """The caller's OAuth connection (T053), or the user without one (tests)."""
+    connection_id = getattr(get_access_token(), "connection_id", None)
+    return f"connection:{connection_id}" if connection_id else f"user:{user_id}"
+
+
+async def _add_password_note(
+    context: Context[ServerState, Any], result: CallToolResult
+) -> None:
+    """Add the password expiry note of P13 R27 to the reply (T123), at most once
+    an hour per connection. A failure here is logged and never changes it."""
+    state = context.request_context.lifespan_context
+    if state.password_notes is None:
+        return
+    try:
+        user_id = state.resolve_user_id(context)
+        note = await asyncio.to_thread(
+            state.password_notes.note, user_id, _connection_key(user_id)
+        )
+    except Exception as error:  # noqa: BLE001 - the tool's result still goes back
+        logger.warning(
+            "password_note_failed", extra={"error_type": type(error).__name__}
+        )
+        return
+    if note is not None:
+        result.content.append(TextContent(type="text", text=note))
+        logger.info("password_note_added")
 
 
 async def _resume_sync(context: Context[ServerState, Any]) -> None:
@@ -188,6 +228,7 @@ def create_server(
     archive_search: ArchiveSearchStore | None = None,
     grade_access: GradeAccessStore | None = None,
     notifications: TelegramNotifications | None = None,
+    password_notes: PasswordNotes | None = None,
 ) -> GiuServer:
     """Create the MCP server with every tool and study prompt (T087).
 
@@ -233,6 +274,9 @@ def create_server(
     `notifications` is Telegram notifications (`auth.telegram_link`, T115), only
     in hosted mode with `NOTIFICATIONS_ENABLED` on. Without it, the Telegram tools
     answer that notifications aren't available on this server.
+
+    `password_notes` adds the password expiry note to successful tool replies
+    (`auth.password_expiry.PasswordNotes`, T123), in hosted mode only.
     """
     # The tool and prompt modules import this module, so they are imported here.
     from giu_cms_mcp.prompts import register_prompts
@@ -255,6 +299,7 @@ def create_server(
                 grade_access=grade_access,
                 notifications=notifications,
                 credentials=source,
+                password_notes=password_notes,
             )
         finally:
             pool.close()

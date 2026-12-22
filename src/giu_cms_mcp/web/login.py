@@ -55,6 +55,7 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from giu_cms_mcp.auth.oauth import (
+    AUTHORIZATION_CODE_LIFETIME,
     LOGIN_PATH,
     ConnectionGrant,
     PendingAuthorization,
@@ -71,6 +72,7 @@ from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.store.notifications import NotifierCopy
 from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
 from giu_cms_mcp.web.website import home_url, notifications_url, privacy_url
@@ -199,6 +201,17 @@ class TelegramLinks(Protocol):
         fresh_sign_in: bool = False,
     ) -> LinkOffer | LinkRefusal: ...
 
+    async def rearm_offer(
+        self, user_id: UUID, credentials: Callable[[], Awaitable[CmsCredentials]]
+    ) -> NotifierCopy | None:
+        """A new sealed copy if this sign-in would turn notifications back on
+        (`auth_stopped`, Telegram linked; T123), else None. Writes nothing."""
+        ...
+
+    async def rearm(self, user_id: UUID, copy: NotifierCopy) -> bool:
+        """The student kept the box ticked: store `copy` and turn them back on."""
+        ...
+
 
 class ConnectionVault(Protocol):
     """Where a signed-in student's connection is created: the NT-hash vault (T054)."""
@@ -285,6 +298,22 @@ class _Binding:
 
     token_hash: bytes
     checking: bool = False
+
+
+@dataclass
+class _Rearm:
+    """A finished sign-in waiting for the student to confirm turning notifications
+    back on (T123, F12): the browser's binding, the sealed copy and where to go
+    next. In memory only, until `expires_at`; nothing is stored if it lapses."""
+
+    token_hash: bytes
+    user_id: UUID
+    copy: NotifierCopy
+    url: str
+    expires_at: float
+
+    def __repr__(self) -> str:
+        return f"_Rearm(expires_at={self.expires_at!r})"
 
 
 @dataclass(frozen=True)
@@ -571,6 +600,10 @@ class LoginPage(FormPage):
     With `notifications` (T115), the page has a "Notify me on Telegram" box,
     unticked. When it is ticked, a successful sign-in shows a page with the risk
     text and the Telegram link before going back to the AI app.
+
+    A sign-in that would turn notifications stopped by a 401 back on (T123, F12)
+    first shows "Telegram notifications will turn back on" with a ticked box; they
+    turn back on only if the student submits it still ticked.
     """
 
     def __init__(
@@ -600,6 +633,7 @@ class LoginPage(FormPage):
         self._vault = vault
         self._notifications = notifications
         self._bindings: dict[str, _Binding] = {}
+        self._rearms: dict[str, _Rearm] = {}
 
     async def _respond(self, request: Request) -> Response:
         if request.method == "POST":
@@ -643,6 +677,8 @@ class LoginPage(FormPage):
             logger.warning("login_bad_form")
             return self._message(400, "failed_title", "failed")
         request_id = form.get("request", "")
+        if form.get("action") == "rearm":
+            return await self._confirm_rearm(request, form, request_id)
         pending = self._pending(request_id)
         if pending is None:
             self._bindings.pop(request_id, None)
@@ -738,10 +774,12 @@ class LoginPage(FormPage):
             grade_access=state.grade_access,
             telegram_notify=state.telegram_notify,
         )
-        return await self._connect(request_id, student, self._client_name(pending))
+        return await self._connect(
+            request_id, student, self._client_name(pending), cookie
+        )
 
     async def _connect(
-        self, request_id: str, student: SignedInStudent, client: str
+        self, request_id: str, student: SignedInStudent, client: str, cookie: str
     ) -> Response:
         extra = {"client_id": student.client_id}
         try:
@@ -765,11 +803,69 @@ class LoginPage(FormPage):
             return self._message(500, "failed_title", "failed")
         logger.info("login_succeeded", extra=extra)
         await self._signed_in(grant, extra)
+        if self._notifications is not None:
+            copy = await self._rearm_offer(self._notifications, grant, student, extra)
+            if copy is not None:
+                # Turning back on comes first: it needs no new link (T123).
+                return self._rearm_page(
+                    request_id, cookie, client, url, grant.user_id, copy
+                )
         if student.telegram_notify and self._notifications is not None:
             offer = await self._start_link(self._notifications, grant, student, extra)
             if not (isinstance(offer, LinkOffer) and offer.relink):
                 return self._telegram_page(url, request_id, client, offer)
         return self._redirect(url, request_id)
+
+    async def _rearm_offer(
+        self,
+        notifications: TelegramLinks,
+        grant: ConnectionGrant,
+        student: SignedInStudent,
+        extra: dict[str, str],
+    ) -> NotifierCopy | None:
+        """The copy to store if the student keeps notifications on, or `None` when
+        this sign-in wouldn't turn them back on or the check failed (logged)."""
+
+        async def credentials() -> CmsCredentials:
+            return CmsCredentials(student.username, student.nt_hash)
+
+        try:
+            return await notifications.rearm_offer(grant.user_id, credentials)
+        except Exception as exc:  # noqa: BLE001 - logged; the connection still works
+            logger.error(
+                "login_rearm_check_failed", extra=extra | {"error": type(exc).__name__}
+            )
+            return None
+
+    async def _confirm_rearm(
+        self, request: Request, form: Mapping[str, str], request_id: str
+    ) -> Response:
+        """The re-arm page was submitted: turn notifications back on if the box is
+        still ticked, then go on to the AI app either way."""
+        self._prune_rearms()
+        waiting = self._rearms.get(request_id)
+        if waiting is None or self._notifications is None:
+            logger.info("login_rearm_unknown")
+            return self._message(400, "expired_title", "expired")
+        cookie = request.cookies.get(self._cookie_name(request_id), "")
+        csrf = form.get("csrf", "")
+        if (
+            not cookie
+            or not hmac.compare_digest(_token_hash(cookie), waiting.token_hash)
+            or not hmac.compare_digest(csrf.encode(), cookie.encode())
+        ):
+            logger.warning("login_rearm_csrf_failed")
+            return self._message(403, "other_browser_title", "other_browser")
+        del self._rearms[request_id]
+        keep = form.get("telegram_rearm") == "on"
+        if keep:
+            try:
+                await self._notifications.rearm(waiting.user_id, waiting.copy)
+            except Exception as exc:  # noqa: BLE001 - logged; the sign-in still works
+                logger.error("login_rearm_failed", extra={"error": type(exc).__name__})
+        else:
+            logger.info("login_rearm_declined")
+        return self._redirect(waiting.url, request_id)
 
     async def _start_link(
         self,
@@ -842,6 +938,13 @@ class LoginPage(FormPage):
             r for r in self._bindings if self._requests.pending_authorization(r) is None
         ]:
             del self._bindings[request_id]
+        self._prune_rearms()
+
+    def _prune_rearms(self) -> None:
+        """Forget re-arm pages left unanswered: notifications stay stopped."""
+        now = time.time()
+        for request_id in [r for r, w in self._rearms.items() if w.expires_at <= now]:
+            del self._rearms[request_id]
 
     def _cookie_name(self, request_id: str) -> str:
         # One cookie per request, so two sign-ins in one browser don't collide.
@@ -875,6 +978,50 @@ class LoginPage(FormPage):
         return response
 
     # Rendering
+
+    def _rearm_page(
+        self,
+        request_id: str,
+        cookie: str,
+        client: str,
+        url: str,
+        user_id: UUID,
+        copy: NotifierCopy,
+    ) -> Response:
+        """The page after a sign-in that would turn notifications back on (T123,
+        F12): says so, with a ticked box the student can untick. The browser's
+        binding moves to the waiting re-arm, so only this browser can answer."""
+        binding = self._bindings.pop(request_id)
+        self._prune_rearms()
+        self._rearms[request_id] = _Rearm(
+            binding.token_hash,
+            user_id,
+            copy,
+            url,
+            time.time() + AUTHORIZATION_CODE_LIFETIME,
+        )
+        t = self._text
+        title = t["telegram_rearm_title"]
+        main = (
+            f"<h1>{escape(title)}</h1>"
+            f'<form class="login" method="post" action="{LOGIN_PATH}">'
+            f'<input type="hidden" name="request" value="{escape(request_id)}">'
+            f'<input type="hidden" name="csrf" value="{escape(cookie)}">'
+            '<div class="field checkbox-field">'
+            '<input id="telegram_rearm" name="telegram_rearm" type="checkbox" '
+            'value="on" aria-describedby="telegram_rearm-hint" checked>'
+            f'<label for="telegram_rearm">{escape(t["telegram_rearm_label"])}</label>'
+            f'<p class="field-hint" id="telegram_rearm-hint">'
+            f"{escape(t['telegram_rearm_hint'])}{self._telegram_website_link(' ')}</p>"
+            "</div>"
+            '<div class="actions">'
+            '<button type="submit" name="action" value="rearm" class="primary">'
+            f"{escape(t['telegram_continue'].format(client=client))}</button>"
+            "</div></form>"
+            f"<p>{escape(t['telegram_continue_hint'].format(client=client))}</p>"
+        )
+        logger.info("login_rearm_shown")
+        return self._page(title, main, 200, script=False)
 
     def _telegram_page(
         self, url: str, request_id: str, client: str, offer: LinkOffer | None

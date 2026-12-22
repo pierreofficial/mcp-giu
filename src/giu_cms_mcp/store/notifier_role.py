@@ -61,11 +61,12 @@ _USERS_COLUMNS = (
 
 NOTIFIER_GRANTS: tuple[tuple[str, str], ...] = (
     *((_DML, table) for table in NOTIFICATION_TABLES),
-    # Its own columns; `id` to find the student, and `grade_access_at` because grade
-    # categories need grade access (P13 R6). Never `username_key`.
+    # Its own columns; `id` to find the student, `grade_access_at` because grade
+    # categories need grade access (P13 R6), and `rearmed_at` (read only) for
+    # "back on" and the catch-up summary (T123). Never `username_key`.
     (
         (
-            f"SELECT (id, grade_access_at, {', '.join(_USERS_COLUMNS)}),"
+            f"SELECT (id, grade_access_at, rearmed_at, {', '.join(_USERS_COLUMNS)}),"
             f" UPDATE ({', '.join(_USERS_COLUMNS)})"
         ),
         "users",

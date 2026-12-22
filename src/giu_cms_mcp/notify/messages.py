@@ -18,10 +18,12 @@ import re
 import string
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
 
 from giu_cms_mcp.store.notifications import (
     CATEGORY_LABELS,
+    QUIET_HOURS_TIME_ZONE,
     Category,
     NotificationSettings,
     NotifyState,
@@ -180,6 +182,33 @@ PASSWORD_STOPPED = (
 )
 """P13 R22, R23: the level 1 alert, sent once per stop after a 401 (T122)."""
 
+_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def password_expiry_warning(days: int, expires_at: datetime) -> str:
+    """P13 R26: the level 2 warning, 7, 3 and 1 days before the estimated expiry
+    (T123); the date is the Cairo day, e.g. "around 21 Jan"."""
+    span = "1 day" if days == 1 else f"{days} days"
+    local = expires_at.astimezone(ZoneInfo(QUIET_HOURS_TIME_ZONE))
+    return (
+        f"⏳ Your GIU password probably expires in about {span} (around "
+        f"{local.day} {_MONTHS[local.month - 1]}). Change it from a university PC "
+        "before then."
+    )
+
 
 # What a check found (T117): templates with named slots.
 
@@ -258,6 +287,11 @@ TEMPLATES = _templates(
     Template("cms_feed_row", "📢 {course}: {kind}: {item}"),
     # T119, P13 R10: the first line; `announcement_changed` adds the excerpt.
     Template("announcement_changed", "✏️ {course}: announcement changed"),
+    # T123, P13 R20: what changed while a 401 had stopped notifications.
+    Template(
+        "rearm_summary",
+        "📢 While notifications were stopped: {count} updates in {courses}: {names}",
+    ),
 )
 
 
@@ -279,6 +313,17 @@ def summary(courses: Sequence[str]) -> str:
     `courses` has one entry per item; e.g. "📢 6 new items in 3 courses: Math,
     Physics and Databases".
     """
+    return _summary("summary", courses)
+
+
+def rearm_summary(courses: Sequence[str]) -> str:
+    """One message for what changed while notifications were stopped (P13 R20,
+    T123), e.g. "📢 While notifications were stopped: 4 updates in 2 courses:
+    Math and Physics". Course names only, like `summary`."""
+    return _summary("rearm_summary", courses)
+
+
+def _summary(template: str, courses: Sequence[str]) -> str:
     distinct = list(dict.fromkeys(course for course in courses if course))
     shown = distinct[:SUMMARY_NAMES]
     count = len(distinct)
@@ -291,7 +336,7 @@ def summary(courses: Sequence[str]) -> str:
         names = shown[0]
     else:
         names = f"{', '.join(shown[:-1])} and {shown[-1]}"
-    return render("summary", count=len(courses), courses=where, names=names)
+    return render(template, count=len(courses), courses=where, names=names)
 
 
 def _clean(value: str | int) -> str:

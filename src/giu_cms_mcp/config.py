@@ -51,6 +51,12 @@ NOTIFIER_KEY_VERSION_VARIABLE = "NOTIFIER_KEY_VERSION"
 NOTIFIER_VAULT_KEY_ID_VARIABLE = "NOTIFIER_VAULT_KEY_ID"
 NOTIFIER_DEV_KEY_FILE_VARIABLE = "NOTIFIER_DEV_KEY_FILE"
 AZURE_CLIENT_ID_VARIABLE = "AZURE_CLIENT_ID"
+# The password expiry estimate (T123, P13 R24-R28): web and the notifier both read
+# them. Not `GIU_*` for the same reason as the bot's.
+PASSWORD_CYCLE_DAYS_VARIABLE = "PASSWORD_CYCLE_DAYS"
+PASSWORD_NOTE_DAYS_VARIABLE = "PASSWORD_NOTE_DAYS"
+DEFAULT_PASSWORD_CYCLE_DAYS = 30
+DEFAULT_PASSWORD_NOTE_DAYS = 3
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -113,6 +119,15 @@ class JobLease:
     def heartbeat_seconds(self) -> float:
         """How often a running job's lease is renewed: six times per lease."""
         return self.lease_seconds / 6
+
+
+@dataclass(frozen=True)
+class PasswordCycle:
+    """How long a GIU password lasts, and when AI replies start noting its expiry
+    (T123, P13 R24, R27)."""
+
+    cycle_days: int = DEFAULT_PASSWORD_CYCLE_DAYS
+    note_days: int = DEFAULT_PASSWORD_NOTE_DAYS
 
 
 @dataclass(frozen=True)
@@ -224,6 +239,27 @@ def load_job_lease(environ: Mapping[str, str] | None = None) -> JobLease:
             DEFAULT_JOB_MAX_ATTEMPTS if max_attempts is None else max_attempts
         ),
     )
+
+
+def load_password_cycle(environ: Mapping[str, str] | None = None) -> PasswordCycle:
+    """`PASSWORD_CYCLE_DAYS` (default 30) and `PASSWORD_NOTE_DAYS` (default 3).
+
+    Raises `ConfigError` naming a variable that is not a positive whole number, or
+    the note days if they aren't fewer than the cycle.
+    """
+    env = os.environ if environ is None else environ
+    cycle = _read_positive(env, PASSWORD_CYCLE_DAYS_VARIABLE, int)
+    note = _read_positive(env, PASSWORD_NOTE_DAYS_VARIABLE, int)
+    result = PasswordCycle(
+        cycle_days=DEFAULT_PASSWORD_CYCLE_DAYS if cycle is None else cycle,
+        note_days=DEFAULT_PASSWORD_NOTE_DAYS if note is None else note,
+    )
+    if result.note_days >= result.cycle_days:
+        raise ConfigError(
+            f"{PASSWORD_NOTE_DAYS_VARIABLE} must be fewer than "
+            f"{PASSWORD_CYCLE_DAYS_VARIABLE}."
+        )
+    return result
 
 
 def load_portal_user_agent(environ: Mapping[str, str] | None = None) -> str:

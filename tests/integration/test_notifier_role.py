@@ -180,6 +180,7 @@ def test_the_role_gets_only_the_notification_tables_and_named_columns(
     assert column_privileges(engine, role, "users") == {
         "id": {"SELECT"},
         "grade_access_at": {"SELECT"},
+        "rearmed_at": {"SELECT"},
         "last_auth_ok_at": {"SELECT", "UPDATE"},
         "cms_auth_failed_at": {"SELECT", "UPDATE"},
         "portal_auth_failed_at": {"SELECT", "UPDATE"},

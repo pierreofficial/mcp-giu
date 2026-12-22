@@ -20,6 +20,7 @@
   "telegram_notify_label": "Notify me on Telegram",
   "telegram_notify_hint": "GIU MCP will check the CMS and the student portal for you and send short messages from GIU Alerts (@mcpuni_bot) on Telegram. To check while your AI app is closed, it keeps a second encrypted copy of your password. If our notifications service were broken into, that copy could log in as you, grades included, until you change your password. Telegram can read the messages; they never contain a grade or your password. GIU Alerts never asks for your password or a code. Turn it off any time with /stop.",
   "telegram_notify_link": "What notifications send, and the risk",
+  "telegram_rearm_title": "Telegram notifications will turn back on",
   "telegram_rearm_label": "Keep my Telegram notifications on",
   "telegram_rearm_hint": "Your notifications stopped because the university refused your old password. Signing in turns them back on and keeps a new encrypted copy. Untick to leave them off.",
   "telegram_title": "One more step: open GIU Alerts",

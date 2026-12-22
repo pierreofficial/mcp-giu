@@ -273,11 +273,16 @@ def write_pending_copy(
     return True
 
 
-def rearm_copy(connection: Connection, user_id: UUID, copy: NotifierCopy) -> bool:
+def rearm_copy(
+    connection: Connection, user_id: UUID, copy: NotifierCopy, now: datetime
+) -> bool:
     """A student whose notifications are `auth_stopped` signed in again (T123): if
-    Telegram is still linked, store the new copy and turn notifications back on.
+    Telegram is still linked, store the new copy, turn notifications back on and
+    set `rearmed_at` to `now`, so the notifier says they are back on and sends what
+    changed meanwhile as one summary (P13 R20, R25).
 
-    False, and nothing written, in any other state or without a linked chat.
+    False, and nothing written, in any other state or without a linked chat: `off`
+    and `pending` are never turned on here.
     """
     exists, state = _lock_state(connection, user_id)
     if not exists or state is not NotifyState.AUTH_STOPPED:
@@ -286,6 +291,9 @@ def rearm_copy(connection: Connection, user_id: UUID, copy: NotifierCopy) -> boo
         return False
     save_copy(connection, user_id, copy)
     set_notify_state(connection, user_id, NotifyState.ON)
+    connection.execute(
+        update(users).where(users.c.id == user_id).values(rearmed_at=now)
+    )
     return True
 
 

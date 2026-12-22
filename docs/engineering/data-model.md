@@ -326,7 +326,7 @@ The notifier connects as its own role, `unimcp_notifier`, created by `mcp-giu mi
 | Table | Rights |
 |---|---|
 | The nine tables below | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
-| `users` | `SELECT` on `id`, `grade_access_at` and the five columns below; `UPDATE` on the five columns below |
+| `users` | `SELECT` on `id`, `grade_access_at`, `rearmed_at` and the five columns below; `UPDATE` on the five columns below |
 | `connections` | `SELECT` on `id`, `user_id`, `status`, `last_used_at`; `UPDATE` on `status` (to invalidate them on a CMS 401) |
 | `vault_entries` | `SELECT` on `connection_id`; `DELETE` |
 | `announcement_versions`, `settings` | `SELECT`, `INSERT`, `UPDATE` |
@@ -339,6 +339,7 @@ New `users` columns, for **every** student:
 | `cms_auth_failed_at`, `portal_auth_failed_at` | timestamptz null | First 401 from that system since the last successful sign-in. A CMS 401 sets both (an expired password fails everywhere), a portal 401 only the portal one. `web` and the notifier read them under a per-student advisory lock before an NTLM login and don't log in to a system whose flag is set; a new sign-in clears both ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 2.4) |
 | `password_changed_at` | timestamptz null | Estimated password change: on a sign-in while `cms_auth_failed_at` or `portal_auth_failed_at` is set, the `last_auth_ok_at` before the 401. Next expiry = this + the `password_cycle_days` setting (default 30, [T123](../tasks/T123-password-expiry-estimate.md)). Null in the first cycle |
 | `notify_state` | text null | Null (never turned on), `pending` (waiting for Start in Telegram), `on`, `auth_stopped` (first 401) or `off`. Only `on` students are checked; an expired unused link code turns a `pending` student `off` |
+| `rearmed_at` | timestamptz null | Added by migration `0022` ([T123](../tasks/T123-password-expiry-estimate.md)). When a sign-in after a 401 turned notifications back on (`auth_stopped` to `on`, the student left the consent page's box ticked). The notifier only reads it (`SELECT`): it keys the "✅ Notifications are back on." message by it and holds what the first round after it finds as one catch-up summary (P13 R20, R25) |
 
 ### `telegram_links`
 
