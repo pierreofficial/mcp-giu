@@ -249,7 +249,7 @@ M13 ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azu
 
 ## M14 order
 
-M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) is proposed. GitHub issues are created only after the owner accepts D18:
+M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) is proposed. Its issues ([#267](https://github.com/pierreofficial/mcp-giu/issues/267) to [#283](https://github.com/pierreofficial/mcp-giu/issues/283)) exist; T112–T127 stay `Blocked` on [project 4](https://github.com/users/pierreofficial/projects/4) until the owner accepts D18:
 
 1. [T111](T111-d18-security-review.md) first: the security review. Nothing else starts until D18 is accepted.
 2. In parallel after T111: [T112](T112-telegram-bot-setup.md) (bot), [T113](T113-notifications-data-model.md) (tables), [T124](T124-notifier-infrastructure.md) (infrastructure) and [T125](T125-notifications-privacy-and-website.md) (privacy page and website).
