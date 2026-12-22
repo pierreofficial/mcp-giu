@@ -226,6 +226,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T127](T127-per-session-attendance-notifications.md) | [#283](https://github.com/pierreofficial/mcp-giu/issues/283) | Per-session attendance notifications (phase 2) | Blocked | Later: a message when a session is recorded as absent. |
 | [T128](T128-ops-alerts-to-telegram.md) | [#305](https://github.com/pierreofficial/mcp-giu/issues/305) | Ops alerts to Telegram | Blocked | Every action group alert also reaches the owner on Telegram through a small relay; email stays the fallback. |
 | [T129](T129-phone-settings-links.md) | [#316](https://github.com/pierreofficial/mcp-giu/issues/316) | Phone-friendly settings links in the guides | In Review | Copy-the-settings-link button, links that keep the phone in the browser, and Claude's pre-filled form in the phone guides. |
+| [T130](T130-notifications-pages-match-the-bot.md) | [#318](https://github.com/pierreofficial/mcp-giu/issues/318) | Notifications pages match the real messages | In Review | The notifications pages show the real GIU Alerts messages, with an animated chat, icon cards and a ticked-by-default sign-in box. |
 
 ## M10 order
 
@@ -260,3 +261,4 @@ M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifi
 4. The checks after T117, in any order: [T118](T118-cms-feed-notifications.md) → [T119](T119-announcement-change-notifications.md), [T120](T120-attendance-and-exam-seat-notifications.md), [T121](T121-grade-notifications.md); and [T122](T122-password-stopped-alert.md) → [T123](T123-password-expiry-estimate.md) (also after T115).
 5. [T126](T126-notifications-monitoring-and-alerts.md) after T117 and T124. Students are offered the feature only when T125 is live and after the beta launch ([T073](T073-beta-launch.md)).
 6. Phase 2: [T127](T127-per-session-attendance-notifications.md), after phase 1 runs in production.
+7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up T131 turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.

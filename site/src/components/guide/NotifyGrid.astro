@@ -1,0 +1,221 @@
+---
+// The notifications page's "what you'll get" (T130): one sticker card per kind of message GIU Alerts
+// sends, in three groups, each with its icon, when it's sent, an example message as a Telegram
+// bubble and how often it's checked. The list is data/notifications.ts.
+import { icons } from './icons';
+import { NOTIFY_GROUPS } from '../../data/notifications';
+import { TELEGRAM_BOT_NAME } from '../../config';
+
+const svg = (name: keyof typeof icons) =>
+	`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name]}</svg>`;
+---
+
+<div class="notify-groups not-content">
+	{
+		NOTIFY_GROUPS.map((group) => (
+			<section class="notify-group" aria-labelledby={`notify-${group.id}`}>
+				<header class="notify-group-head">
+					<h3 id={`notify-${group.id}`}>{group.title}</h3>
+					<p>{group.intro}</p>
+				</header>
+				<ul class="notify-cards" role="list">
+					{group.kinds.map((kind) => (
+						<li class={`notify-card tone-${kind.tone}`}>
+							<div class="notify-card-head">
+								<span class="notify-icon" set:html={svg(kind.icon)} />
+								<h4>{kind.title}</h4>
+							</div>
+							<p class="notify-when">{kind.when}</p>
+							<figure class="notify-bubble">
+								<figcaption>{TELEGRAM_BOT_NAME}</figcaption>
+								<p>{kind.example}</p>
+							</figure>
+							<p class="notify-often">
+								<span set:html={svg('clock')} />
+								{kind.often}
+							</p>
+							{kind.grades && <span class="notify-badge">Needs grade access</span>}
+						</li>
+					))}
+				</ul>
+			</section>
+		))
+	}
+</div>
+
+<style>
+	.notify-groups {
+		--tone: var(--postit);
+		--bubble: var(--white);
+		--bubble-text: var(--ink);
+		--chat: #d9e6f2;
+		display: grid;
+		gap: 2.25rem;
+		margin-block: 1.5rem 0.5rem;
+	}
+	:global(:root[data-theme='dark']) .notify-groups {
+		--bubble: var(--ink-700);
+		--bubble-text: var(--ink-100);
+		--chat: #17212b;
+	}
+	.notify-group-head h3 {
+		margin: 0;
+		font-size: var(--sl-text-h3);
+		font-weight: 750;
+		letter-spacing: var(--tracking-heading);
+		color: var(--sl-color-white);
+	}
+	.notify-group-head p {
+		margin: 0.2rem 0 0;
+		color: var(--sl-color-gray-2);
+	}
+	.notify-cards {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+		gap: 1.35rem 1.25rem;
+		margin: 1rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.notify-card {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		padding: 1rem 1rem 1.05rem;
+		border: var(--stroke) solid var(--card-line);
+		border-radius: var(--radius-md);
+		background: var(--card-surface);
+		box-shadow: 0 5px 0 var(--card-line);
+	}
+	.notify-card:nth-child(4n + 2) {
+		rotate: 0.6deg;
+	}
+	.notify-card:nth-child(4n + 3) {
+		rotate: -0.5deg;
+	}
+	.tone-sky {
+		--tone: var(--sky);
+	}
+	.tone-pink {
+		--tone: var(--pink);
+	}
+	.tone-apricot {
+		--tone: var(--apricot);
+	}
+	.notify-card-head {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+	}
+	.notify-icon {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 2.5rem;
+		height: 2.5rem;
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--tone);
+		color: var(--ink);
+		box-shadow: 0 3px 0 var(--ink);
+		rotate: -5deg;
+	}
+	.notify-card:nth-child(even) .notify-icon {
+		rotate: 4deg;
+	}
+	.notify-icon :global(svg) {
+		width: 1.35rem;
+		height: 1.35rem;
+	}
+	.notify-card h4 {
+		margin: 0;
+		font-size: var(--text-md);
+		font-weight: 800;
+		line-height: 1.25;
+		letter-spacing: var(--tracking-heading);
+		color: var(--sl-color-white);
+	}
+	.notify-when {
+		margin: 0;
+		font-size: var(--sl-text-sm);
+		line-height: 1.5;
+		color: var(--sl-color-gray-2);
+	}
+	/* The example, as a Telegram message from the bot on a small strip of chat background. */
+	.notify-bubble {
+		margin: 0.1rem 0 0;
+		padding: 0.65rem;
+		border-radius: var(--radius-sm);
+		background: var(--chat);
+	}
+	.notify-bubble figcaption,
+	.notify-bubble p {
+		max-width: 100%;
+		background: var(--bubble);
+	}
+	.notify-bubble figcaption {
+		width: fit-content;
+		padding: 0.4rem 0.7rem 0;
+		border-radius: 0.9rem 0.9rem 0 0;
+		font-size: 0.75rem;
+		font-weight: 700;
+		color: var(--sl-color-text-accent);
+	}
+	.notify-bubble p {
+		margin: 0;
+		padding: 0.15rem 0.7rem 0.5rem;
+		border-radius: 0 0.9rem 0.9rem 0.25rem;
+		font-size: 0.84rem;
+		line-height: 1.45;
+		color: var(--bubble-text);
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+		box-shadow: 0 1px 1px rgb(22 21 26 / 0.18);
+	}
+	.notify-often {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.35rem;
+		margin: auto 0 0;
+		font-size: var(--sl-text-xs);
+		line-height: 1.4;
+		color: var(--sl-color-gray-3);
+	}
+	.notify-often :global(svg) {
+		flex: none;
+		width: 1rem;
+		height: 1rem;
+		translate: 0 0.05rem;
+	}
+	.notify-badge {
+		position: absolute;
+		inset-block-start: -0.8rem;
+		inset-inline-end: 0.75rem;
+		padding: 0.1rem 0.6rem;
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-pill);
+		background: var(--postit);
+		font: 600 0.8rem / 1.4 var(--hand-font-late);
+		color: var(--ink);
+		rotate: 3deg;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.notify-card {
+			transition:
+				translate var(--duration-fast) var(--ease-out),
+				box-shadow var(--duration-fast) var(--ease-out);
+		}
+		.notify-icon {
+			transition: rotate var(--duration-slow) var(--ease-out-expo);
+		}
+		.notify-card:hover {
+			translate: 0 -2px;
+			box-shadow: 0 7px 0 var(--card-line);
+		}
+		.notify-card:hover .notify-icon {
+			rotate: 8deg;
+		}
+	}
+</style>

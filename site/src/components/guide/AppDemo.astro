@@ -181,6 +181,13 @@ const sendPaths: Record<SendIcon, string> = {
 											{frame.messages.map((message, at) => (
 												<p class:list={['bub', { new: at === frame.messages.length - 1 }]}>{message}</p>
 											))}
+											{frame.messages.length > 0 && (
+												<span class="tg-typing" aria-hidden="true">
+													<i />
+													<i />
+													<i />
+												</span>
+											)}
 										</div>
 										{frame.start ? (
 											<p class="tg-start">
@@ -791,14 +798,20 @@ const sendPaths: Record<SendIcon, string> = {
 		font: 700 1.05rem / 1.2 var(--head);
 	}
 
-	/* A messaging chat with a bot (Telegram notifications, T125). */
+	/* A messaging chat with a bot (Telegram notifications, T125). The row is pinned to the
+	   screen's height, so a long chat clips its oldest messages at the top, like a real one. */
+	.screen[data-app='telegram'] {
+		grid-template-rows: minmax(0, 1fr);
+	}
 	.k-messages {
 		padding: 0 !important;
+		min-height: 0;
 	}
 	.tg {
 		display: flex;
 		flex-direction: column;
-		height: 100%;
+		flex: 1;
+		min-height: 0;
 	}
 	.tg-head {
 		display: flex;
@@ -830,6 +843,7 @@ const sendPaths: Record<SendIcon, string> = {
 		font-weight: 400;
 	}
 	.tg-msgs {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;
@@ -848,6 +862,27 @@ const sendPaths: Record<SendIcon, string> = {
 		color: var(--fg);
 		box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
 		font-size: 0.72rem;
+		white-space: pre-line;
+	}
+	/* "GIU Alerts is typing": three dots where the new message is about to land. Only while
+	   playing; it's invisible otherwise, and with reduced motion. */
+	.tg-typing {
+		position: absolute;
+		inset-block-end: 0.6rem;
+		inset-inline-start: 0.7rem;
+		display: flex;
+		gap: 0.2rem;
+		padding: 0.55rem 0.65rem;
+		border-radius: 0.8rem 0.8rem 0.8rem 0.25rem;
+		background: var(--me);
+		box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
+		opacity: 0;
+	}
+	.tg-typing i {
+		width: 0.3rem;
+		height: 0.3rem;
+		border-radius: 50%;
+		background: var(--muted);
 	}
 	.tg-start {
 		padding: 0.6rem 0.8rem 0.8rem;
@@ -1191,7 +1226,43 @@ const sendPaths: Record<SendIcon, string> = {
 	}
 	.playing .on .bub.new {
 		transform-origin: 0 100%;
-		animation: pop 0.45s 0.2s var(--ease-out-expo) both;
+		animation: pop 0.45s 1.3s var(--ease-out-expo) both;
+	}
+	.playing .on .tg-typing {
+		animation: tg-typing 1.3s 0.15s linear both;
+	}
+	.playing .on .tg-typing i {
+		animation: tg-dot 0.9s ease-in-out infinite;
+	}
+	.playing .on .tg-typing i:nth-child(2) {
+		animation-delay: 0.15s;
+	}
+	.playing .on .tg-typing i:nth-child(3) {
+		animation-delay: 0.3s;
+	}
+	@keyframes tg-typing {
+		0% {
+			opacity: 0;
+		}
+		10%,
+		88% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+		}
+	}
+	@keyframes tg-dot {
+		0%,
+		60%,
+		100% {
+			translate: 0 0;
+			opacity: 0.45;
+		}
+		30% {
+			translate: 0 -0.15rem;
+			opacity: 1;
+		}
 	}
 	@keyframes finger {
 		0% {

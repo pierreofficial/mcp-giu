@@ -3,7 +3,7 @@
 // owner picked: a custom page outside Starlight, on the same tokens as the docs. Written for
 // every GIU student, not only CS students: plain words, no jargon (T104 review). Top to bottom:
 // the hook with the phone demo, what it is, setup from a phone, what it does, what to ask,
-// the apps it works with, the footer.
+// Telegram notifications (T130), the apps it works with, the footer.
 import '@fontsource-variable/bricolage-grotesque/wght.css';
 import '@fontsource-variable/shantell-sans/wght.css';
 import '../styles/tokens.css';
@@ -11,7 +11,9 @@ import logoSvg from '../assets/brand/umcp-x-giu-horizontal-light.svg?raw';
 import Disclaimer from '../components/Disclaimer.astro';
 import CopyAddress from '../components/landing/CopyAddress.astro';
 import { chatApps, codeApps, logoRow } from '../components/landing/apps';
-import { NAV_LINKS } from '../config';
+import { icons, type IconName } from '../components/guide/icons';
+import { NAV_LINKS, NOTIFICATIONS_LIVE, TELEGRAM_BOT_NAME } from '../config';
+import { MESSAGES } from '../data/notifications';
 
 const title = 'GIU MCP: ask your AI about your actual GIU courses';
 const description =
@@ -92,6 +94,18 @@ const prompts = [
 	'Quiz me on lecture 5 of my database course.',
 	'Make flashcards from this week’s slides.',
 	'Where is my exam seat tomorrow?',
+];
+
+// Telegram notifications (T130): real GIU Alerts messages with made-up courses
+// (data/notifications.ts), and the kinds, as on the notifications page.
+const alertBubbles = [MESSAGES.content, MESSAGES.attendance, MESSAGES.seat, MESSAGES.courseGrade];
+const alertKinds: { icon: IconName; label: string; tone: string }[] = [
+	{ icon: 'slides', label: 'New slides & announcements', tone: 'postit' },
+	{ icon: 'edit', label: 'Edited announcements', tone: 'sky' },
+	{ icon: 'warning', label: 'Attendance warnings', tone: 'pink' },
+	{ icon: 'seat', label: 'Exam seats', tone: 'apricot' },
+	{ icon: 'grade', label: 'A grade is out', tone: 'sky' },
+	{ icon: 'hourglass', label: 'Password expiring', tone: 'postit' },
 ];
 ---
 
@@ -339,6 +353,55 @@ const prompts = [
 					{prompts.map((p) => <li>{p}</li>)}
 				</ul>
 				<p class="more"><a href="/prompts/">More example prompts</a></p>
+			</section>
+
+			<section class="alerts" id="alerts" aria-labelledby="alerts-title" data-reveal>
+				<figure class="alerts-art" aria-hidden="true">
+					<div class="phone phone-sm">
+						<div class="screen screen-tg">
+							<p class="top"><span class="tg-av">G</span><span>{TELEGRAM_BOT_NAME}<small>bot</small></span></p>
+							<ul class="tg-list">
+								{alertBubbles.map((b) => <li class="tg-b">{b}</li>)}
+							</ul>
+							<p class="typing"><i></i><i></i><i></i></p>
+						</div>
+					</div>
+					<p class="hand h3n">quiet till<br />7am, promise</p>
+				</figure>
+
+				<div class="alerts-copy">
+					{!NOTIFICATIONS_LIVE && <p class="soon">coming soon</p>}
+					<h2 id="alerts-title">
+						Get a text when your courses change. <span class="hand-inline">even with your AI app closed</span>
+					</h2>
+					<p class="alerts-lead">
+						Turn on Telegram notifications and {TELEGRAM_BOT_NAME} messages you when something new shows up for you
+						at GIU. With grade access, it tells you a grade is out (never the grade itself).
+					</p>
+					<ul class="kinds">
+						{
+							alertKinds.map((k) => (
+								<li class={`k k-${k.tone}`}>
+									<svg
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										set:html={icons[k.icon]}
+									/>
+									{k.label}
+								</li>
+							))
+						}
+					</ul>
+					<p class="fine">
+						Nothing is sent until you tap Start in Telegram, and <b>/stop</b> turns it off.{' '}
+						<a href="/notifications/">Every message, and the risk</a>
+					</p>
+				</div>
 			</section>
 
 			<section class="apps" id="apps" aria-labelledby="apps-title" data-reveal>
@@ -1387,6 +1450,144 @@ const prompts = [
 		content: ' →';
 	}
 
+	/* Telegram notifications (T130): GIU Alerts on a phone, then what it sends */
+	.alerts {
+		display: grid;
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		gap: clamp(2rem, 5vw, 5rem);
+		align-items: center;
+	}
+	.alerts h2 {
+		font-size: clamp(2.2rem, 1.2rem + 3vw, 3.75rem);
+	}
+	.soon {
+		display: inline-block;
+		margin: 0 0 1rem;
+		font-weight: 800;
+		font-size: 0.95rem;
+		background: var(--postit);
+		border: 3px solid var(--ink);
+		border-radius: var(--radius-pill);
+		padding: 0.3rem 0.85rem;
+		box-shadow: var(--shadow-sticker);
+		transform: rotate(-4deg);
+	}
+	.alerts-lead {
+		font-size: 1.15rem;
+		max-width: 36rem;
+		margin: 0 0 1.5rem;
+	}
+	.kinds {
+		list-style: none;
+		margin: 0 0 1.5rem;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+	}
+	.kinds li {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-weight: 700;
+		font-size: 0.95rem;
+		background: var(--white);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-pill);
+		padding: 0.25rem 0.8rem 0.25rem 0.3rem;
+	}
+	.kinds svg {
+		width: 1.85rem;
+		height: 1.85rem;
+		padding: 0.3rem;
+		border: 2px solid var(--ink);
+		border-radius: 50%;
+		flex: none;
+	}
+	.k-postit svg {
+		background: var(--postit);
+	}
+	.k-sky svg {
+		background: var(--sky);
+	}
+	.k-pink svg {
+		background: var(--pink);
+	}
+	.k-apricot svg {
+		background: var(--apricot);
+	}
+	.alerts .fine b {
+		font-family: var(--font-mono);
+		color: var(--ink);
+	}
+	.alerts .fine a::after {
+		content: ' →';
+	}
+	.alerts-art {
+		position: relative;
+		margin: 0;
+		display: grid;
+		place-items: center;
+		padding: 2rem 0;
+	}
+	.alerts-art .phone-sm {
+		width: min(19rem, 86%);
+		transform: rotate(2.5deg);
+	}
+	.screen-tg {
+		min-height: 0;
+		background: var(--sky-light);
+		padding-bottom: 1rem;
+	}
+	.screen-tg .top {
+		align-items: center;
+		background: var(--white);
+		color: var(--ink);
+		margin: -1.1rem -1rem 0.9rem;
+		padding: 1.1rem 1rem 0.7rem;
+		border-radius: 2rem 2rem 0 0;
+		border-bottom: 1.5px solid var(--ink-100);
+	}
+	.screen-tg .top small {
+		display: block;
+		font-weight: 500;
+		font-size: 0.7rem;
+		color: var(--ink-soft);
+	}
+	.tg-av {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 50%;
+		border: 2px solid var(--ink);
+		background: var(--postit);
+		font-weight: 800;
+	}
+	.tg-list {
+		list-style: none;
+		margin: 0 0 0.6rem;
+		padding: 0;
+		display: grid;
+		gap: 0.5rem;
+	}
+	.tg-b {
+		background: var(--white);
+		border-radius: 1rem 1rem 1rem 0.3rem;
+		padding: 0.55rem 0.75rem;
+		font-size: 0.8rem;
+		line-height: 1.4;
+		white-space: pre-line;
+		margin-right: 1rem;
+		box-shadow: 0 1px 0 rgb(22 21 26 / 0.12);
+	}
+	.h3n {
+		right: -2%;
+		top: 4%;
+		line-height: 1.15;
+		transform: rotate(7deg);
+	}
+
 	/* Apps */
 	.app-cards {
 		list-style: none;
@@ -1642,6 +1843,57 @@ const prompts = [
 	.pre.in .app-card:nth-child(3) {
 		transition-delay: 0.24s;
 	}
+	/* GIU Alerts: each message arrives in turn, then the next one is typing. */
+	.pre .tg-b,
+	.pre .kinds li,
+	.pre .soon,
+	.pre .h3n {
+		opacity: 0;
+	}
+	.pre.in .tg-b {
+		opacity: 1;
+		animation: pop 0.5s both var(--ease-out-expo);
+	}
+	.pre.in .tg-b:nth-child(1) {
+		animation-delay: 0.5s;
+	}
+	.pre.in .tg-b:nth-child(2) {
+		animation-delay: 1.4s;
+	}
+	.pre.in .tg-b:nth-child(3) {
+		animation-delay: 2.3s;
+	}
+	.pre.in .tg-b:nth-child(4) {
+		animation-delay: 3.2s;
+	}
+	.pre.in .kinds li {
+		opacity: 1;
+		animation: slap 0.45s both var(--ease-out-expo);
+		animation-delay: calc(0.4s + var(--n, 0) * 0.08s);
+	}
+	.pre.in .kinds li:nth-child(2) {
+		--n: 1;
+	}
+	.pre.in .kinds li:nth-child(3) {
+		--n: 2;
+	}
+	.pre.in .kinds li:nth-child(4) {
+		--n: 3;
+	}
+	.pre.in .kinds li:nth-child(5) {
+		--n: 4;
+	}
+	.pre.in .kinds li:nth-child(6) {
+		--n: 5;
+	}
+	.pre.in .soon {
+		opacity: 1;
+		animation: slap 0.5s 0.3s both var(--ease-out-expo);
+	}
+	.pre.in .h3n {
+		opacity: 1;
+		transition: opacity 0.4s 3.8s;
+	}
 
 	@keyframes strike {
 		to {
@@ -1726,8 +1978,12 @@ const prompts = [
 	@media (max-width: 60rem) {
 		.hero,
 		.plug,
-		.setup {
+		.setup,
+		.alerts {
 			grid-template-columns: minmax(0, 1fr);
+		}
+		.alerts-art {
+			order: 2;
 		}
 		.stage {
 			min-height: 0;
@@ -1809,7 +2065,8 @@ const prompts = [
 		.h1n,
 		.a1,
 		.h2n,
-		.a2 {
+		.a2,
+		.h3n {
 			display: none;
 		}
 		.notes {
