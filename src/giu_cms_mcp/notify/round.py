@@ -58,10 +58,12 @@ from giu_cms_mcp.portal.kill_switch import PortalPausedError
 from giu_cms_mcp.store.notifications import (
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
+    GRADE_CATEGORIES,
     QUIET_HOURS_TIME_ZONE,
     NotifyState,
     RunResult,
     Upstream,
+    drop_grade_categories,
     get_auth_health,
     get_notification_settings,
     linked_chat,
@@ -73,6 +75,7 @@ from giu_cms_mcp.store.notifications import (
     unschedule_checks,
 )
 from giu_cms_mcp.store.settings import mark_notify_fast, read_notify_fast
+from giu_cms_mcp.store.vault import users
 
 logger = logging.getLogger(__name__)
 
@@ -327,8 +330,14 @@ def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
     now = ctx.now()
     with ctx.engine.begin() as connection:
         health = get_auth_health(connection, user_id)
-        settings = get_notification_settings(connection, user_id)
         wanted = list(categories)
+        grades = [category for category in wanted if category in GRADE_CATEGORIES]
+        if grades and not _grade_access(connection, user_id):
+            # T121 step 5: no grade page is read without grade access; the
+            # categories are turned off as when the student turns access off.
+            drop_grade_categories(connection, user_id, now)
+            wanted = [category for category in wanted if category not in grades]
+        settings = get_notification_settings(connection, user_id)
         start: day_time | None = DEFAULT_QUIET_START
         end: day_time | None = DEFAULT_QUIET_END
         if settings is not None:
@@ -348,6 +357,13 @@ def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
             quiet_end=quiet_until(now, start, end),
             fast_since=read_notify_fast(connection),
         )
+
+
+def _grade_access(connection: Connection, user_id: UUID) -> bool:
+    granted = connection.execute(
+        select(users.c.grade_access_at).where(users.c.id == user_id)
+    ).scalar_one_or_none()
+    return granted is not None
 
 
 def _reschedule(

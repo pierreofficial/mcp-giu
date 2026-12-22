@@ -247,6 +247,7 @@ def add_student(
     chat: int | None = CHAT,
     quiet: tuple[time, time] | None = None,
     due: datetime = T0,
+    grade_access: bool = True,
 ) -> UUID:
     """A student with notifications on, `categories` due at `due`."""
     user_id = uuid4()
@@ -257,6 +258,7 @@ def add_student(
                 username_key=secrets.token_bytes(32),
                 created_at=T0,
                 last_seen_at=T0,
+                grade_access_at=T0 if grade_access else None,
             )
         )
         assert write_pending_copy(
