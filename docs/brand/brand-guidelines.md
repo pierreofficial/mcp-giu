@@ -1,8 +1,8 @@
 # University MCP: brand guidelines (v1)
 
-**Status: FINAL.** On 2026-12-21 the owner adopted **A · Arcade** with the **Ink & Lapis** palette as the official University MCP mark. Use only the `kit/a-arcade/` assets. Built with the logo-design skill (kaankiziltug/logo-design-skill @ `9e92d67`).
+**Status: FINAL.** On 2026-12-21 the owner adopted **A · Arcade** as the official University MCP mark. Use only the `kit/a-arcade/` assets. Built with the logo-design skill (kaankiziltug/logo-design-skill @ `9e92d67`). The mark was first coloured **Ink & Lapis**. In T104 the owner picked the **Sticker notebook** website direction, and the brand colours and type moved to it (sections 4 and 5). The shape of the mark did not change.
 
-> **In this repository.** This is a copy of the guidelines from the owner's logo kit, added in [T103](../tasks/T103-website-scaffold-and-deploy.md). The `kit/…` and `cobrand/…` paths below refer to that kit, which is not in the repository. The website's copies of the assets are in `site/public/` (favicons, PWA icons and `site.webmanifest`, from `kit/a-arcade/export/`) and `site/src/assets/brand/` (the horizontal co-brand lockups from `cobrand/svg/`). The palette and type are the tokens in `site/src/styles/tokens.css`. Take any other asset from the kit, and update this copy when the kit's guidelines change.
+> **In this repository.** This is a copy of the guidelines from the owner's logo kit, added in [T103](../tasks/T103-website-scaffold-and-deploy.md). The `kit/…` and `cobrand/…` paths below refer to that kit, which is not in the repository. The website's copies of the assets are in `site/public/` (favicons, PWA icons and `site.webmanifest`, from `kit/a-arcade/export/`) and `site/src/assets/brand/` (the horizontal co-brand lockups from `cobrand/svg/`). The palette and type are the tokens in `site/src/styles/tokens.css`. The kit's files are still in Ink & Lapis: the repository's lockups, favicon and icons were recoloured to the section 4 palette in [T104](../tasks/T104-landing-page-and-site-design.md), so take those from the repository, and recolour any other asset from the kit the same way before using it. Update this copy when the kit's guidelines change.
 
 ## 1. The idea
 A lowercase **m** for MCP, drawn as a cloister arcade: one solid block with two doorways into the university. The doorways exist only as negative space. The top edge is flat, with a square stem spur at the top-left, so the mark reads as a letter and a building, never as rounded "arches".
@@ -34,7 +34,7 @@ All paths are relative to `kit/a-arcade/`.
 - **Small cut:** 17–47 px. It has heavier piers and is used inside the app and connector icons.
 - **Reversed cut:** used on dark backgrounds. It is inset 1.5 units so light-on-dark does not look bolder.
 
-**Favicons** are hand-drawn on the 16 and 32 px grids, as a white m on a Lapis tile, so they read on both light and dark browser tabs.
+**Favicons** are an Ink m on a Pink tile, so they read on both light and dark browser tabs. The kit's hand-hinted 16 and 32 px drawings (white m on a Lapis tile) keep their geometry; recolour them to match.
 
 ## 3. Clear space and minimum size
 - **Clear space:** keep at least one pier width (≈ ⅕ of the symbol height) free on every side. Partner logos also stay outside this space.
@@ -47,52 +47,66 @@ All paths are relative to `kit/a-arcade/`.
   - stacked: symbol = 2.5 × cap height
   - Do not rebuild the lockups by hand.
 
-## 4. Colour (Ink & Lapis)
+## 4. Colour (Sticker notebook)
+The owner chose the **Sticker notebook** direction for the website in T104: squared paper, black ink outlines, vinyl stickers and handwriting in blue pen. It is meant to feel youthful and casual for every GIU student, never corporate or AI-made. The mark uses the same colours.
 
-| Role | HEX | RGB | CMYK (naive, proof first) | Pantone (≈) |
-|---|---|---|---|---|
-| Ink: wordmark, dark backgrounds, app tile | `#0E1630` | 14 22 48 | 71 54 0 81 | 5255 C |
-| Lapis: symbol, single accent | `#2F42D8` | 47 66 216 | 78 69 0 15 | 2726 C |
-| Lapis-light: symbol on dark | `#97A3FF` | 151 163 255 | 41 36 0 0 | 2715 C |
-| Paper: light backgrounds | `#F6F5F1` | 246 245 241 | 0 0 2 4 | — |
-| Mist: secondary text | `#8A90A3` | 138 144 163 | 15 12 0 36 | Cool Gray 8 C |
+| Role | HEX | RGB | CMYK (naive, proof first) |
+|---|---|---|---|
+| Ink: wordmark, outlines, text, dark backgrounds | `#16151A` | 22 21 26 | 15 19 0 90 |
+| Pen: the m on light, links, handwriting | `#2342C9` | 35 66 201 | 83 67 0 21 |
+| Sky: the m on dark, accent on dark | `#4FA8FF` | 79 168 255 | 69 34 0 0 |
+| Pink: the main action, favicon and app tile | `#FF6FB5` | 255 111 181 | 0 56 29 0 |
+| Paper: light backgrounds | `#FBFBF8` | 251 251 248 | 0 0 1 2 |
+| Ink-soft: secondary text | `#4A4950` | 74 73 80 | 7 9 0 69 |
+| Sticker colours: Apricot, Post-it | `#FFB27A`, `#FFF27A` | 255 178 122, 255 242 122 | 0 30 52 0, 0 5 52 0 |
 
-**Why Ink & Lapis**
-- The Ledgerline / Apple direction calls for a dark foundation with one restrained accent.
-- Blue signals trust to university IT.
-- The hue is pushed toward ultramarine, away from default "tech blue" and Gemini's blue.
-- Lapis lazuli was the ultramarine pigment of illuminated manuscripts, which suits an academic product.
-- Ink stays neutral beside any university's own colours, which helps with co-branding.
-- Two options were also studied and rejected (see `kit/palette/palette-study.png`):
-  - Reading-room Green: too close to the green associated with OpenAI.
-  - Oxblood: reads as an error state and puts red near the arches.
+Pantone matches are still open (section 9).
+
+**How the mark changed from Ink & Lapis.** Only the colours changed, not the shapes:
+- The m went from Lapis `#2F42D8` to Pen `#2342C9`, the same ultramarine family, a little deeper.
+- The wordmark went from Ink `#0E1630` to the new Ink `#16151A`, a neutral near-black.
+- On dark backgrounds the m went from Lapis-light `#97A3FF` to Sky `#4FA8FF`.
+- The favicon and app tiles went from a white m on Lapis to an Ink m on Pink.
+
+In section 8, read "Lapis" as Pen and "Lapis-light" as Sky.
+
+**Why these colours**
+- Ink and Pen look like a pen on a notebook page: friendly and hand-made, not like a SaaS template.
+- Pink is the one loud colour. It sits only on the main button, the favicon and the app tile, so the next step is always obvious.
+- Pink is far from GIU's red `#D6212A` and gold `#D79A27`. So next to GIU's letters, our side never reads as GIU's own colours (section 8).
+- None of the colours is a flat green, which would read as OpenAI.
+- Every text pair passes WCAG AA. The full list is in the [design system](../engineering/design-system.md#website-tokens). For example: Ink on Paper 17.5:1, Pen on Paper 7.5:1, Ink on Pink 7.1:1, Sky on Ink 7.3:1.
 
 **Approved backgrounds**
-- White or Paper: use the colour or Ink versions.
-- Ink, or any dark colour below about 20% luminance: use on-dark or white.
-- Lapis: use white only.
+- White or Paper: use the colour version (Pen m, Ink wordmark) or the Ink version.
+- Ink, or any dark colour below about 20% luminance: use on-dark (Sky m, white wordmark) or white.
+- Pink: use the Ink m only.
 - Photography: use white on a darkened area only.
 
 ## 5. Typography
-- **Wordmark:** Inter Display SemiBold, outlined in the SVGs; tracking is built in. Do not retype it.
+- **Wordmark:** Inter Display SemiBold, outlined in the SVGs, with the tracking built in. Do not retype it. It stays as drawn; the site's fonts do not replace it.
 - **Website and UI:**
-  - headings: Inter Display
-  - body: Inter
-  - fallback: `system-ui, -apple-system, "Segoe UI", sans-serif`
-- Both fonts are under the SIL OFL.
+  - headings and body: **Bricolage Grotesque** (variable)
+  - handwritten notes, margin notes, post-its and example prompts: **Shantell Sans** (variable), in Pen blue or Ink. Use it for short notes only, never for body text or buttons.
+  - fallback: `system-ui, -apple-system, "Segoe UI", sans-serif`, with metric-matched local fallback faces so text doesn't jump when the fonts load
+  - code: the system monospace stack
+- Both fonts are under the SIL OFL and self-hosted (`@fontsource-variable`).
 
 ## 6. Don'ts
 - Don't colour the m yellow, red or gold, or place it on red.
 - Don't round the top-left corner, add a second shoulder curve, or make the top edge curved.
-- Don't stretch, outline, add a gradient, add a drop shadow, or rotate the mark.
+- Don't stretch, outline, add a gradient, add a drop shadow, or rotate the mark. The website's sticker shadows and tilts are for stickers and cards, never for the logo.
 - Don't use the master cut below 48 px; use the small cut or the favicon instead.
-- Don't place the colour version on Lapis or on busy photos.
-- Don't recolour the wordmark Lapis; Lapis is for the symbol only.
-- Don't lock the mark up with AI-vendor logos as if it were their product.
+- Don't place the colour version on Pen, Pink or busy photos.
+- Don't recolour the wordmark Pen or Pink. Pen is for the symbol only.
+- Don't use Pink for text on Paper. Pink is a fill colour, with Ink on it.
+- Don't put the logo in handwriting, or set the wordmark in Bricolage Grotesque or Shantell Sans.
+- Don't lock the mark up with AI-vendor logos as if it were their product. AI apps' logos appear only as "works with", unmodified, in their own containers.
 
 ## 7. Connector and app icons
-- **Default:** the Ink tile with a white m. It works as a full-bleed square, and the directories apply their own corner radius. The symbol is at 60% of the tile, nudged up 1% for optical centring.
-- **Alternatives:** the Lapis tile, for marketing; the light tile, where the directory background is dark.
+- **Default:** the Pink tile with an Ink m. It works as a full-bleed square, and the directories apply their own corner radius. The symbol is at 60% of the tile, nudged up 1% for optical centring.
+- The site's `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and `maskable-512.png` (m inside the safe zone) use it.
+- **Alternatives:** the Ink tile with a Sky m, where the directory background is light and pink would clash; the Paper tile with a Pen m, where the directory background is dark.
 - **Don't** add the wordmark inside the icon; the directory already shows the name.
 
 ## 8. Co-brand: University MCP × GIU (v2, GIU letters only): FINAL
@@ -144,7 +158,7 @@ All paths are relative to `kit/a-arcade/`.
 **Source and history.** The letters are a careful trace of GIU's published 600 × 144 px raster: under 2% of pixels differ, and the trace scales cleanly. For large print, swap in GIU's official vector letters if their marketing office can supply them. Re-run `giu_vector.py` → `build_cobrand.py`, or replace `cobrand/giu-source/giu-letters.json`. The v1 co-brand used the full GIU logo on a white plate. It is superseded, archived in `cobrand/archive-v1-full-logo/`, and not for use.
 ## 9. Open items
 - A professional trademark search, covering class 9 / 42 and the "University MCP" name.
-- Proof Lapis against a physical Pantone guide, and build proper print CMYK values.
+- Match Ink, Pen, Sky and Pink to a physical Pantone guide, and build proper print CMYK values.
 - Show GIU's marketing office the v2 letters-only lockups and confirm them before public launch. Ask for their official vector letters for large print.
 
 ## Appendix: B · Cursor Column (archived alternative)

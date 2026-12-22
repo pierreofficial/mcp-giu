@@ -1,43 +1,46 @@
 /*
- * Starlight's theme mapped onto the brand tokens (tokens.css). Dark mode is Ink with
- * Lapis-light accents, like the landing page; light mode is Paper with Lapis. Every text
- * colour on its background meets WCAG 2.2 AA (4.5:1); the pairs are in design-system.
+ * Starlight's theme mapped onto the brand tokens (tokens.css). Light mode is the notebook:
+ * Paper, Ink text and Pen-blue links, like the landing page. Dark mode is Ink with Sky. Every
+ * text colour on its background meets WCAG 2.2 AA (4.5:1); the pairs are in design-system.
  */
 :root {
 	--sl-font: var(--brand-font);
 	--sl-font-mono: var(--font-mono);
-	font-optical-sizing: auto;
 
-	--sl-color-white: #ffffff;
+	--sl-color-white: var(--white);
 	--sl-color-gray-1: var(--ink-100);
 	--sl-color-gray-2: var(--ink-300);
-	--sl-color-gray-3: var(--brand-mist);
+	--sl-color-gray-3: var(--ink-400);
 	--sl-color-gray-4: var(--ink-600);
 	--sl-color-gray-5: var(--ink-700);
 	--sl-color-gray-6: var(--ink-850);
-	--sl-color-black: var(--ink-950);
+	--sl-color-black: var(--ink);
 
-	--sl-color-accent-low: var(--accent-low);
-	--sl-color-accent: var(--accent);
-	--sl-color-accent-high: var(--accent-light);
+	--sl-color-accent-low: var(--sky-low);
+	--sl-color-accent: var(--sky);
+	--sl-color-accent-high: var(--sky-light);
 }
 
 :root[data-theme='light'] {
-	--sl-color-white: var(--ink-950);
+	--sl-color-white: var(--ink);
 	--sl-color-gray-1: var(--ink-850);
-	--sl-color-gray-2: var(--ink-700);
+	--sl-color-gray-2: var(--ink-soft);
 	--sl-color-gray-3: var(--ink-600);
-	--sl-color-gray-4: var(--brand-mist);
+	--sl-color-gray-4: var(--ink-400);
 	--sl-color-gray-5: var(--ink-300);
 	--sl-color-gray-6: var(--ink-100);
 	--sl-color-gray-7: var(--paper-200);
-	--sl-color-black: var(--brand-paper);
+	--sl-color-black: var(--paper);
 
-	--sl-color-accent-low: var(--accent-wash);
-	--sl-color-accent: var(--accent-on-paper);
-	--sl-color-accent-high: var(--accent-low);
+	--sl-color-accent-low: var(--pen-wash);
+	--sl-color-accent: var(--pen);
+	--sl-color-accent-high: var(--pen-deep);
 }
 
+/* The header carries the brand: a Pink rule under it, like the margin line of a notebook. */
+header.header {
+	border-block-end: 3px solid var(--pink);
+}
 h1,
 h2,
 h3 {

@@ -57,7 +57,8 @@ the build on inline event handlers or `javascript:` URLs, which hashes cannot al
 because Starlight and Pagefind draw their icons (search, close, result types) as `data:` SVGs in
 CSS; images can't run code, and `data:` makes no network request.
 
-Everything is self-hosted: fonts come from `@fontsource-variable/inter` and are bundled, and there
+Everything is self-hosted: fonts come from `@fontsource-variable/bricolage-grotesque` and
+`@fontsource-variable/shantell-sans` and are bundled, and there
 are no analytics, CDNs or embeds. `check:third-party` keeps it that way.
 
 ## Deploy
@@ -72,7 +73,8 @@ environment that is removed when the PR closes. See `docs/engineering/operations
 |---|---|---|
 | Astro, Starlight | MIT | |
 | Pagefind (via Starlight) | MIT | |
-| Inter (`@fontsource-variable/inter`) | SIL Open Font License 1.1 | Self-hosted font files. |
+| Bricolage Grotesque (`@fontsource-variable/bricolage-grotesque`) | SIL Open Font License 1.1 | Self-hosted font files. |
+| Shantell Sans (`@fontsource-variable/shantell-sans`) | SIL Open Font License 1.1 | Self-hosted font files. |
 | sharp | Apache-2.0 | Build time only (image processing), not shipped. |
 | Lighthouse CI | Apache-2.0 | CI only. |
-| GSAP 3 (with ScrollTrigger) | GreenSock Standard "no charge" licence | The landing-page demo. Free to use, but not open source. |
+| AI app logos (`src/assets/vendors/`) | Trademarks of Anthropic, OpenAI, Google and Anysphere | Official files, unmodified, shown only as "works with" on the landing page. Not covered by this repository's licence. |

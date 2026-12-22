@@ -1,39 +1,96 @@
 ---
-// The landing page (P12 R2, D17 decision 3.2, T104): a custom page outside Starlight, built on
-// the same tokens as the docs. Top to bottom: the pitch with the demo, the server address and
-// the apps, three points, example prompts, the footer.
-import '@fontsource-variable/inter/opsz.css';
+// The landing page (P12 R2, D17 decision 3.2, T104), in the "Sticker notebook" direction the
+// owner picked: a custom page outside Starlight, on the same tokens as the docs. Written for
+// every GIU student, not only CS students: plain words, no jargon (T104 review). Top to bottom:
+// the hook with the phone demo, what it is, setup from a phone, what it does, what to ask,
+// the apps it works with, the footer.
+import '@fontsource-variable/bricolage-grotesque/wght.css';
+import '@fontsource-variable/shantell-sans/wght.css';
 import '../styles/tokens.css';
-import logoSvg from '../assets/brand/umcp-x-giu-horizontal-on-dark.svg?raw';
+import logoSvg from '../assets/brand/umcp-x-giu-horizontal-light.svg?raw';
 import Disclaimer from '../components/Disclaimer.astro';
-import Demo from '../components/landing/Demo.astro';
 import CopyAddress from '../components/landing/CopyAddress.astro';
-import Icon, { type IconName } from '../components/landing/Icon.astro';
-import PointArt from '../components/landing/PointArt.astro';
-import PhoneConnect from '../components/landing/PhoneConnect.astro';
-import PromptComposer from '../components/landing/PromptComposer.astro';
-import PaletteSwitcher from '../components/landing/PaletteSwitcher.astro';
+import { chatApps, codeApps, logoRow } from '../components/landing/apps';
 import { NAV_LINKS } from '../config';
-import { PALETTE_SCRIPT } from '../palette.mjs';
 
-// Inline, so the symbol can follow the accent palette.
-const logo = logoSvg.replace('fill="#97A3FF"', 'class="logo-symbol"');
-
-const title = 'GIU MCP: your GIU courses, in the AI app you already use';
+const title = 'GIU MCP: ask your AI about your actual GIU courses';
 const description =
-	'Connect Claude, ChatGPT, VS Code or Cursor to the GIU CMS and ask about your courses, lecture files and grades. Read-only. An independent student project.';
+	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you. Free, read-only, an independent student project.';
 
-const apps: { name: string; where: string; href: string; icon: IconName }[] = [
-	{ name: 'Claude', where: 'Web, desktop and phone', href: '/get-started/claude/', icon: 'devices' },
-	{ name: 'ChatGPT', where: 'Web and phone', href: '/get-started/chatgpt/', icon: 'devices' },
-	{ name: 'VS Code', where: 'GitHub Copilot chat', href: '/get-started/vscode/', icon: 'code' },
-	{ name: 'Cursor', where: 'Editor', href: '/get-started/cursor/', icon: 'code' },
-	{ name: 'Claude Code', where: 'Terminal', href: '/get-started/claude-code/', icon: 'terminal' },
+// Made-up demo content: the course DEMO 204 and every file name are invented.
+const course = 'DEMO 204';
+const question = 'Explain open addressing like I’m cramming. Which slides?';
+const answer = [
+	'Open addressing keeps every key inside the table. On a collision, look for the next free slot: linear, quadratic or double hashing.',
+	'Deleting? Leave a “tombstone”, or later searches stop too early.',
 ];
+const sources = ['Lecture 7, p. 12–14', 'Revision slides, slide 31'];
+const files = [
+	{ kind: 'PDF', name: 'Lecture 7 · Hashing.pdf', meta: 'scanned, 34 pages' },
+	{ kind: 'PPT', name: 'Revision slides.pptx', meta: '52 slides' },
+	{ kind: 'ZIP', name: 'Lab 5 starter.zip', meta: '6 files inside' },
+	{ kind: 'DOC', name: 'Sheet 4.docx', meta: '3 pages' },
+];
+
+type Doodle = 'files' | 'news' | 'exam' | 'new' | 'private' | 'phone';
+const features: { id: Doodle; title: string; body: string; ask: string; tone: string }[] = [
+	{
+		id: 'files',
+		title: 'Reads every file, so you don’t have to',
+		body: 'Slides, scanned PDFs, Word, Excel, code, and the files inside ZIPs. It tells you the page or slide each answer came from.',
+		ask: 'Summarise week 7. Every file.',
+		tone: 'pink',
+	},
+	{
+		id: 'news',
+		title: 'Announcements, per course',
+		body: 'Each course’s announcements, and exactly what changed since you last looked.',
+		ask: 'Did anything change about the quiz?',
+		tone: 'sky',
+	},
+	{
+		id: 'exam',
+		title: 'Exam prep from your lectures',
+		body: 'Quizzes, flashcards and summaries made from your actual slides, plus past exams other students shared.',
+		ask: 'Quiz me on lecture 7. Ten questions.',
+		tone: 'apricot',
+	},
+	{
+		id: 'new',
+		title: 'Catch up in one question',
+		body: 'New files, notifications and announcement changes across all your courses.',
+		ask: 'What’s new this week?',
+		tone: 'ink',
+	},
+	{
+		id: 'private',
+		title: 'Read-only. Password not stored.',
+		body: 'It can’t post, submit or change anything. Disconnect and your data is deleted. Grades only if you allow it.',
+		ask: 'Can it submit my lab? Nope.',
+		tone: 'pink',
+	},
+	{
+		id: 'phone',
+		title: 'Works on your phone',
+		body: 'Add it once in your phone’s browser. It then shows up in the Claude, ChatGPT or Gemini app by itself.',
+		ask: 'Set it up on the bus.',
+		tone: 'sky',
+	},
+];
+
+const doodles: Record<Doodle, string[]> = {
+	files: ['M14 7h15l9 9v25H14z', 'M29 7v9h9', 'M19 23h14', 'M19 29h14', 'M19 35h9'],
+	news: ['M9 21v9l6 1 15 9V11L15 20z', 'M35 19c3 2 3 11 0 13', 'M15 31l3 9h4l-2-8'],
+	exam: ['M7 15h25v19H7z', 'M14 10h27v19', 'M12 25l5 5 9-10'],
+	new: ['M15 33V22a9 9 0 0 1 18 0v11l3 3H12z', 'M21 40a3 3 0 0 0 6 0', 'M40 6v7', 'M36.5 9.5h7'],
+	private: ['M13 22h22v18H13z', 'M18 22v-6a6 6 0 0 1 12 0v6', 'M24 29v5'],
+	phone: ['M17 5h14a3 3 0 0 1 3 3v32a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 'M21 38h6', 'M39 15c2 2 2 7 0 9', 'M42 12c3.5 3.5 3.5 11.5 0 15'],
+};
 
 const prompts = [
 	'What changed in my courses this week?',
 	'Quiz me on lecture 5 of my database course.',
+	'Make flashcards from this week’s slides.',
 	'Where is my exam seat tomorrow?',
 ];
 ---
@@ -50,37 +107,26 @@ const prompts = [
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/site.webmanifest" />
-		<meta name="theme-color" content="#0E1630" />
-		<meta name="color-scheme" content="dark" />
-		<script is:inline set:html={PALETTE_SCRIPT} />
-		<!-- Hides the demo's steps until its script sets the starting frame; never with reduced motion or without JavaScript. -->
-		<script is:inline>
-			if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-				document.documentElement.classList.add('demo-pending');
-				setTimeout(() => document.documentElement.classList.remove('demo-pending'), 8000);
-			}
-		</script>
+		<meta name="theme-color" content="#FBFBF8" />
+		<meta name="color-scheme" content="light" />
 	</head>
 	<body>
 		<!--
-			Direction. THESIS: a calm, exact instrument for studying; the product is the hero. OWN-WORLD:
-			Ink & Lapis and Inter Display from the brand, ledger hairlines and tabular figures for tool
-			calls (Ledgerline), Apple-like quiet around one large statement. STORY: you ask, it reads the
-			course files page by page, the answer arrives with its sources; then how to connect, why it
-			is safe, what to ask. FIRST VIEWPORT: the pitch and the live demo side by side on desktop,
-			stacked on a phone, with Get started reachable without scrolling. FORM: no cards, no
-			eyebrows; Lapis only for the one action and the symbol.
+			Direction "Sticker notebook" (owner's pick). THESIS: the back of a student's laptop and the
+			margins of their notebook; personal, funny, made by hand. OWN-WORLD: squared paper, die-cut
+			vinyl stickers, ballpoint-blue handwriting (Shantell Sans), chunky Bricolage Grotesque;
+			bubblegum pink, sky, apricot and post-it yellow on Ink. STORY: the hook and a phone mid-answer
+			covered in stickers that are the selling points; then the plug, the setup, the notebook of
+			features, what to ask, the apps. FORM: no gradients, no glass; vinyl, ink and paper.
 		-->
 		<a class="skip" href="#main">Skip to content</a>
-		<header class="site-header">
-			<a class="brand" href="/" aria-label="GIU MCP home">
-				<Fragment set:html={logo} />
-			</a>
+		<header class="bar">
+			<a class="brand" href="/" aria-label="GIU MCP home"><Fragment set:html={logoSvg} /></a>
 			<nav aria-label="Site">
 				<ul>
 					{
-						NAV_LINKS.map(({ label, href }) => (
-							<li>
+						NAV_LINKS.map(({ label, href }, i) => (
+							<li class={i === 0 ? 'nav-cta' : 'nav-more'}>
 								<a href={href}>{label}</a>
 							</li>
 						))
@@ -90,119 +136,259 @@ const prompts = [
 		</header>
 
 		<main id="main">
-			<section class="hero" aria-labelledby="pitch">
-				<div class="pitch">
-					<h1 id="pitch">Your GIU courses, in the AI app you already use.</h1>
+			<section class="hero" aria-labelledby="hook">
+				<div class="copy">
+					<h1 id="hook">
+						Stop <span class="dl">downloading</span> PDFs.
+						<span class="sub">Ask your AI about your <em>actual</em> GIU courses.</span>
+					</h1>
 					<p class="lead">
-						Add one address to Claude or ChatGPT and sign in with your university account. Then ask
-						about your lectures, announcements and grades: it reads the CMS files for you, and never
-						changes anything.
+						Connect your GIU account to Claude, ChatGPT or Gemini once. Then just ask: it opens your course
+						files, reads the announcements and tells you which slide the answer came from.
 					</p>
 					<p class="actions">
-						<a class="button" href="/get-started/">Get started<Icon name="arrow" class="nudge" /></a>
-						<a class="quiet" href="#connect">Copy the server address</a>
-					</p>
-					<p class="independence">
-						An independent student project, not affiliated with GIU.
-					</p>
-				</div>
-				<Demo />
-			</section>
-
-			<section id="connect" class="connect" aria-labelledby="connect-title" data-reveal>
-				<div class="connect-intro" data-reveal-item>
-					<h2 id="connect-title">Add it to your AI app</h2>
-					<p>
-						Add this address as a custom connector, then sign in once with your GIU account. Nothing to
-						install.
-					</p>
-					<CopyAddress />
-				</div>
-				<div class="apps" data-reveal-item>
-					<h3 id="apps-title">Guides for each app</h3>
-					<ul aria-labelledby="apps-title">
-						{
-							apps.map(({ name, where, href, icon }) => (
-								<li>
-									<a href={href}>
-										<span class="app-icon" data-draw>
-											<Icon name={icon} />
-										</span>
-										<span class="app-name">{name}</span>
-										<span class="app-where">{where}</span>
-										<Icon name="arrow" class="app-go" />
-									</a>
-								</li>
-							))
-						}
-					</ul>
-				</div>
-				<div class="phone-band" data-reveal-item>
-					<p class="phone">
-						<span class="phone-icon" data-draw>
-							<Icon name="phone" />
+						<a class="cta" href="/get-started/">Get started, free</a>
+						<span class="note">
+							takes ~2 min, and yes, <a href="#setup">from your phone</a>
+							<svg class="scribble" viewBox="0 0 120 40" aria-hidden="true"
+								><path pathLength="1" d="M4 30 C 30 6, 64 40, 86 16 S 110 8, 116 22"></path></svg
+							>
 						</span>
-						<strong>Only have a phone?</strong> Open claude.ai or chatgpt.com in your phone's browser, go to
-						Settings, then Connectors, and add a custom connector with this address. It then shows up in
-						the app as well. See the <a href="/get-started/claude/">Claude</a> and{' '}
-						<a href="/get-started/chatgpt/">ChatGPT</a> guides.
 					</p>
-					<PhoneConnect />
+					<div class="works">
+						<p class="works-label" id="works-label">Works with</p>
+						<ul class="logos" aria-labelledby="works-label">
+							{
+								logoRow.map((l, i) => (
+									<li class={`pill pill-${i}${l.tight ? ' pill-tight' : ''}`}>
+										<img src={l.src} alt={l.name} width={l.width} height={l.height} />
+									</li>
+								))
+							}
+							<li class="pill pill-more"><a href="#apps">+ more apps</a></li>
+						</ul>
+					</div>
+					<p class="indie">An independent student project, not affiliated with GIU.</p>
 				</div>
+
+				<figure class="stage">
+					<div class="phone">
+						<div class="screen" data-chat>
+							<p class="top"><span>Your AI app</span><span class="crs">{course}</span></p>
+							<p class="bubble me">{question}</p>
+							<div class="bubble ai">
+								<p class="reading" data-reading>Reading 2 files…</p>
+								{answer.map((p) => <p data-type>{p}</p>)}
+								<p class="cites">{sources.map((s) => <span>{s}</span>)}</p>
+							</div>
+							<p class="typing" aria-hidden="true"><i></i><i></i><i></i></p>
+						</div>
+					</div>
+
+					<span class="st st-read" aria-hidden="true">read-only ✓</span>
+					<span class="st st-types" aria-hidden="true">PDF? ZIP? scanned? <b>yes.</b></span>
+					<span class="st st-phone" aria-hidden="true">
+						<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"></rect><path d="M10.5 18.5h3"></path></svg>
+						on your phone
+					</span>
+					<span class="st st-pass" aria-hidden="true">password not stored</span>
+
+					<div class="postit" aria-hidden="true">
+						<p>Quiz 2 moved to Sunday 10:00</p>
+						<p class="was">(was Thursday!!)</p>
+					</div>
+
+					<p class="hand h1n" aria-hidden="true">it shows<br />the slide!!</p>
+					<svg class="arrow a1" viewBox="0 0 90 70" aria-hidden="true"
+						><path pathLength="1" d="M6 8 C 30 6, 58 18, 70 52"></path><path pathLength="1" d="M58 44 L 70 54 L 78 40"></path></svg
+					>
+
+					<figcaption>Demo with a made-up course ({course}) and made-up files.</figcaption>
+				</figure>
 			</section>
 
-			<section class="points" aria-labelledby="points-title" data-reveal>
-				<h2 id="points-title" class="visually-hidden">Why it is safe to use</h2>
-				<div class="point" data-reveal-item>
-					<PointArt kind="read" />
-					<h3>Read-only</h3>
+			<section class="plug" aria-labelledby="what" data-reveal>
+				<div class="plug-copy">
+					<h2 id="what">One plug between your AI and your courses.</h2>
 					<p>
-						It can read your courses, files and grades. It can't submit, post, delete or mark anything as
-						seen, and you approve its tools in your AI app.
+						Your AI app is smart, but it can’t see the GIU CMS. GIU MCP is a secure plug that connects them. Once
+						it’s in, your AI can open your course files and announcements whenever you ask, and only reads them.
 					</p>
+					<p class="aside">(The techy name for the plug is “MCP”. You don’t need to remember it.)</p>
 				</div>
-				<div class="point" data-reveal-item>
-					<PointArt kind="private" />
-					<h3>Private by design</h3>
-					<p>
-						Your plain password is never stored, only an encrypted form that your own sign-in unlocks.
-						Hosted in Europe, with no analytics or trackers. <a href="/privacy/">Privacy</a>
-					</p>
-				</div>
-				<div class="point" data-reveal-item>
-					<PointArt kind="apps" />
-					<h3>Works with your AI app</h3>
-					<p>
-						Claude, ChatGPT, VS Code, Cursor and Claude Code. Use the assistant you already have, on the
-						web, on your computer or on your phone.
-					</p>
-				</div>
+				<svg class="plug-art" viewBox="0 0 520 200" role="img" aria-labelledby="plug-art-title">
+					<title id="plug-art-title">Your AI app on one side, your GIU courses on the other, joined by a plug.</title>
+					<g class="end end-ai">
+						<rect x="8" y="58" width="150" height="84" rx="18"></rect>
+						<text x="83" y="95">Your</text>
+						<text x="83" y="121">AI app</text>
+					</g>
+					<g class="end end-cms">
+						<rect x="362" y="58" width="150" height="84" rx="18"></rect>
+						<text x="437" y="95">Your GIU</text>
+						<text x="437" y="121">courses</text>
+					</g>
+					<path class="cable" pathLength="1" d="M158 100 C 196 100, 196 70, 232 82"></path>
+					<path class="cable" pathLength="1" d="M362 100 C 324 100, 324 130, 288 118"></path>
+					<g class="plug-head">
+						<rect x="226" y="74" width="34" height="52" rx="8"></rect>
+						<path d="M260 88h14M260 112h14"></path>
+						<rect class="socket" x="274" y="72" width="22" height="56" rx="7"></rect>
+					</g>
+					<text class="plug-note" x="260" y="176">read-only</text>
+				</svg>
 			</section>
 
-			<section class="prompts" aria-labelledby="prompts-title" data-reveal>
-				<div data-reveal-item>
-					<h2 id="prompts-title">Not sure what to ask?</h2>
-					<p><a class="more" href="/prompts/">See example prompts</a></p>
+			<section class="setup" id="setup" aria-labelledby="setup-title" data-reveal>
+				<div class="setup-copy">
+					<h2 id="setup-title">Set it up from your phone. <span class="hand-inline">about two minutes</span></h2>
+					<ol class="steps">
+						<li>
+							<span class="step-n">1</span>
+							<p>
+								Open <b>claude.ai</b>, <b>chatgpt.com</b> or <b>gemini.google.com</b> in your phone’s browser
+								(Chrome or Safari) and sign in.
+							</p>
+						</li>
+						<li>
+							<span class="step-n">2</span>
+							<p>
+								Go to <b>Settings</b> and add a “custom connector”, which just means an add-on that lets your AI
+								open another site for you. Each app names it a little differently; see the list below.
+							</p>
+						</li>
+						<li>
+							<span class="step-n">3</span>
+							<div>
+								<p>Paste this link:</p>
+								<CopyAddress />
+							</div>
+						</li>
+						<li>
+							<span class="step-n">4</span>
+							<p>
+								Sign in with your GIU account. Done: it shows up in the app on your phone by itself. Your password
+								is never stored.
+							</p>
+						</li>
+					</ol>
+					<p class="fine">
+						There’s no one-tap install button, just one copy and paste. Step-by-step guides:{' '}
+						<a href="/get-started/claude/">Claude</a>, <a href="/get-started/chatgpt/">ChatGPT</a>,{' '}
+						<a href="/faq/#which-apps">Gemini</a>.
+					</p>
 				</div>
-				<div data-reveal-item>
-					<PromptComposer prompts={prompts} />
-					<ul>
-						{
-							prompts.map((prompt) => (
-								<li>
-									<span data-draw>
-										<Icon name="chat" />
-									</span>
-									<span>“{prompt}”</span>
+
+				<figure class="setup-art" aria-hidden="true">
+					<div class="phone phone-sm">
+						<div class="screen screen-form">
+							<p class="top"><span>Your AI app</span><span>Settings</span></p>
+							<p class="form-title">Add custom connector</p>
+							<p class="field"><span class="field-label">Name</span><span class="field-value">GIU</span></p>
+							<p class="field field-link">
+								<span class="field-label">Link</span>
+								<span class="field-value"><span class="paste">https://…/mcp</span></span>
+							</p>
+							<p class="form-btn">Add</p>
+							<p class="form-ok">Connected ✓</p>
+						</div>
+					</div>
+					<p class="hand h2n">paste it<br />here</p>
+					<svg class="arrow a2" viewBox="0 0 90 70"
+						><path pathLength="1" d="M84 10 C 60 4, 30 14, 18 50"></path><path pathLength="1" d="M8 40 L 17 52 L 30 42"></path></svg
+					>
+				</figure>
+			</section>
+
+			<section class="book" aria-labelledby="what-it-does">
+				<h2 id="what-it-does">Things it does <span class="hand-inline">so you don’t have to</span></h2>
+				<ol class="pages">
+					{
+						features.map((f, i) => (
+							<li class={`pg pg-${f.id}`} data-reveal>
+								<span class={`num tone-${f.tone}`}>{i + 1}</span>
+								<svg class="doodle" viewBox="0 0 48 48" aria-hidden="true">
+									{doodles[f.id].map((d) => (
+										<path pathLength="1" d={d} />
+									))}
+								</svg>
+								<h3>{f.title}</h3>
+								<p>{f.body}</p>
+								{f.id === 'files' && (
+									<ul class="filechips" aria-label="Example files (made up)">
+										{files.map((x) => (
+											<li>
+												<b>{x.kind}</b>
+												<span>{x.name}</span>
+												<small>{x.meta}</small>
+											</li>
+										))}
+									</ul>
+								)}
+								<p class="ask">“{f.ask}”</p>
+							</li>
+						))
+					}
+				</ol>
+			</section>
+
+			<section class="asks" aria-labelledby="asks-title" data-reveal>
+				<h2 id="asks-title">Not sure what to ask? <span class="hand-inline">steal these</span></h2>
+				<ul class="notes">
+					{prompts.map((p) => <li>{p}</li>)}
+				</ul>
+				<p class="more"><a href="/prompts/">More example prompts</a></p>
+			</section>
+
+			<section class="apps" id="apps" aria-labelledby="apps-title" data-reveal>
+				<h2 id="apps-title">Works with the AI apps you already use.</h2>
+				<ul class="app-cards">
+					{
+						chatApps.map((a) => {
+							const logo = logoRow.find((l) => l.name === a.name);
+							return (
+								<li class="app-card">
+									{logo && (
+										<span class={`pill${logo.tight ? ' pill-tight' : ''}`}>
+											<img src={logo.src} alt={a.name} width={logo.width} height={logo.height} loading="lazy" />
+										</span>
+									)}
+									<p>{a.where}</p>
+									<p class="app-how">
+										<span class="hand-label">where:</span> {a.how}
+									</p>
+									<a href={a.href}>{a.guide}</a>
 								</li>
-							))
-						}
-					</ul>
-				</div>
+							);
+						})
+					}
+				</ul>
+				<p class="code-apps">
+					<span class="hand-label">write code?</span> These work too:{' '}
+					{
+						codeApps.map((a, i) => (
+							<>
+								<a href={a.href}>{a.name}</a>
+								{a.note && ` ${a.note}`}
+								{i < codeApps.length - 1 ? ', ' : '.'}
+							</>
+						))
+					}
+				</p>
+				<p class="other-apps">
+					Another AI app lets you add your own connector? It may work too. We just haven't tested it
+					yet, so <a href="/faq/#which-apps">check the FAQ</a> before you try.
+				</p>
+			</section>
+
+			<section class="end-cta" aria-labelledby="end-title" data-reveal>
+				<h2 id="end-title">Ask about week 7 tonight.</h2>
+				<p>Free, read-only, about two minutes to set up.</p>
+				<a class="cta" href="/get-started/">Get started, free</a>
 			</section>
 		</main>
 
-		<footer class="site-footer">
+		<footer class="foot">
 			<nav aria-label="Footer">
 				<ul>
 					{
@@ -216,444 +402,1444 @@ const prompts = [
 			</nav>
 			<Disclaimer />
 		</footer>
-		<PaletteSwitcher />
+
 		<script>
-			import '../scripts/visuals.ts';
+			import '../scripts/notebook';
 		</script>
 	</body>
 </html>
 
-<style>
-	:global(*, *::before, *::after) {
+<style is:global>
+	* {
 		box-sizing: border-box;
 	}
-	:global(html) {
-		color-scheme: dark;
-		background: var(--ink-950);
-		color: var(--ink-100);
-		font-family: var(--brand-font);
-		font-optical-sizing: auto;
-		-webkit-font-smoothing: antialiased;
+	html {
+		background-color: var(--paper);
+		/* Squared notebook paper. */
+		background-image:
+			linear-gradient(var(--paper-grid) 1px, transparent 1px),
+			linear-gradient(90deg, var(--paper-grid) 1px, transparent 1px);
+		background-size: 28px 28px;
+		color: var(--ink);
+		font: 400 1.0625rem / var(--leading-body) var(--brand-font);
 		scroll-behavior: smooth;
-		--sl-color-hairline: var(--ink-700);
-		--sl-color-gray-3: var(--brand-mist);
-		--sl-color-white: #fff;
 	}
-	@media (prefers-reduced-motion: reduce) {
-		:global(html) {
-			scroll-behavior: auto;
-		}
-	}
-	:global(body) {
+	body {
 		margin: 0;
 		overflow-x: clip;
-		min-height: 100vh;
-		line-height: var(--leading-body);
 	}
-	:global(a:focus-visible),
-	:global(button:focus-visible) {
-		outline: 2px solid var(--accent-light);
+	a {
+		color: inherit;
+		text-underline-offset: 0.2em;
+	}
+	:focus-visible {
+		outline: 3px solid var(--pen);
 		outline-offset: 3px;
-		border-radius: var(--radius-sm);
+		border-radius: 4px;
 	}
-	.visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+	p {
+		text-wrap: pretty;
 	}
 	.skip {
 		position: absolute;
-		inset-inline-start: var(--space-4);
-		inset-block-start: var(--space-2);
+		left: var(--space-4);
+		top: -4rem;
 		z-index: 10;
 		padding: var(--space-2) var(--space-4);
-		border-radius: var(--radius-sm);
-		background: #fff;
-		color: var(--ink-950);
-		font-weight: 600;
-		transform: translateY(-200%);
+		background: var(--ink);
+		color: var(--white);
+		border-radius: var(--radius-pill);
+		font-weight: 700;
 	}
 	.skip:focus {
-		transform: none;
+		top: var(--space-4);
 	}
 
-	.site-header,
-	main > section,
-	.site-footer {
-		width: min(100% - 2.5rem, var(--measure) + 12rem);
-		margin-inline: auto;
-	}
-
-	/* Header. */
-	.site-header {
+	/* Header */
+	.bar {
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
-		gap: var(--space-4) var(--space-6);
-		padding-block: var(--space-5);
+		gap: var(--space-4);
+		max-width: var(--measure);
+		margin: 0 auto;
+		padding: 1.25rem clamp(1.25rem, 4vw, 3.5rem);
 	}
-	.brand {
+	.brand svg {
+		height: 2.1rem;
+		width: auto;
 		display: block;
-		line-height: 0;
 	}
-	.brand :global(svg) {
-		width: clamp(200px, 30vw, 249px);
-		height: auto;
-	}
-	.brand :global(.logo-symbol) {
-		fill: var(--accent-symbol);
-		transition: fill var(--duration-base) var(--ease-out);
-	}
-	nav ul {
+	.bar ul {
 		display: flex;
-		flex-wrap: wrap;
+		align-items: center;
 		gap: var(--space-2) var(--space-5);
+		list-style: none;
 		margin: 0;
 		padding: 0;
-		list-style: none;
 	}
-	nav a {
-		color: var(--ink-300);
-		font-size: var(--text-sm);
-		font-weight: 500;
+	.bar li {
+		order: 1;
+	}
+	.bar .nav-cta {
+		order: 2;
+	}
+	.nav-more a {
+		font-weight: 600;
 		text-decoration: none;
-		transition: color var(--duration-fast) var(--ease-out);
 	}
-	nav a:hover {
-		color: #fff;
+	.nav-more a:hover {
+		text-decoration: underline;
+		text-decoration-color: var(--pink);
+		text-decoration-thickness: 3px;
+	}
+	.nav-cta a {
+		display: inline-block;
+		font-weight: 700;
+		text-decoration: none;
+		background: var(--ink);
+		color: var(--white);
+		padding: 0.55rem 1rem;
+		border-radius: var(--radius-pill);
+		transition: transform var(--duration-fast) var(--ease-out);
+	}
+	.nav-cta a:hover {
+		transform: translateY(-2px) rotate(-1.5deg);
 	}
 
-	/* Hero: the pitch beside the demo. */
+	/* Hero */
 	.hero {
-		position: relative;
-		isolation: isolate;
+		max-width: var(--measure);
+		margin: 0 auto;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--space-8);
-		padding-block: var(--space-7) var(--space-9);
-	}
-	/* A faint dot grid behind the hero, fading out from the demo. */
-	.hero::before {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		inset: -6rem -50vw 0;
-		background-image: radial-gradient(color-mix(in oklab, var(--ink-400) 28%, transparent) 1px, transparent 1.5px);
-		background-size: 24px 24px;
-		mask-image: radial-gradient(60% 70% at 70% 40%, #000 0%, transparent 75%);
-		pointer-events: none;
+		grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+		gap: clamp(2rem, 4vw, 5rem);
+		padding: 1.5rem clamp(1.25rem, 4vw, 3.5rem) 6rem;
+		align-items: center;
 	}
 	h1 {
-		max-width: 13ch;
-		margin: 0 0 var(--space-5);
+		margin: 0;
+		font-weight: 800;
 		font-size: var(--text-display);
-		font-weight: 600;
 		line-height: var(--leading-tight);
 		letter-spacing: var(--tracking-display);
-		color: #fff;
-		text-wrap: balance;
+	}
+	.dl {
+		position: relative;
+		white-space: nowrap;
+	}
+	.dl::after {
+		content: '';
+		position: absolute;
+		left: -2%;
+		right: -2%;
+		top: 52%;
+		height: 0.12em;
+		background: var(--pink);
+		border-radius: 99px;
+		transform: rotate(-2.5deg) scaleX(0);
+		transform-origin: left;
+		animation: strike 0.7s 0.5s var(--ease-out-expo) forwards;
+	}
+	.sub {
+		display: block;
+		margin-top: 1.1rem;
+		font-weight: 600;
+		font-size: clamp(1.45rem, 1rem + 1.4vw, 2.2rem);
+		line-height: var(--leading-snug);
+		letter-spacing: var(--tracking-heading);
+		max-width: 22ch;
+	}
+	.sub em {
+		font-family: var(--hand-font);
+		font-style: normal;
+		color: var(--pen);
+		font-weight: 600;
 	}
 	.lead {
-		max-width: 44ch;
-		margin: 0 0 var(--space-6);
-		font-size: var(--text-md);
-		color: var(--ink-300);
-		text-wrap: pretty;
+		font-size: 1.15rem;
+		max-width: 36rem;
+		margin: 1.5rem 0 1.75rem;
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-4) var(--space-6);
-		margin: 0;
+		gap: 1rem 1.5rem;
+		margin: 0 0 2.25rem;
 	}
-	.button {
+	.cta {
+		display: inline-block;
+		background: var(--pink);
+		color: var(--ink);
+		font-weight: 800;
+		font-size: 1.1rem;
+		text-decoration: none;
+		padding: 1rem 1.6rem;
+		border-radius: var(--radius-pill);
+		border: 3px solid var(--ink);
+		box-shadow: var(--shadow-press);
+		transition:
+			transform var(--duration-fast) var(--ease-out),
+			box-shadow var(--duration-fast) var(--ease-out);
+	}
+	.cta:hover {
+		transform: translateY(-2px) rotate(-1deg);
+		box-shadow: 0 7px 0 var(--ink);
+	}
+	.cta:active {
+		transform: translateY(3px);
+		box-shadow: 0 2px 0 var(--ink);
+	}
+	.note {
+		position: relative;
+		font-family: var(--hand-font);
+		color: var(--pen);
+		font-size: 1.1rem;
+		transform: rotate(-2deg);
+		display: inline-block;
+	}
+	.scribble {
+		position: absolute;
+		left: 0;
+		bottom: -2.1rem;
+		width: 6.5rem;
+		fill: none;
+		stroke: var(--pen);
+		stroke-width: 2.5;
+		stroke-linecap: round;
+	}
+	.scribble path,
+	.a1 path {
+		stroke-dasharray: 1;
+		stroke-dashoffset: 1;
+		animation: draw 0.9s 1.1s ease-out forwards;
+	}
+	.a1 path + path {
+		animation-delay: 1.8s;
+		animation-duration: 0.4s;
+	}
+	.works {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.6rem 0.75rem;
+		margin: 0 0 0.9rem;
+	}
+	.works-label {
+		margin: 0;
+		font-weight: 700;
+	}
+	.logos {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.45rem;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.pill {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
-		min-height: 2.75rem;
-		padding: 0 var(--space-5);
-		border-radius: var(--radius-md);
-		background: var(--accent);
-		color: var(--accent-on);
-		font-weight: 600;
-		text-decoration: none;
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			transform var(--duration-fast) var(--ease-out);
+		height: 2.85rem;
+		padding: 0 0.85rem;
+		border-radius: var(--radius-pill);
+		border: var(--stroke) solid var(--ink);
+		background: var(--white);
 	}
-	.button:hover {
-		background: var(--accent-hover);
+	.pill img {
+		display: block;
 	}
-	.button:active {
-		transform: scale(0.98);
+	.pill-tight {
+		padding: 0 0.55rem;
 	}
-	.button :global(.nudge) {
-		transition: transform var(--duration-base) var(--ease-out);
+	.logos .pill {
+		animation:
+			pill-in 0.5s var(--ease-out-expo) both,
+			wiggle 6s ease-in-out infinite;
 	}
-	.button:hover :global(.nudge) {
-		transform: translateX(3px);
+	.logos .pill-0 {
+		animation-delay: 0.9s, 2s;
 	}
-	.quiet,
-	.more,
-	.phone a,
-	.point a {
-		color: var(--accent-light);
-		text-decoration-thickness: 1px;
-		text-underline-offset: 0.25em;
-		transition: color var(--duration-fast) var(--ease-out);
+	.logos .pill-1 {
+		animation-delay: 1s, 3.5s;
 	}
-	.quiet:hover,
-	.more:hover,
-	.phone a:hover,
-	.point a:hover {
-		color: #fff;
+	.logos .pill-2 {
+		animation-delay: 1.1s, 5s;
 	}
-	.independence {
-		margin: var(--space-6) 0 0;
-		font-size: var(--text-sm);
-		color: var(--brand-mist);
+	.logos .pill-3 {
+		animation-delay: 1.2s, 6.5s;
 	}
-	@media (min-width: 64rem) {
-		.hero {
-			grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-			align-items: center;
-			gap: var(--space-8);
-			padding-block: var(--space-8) var(--space-9);
-		}
+	.logos .pill-more {
+		animation-delay: 1.3s, 8s;
+		border-style: dashed;
+		background: transparent;
+		padding: 0;
 	}
-
-	section h2 {
-		margin: 0 0 var(--space-4);
-		font-size: var(--text-xl);
-		font-weight: 600;
-		line-height: var(--leading-snug);
-		letter-spacing: var(--tracking-heading);
-		color: #fff;
-		text-wrap: balance;
-	}
-
-	/* Connect: the address and the apps. */
-	.connect {
-		display: grid;
-		gap: var(--space-8);
-		padding-block: var(--space-9);
-		border-block-start: 1px solid var(--ink-700);
-	}
-	.connect-intro > p {
-		max-width: 46ch;
-		margin: 0 0 var(--space-6);
-		color: var(--ink-300);
-	}
-	.phone-band {
-		display: grid;
-		gap: var(--space-7);
+	.pill-more a {
+		display: inline-flex;
 		align-items: center;
-		padding: var(--space-7) var(--space-5);
-		border: 1px solid var(--ink-700);
-		border-radius: var(--radius-lg);
-		background:
-			radial-gradient(80% 120% at 100% 50%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 70%),
-			var(--ink-900);
+		height: 100%;
+		padding: 0 1rem;
+		font-weight: 700;
+		text-decoration: none;
+	}
+	.pill-more:hover {
+		background: var(--postit);
+	}
+	.indie {
+		margin: 0;
+		font-size: 0.95rem;
+		color: var(--ink-soft);
+	}
+
+	.stage {
+		position: relative;
+		margin: 0;
+		min-height: 40rem;
+		display: grid;
+		place-items: center;
 	}
 	.phone {
-		max-width: 44ch;
-		margin: 0;
-		color: var(--ink-300);
+		width: min(22rem, 86%);
+		background: var(--ink);
+		padding: 0.65rem;
+		border-radius: 2.6rem;
+		box-shadow: 0 30px 60px -30px rgb(22 21 26 / 0.6);
+		transform: rotate(3deg);
+		animation: float 7s ease-in-out infinite;
 	}
-	.phone-icon {
-		display: grid;
-		place-items: center;
-		width: 2.75rem;
-		height: 2.75rem;
-		margin-block-end: var(--space-4);
-		border-radius: var(--radius-md);
-		background: var(--accent-low);
-		color: var(--accent-light);
-		font-size: 1.25rem;
+	.screen {
+		background: var(--white);
+		border-radius: 2rem;
+		padding: 1.1rem 1rem 1.25rem;
+		min-height: 34rem;
 	}
-	@media (min-width: 56rem) {
-		.phone-band {
-			grid-column: 1 / -1;
-			grid-template-columns: minmax(0, 1fr) auto;
-			gap: var(--space-9);
-			padding: var(--space-7) var(--space-9);
-		}
-	}
-	.phone strong {
-		font-weight: 600;
-		color: var(--ink-100);
-	}
-	.apps h3 {
-		margin: 0 0 var(--space-3);
-		font-size: var(--text-sm);
-		font-weight: 500;
-		color: var(--ink-400);
-	}
-	.apps ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		border-block-start: 1px solid var(--ink-700);
-	}
-	.apps li {
-		border-block-end: 1px solid var(--ink-700);
-	}
-	.apps a {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto auto;
-		align-items: center;
-		gap: var(--space-4);
-		padding: var(--space-4) var(--space-2);
-		margin-inline: calc(-1 * var(--space-2));
-		border-radius: var(--radius-sm);
-		color: #fff;
-		text-decoration: none;
-		transition: background-color var(--duration-fast) var(--ease-out);
-	}
-	.apps a:hover {
-		background: var(--ink-900);
-	}
-	.app-name {
-		font-size: var(--text-lg);
-		font-weight: 600;
-		letter-spacing: -0.01em;
-	}
-	.app-where {
-		font-size: var(--text-sm);
-		color: var(--ink-400);
-		text-align: end;
-	}
-	.apps a:hover .app-where {
-		color: var(--ink-300);
-	}
-	.app-icon {
-		display: grid;
-		place-items: center;
-		width: 2.25rem;
-		height: 2.25rem;
-		border: 1px solid var(--ink-700);
-		border-radius: var(--radius-md);
-		color: var(--accent-light);
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			border-color var(--duration-fast) var(--ease-out);
-	}
-	.apps a:hover .app-icon {
-		border-color: color-mix(in oklab, var(--accent-light) 50%, transparent);
-		background: var(--accent-low);
-	}
-	.apps :global(.app-go) {
-		color: var(--accent-light);
-		opacity: 0;
-		transform: translateX(-6px);
-		transition:
-			opacity var(--duration-base) var(--ease-out),
-			transform var(--duration-base) var(--ease-out);
-	}
-	.apps a:hover :global(.app-go),
-	.apps a:focus-visible :global(.app-go) {
-		opacity: 1;
-		transform: none;
-	}
-	@media (min-width: 56rem) {
-		.connect {
-			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-			gap: var(--space-8) var(--space-9);
-		}
-	}
-
-	/* Three points, set as a ruled row rather than cards. */
-	.points {
-		display: grid;
-		gap: var(--space-6);
-		padding-block: var(--space-8) var(--space-9);
-		border-block-start: 1px solid var(--ink-700);
-	}
-	.point h3 {
-		margin: 0 0 var(--space-2);
-		font-size: var(--text-lg);
-		font-weight: 600;
-		letter-spacing: -0.01em;
-		color: #fff;
-	}
-	.point p {
-		max-width: 38ch;
-		margin: 0;
-		color: var(--ink-300);
-	}
-	@media (min-width: 56rem) {
-		.points {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 0;
-		}
-		.point {
-			padding-inline: var(--space-6);
-		}
-		.point:first-of-type {
-			padding-inline-start: 0;
-		}
-		.point + .point {
-			border-inline-start: 1px solid var(--ink-700);
-		}
-	}
-
-	/* Example prompts. */
-	.prompts {
-		display: grid;
-		gap: var(--space-5);
-		padding-block: var(--space-9);
-		border-block-start: 1px solid var(--ink-700);
-	}
-	.prompts ul {
-		display: grid;
-		gap: var(--space-4);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.prompts li {
+	.top {
 		display: flex;
-		gap: var(--space-3);
-		align-items: baseline;
-		font-size: var(--text-lg);
-		line-height: var(--leading-snug);
-		letter-spacing: -0.01em;
-		color: var(--ink-300);
+		gap: 0.5rem;
+		font-size: 0.8rem;
+		font-weight: 700;
+		margin: 0.2rem 0.25rem 1rem;
+		color: var(--ink-soft);
 	}
-	.prompts li + li {
-		padding-block-start: var(--space-4);
-		border-block-start: 1px solid var(--ink-700);
+	.crs {
+		background: var(--apricot);
+		color: var(--ink);
+		border-radius: var(--radius-pill);
+		padding: 0 0.5rem;
 	}
-	.prompts p {
+	.bubble {
+		margin: 0 0 0.85rem;
+		font-size: 0.95rem;
+		line-height: 1.45;
+		border-radius: 1.2rem;
+		padding: 0.75rem 0.9rem;
+	}
+	.me {
+		background: var(--sky);
+		color: var(--ink);
+		margin-left: 2.2rem;
+		border-bottom-right-radius: 0.35rem;
+		font-weight: 600;
+		animation: pop 0.5s 0.3s both var(--ease-out-expo);
+	}
+	.ai {
+		background: var(--paper-200);
+		margin-right: 1.2rem;
+		border-bottom-left-radius: 0.35rem;
+		animation: pop 0.5s 1s both var(--ease-out-expo);
+	}
+	.ai p {
+		margin: 0 0 0.55rem;
+	}
+	.reading {
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: var(--ink-soft);
+	}
+	.cites {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
+		margin: 0.6rem 0 0 !important;
+	}
+	.cites span {
+		font-size: 0.75rem;
+		font-weight: 700;
+		background: var(--white);
+		border: 1.5px solid var(--ink);
+		border-radius: 0.5rem;
+		padding: 0.05rem 0.4rem;
+	}
+	.typing {
+		display: flex;
+		gap: 0.3rem;
+		margin: 0 0 0 0.4rem;
+		transition: opacity var(--duration-slow);
+	}
+	.typing i {
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 50%;
+		background: var(--ink-400);
+		animation: dot 1.2s ease-in-out infinite;
+	}
+	.typing i:nth-child(2) {
+		animation-delay: 0.15s;
+	}
+	.typing i:nth-child(3) {
+		animation-delay: 0.3s;
+	}
+	/* The answer streams in word by word (scripts/notebook.ts); the full text is always in the page. */
+	.streaming .w {
+		opacity: 0;
+		animation: word 0.25s forwards;
+		animation-delay: calc(1.7s + var(--i) * 45ms);
+	}
+	.streaming .cites span {
+		animation: slap 0.45s both var(--ease-out-expo);
+		animation-delay: calc(1.9s + var(--n) * 45ms);
+	}
+	.streaming .cites span + span {
+		animation-delay: calc(2.05s + var(--n) * 45ms);
+	}
+	.answered .typing {
+		opacity: 0;
+	}
+
+	.st {
+		position: absolute;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-weight: 800;
+		font-size: 1rem;
+		padding: 0.55rem 0.95rem;
+		border-radius: var(--radius-pill);
+		border: 3px solid var(--ink);
+		box-shadow: var(--shadow-sticker);
+		animation: slap 0.5s both var(--ease-out-expo);
+		transition: rotate var(--duration-base) var(--ease-out-expo);
+	}
+	.st:hover {
+		rotate: -4deg;
+	}
+	.st svg {
+		width: 1.2rem;
+		height: 1.2rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.2;
+		stroke-linecap: round;
+	}
+	.st-read {
+		top: 8%;
+		left: 0;
+		background: var(--apricot);
+		transform: rotate(-8deg);
+		animation-delay: 2.6s;
+	}
+	.st-types {
+		top: 58%;
+		right: -4%;
+		background: var(--pink);
+		transform: rotate(6deg);
+		animation-delay: 2.8s;
+	}
+	.st-phone {
+		bottom: 20%;
+		left: -3%;
+		background: var(--sky);
+		transform: rotate(-4deg);
+		animation-delay: 3s;
+	}
+	.st-pass {
+		bottom: 4%;
+		right: 4%;
+		background: var(--white);
+		transform: rotate(3deg);
+		animation-delay: 3.2s;
+	}
+	.postit {
+		position: absolute;
+		top: -1%;
+		right: 2%;
+		width: 10.5rem;
+		background: var(--postit);
+		padding: 0.9rem 0.9rem 1rem;
+		font-family: var(--hand-font);
+		font-size: 0.98rem;
+		line-height: 1.3;
+		transform: rotate(5deg);
+		box-shadow: var(--shadow-paper);
+		z-index: 1;
+		animation: stick 0.6s 0.2s both var(--ease-out-expo);
+	}
+	.postit p {
 		margin: 0;
 	}
-	.prompts li > [data-draw] {
-		color: var(--accent-light);
-		font-size: 1rem;
-		transform: translateY(0.2em);
+	.postit .was {
+		color: var(--ink-soft);
+		margin-top: 0.3rem;
+		font-size: 0.9rem;
 	}
-	@media (min-width: 56rem) {
-		.prompts {
-			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-			gap: var(--space-9);
+	.hand {
+		font-family: var(--hand-font);
+		color: var(--pen);
+		font-size: 1.2rem;
+		position: absolute;
+		margin: 0;
+	}
+	.h1n {
+		left: -9%;
+		top: 47%;
+		line-height: 1.15;
+		transform: rotate(-8deg);
+		animation: fade 0.4s 2.1s both;
+	}
+	.arrow {
+		position: absolute;
+		fill: none;
+		stroke: var(--pen);
+		stroke-width: 2.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.a1 {
+		left: -2%;
+		top: 58%;
+		width: 5.5rem;
+	}
+	.a1 path {
+		animation-delay: 2.3s;
+	}
+	.a1 path + path {
+		animation-delay: 3s;
+	}
+	.stage figcaption {
+		position: absolute;
+		bottom: -2.5rem;
+		left: 0;
+		right: 0;
+		text-align: center;
+		font-size: 0.85rem;
+		color: var(--ink-soft);
+	}
+
+	/* Shared section type */
+	main > section:not(.hero) {
+		max-width: var(--measure);
+		margin: 0 auto;
+		padding: 5rem clamp(1.25rem, 4vw, 3.5rem);
+	}
+	main h2 {
+		margin: 0 0 2rem;
+		font-weight: 800;
+		font-size: clamp(2.4rem, 1.2rem + 3.6vw, 4.5rem);
+		letter-spacing: var(--tracking-display);
+		line-height: 1;
+	}
+	.hand-inline {
+		display: block;
+		font-family: var(--hand-font);
+		font-weight: 500;
+		color: var(--pen);
+		font-size: 0.5em;
+		letter-spacing: 0;
+		transform: rotate(-1.5deg);
+		transform-origin: left;
+		margin-top: 0.4rem;
+	}
+	.hand-label {
+		font-family: var(--hand-font);
+		color: var(--pen);
+	}
+
+	/* What it is: the plug */
+	.plug {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: clamp(2rem, 5vw, 5rem);
+		align-items: center;
+	}
+	.plug h2 {
+		font-size: clamp(2.2rem, 1.2rem + 3vw, 3.75rem);
+	}
+	.plug-copy p {
+		font-size: 1.15rem;
+		max-width: 34rem;
+		margin: 0 0 1rem;
+	}
+	.plug-copy .aside {
+		font-family: var(--hand-font);
+		color: var(--pen);
+		font-size: 1.05rem;
+	}
+	.plug-art {
+		width: 100%;
+		height: auto;
+		overflow: visible;
+	}
+	.plug-art .end rect {
+		stroke: var(--ink);
+		stroke-width: 3;
+	}
+	.end-ai rect {
+		fill: var(--sky);
+	}
+	.end-cms rect {
+		fill: var(--apricot);
+	}
+	.plug-art text {
+		font: 800 20px var(--brand-font);
+		fill: var(--ink);
+		text-anchor: middle;
+	}
+	.plug-art .cable {
+		fill: none;
+		stroke: var(--ink);
+		stroke-width: 4;
+		stroke-linecap: round;
+		stroke-dasharray: 1;
+		stroke-dashoffset: 0;
+	}
+	.plug-head rect {
+		fill: var(--pink);
+		stroke: var(--ink);
+		stroke-width: 3;
+	}
+	.plug-head .socket {
+		fill: var(--white);
+	}
+	.plug-head path {
+		stroke: var(--ink);
+		stroke-width: 4;
+		stroke-linecap: round;
+	}
+	.plug-art .plug-note {
+		font: 500 18px var(--hand-font);
+		fill: var(--pen);
+	}
+
+	/* Setup */
+	.setup {
+		display: grid;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+		gap: clamp(2rem, 5vw, 5rem);
+		align-items: center;
+	}
+	.steps {
+		list-style: none;
+		margin: 0 0 1.5rem;
+		padding: 0;
+		display: grid;
+		gap: 1.25rem;
+	}
+	.steps li {
+		display: grid;
+		grid-template-columns: 2.6rem minmax(0, 1fr);
+		gap: 1rem;
+		align-items: start;
+	}
+	.steps p {
+		margin: 0.35rem 0 0;
+		font-size: 1.1rem;
+	}
+	.steps li > div > p {
+		margin-bottom: 0.6rem;
+	}
+	.step-n {
+		width: 2.6rem;
+		height: 2.6rem;
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		border: var(--stroke) solid var(--ink);
+		background: var(--postit);
+		font-weight: 800;
+		font-size: 1.2rem;
+		box-shadow: 0 0 0 4px var(--white);
+	}
+	.steps li:nth-child(2) .step-n {
+		background: var(--sky);
+	}
+	.steps li:nth-child(3) .step-n {
+		background: var(--pink);
+	}
+	.steps li:nth-child(4) .step-n {
+		background: var(--apricot);
+	}
+	.fine {
+		margin: 0;
+		color: var(--ink-soft);
+	}
+	.fine a {
+		color: var(--pen);
+		font-weight: 600;
+	}
+	.setup-art {
+		position: relative;
+		margin: 0;
+		display: grid;
+		place-items: center;
+		padding: 2rem 0;
+	}
+	.phone-sm {
+		width: min(17rem, 80%);
+		transform: rotate(-3deg);
+		animation-duration: 8s;
+	}
+	.screen-form {
+		min-height: 0;
+		padding-bottom: 1.6rem;
+	}
+	.form-title {
+		margin: 0 0.25rem 1rem;
+		font-weight: 800;
+		font-size: 1.2rem;
+		line-height: 1.15;
+	}
+	.field {
+		display: grid;
+		gap: 0.2rem;
+		margin: 0 0 0.8rem;
+	}
+	.field-label {
+		font-size: 0.75rem;
+		font-weight: 700;
+		color: var(--ink-soft);
+		padding-left: 0.25rem;
+	}
+	.field-value {
+		display: block;
+		border: 2px solid var(--ink);
+		border-radius: 0.7rem;
+		padding: 0.45rem 0.6rem;
+		font: 600 0.85rem var(--font-mono);
+		min-height: 2.2rem;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+	.field-link .field-value {
+		border-color: var(--pen);
+		box-shadow: 0 0 0 3px var(--pen-wash);
+	}
+	.paste {
+		display: inline-block;
+	}
+	.form-btn {
+		margin: 1rem 0 0;
+		text-align: center;
+		background: var(--ink);
+		color: var(--white);
+		font-weight: 800;
+		border-radius: var(--radius-pill);
+		padding: 0.55rem;
+	}
+	.form-ok {
+		position: absolute;
+		right: 2%;
+		bottom: 14%;
+		margin: 0;
+		font-weight: 800;
+		background: var(--sky);
+		border: 3px solid var(--ink);
+		border-radius: var(--radius-pill);
+		padding: 0.5rem 0.95rem;
+		box-shadow: var(--shadow-sticker);
+		transform: rotate(-6deg);
+	}
+	.h2n {
+		left: 0;
+		top: 10%;
+		line-height: 1.15;
+		transform: rotate(-6deg);
+	}
+	.a2 {
+		left: 4%;
+		top: 26%;
+		width: 4.5rem;
+		rotate: -10deg;
+	}
+
+	/* Features: the notebook */
+	.book {
+		padding-top: 6rem !important;
+		padding-bottom: 6rem !important;
+	}
+	.pages {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+		gap: 2rem;
+	}
+	.pg {
+		position: relative;
+		background: var(--white);
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-lg);
+		padding: 2.2rem 1.6rem 1.5rem;
+		transition: rotate var(--duration-base) var(--ease-out-expo);
+	}
+	.pg:hover {
+		rotate: 0.6deg;
+	}
+	.pg h3 {
+		margin: 0 0 0.6rem;
+		font-size: 1.6rem;
+		line-height: 1.05;
+		letter-spacing: -0.025em;
+		font-weight: 800;
+		padding-right: 3.5rem;
+	}
+	.pg p {
+		margin: 0 0 1rem;
+	}
+	.pg .ask {
+		margin: 0;
+		font-family: var(--hand-font);
+		color: var(--pen);
+		font-size: 1.1rem;
+	}
+	.num {
+		position: absolute;
+		top: -1.3rem;
+		left: 1.3rem;
+		width: 2.6rem;
+		height: 2.6rem;
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		border: var(--stroke) solid var(--ink);
+		font-weight: 800;
+		font-size: 1.2rem;
+		box-shadow: 0 0 0 4px var(--white);
+	}
+	.tone-pink {
+		background: var(--pink);
+	}
+	.tone-sky {
+		background: var(--sky);
+	}
+	.tone-apricot {
+		background: var(--apricot);
+	}
+	.tone-ink {
+		background: var(--ink);
+		color: var(--white);
+	}
+	.doodle {
+		position: absolute;
+		top: 1.1rem;
+		right: 1.1rem;
+		width: 3.25rem;
+		height: 3.25rem;
+		fill: none;
+		stroke: var(--pen);
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.doodle path {
+		stroke-dasharray: 1;
+	}
+	.pg-files {
+		grid-column: span 4;
+		grid-row: span 2;
+	}
+	.pg-files h3 {
+		font-size: clamp(2rem, 1.2rem + 2vw, 3rem);
+		max-width: 16ch;
+	}
+	.pg-files > p:not(.ask) {
+		font-size: 1.15rem;
+		max-width: 38rem;
+	}
+	.pg-news {
+		grid-column: span 2;
+		transform: rotate(1.5deg);
+	}
+	.pg-exam {
+		grid-column: span 2;
+		transform: rotate(-1.2deg);
+		background: var(--apricot);
+	}
+	.pg-new {
+		grid-column: span 2;
+	}
+	.pg-private {
+		grid-column: span 2;
+		background: var(--ink);
+		color: var(--white);
+		transform: rotate(-1deg);
+	}
+	.pg-private .ask,
+	.pg-private .doodle {
+		color: var(--apricot);
+		stroke: var(--apricot);
+	}
+	.pg-phone {
+		grid-column: span 2;
+		background: var(--sky);
+		transform: rotate(0.6deg);
+	}
+	.pg-phone .ask,
+	.pg-exam .ask,
+	.pg-phone .doodle,
+	.pg-exam .doodle {
+		color: var(--ink);
+		stroke: var(--ink);
+	}
+	.filechips {
+		list-style: none;
+		padding: 0;
+		display: grid;
+		gap: 0.6rem;
+		margin: 1.25rem 0 1.5rem;
+		max-width: 34rem;
+	}
+	.filechips li {
+		display: flex;
+		gap: 0.7rem;
+		align-items: center;
+		font-weight: 600;
+		background: var(--paper);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-md);
+		padding: 0.55rem 0.8rem;
+	}
+	.filechips li:nth-child(odd) {
+		transform: rotate(-0.6deg);
+	}
+	.filechips b {
+		font-size: 0.75rem;
+		background: var(--ink);
+		color: var(--white);
+		border-radius: 0.4rem;
+		padding: 0.1rem 0.4rem;
+		min-width: 2.5rem;
+		text-align: center;
+	}
+	.filechips span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.filechips small {
+		margin-left: auto;
+		font-size: 0.8rem;
+		font-weight: 500;
+		color: var(--ink-soft);
+		white-space: nowrap;
+	}
+
+	/* What to ask: post-its */
+	.notes {
+		list-style: none;
+		margin: 0 0 2rem;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 1.5rem;
+	}
+	.notes li {
+		background: var(--postit);
+		padding: 1.25rem 1.1rem 1.6rem;
+		font-family: var(--hand-font);
+		font-size: 1.2rem;
+		line-height: 1.3;
+		box-shadow: var(--shadow-paper);
+		rotate: -2deg;
+		transition: rotate var(--duration-base) var(--ease-out-expo);
+	}
+	.notes li:nth-child(2) {
+		rotate: 1.5deg;
+		background: var(--white);
+	}
+	.notes li:nth-child(3) {
+		rotate: -1deg;
+		background: var(--sky);
+	}
+	.notes li:nth-child(4) {
+		rotate: 2.5deg;
+		background: var(--apricot);
+	}
+	.notes li:hover {
+		rotate: 0deg;
+	}
+	.more {
+		margin: 0;
+	}
+	.more a {
+		font-weight: 700;
+		color: var(--pen);
+	}
+	.more a::after {
+		content: ' →';
+	}
+
+	/* Apps */
+	.app-cards {
+		list-style: none;
+		margin: 0 0 2rem;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 1.5rem;
+	}
+	.app-card {
+		background: var(--white);
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-lg);
+		padding: 1.5rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		align-items: flex-start;
+	}
+	.app-card .pill {
+		animation: wiggle 6s ease-in-out infinite;
+	}
+	.app-card:nth-child(2) .pill {
+		animation-delay: -2s;
+	}
+	.app-card:nth-child(3) .pill {
+		animation-delay: -4s;
+	}
+	.app-card p {
+		margin: 0;
+	}
+	.app-how {
+		font-size: 0.95rem;
+		color: var(--ink-soft);
+	}
+	.app-card a {
+		margin-top: auto;
+		font-weight: 700;
+		color: var(--pen);
+	}
+	.code-apps {
+		margin: 0;
+		font-size: 1.05rem;
+	}
+	.code-apps a {
+		font-weight: 600;
+		color: var(--pen);
+	}
+	.other-apps {
+		margin: var(--space-3) 0 0;
+		max-width: 46ch;
+		color: var(--ink-soft);
+		font-size: var(--text-sm);
+	}
+	.other-apps a {
+		color: var(--pen);
+	}
+
+	/* The last ask */
+	.end-cta {
+		text-align: center;
+		padding-bottom: 6rem !important;
+	}
+	.end-cta h2 {
+		margin-bottom: 0.75rem;
+	}
+	.end-cta p {
+		margin: 0 0 2rem;
+		font-size: 1.15rem;
+	}
+
+	/* Footer */
+	.foot {
+		max-width: var(--measure);
+		margin: 0 auto;
+		padding: 0 clamp(1.25rem, 4vw, 3.5rem) 2.5rem;
+		color: var(--ink-soft);
+	}
+	.foot ul {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: var(--space-2) var(--space-5);
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		font-weight: 600;
+	}
+	.foot .disclaimer {
+		border-color: var(--ink-300);
+		color: var(--ink-soft);
+	}
+	.foot .disclaimer a:hover {
+		color: var(--ink);
+	}
+
+	/*
+	 * Scroll reveals (scripts/notebook.ts): only sections still below the fold get .pre, so
+	 * nothing visible ever hides, and without JavaScript everything is simply there.
+	 */
+	.pre {
+		opacity: 0;
+		translate: 0 2rem;
+	}
+	.pre.in {
+		opacity: 1;
+		translate: 0 0;
+		transition:
+			opacity 0.5s var(--ease-out) var(--d, 0s),
+			translate 0.8s var(--ease-out-expo) var(--d, 0s);
+	}
+	.pre .num,
+	.pre .step-n {
+		scale: 1.7;
+		opacity: 0;
+	}
+	.pre.in .num,
+	.pre.in .step-n {
+		scale: 1;
+		opacity: 1;
+		transition:
+			scale 0.5s var(--ease-out-expo) calc(var(--d, 0s) + 0.25s),
+			opacity 0.2s calc(var(--d, 0s) + 0.25s);
+	}
+	.pre.in .steps li:nth-child(2) .step-n {
+		transition-delay: 0.4s;
+	}
+	.pre.in .steps li:nth-child(3) .step-n {
+		transition-delay: 0.55s;
+	}
+	.pre.in .steps li:nth-child(4) .step-n {
+		transition-delay: 0.7s;
+	}
+	.pre .doodle path,
+	.pre .cable,
+	.pre .a2 path {
+		stroke-dashoffset: 1;
+	}
+	.pre.in .doodle path,
+	.pre.in .cable,
+	.pre.in .a2 path {
+		stroke-dashoffset: 0;
+		transition: stroke-dashoffset 1s ease-out calc(var(--d, 0s) + 0.35s);
+	}
+	.pre.in .doodle path + path {
+		transition-delay: calc(var(--d, 0s) + 0.8s);
+	}
+	.pre.in .a2 path + path {
+		transition-delay: 1.3s;
+		transition-duration: 0.4s;
+	}
+	.pre .plug-head {
+		translate: 0 -1.5rem;
+		opacity: 0;
+	}
+	.pre.in .plug-head {
+		translate: 0 0;
+		opacity: 1;
+		transition:
+			translate 0.6s var(--ease-out-expo) 1.1s,
+			opacity 0.2s 1.1s;
+	}
+	.pre .socket {
+		translate: 1.5rem 0;
+	}
+	.pre.in .socket {
+		translate: 0 0;
+		transition: translate 0.5s var(--ease-out-expo) 1.6s;
+	}
+	.pre .filechips li {
+		opacity: 0;
+		translate: -2.5rem 0;
+	}
+	.pre.in .filechips li {
+		opacity: 1;
+		translate: 0 0;
+		transition:
+			opacity 0.3s,
+			translate 0.6s var(--ease-out-expo);
+	}
+	.pre.in .filechips li:nth-child(1) {
+		transition-delay: 0.5s;
+	}
+	.pre.in .filechips li:nth-child(2) {
+		transition-delay: 0.62s;
+	}
+	.pre.in .filechips li:nth-child(3) {
+		transition-delay: 0.74s;
+	}
+	.pre.in .filechips li:nth-child(4) {
+		transition-delay: 0.86s;
+	}
+	.pre .notes li {
+		opacity: 0;
+		scale: 1.25;
+	}
+	.pre.in .notes li {
+		opacity: 1;
+		scale: 1;
+		transition:
+			opacity 0.25s,
+			scale 0.5s var(--ease-out-expo),
+			rotate var(--duration-base) var(--ease-out-expo);
+	}
+	.pre.in .notes li:nth-child(2) {
+		transition-delay: 0.12s;
+	}
+	.pre.in .notes li:nth-child(3) {
+		transition-delay: 0.24s;
+	}
+	.pre.in .notes li:nth-child(4) {
+		transition-delay: 0.36s;
+	}
+	.pre .paste {
+		clip-path: inset(0 100% 0 0);
+	}
+	.pre.in .paste {
+		clip-path: inset(0 0 0 0);
+		transition: clip-path 0.7s steps(12) 1.4s;
+	}
+	.pre .form-btn {
+		scale: 1;
+	}
+	.pre.in .form-btn {
+		animation: press 0.35s 2.3s;
+	}
+	.pre .form-ok,
+	.pre .h2n {
+		opacity: 0;
+	}
+	.pre.in .form-ok {
+		opacity: 1;
+		animation: slap 0.5s 2.6s both var(--ease-out-expo);
+	}
+	.pre.in .h2n {
+		opacity: 1;
+		transition: opacity 0.4s 0.9s;
+	}
+	.pre .app-card {
+		opacity: 0;
+		translate: 0 1.5rem;
+	}
+	.pre.in .app-card {
+		opacity: 1;
+		translate: 0 0;
+		transition:
+			opacity 0.4s,
+			translate 0.7s var(--ease-out-expo);
+	}
+	.pre.in .app-card:nth-child(2) {
+		transition-delay: 0.12s;
+	}
+	.pre.in .app-card:nth-child(3) {
+		transition-delay: 0.24s;
+	}
+
+	@keyframes strike {
+		to {
+			transform: rotate(-2.5deg) scaleX(1);
+		}
+	}
+	@keyframes draw {
+		to {
+			stroke-dashoffset: 0;
+		}
+	}
+	@keyframes wiggle {
+		0%,
+		90%,
+		100% {
+			translate: 0 0;
+			box-shadow: 0 0 0 var(--ink);
+		}
+		94% {
+			translate: 0 -5px;
+			box-shadow: 0 5px 0 var(--ink);
+		}
+	}
+	@keyframes pill-in {
+		from {
+			opacity: 0;
+			scale: 0.6;
+		}
+	}
+	@keyframes float {
+		50% {
+			translate: 0 -8px;
+		}
+	}
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: scale(0.85) translateY(8px);
+		}
+	}
+	@keyframes dot {
+		50% {
+			transform: translateY(-4px);
+			opacity: 0.5;
+		}
+	}
+	@keyframes slap {
+		from {
+			opacity: 0;
+			scale: 1.5;
+		}
+	}
+	@keyframes stick {
+		from {
+			opacity: 0;
+			translate: 0 -1.5rem;
+			scale: 1.08;
+		}
+	}
+	@keyframes fade {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes word {
+		to {
+			opacity: 1;
+		}
+	}
+	@keyframes press {
+		50% {
+			scale: 0.94;
+			background: var(--pen);
 		}
 	}
 
-	/* Footer. */
-	.site-footer {
-		padding-block: var(--space-6) var(--space-7);
-		border-block-start: 1px solid var(--ink-700);
+	@media (max-width: 70rem) {
+		.notes {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
-	.site-footer nav ul {
-		justify-content: center;
+	@media (max-width: 60rem) {
+		.hero,
+		.plug,
+		.setup {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.stage {
+			min-height: 0;
+			padding: 3rem 0 3.5rem;
+		}
+		.pages,
+		.app-cards {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.pages > li {
+			grid-column: auto;
+			grid-row: auto;
+		}
+		.nav-more {
+			display: none;
+		}
 	}
-	.site-footer :global(.disclaimer) {
-		border-block-start: 0;
-		margin-block-start: var(--space-4);
+	@media (max-width: 30rem) {
+		h1 {
+			font-size: 3.3rem;
+		}
+		.brand svg {
+			height: 1.55rem;
+		}
+		.nav-cta a {
+			white-space: nowrap;
+			font-size: 0.8125rem;
+		}
+		.phone {
+			width: 82%;
+		}
+		.phone-sm {
+			width: 78%;
+		}
+		.screen {
+			min-height: 0;
+		}
+		.st {
+			font-size: 0.85rem;
+			padding: 0.4rem 0.7rem;
+		}
+		/* The phone fills the width here, so the stickers sit on its bottom edge, off the text. */
+		.stage {
+			padding-bottom: 8.5rem;
+		}
+		.st-read {
+			top: 1.5rem;
+			left: -0.25rem;
+		}
+		.st-types {
+			top: auto;
+			bottom: 0.75rem;
+			right: auto;
+			left: 1.25rem;
+		}
+		.st-phone {
+			bottom: 4.5rem;
+			left: -0.25rem;
+		}
+		.st-pass {
+			bottom: 4.75rem;
+			right: -0.25rem;
+		}
+		.postit {
+			width: 7.5rem;
+			font-size: 0.85rem;
+			top: -2.75rem;
+			right: -0.5rem;
+		}
+		.logos {
+			zoom: 0.8;
+		}
+		.logos .pill {
+			padding-inline: 0.75rem;
+		}
+		.logos .pill-tight {
+			padding-inline: 0.4rem;
+		}
+		.h1n,
+		.a1,
+		.h2n,
+		.a2 {
+			display: none;
+		}
+		.notes {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.pg h3 {
+			font-size: 1.45rem;
+		}
+		.filechips small {
+			display: none;
+		}
+		main > section:not(.hero) {
+			padding-block: 3.5rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			scroll-behavior: auto;
+		}
+		*,
+		*::before,
+		*::after {
+			animation: none !important;
+			transition: none !important;
+		}
+		.dl::after {
+			transform: rotate(-2.5deg);
+		}
+		.scribble path,
+		.a1 path {
+			stroke-dashoffset: 0;
+		}
 	}
 </style>

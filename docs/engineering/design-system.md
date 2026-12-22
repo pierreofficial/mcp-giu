@@ -130,84 +130,79 @@ A separate **"Disconnect all devices"** page is for a student who lost their AI 
 
 The public website for students ([P12](../prd/P12-public-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion)), built in M13. Unlike the server's pages, it explains and shows the product, so it has navigation and a designed landing page. English only.
 
-**Goal** (owner, 2026-12-21): high-end, professional, with animation. References: [apple.com](https://www.apple.com/) and the Dribbble shot ["Ledgerline — B2B Finance Website Design"](https://dribbble.com/shots/27858720-Ledgerline-B2B-Finance-Website-Design). The owner confirms the final direction from a first concept ([T104](../tasks/T104-landing-page-and-site-design.md) Q3).
+**Goal** (owner, 2026-12-21): high-end, professional, with animation; first references were [apple.com](https://www.apple.com/) and the Dribbble shot ["Ledgerline — B2B Finance Website Design"](https://dribbble.com/shots/27858720-Ledgerline-B2B-Finance-Website-Design). After the first concept ([T104](../tasks/T104-landing-page-and-site-design.md) Q3) the owner redirected it: youthful and casual, made for every GIU student (not only CS), hooking them on first view, premium but never looking AI-made. From three prototypes he picked **B · Sticker notebook**: a squared-paper notebook with vinyl stickers, handwritten margin notes in pen, a highlighter strike-through and post-its. The copy is plain language for non-technical students: it leads with the outcome, and "MCP" appears once, as "the techy name for the plug".
 
 ### Website principles
 
 | Principle | What it means here |
 |---|---|
-| One focal moment | The landing page has one animated demo: a student asks, `outline` and `read_file` run, CMS files flow to the AI, the answer streams. It plays once, when it scrolls into view. Everything else is quiet: hover and focus states, a short cross-fade between pages |
-| One motion runtime | GSAP (with ScrollTrigger) for the demo, CSS and the browser's cross-document View Transitions for the rest (Astro's `ClientRouter` is not used: Starlight does not support it). No second animation library. Three.js only as an optional desktop accent: lazy-loaded, WebGL only, static fallback, never on the path to LCP |
-| Reduced motion | `prefers-reduced-motion: reduce` shows the demo's final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML. The final frame reserves the demo's height, so playing it never shifts the page |
-| Accessible | WCAG 2.2 AA, as in [Principles](#principles): keyboard, visible focus, contrast, labelled copy buttons with an announced result, alt text on every screenshot |
+| One focal moment | The hero: a phone with "Your AI app" answering from made-up DEMO 204 files, citing the slides, while stickers slap on and the margin notes draw themselves. Everything else is quieter: sections rise in as they enter, hover and focus states, a short cross-fade between pages |
+| One motion runtime | CSS animations and transitions, one small script (`scripts/notebook.ts`) that adds classes, and the browser's cross-document View Transitions (Astro's `ClientRouter` is not used: Starlight does not support it). No animation library |
+| Reduced motion | `prefers-reduced-motion: reduce` shows every final state with no motion and turns View Transitions off. With JavaScript off, the final state is in the HTML. Nothing that moves changes the layout |
+| Accessible | WCAG 2.2 AA, as in [Principles](#principles): keyboard, visible focus, contrast, labelled copy buttons with an announced result, alt text on every logo and image |
 | Mobile-first | Most students arrive on a phone, from a link a friend shared |
-| Self-hosted | Fonts, images and libraries are bundled at build time. No CDN, tracker, analytics script or third-party request ([P08](../prd/P08-privacy-and-trust.md) R10) |
-| Honest | Made-up data only in the demo, screenshots and prompts. "Independent student project, not affiliated with GIU" in the footer of every page |
+| Self-hosted | Fonts, images and logos are bundled at build time. No CDN, tracker, analytics script or third-party request ([P08](../prd/P08-privacy-and-trust.md) R10) |
+| Honest | Made-up data only in the demo and prompts. AI-app logos appear only as "works with", unmodified, and only the container around them moves. "Independent student project, not affiliated with GIU" in the footer of every page |
 | One look | The custom landing page and the Starlight docs pages share the same tokens, so the site feels like one product |
 
 ### Website tokens
 
-Set by [T104](../tasks/T104-landing-page-and-site-design.md) inside the brand's world ([brand guidelines](../brand/brand-guidelines.md) sections 4 and 5): Ink & Lapis, Inter. They live in `site/src/styles/tokens.css`; `site/src/styles/starlight.css` maps them onto Starlight's dark (Ink) and light (Paper) themes, so the landing page and the docs pages read as one site. They are separate from the server pages' [tokens](#tokens).
+Set by [T104](../tasks/T104-landing-page-and-site-design.md) and recorded in the [brand guidelines](../brand/brand-guidelines.md) sections 4 and 5. They live in `site/src/styles/tokens.css`; `site/src/styles/starlight.css` maps them onto Starlight's dark (Ink, Sky accent) and light (Paper, Pen accent) themes, so the landing page and the docs pages read as one site. They are separate from the server pages' [tokens](#tokens).
 
 | Group | Tokens |
 |---|---|
-| Brand | Ink `#0E1630`, Lapis `#2F42D8`, Lapis-light `#97A3FF`, Paper `#F6F5F1`, Mist `#8A90A3` |
-| Ink ramp | 950 `#0E1630` (page), 900 `#141C38` (raised), 850 `#18213F` (panel), 700 `#2A3456` (hairlines), 600 `#4F5872` (muted text on Paper), 400 `#A3AAC0`, 300 `#C5C9D6` (muted text on Ink), 100 `#E6E8EF`; Paper-200 `#EFEEE9` |
-| Lapis ramp | Lapis (buttons, links on Paper), hover `#3B4FE6`, Lapis-light (links and accents on Ink), low `#1A2366`, wash `#D9DDFF` |
-| Type | Inter Variable for everything; its optical-size axis gives Inter Display at heading sizes. Hierarchy comes from size and weight. A metric-matched local fallback face keeps line breaks when Inter loads. Code: the system monospace stack |
-| Type scale | 13, 14, 16, 18, 22 px; heading `clamp(28px … 40px)`; display `clamp(42px … 84px)`. Leading 1.04 (display), 1.25, 1.6 (body). Tracking −0.035em (display), −0.02em (headings) |
-| Spacing | 4 px base: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 px. Content measure 64rem |
-| Radius | 6, 10, 16 px, pill |
-| Shadow | One: the demo panel |
-| Motion | Ease-out `cubic-bezier(0.22, 1, 0.36, 1)`, ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)`; 150, 240, 400 ms |
+| Brand | Paper `#FBFBF8` (grid lines `#DFE6EE`), Ink `#16151A`, Ink-soft `#4A4950`, Pen `#2342C9`, Pink `#FF6FB5` (the action colour), Sky `#4FA8FF`, Apricot `#FFB27A`, Post-it `#FFF27A`, White |
+| Ink ramp | 900 `#1E1D23`, 850 `#25242B`, 700 `#34333C`, 600 `#5C5B64`, 400 `#9796A0`, 300 `#C9C8CF`, 100 `#ECECEF`; Paper-200 `#F1F1F4` |
+| Accent roles | On Paper: Pen, wash `#DFE4FB`, deep `#13246E`. On Ink: Sky, light `#94CBFF`, low `#14325C`. Pink is for the main buttons only |
+| Type | Bricolage Grotesque Variable for display and text; Shantell Sans Variable for handwritten notes, post-its and prompts. Hierarchy comes from size and weight. Metric-matched local fallback faces keep line breaks when the fonts load. Code: the system monospace stack |
+| Type scale | 13, 14, 16, 18, 22 px; heading `clamp(28px … 40px)`; display `clamp(50px … 96px)`. Leading 0.95 (display), 1.15, 1.55 (body). Tracking −0.035em (display), −0.02em (headings) |
+| Spacing | 4 px base: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 px. Content measure 90rem |
+| Radius | 8, 13, 22 px, pill |
+| Borders and shadows | A 2.5 px Ink outline; press shadow (5 px solid Ink, under buttons); sticker (5 px white edge plus a soft drop); paper (a soft drop under cards and post-its) |
+| Motion | Ease-out `cubic-bezier(0.22, 1, 0.36, 1)`, ease-out-expo `cubic-bezier(0.16, 1, 0.3, 1)`, ease-in-out `cubic-bezier(0.65, 0, 0.35, 1)`; 150, 240, 400 ms |
 
 Contrast of every text pair used (WCAG 2.2 AA needs 4.5:1 for body text):
 
 | Text | Background | Ratio |
 |---|---|---|
-| Paper | Ink | 16.37:1 |
-| Ink-400 | Ink-900 | 7.24:1 |
-| Lapis-light | Ink | 7.65:1 |
-| Lapis-light | Ink-900 | 7.18:1 |
-| Mist | Ink | 5.61:1 |
-| Mist | Ink-850 | 4.97:1 |
-| White | Lapis | 7.26:1 |
-| White | Lapis hover | 6.09:1 |
-| Ink | Paper | 16.37:1 |
-| Lapis | Paper | 6.66:1 |
-| Ink-600 | Paper | 6.48:1 |
-| Ink-600 | Paper-200 | 6.08:1 |
+| Ink | Paper | 17.52:1 |
+| Ink-soft | Paper | 8.58:1 |
+| Ink-600 | Paper | 6.46:1 |
+| Ink-600 | Paper-200 | 5.94:1 |
+| Pen | Paper | 7.52:1 |
+| Pen | White | 7.79:1 |
+| White | Pen | 7.79:1 |
+| Pen-deep | Pen-wash | 11.05:1 |
+| Ink | Pink | 7.09:1 |
+| Ink | Sky | 7.25:1 |
+| Ink | Apricot | 10.29:1 |
+| Ink | Post-it | 15.77:1 |
+| Paper | Ink | 17.52:1 |
+| Apricot | Ink | 10.29:1 |
+| Sky | Ink | 7.25:1 |
+| Sky-light | Ink | 10.59:1 |
+| Sky-light | Ink-900 | 9.76:1 |
+| Ink-300 | Ink | 10.94:1 |
+| Ink-400 | Ink-900 | 5.72:1 |
 
-#### Accent palettes (preview, not locked)
-
-Every accent colour goes through `--accent-*` tokens (`--accent`, `-hover`, `-on`, `-light`, `-low`, `-wash`, `-on-paper`, `-symbol`), so the accent can be swapped without touching components. While the owner picks one, the preview build ships seven palettes and a temporary switcher (`site/src/palette.mjs`, `PaletteSwitcher.astro`, the `PALETTE_SCRIPT` head entry in `astro.config.mjs`). `?palette=<name>` selects one and remembers it; Amber is the working default with JavaScript on, Lapis without it. Ink neutrals, Paper and type are the same in all.
-
-| `?palette=` | Accent (text on it) | On Ink (ratio) | On Paper (ratio) | Logo "m" |
-|---|---|---|---|---|
-| `lapis` | `#2F42D8` (white 7.3) | `#97A3FF` (7.7) | `#2F42D8` (6.7) | Lapis-light |
-| `nile` | `#007789` (white 5.4) | `#68DCE2` | `#006779` | Light teal |
-| `amber` | `#F8B14E` (Ink) | `#F7C473` | `#915114` | White (brand §6: no gold "m") |
-| `coral` | `#FF7F61` (Ink 7.2) | `#FFA28A` (9.2) | `#B13C22` (5.4) | Soft coral |
-| `magenta` | `#F062C8` (Ink 6.2) | `#F59ADB` (8.95) | `#B0278A` (5.5) | Pink |
-| `sky` | `#4FA8FF` (Ink 7.1) | `#94CBFF` (10.4) | `#1360B5` (5.7) | Light blue |
-| `duo` | Apricot `#FFB27A` (Ink 10.1), teal second accent | Teal `#5FD8C8` (10.3) | `#0B6E66` (5.6) | Teal, apricot actions |
-
-The GIU wordmark in the co-brand keeps its own colours in every palette. When one is locked, the others, the switcher and the head entry are removed, and the logo files, favicon and app icons are regenerated in it.
+The GIU letters in the co-brand keep their own colours. Pink is the University MCP side's colour, deliberately far from GIU's red and gold, so the two never read as one brand.
 
 ### Landing visuals and motion
 
-All visuals are inline SVG or HTML and CSS, local to the site, with no image requests. Icons come from one set (`components/landing/Icon.astro`: 24 px grid, 1.5 px round strokes).
+All visuals are HTML, CSS and inline SVG, local to the site. The only images are the AI apps' official logos (`site/src/assets/vendors/`), unmodified; Gemini's PNG is only resized to WebP at build time.
 
 | Visual | Motion |
 |---|---|
-| Demo (hero) | File cards fly into the chat, tool calls tick, pages count up, the answer types (GSAP); cards float with a slight pointer parallax |
-| App guide rows | Icons draw their strokes on scroll; the arrow nudges on hover |
-| Phone band (`PhoneConnect`) | A 12 s loop: Settings, Connectors, the form typing the name and address, Connected; taps ripple |
-| Point drawings (`PointArt`) | Read-only: a scan band and a blinking eye. Private: data flows down a wire, the lock latches, the cipher text rerolls. Apps: three devices pulse around a hub |
-| Prompt composer | Types each example prompt in turn; the send button pulses |
-| Sections | Items rise and fade in once as they enter (ScrollTrigger) |
+| Headline | A pink highlighter strikes through "downloading"; "actual" is written in pen |
+| Hero phone | Floats gently. The student's question pops in, "Reading 2 files…" turns into "Read 2 files ✓", the answer appears word by word, then the slide citations |
+| Stickers and post-it | Slap on one after another, then hold still; the post-it drops in like it was stuck on |
+| Margin notes and arrows | Draw their strokes, as if written in pen |
+| App cards | Each card's logo pill hops once every few seconds; the logo inside never changes |
+| "Works with" logos | The pill containers pop in one by one and lift on hover; the logos inside never move or change |
+| Feature pages and app cards | Rise in with a short stagger as they enter |
+| Setup | The settings mock pastes in the link, the button presses and "Connected ✓" slaps on |
 
-Loops only run while on screen (`IntersectionObserver` sets `.is-playing`). With `prefers-reduced-motion: reduce` or JavaScript off, every visual shows its final frame and nothing moves; content is never hidden before the script runs.
+With `prefers-reduced-motion: reduce` or JavaScript off, every visual shows its final frame and nothing moves; content is never hidden before the script runs (only sections below the fold wait for the reveal).
 ### Performance budget
 
 Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T103-website-scaffold-and-deploy.md)):
@@ -219,7 +214,7 @@ Checked in CI on every page of the built site, mobile profile ([T103](../tasks/T
 | Cumulative Layout Shift | < 0.1 |
 | Landing-page JavaScript, compressed | ≤ 60 KB |
 
-The landing page's JavaScript is GSAP and ScrollTrigger, loaded only when motion is allowed, plus the page, demo, visuals and copy-button scripts: 50.6 KB gzip, measured at T104 (GSAP 27.6 KB, ScrollTrigger 17.6 KB, the rest 5.4 KB, of which the temporary palette switcher is 0.4 KB). The demo starts below the fold on phones and never shifts the layout, so it is not on the path to LCP. There is no Three.js accent. Measured at T104 on the landing page (mobile): performance 100, accessibility 100, LCP 0.9 s, total blocking time 0 ms, CLS 0.05.
+The landing page's JavaScript is the notebook motion script and the copy button: 2.0 KB gzip, measured at T104 (it was 50.6 KB with GSAP in the first concept). The hero never shifts the layout, and the largest element is the headline, which needs no script, so the motion is not on the path to LCP.
 ### Design skills
 
 Build sessions use agent skills, each with one role so their tastes don't conflict. They are pinned to commits in [T104](../tasks/T104-landing-page-and-site-design.md#design-skills-pinned) and not copied into this repository.

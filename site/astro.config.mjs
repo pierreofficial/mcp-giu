@@ -1,8 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import sitemap from '@astrojs/sitemap';
-import { PALETTE_SCRIPT } from './src/palette.mjs';
 
 // The free Static Web Apps address until the custom domain (T108).
 const SITE_URL = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net';
@@ -23,8 +21,6 @@ export default defineConfig({
 		},
 	},
 	integrations: [
-		// Replaces Starlight's default sitemap only to keep the T104 design prototypes (noindex) out.
-		sitemap({ filter: (page) => !page.includes('/directions/') }),
 		starlight({
 			title: 'GIU MCP',
 			description:
@@ -40,12 +36,11 @@ export default defineConfig({
 				{ tag: 'link', attrs: { rel: 'icon', href: '/favicon.ico', sizes: '48x48' } },
 				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
 				{ tag: 'link', attrs: { rel: 'manifest', href: '/site.webmanifest' } },
-				{ tag: 'meta', attrs: { name: 'theme-color', content: '#0E1630' } },
-				{ tag: 'script', content: PALETTE_SCRIPT },
+				{ tag: 'meta', attrs: { name: 'theme-color', content: '#FBFBF8' } },
 			],
 			customCss: [
-				// Inter with its optical-size axis: large headings render as Inter Display.
-				'@fontsource-variable/inter/opsz.css',
+				// Bricolage Grotesque, the brand face (brand guidelines, section 5).
+				'@fontsource-variable/bricolage-grotesque/wght.css',
 				'./src/styles/tokens.css',
 				'./src/styles/starlight.css',
 			],
