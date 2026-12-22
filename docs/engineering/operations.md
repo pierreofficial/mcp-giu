@@ -207,6 +207,47 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | A running job's lease | `job_lease_lost` (warning: the job was reclaimed while its handler still ran; its result is dropped), `job_lease_renewal_failed` (warning: retried at the next renewal) | `job_id`, `kind`; `error` (only the exception type) for a failed renewal. `job_lease_lost` means a worker was stalled longer than `JOB_LEASE_SECONDS` |
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 
+#### Notifier metrics (T126)
+
+The notifier's events ([What it runs](#what-it-runs)) are its metrics. Each query reads the console lines of `unimcp-notifier`; none returns a student, a chat or a message.
+
+| Metric | Event and fields |
+|---|---|
+| Checks per category and result, and their duration | `notify_check`: `category`, `result`, `duration_ms` |
+| Messages sent, per category | `notify_sent`: `category` |
+| Auth stops per hour | `notify_auth_stopped`: `upstream` |
+| The background share of each budget | `notify_budget` (every minute): `upstream`, `slots`, `waited`, `busy`, `background_rps`, `window_seconds`. `slots / (background_rps × window_seconds)` is the share of the notifier's own cap it used |
+| Telegram send failures, 429s and drops | `notify_send_failed` (`error`), `notify_send_throttled` (`retry_after`), `notify_send_dropped` (`category`, `reason`) |
+| Unwraps per hour | Key Vault's `AuditEvent` rows for `KeyUnwrap` on `notifier-vault-key` (`AzureDiagnostics`), next to `notify_round` (each round unwraps at most once) |
+
+```kusto
+// Checks per category and result, last 24 hours
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(24h) and ContainerAppName_s == "unimcp-notifier"
+| where Log_s has '"event": "notify_check"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "notify_check"
+| summarize checks = count(), p95_ms = percentile(toint(entry.duration_ms), 95)
+    by category = tostring(entry.category), result = tostring(entry.result)
+
+// The background share of each budget, per hour
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(24h) and ContainerAppName_s == "unimcp-notifier"
+| where Log_s has '"event": "notify_budget"'
+| extend entry = parse_json(Log_s)
+| summarize used = sum(toint(entry.slots)), busy = sum(toint(entry.busy)),
+    allowed = sum(todouble(entry.background_rps) * todouble(entry.window_seconds))
+    by upstream = tostring(entry.upstream), bin(TimeGenerated, 1h)
+| extend share = round(100.0 * used / allowed, 1)
+
+// Unwraps on notifier-vault-key per hour, and by whom
+AzureDiagnostics
+| where TimeGenerated > ago(24h)
+| where ResourceProvider == "MICROSOFT.KEYVAULT" and OperationName in ("KeyUnwrap", "KeyDecrypt")
+| where id_s contains "/keys/notifier-vault-key"
+| summarize unwraps = count() by caller = identity_claim_oid_g, status = httpStatusCode_d, bin(TimeGenerated, 1h)
+```
+
 ### Alerts
 
 Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the platform's built-in alerting, sent by email, Telegram, SMS or phone, and WhatsApp. Every process (`web`, `worker`, dev mode, the CLI) watches its own log events (`giu_cms_mcp.alerts`). When a rule fires it writes one critical `alert` line; the platform needs a single log alert on that line.
@@ -224,12 +265,17 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 | `portal_switch_on` | The process saw the [portal kill switch](#portal-kill-switch) turn on, or started with `PORTAL_PAUSED` set | `source` (`database` or `environment`) | Confirm it was intended |
 | `cms_auth_rejected_spike` | 10 or more CMS 401s (`cms_auth_rejected`) within 5 minutes | `threshold`, `window_seconds` | [Incident basics](#incident-basics): 401 spike |
 | `cms_errors_spike` | 10 or more CMS server errors (status 500 or more) or failed requests (`cms_request_failed`) within 5 minutes | `threshold`, `window_seconds` | Check whether the CMS is down; consider the kill switch if it is struggling |
+| `notify_webhook_set` | The notifier found a webhook set on the bot, which only someone holding the token can do ([F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)) | none | [Leaked bot token](#leaked-bot-token) |
+| `notify_poll_conflict` | Telegram's `getUpdates` answered 409 Conflict: another process polls with the same token, or a webhook is set (F4) | none | Check that only one notifier replica runs; if it does, [leaked bot token](#leaked-bot-token) |
+| `notify_unwrap_failed` | A notifications copy didn't open. One alert per `reason` | `reason` (`unavailable`, `refused`, `corrupt`) | `unavailable`: Key Vault's status, nothing lost. `refused` or `corrupt`: see [The notifications key](#the-notifications-key); several at once, [suspected notifier compromise](#suspected-notifier-compromise) |
+| `notify_auth_stopped_spike` | 5 or more `notify_auth_stopped` (a student's password was rejected and their notifications stopped) within 1 hour | `threshold`, `window_seconds` | Check whether the CMS or portal changed its login ([incident basics](#incident-basics)); if not, many students changing passwords at once may mean they were told to |
+| `notify_send_throttled_spike` | 5 or more Telegram 429s (`notify_send_throttled`) within 10 minutes | `threshold`, `window_seconds` | The send queue backs off by itself; if it keeps firing, lower `GLOBAL_PER_SECOND` in `src/giu_cms_mcp/notify/telegram.py` |
 
 - **Cooldown:** a rule (for `cms_layout_changed`, each page type) alerts at most once every 15 minutes. `count` is how many times it matched since its last alert; for a spike, the events in the window.
 - **Per process:** each process counts its own events, and the counts restart with the process. With several `web` replicas the spike thresholds apply to each replica.
 - **Content:** an alert copies only the fields above, never a user, a username or CMS content, and goes through the same formatter as every log line.
-- Planned for M14: notifier rules (401 spike, unwrap spike or failure, Telegram errors, a webhook set on the bot, checks falling behind) in [T126](../tasks/T126-notifications-monitoring-and-alerts.md). Student notifications use their own bot, separate from the ops alert channel.
-- The thresholds, window and cooldown are defaults (`AUTH_REJECTED_SPIKE`, `CMS_ERRORS_SPIKE`, `DEFAULT_COOLDOWN_SECONDS` in `src/giu_cms_mcp/alerts.py`); change them there.
+- Notifier rules (done in [T126](../tasks/T126-notifications-monitoring-and-alerts.md)): the five `notify_*` rows above, plus four platform log alerts that the app can't raise itself ([Notifier alerts](#notifier-alerts)). Student notifications use their own bot, separate from the ops alert channel.
+- The thresholds, window and cooldown are defaults (`AUTH_REJECTED_SPIKE`, `CMS_ERRORS_SPIKE`, `AUTH_STOPPED_SPIKE`, `SEND_THROTTLED_SPIKE`, `DEFAULT_COOLDOWN_SECONDS` in `src/giu_cms_mcp/alerts.py`); change them there.
 
 #### Wiring the channels at deploy time
 
@@ -400,6 +446,11 @@ The identity, the key and the key's role assignment don't wait: Infra creates th
 | `notify_password_alerts_queued` | "Password stopped working" alerts were queued, at most one per stop, after quiet hours ([T122](../tasks/T122-password-stopped-alert.md)). Field `count` |
 | `notify_webhook_set` | A webhook is set on the bot (error): see [Rotating the bot token](#rotating-the-bot-token) and [F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging) |
 | `notify_webhook_check_failed` | `getWebhookInfo` failed (warning) |
+| `notify_budget` | Every minute, one per upstream (`cms`, `portal`): the notifier's background use of the [shared rate budget](#shared-rate-budget-t116) in the last minute. Fields `upstream`, `slots` (taken), `waited` (slots that had to wait), `busy` (requests that gave up), `background_rps`, `window_seconds`. Also the notifier's heartbeat: it is logged whatever the switches ([T126](../tasks/T126-notifications-monitoring-and-alerts.md)) |
+| `notify_send_throttled` | Telegram answered 429 to a send (warning); the queue waits `retry_after` seconds |
+| `notify_poll_conflict` | `getUpdates` answered 409 Conflict (error): another process polls with the same token, or a webhook is set ([F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)) |
+| `notify_copies_deleted`, `notify_copies_delete_failed` | `mcp-giu notifications delete-all-copies` deleted every copy (warning, field `count`), or couldn't write the database (error) |
+| `notify_rebaselined`, `notify_rebaseline_failed` | `mcp-giu notifications rebaseline` forgot every fingerprint (warning, field `count`), or couldn't write the database (error) |
 
 No event holds a message, a username, a chat ID or a page's content.
 
@@ -429,7 +480,7 @@ Do it if the token may have leaked, or as a routine. Messages stop between steps
 
 4. Check: the notifier's log shows no Telegram `401`, and `getMe` with the new token returns `mcpuni_bot`; `getWebhookInfo` shows no webhook.
 
-A leaked token needs more than this (who used it, what they sent): the runbook is [T126](../tasks/T126-notifications-monitoring-and-alerts.md)'s.
+A leaked token needs more than this (who used it, what they sent): see [Leaked bot token](#leaked-bot-token).
 
 ### Notifications switch
 
@@ -485,6 +536,76 @@ Routine (yearly, or to move to RSA 3072 before 2030), or when the key may be exp
 2. Download the new version's public PEM (above) and set `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION` to it on **both** `web` and the notifier, then deploy. New copies are wrapped under the new version; the notifier still opens old ones.
 3. The notifier re-wraps every copy under the new version at start-up (`rewrap_copies`, [T117](../tasks/T117-notifier-service-and-scheduler.md)); check its `notify_rewrap_done` line.
 4. When `SELECT key_version, count(*) FROM notifier_vault GROUP BY 1` shows only the new version, disable the old one: `az keyvault key set-attributes --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key --version <old> --enabled false`. A copy still on it fails as `refused` at its next round: it is deleted and the student asked to link again.
+
+To move to RSA 3072 ([F15](security-review-T111.md#f15-info-confirmed-rsa-2048-in-the-standard-vault)), step 1 must be `az keyvault key create --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key --kty RSA --size 3072 --ops wrapKey unwrapKey`, not `rotate`, which keeps the current size. Creating a key with an existing name adds a version, so the role assignments on the key stay. Then do steps 2 to 4 as usual; `NOTIFIER_PUBLIC_KEY` changes size, and the notifier's start-up check compares it with the new version. Do it before 2030.
+
+### Notifier alerts
+
+Four Azure Monitor log alerts that the notifier can't raise itself, defined in `infra/modules/alerts.bicep` and created only when `notificationsLive` is true (`deployNotifier` and `notifierSecretsReady`; [infra README](../../infra/README.md#notifier)). They use the same action group as the `alert` rule. Their queries are in `infra/modules/notifier-alerts/` and are tested against sample log lines (`tests/integration/test_notifier_alert_queries.py`, on the Kusto emulator) ([T126](../tasks/T126-notifications-monitoring-and-alerts.md)).
+
+| Alert (`alert-unimcp-prod-notifier-…`) | Fires when | Severity, checked | First action |
+|---|---|---|---|
+| `down` | No `notify_budget` line, which the notifier logs every minute whatever the switches, for 10 minutes | 1, every 5 minutes; resolves itself | `az containerapp logs show -n unimcp-notifier -g rg-unimcp-prod --type system`: start-up exits (key check, settings) or crashes. Expected during a planned stop |
+| `budget-at-cap` | For an hour, in every 5 minutes, a background CMS or portal request gave up (`busy`), or the notifier took at least 90% of its background cap | 3, every 15 minutes; resolves itself | Checks are falling behind. Look at `notify_check` durations and the [budget share](#notifier-metrics-t126); lower the check frequencies or ask for a bigger share in `cms/rate_budget.py` ([T116](../tasks/T116-shared-rate-budget.md)) |
+| `unwrap-by-other` | Key Vault's audit shows an unwrap with `notifier-vault-key` by any identity other than the notifier's, or one it refused or failed | 0, every 5 minutes; stays until closed | Find the caller (`identity_claim_oid_g`) and the IP. Not the owner testing: [suspected notifier compromise](#suspected-notifier-compromise). If the caller is the notifier and the status 429 or 5xx, Key Vault was throttling or failing (also `notify_unwrap_failed` `unavailable`) |
+| `unwraps-above-expected` | In the last hour, more unwraps with the key than the notifier asked for: each `notify_round` at most once and each copy in `notify_rewrap_done` once, plus 20% and 20 | 1, every 15 minutes; stays until closed | Compare the audit's unwraps per hour with `notify_round` ([metrics](#notifier-metrics-t126)). Unwraps without rounds: [suspected notifier compromise](#suspected-notifier-compromise) |
+
+- **Expected false alarms.** The owner unwrapping by hand (fires `unwrap-by-other`); a planned notifier stop or a revision that fails to start (`down`); a busy hour of rewraps logged late (`unwraps-above-expected`, which the slack mostly absorbs). `scripts/check_notifier_key_access.py` reads role assignments only and never unwraps.
+- **Unwrap alerts need the audit.** They read the vault's `AuditEvent` (`AzureDiagnostics`, [T066 F7](../tasks/T066-security-review.md)); if its diagnostic setting is removed, they go quiet, not red.
+- **Cost:** about $1.50 a month for each rule checked every 5 minutes and $0.50 for each checked every 15 (Azure Monitor pricing, December 2026): about $4 a month, only while `notificationsLive` is true.
+- The notifier's own app rules (`notify_webhook_set`, `notify_poll_conflict`, `notify_unwrap_failed` and the spikes) are in the [alert rule table](#alerts) and go out through the same `alert` line.
+
+### Notifier runbooks
+
+Every runbook starts the same way, from your own machine:
+
+```sh
+az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --notifications on"
+```
+
+This pauses every check and message ([Notifications switch](#notifications-switch)). Resume with `--notifications off` once the runbook says so. `mcp-giu notifications …` refuses to run while notifications are not paused.
+
+#### Leaked bot token
+
+When `notify_webhook_set` or `notify_poll_conflict` fires (with one notifier replica), when the token turned up somewhere, or when students report messages the notifier didn't send ([F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)). Whoever holds the token can read new messages sent to the bot and message every student who ever started it.
+
+1. Pause notifications (above).
+2. [Rotate the bot token](#rotating-the-bot-token): `/revoke` in BotFather first; that ends the other holder's access at once. Then store and restart.
+3. With the new token, `getWebhookInfo` must show no webhook; if one is set, `deleteWebhook`. Note the URL first: it is where the other holder received updates.
+4. Find out what was sent: the notifier's `notify_sent` lines and the students' reports. Telegram keeps no list of what another holder sent; ask affected students for screenshots.
+5. If anything was sent in the bot's name, message the linked students (from the notifier's send path, or a short manual note) that the messages weren't from GIU, and that the bot never asks for a password.
+6. Resume notifications and check the next `notify_round` and a `notify_sent`.
+
+#### Rotating the notifier hmac key
+
+`notifier-hmac-key` keys the fingerprints of what each check has seen ([F5](security-review-T111.md#f5-medium-planned-fingerprints-are-equal-across-students)). A new key makes every stored fingerprint unmatchable, so without step 3 the next round would message every student about every item.
+
+1. Pause notifications (above).
+2. Store the new key from your own machine: `python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' > key.txt && az keyvault secret set --vault-name kv-unimcp-prod-kdjza -n notifier-hmac-key --file key.txt -o none && rm key.txt`.
+3. Forget everything seen: `az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu notifications rebaseline --yes"`. It deletes every fingerprint and sent-log entry (`notify_rebaselined`, with the count).
+4. Restart the notifier ([Rotating the bot token](#rotating-the-bot-token) step 3) so it reads the new key.
+5. Resume notifications. Each check's next run is a silent `baseline` (`notify_check` `result`); messages start with the run after it. Anything that changed between steps 1 and 5 is part of the baseline, so is not announced.
+
+#### Suspected notifier compromise
+
+When `unwrap-by-other` or `unwraps-above-expected` points at someone other than the owner, when the notifier's identity or image may be taken over, or when the Key Vault audit shows reads of `telegram-bot-token`, `notifier-hmac-key` or `database-url-notifier` by anyone else ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)). The goal is that nothing the notifier can open is left, and that the students whose passwords it held know.
+
+1. Pause notifications (above).
+2. Delete every notifications copy and turn those notifications off: `az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu notifications delete-all-copies --yes"`. One statement deletes all `notifier_vault` rows; the count is logged as `notify_copies_deleted`. Note the count: it is how many students had a copy. Their Telegram links stay.
+3. Remove the notifier's access to the key (owner): delete the Key Vault Crypto User assignment of `id-unimcp-notifier-prod` on `notifier-vault-key` (`az role assignment list --scope <key id> -o table`, then `az role assignment delete --ids <id>`), and stop the notifier (`az containerapp update -n unimcp-notifier -g rg-unimcp-prod --min-replicas 0 --max-replicas 0`). Set `deployNotifier=false` in the next Infra run so it isn't recreated.
+4. Keep the evidence: export the vault's `AuditEvent` rows and the notifier's logs for the period (Log Analytics keeps them only for its retention).
+5. [Rotate the bot token](#rotating-the-bot-token), and rotate `database-url-notifier` (the role's password, `notifier-db-password`) and the [notifications key](#rotating-the-notifications-key) with a new version, disabling the old one at once (every copy is gone, so nothing needs a rewrap).
+6. Tell every linked student (`telegram_links`; the copies are gone, so who had one can't be told apart afterwards), with a short message from the bot under the new token: change your GIU password from a university PC, and notifications are off until you turn them on again.
+7. Only after the cause is found and fixed: restore the role assignment (Infra run with `deployNotifier` back on) and resume notifications. Students turn notifications on again the way they first did, which makes a new copy.
+
+#### Before relying on the runbooks (owner, once the notifier is on)
+
+These need production and weren't done in T126; tick them in [T126](../tasks/T126-notifications-monitoring-and-alerts.md#owner-checklist).
+
+1. After the first Infra run with `notificationsLive` true, check the four `alert-unimcp-prod-notifier-*` rules exist and are enabled (`az monitor scheduled-query list -g rg-unimcp-prod -o table`).
+2. Make each fire once: stop the notifier for 15 minutes (`down`); unwrap once by hand with your own account (`unwrap-by-other`, and `unwraps-above-expected` if you unwrap about 25 times in an hour); write a test `alert` line for an app rule (or set a webhook on a test bot). `budget-at-cap` is tested only on the emulator; leave it.
+3. Rehearse [Rotating the notifier hmac key](#rotating-the-notifier-hmac-key) with a test student and no real messages.
+4. Rehearse [Suspected notifier compromise](#suspected-notifier-compromise) steps 1 to 4 with only test students linked, then undo step 3.
 
 ## Backups
 
@@ -676,6 +797,10 @@ Bachelor Thesis:
 | Suspected secret leak | Rotate server keys; revoke all tokens (students reconnect); assess what leaked |
 | Parser breakage (`cms_layout_changed` alert) | See [Parser breakage](#parser-breakage) |
 | CMS down | Nothing to do; tools return `cms_unavailable` |
+| Stop every student notification | `mcp-giu kill-switch --notifications on` ([Notifications switch](#notifications-switch)) |
+| Bot token leaked, or a webhook set on the bot (`notify_webhook_set`, `notify_poll_conflict`) | [Leaked bot token](#leaked-bot-token) |
+| Unwraps by someone else, or more than the notifier asked for (`alert-unimcp-prod-notifier-unwrap-by-other`, `…-unwraps-above-expected`) | [Suspected notifier compromise](#suspected-notifier-compromise) |
+| Notifier down or behind (`…-notifier-down`, `…-budget-at-cap`) | [Notifier alerts](#notifier-alerts) |
 
 ## Known risks
 
