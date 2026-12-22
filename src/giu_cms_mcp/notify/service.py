@@ -51,6 +51,7 @@ from giu_cms_mcp.notify.allow_list import Budget, NotifierTransport
 from giu_cms_mcp.notify.attendance_and_seats import attendance_and_seat_checks
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
 from giu_cms_mcp.notify.checks import Check
+from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
 from giu_cms_mcp.notify.copy_key import (
     NotifierKeys,
     check_deployed_key,
@@ -76,7 +77,7 @@ from giu_cms_mcp.portal.allow_list import PORTAL_HOST
 from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
 from giu_cms_mcp.store.db import create_engine
-from giu_cms_mcp.store.notifications import Upstream, record_sent
+from giu_cms_mcp.store.notifications import Category, Upstream, record_sent
 from giu_cms_mcp.store.settings import (
     NOTIFICATIONS_PAUSED,
     read_cms_paused,
@@ -204,7 +205,7 @@ class ExpiryWarnings:
 def registered_checks() -> dict[str, Check]:
     """The categories' checks; T118-T121 add theirs here. A category with no
     check stays scheduled and isn't run."""
-    checks: dict[str, Check] = {}
+    checks: dict[str, Check] = {Category.CMS_CONTENT: CmsFeedCheck()}
     checks.update(grade_checks())
     checks.update(attendance_and_seat_checks())  # T120
     return checks

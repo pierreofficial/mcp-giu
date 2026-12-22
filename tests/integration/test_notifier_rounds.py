@@ -8,12 +8,15 @@ import secrets
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from html import escape
+from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
 from fake_portal import FakePortal
 from sqlalchemy import Engine, delete, insert, select, text
 
@@ -28,13 +31,17 @@ from giu_cms_mcp.cms.nt_hash import md4
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.notify.checks import Check, Item, Sessions
+from giu_cms_mcp.notify.cms_feed import CmsFeedCheck
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
 from giu_cms_mcp.notify.keys import NotifyHasher
+from giu_cms_mcp.notify.messages import summary
 from giu_cms_mcp.notify.round import RoundContext, RoundLock, RoundOutcome, run_round
 from giu_cms_mcp.notify.scheduler import Scheduler
 from giu_cms_mcp.notify.service import NotificationsSwitch, NotifierKillSwitch
 from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
 from giu_cms_mcp.notify.telegram import SendQueue, TelegramRejected
+from giu_cms_mcp.parsers.notification import NOTIFICATION_PATH
+from giu_cms_mcp.parsers.notifications import NOTIFICATIONS_PATH
 from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
 from giu_cms_mcp.store.notifications import (
@@ -45,6 +52,8 @@ from giu_cms_mcp.store.notifications import (
     Upstream,
     claim_due_checks,
     get_auth_health,
+    get_fingerprints,
+    get_seen_notification_id,
     link_chat,
     load_copy,
     notify_schedule,
@@ -669,3 +678,177 @@ def test_a_category_turned_off_is_unscheduled(notifier: Notifier) -> None:
             )
         ).scalars()
         assert set(categories) == {CMS_CATEGORY}
+
+
+# The CMS feed check (T118): one message per new feed row, never twice, nothing
+# on the first check, and only the feed page is read.
+
+FEED = Category.CMS_CONTENT
+_NORMAL_FEED = (
+    Path(__file__).parents[1] / "fixtures" / "cms" / "notifications" / "normal.html"
+).read_text(encoding="utf-8")
+_FEED_HEAD = _NORMAL_FEED[: _NORMAL_FEED.index("<tr>", _NORMAL_FEED.index("</th>"))]
+_FEED_TAIL = _NORMAL_FEED[_NORMAL_FEED.index("</table>") :]
+_FEED_COURSES = {
+    "CSEN 401": "(|CSEN 401|) Example Programming Lab (2617)",
+    "MATH 000": "(|MATH 000|) Example Mathematics (2618)",
+}
+
+
+def feed_row(
+    notification_id: int, title: str, kind: str, details: str, code: str
+) -> str:
+    cells = [
+        "",
+        title,
+        kind,
+        details,
+        "12/20/2026 9:00:00 AM",
+        "dr.example",
+        _FEED_COURSES[code],
+        "70",
+        str(notification_id),
+    ]
+    return "<tr>" + "".join(f"<td>{escape(c)}</td>" for c in cells) + "</tr>\n"
+
+
+def new_content(notification_id: int, name: str, code: str = "CSEN 401") -> str:
+    details = f"New content has been added to course: '{_FEED_COURSES[code]}'"
+    return feed_row(notification_id, name, "Content", details, code)
+
+
+def announcement_update(notification_id: int) -> str:
+    details = f"Announcement was updated in course: '{_FEED_COURSES['MATH 000']}'"
+    return feed_row(
+        notification_id, "Update: Announcement", "Announcement", details, "MATH 000"
+    )
+
+
+def serve_feed(cms: FakeCms, *rows: str) -> None:
+    """The feed page with these rows, newest first as the CMS lists them."""
+    cms.pages[NOTIFICATIONS_PATH] = Page(body=_FEED_HEAD + "".join(rows) + _FEED_TAIL)
+
+
+@pytest.fixture
+def feed_notifier(notifier: Notifier) -> Notifier:
+    notifier.ctx.checks = {FEED: CmsFeedCheck()}
+    return notifier
+
+
+def stored_feed_id(engine: Engine, user_id: UUID) -> int | None:
+    with engine.connect() as connection:
+        return get_seen_notification_id(connection, user_id)
+
+
+def feed_fingerprints(engine: Engine, user_id: UUID) -> int:
+    with engine.connect() as connection:
+        return len(get_fingerprints(connection, user_id, FEED))
+
+
+OLD_FEED = [new_content(102, "Lecture 1 slides"), new_content(101, "Syllabus")]
+
+
+def test_a_new_feed_row_is_sent_once_and_the_first_check_sends_nothing(
+    feed_notifier: Notifier,
+) -> None:
+    notifier = feed_notifier
+    user_id = add_student(notifier.engine, FEED)
+    serve_feed(notifier.cms, *OLD_FEED)
+
+    # The first check stores the highest notificationId and sends nothing.
+    assert notifier.round(user_id, FEED).results == {FEED: RunResult.BASELINE}
+    assert notifier.sent == []
+    assert stored_feed_id(notifier.engine, user_id) == 102
+
+    serve_feed(notifier.cms, new_content(103, "Lab 6 manual"), *OLD_FEED)
+    assert notifier.round(user_id, FEED).results == {FEED: RunResult.OK}
+    assert notifier.sent == [(CHAT, "📢 CSEN 401: new content: Lab 6 manual")]
+
+    # The same row never sends twice: its fingerprint, then the stored ID, which
+    # the next check moves past it (only the baseline mark stays).
+    notifier.round(user_id, FEED)
+    assert stored_feed_id(notifier.engine, user_id) == 103
+    assert feed_fingerprints(notifier.engine, user_id) == 1
+    notifier.round(user_id, FEED)
+    assert len(notifier.sent) == 1
+
+    # The login, then only the feed page: never a notification's detail page.
+    pages = [
+        urlsplit(request.url).path
+        for request in notifier.cms.requests
+        if request.ntlm_message_type is None
+    ]
+    assert set(pages) <= {NOTIFICATIONS_PATH, "/", HOME_PATH}
+    assert pages.count(NOTIFICATIONS_PATH) == 4
+    assert not [r for r in notifier.cms.requests if NOTIFICATION_PATH in r.url]
+
+
+def test_old_feed_rows_and_announcement_updates_are_not_news(
+    feed_notifier: Notifier,
+) -> None:
+    notifier = feed_notifier
+    user_id = add_student(notifier.engine, FEED)
+    serve_feed(notifier.cms, *OLD_FEED)
+    notifier.round(user_id, FEED)
+
+    # A row below the stored ID slides into the feed's window, and an edited
+    # announcement (T119's) appears above it.
+    serve_feed(
+        notifier.cms,
+        announcement_update(104),
+        *OLD_FEED,
+        new_content(90, "Old handout"),
+    )
+    assert notifier.round(user_id, FEED).results == {FEED: RunResult.OK}
+    assert notifier.sent == []
+    assert stored_feed_id(notifier.engine, user_id) == 102
+
+
+def test_a_feed_row_whose_send_failed_is_sent_by_the_next_check(
+    feed_notifier: Notifier,
+) -> None:
+    notifier = feed_notifier
+    user_id = add_student(notifier.engine, FEED)
+    serve_feed(notifier.cms, *OLD_FEED)
+    notifier.round(user_id, FEED)
+
+    serve_feed(notifier.cms, new_content(103, "Lab 6 manual"), *OLD_FEED)
+    notifier.reject_sends = True
+    notifier.round(user_id, FEED)
+    assert notifier.sent == []
+    notifier.round(user_id, FEED)
+    assert stored_feed_id(notifier.engine, user_id) == 102
+
+    # A newer row arrives too: both are sent, then the stored ID covers both.
+    notifier.reject_sends = False
+    serve_feed(
+        notifier.cms,
+        new_content(104, "Lab 7 manual"),
+        new_content(103, "Lab 6 manual"),
+    )
+    notifier.round(user_id, FEED)
+    assert sorted(notifier.sent) == [
+        (CHAT, "📢 CSEN 401: new content: Lab 6 manual"),
+        (CHAT, "📢 CSEN 401: new content: Lab 7 manual"),
+    ]
+    notifier.round(user_id, FEED)
+    assert len(notifier.sent) == 2
+    assert stored_feed_id(notifier.engine, user_id) == 104
+    assert feed_fingerprints(notifier.engine, user_id) == 1
+
+
+def test_many_new_feed_rows_send_one_summary(feed_notifier: Notifier) -> None:
+    notifier = feed_notifier
+    user_id = add_student(notifier.engine, FEED)
+    serve_feed(notifier.cms, *OLD_FEED)
+    notifier.round(user_id, FEED)
+
+    codes = ["CSEN 401", "MATH 000"] * 3
+    rows = [new_content(110 - i, f"Lab {i}", code) for i, code in enumerate(codes)]
+    serve_feed(notifier.cms, *rows, *OLD_FEED)
+    notifier.round(user_id, FEED)
+    assert notifier.sent == [(CHAT, summary(codes))]
+
+    notifier.round(user_id, FEED)
+    assert len(notifier.sent) == 1
+    assert stored_feed_id(notifier.engine, user_id) == 110

@@ -244,6 +244,8 @@ TEMPLATES = _templates(
         "with your faculty.",
     ),
     Template("exam_seat", "{course} {exam}, {date}, {time}, {hall}, seat {seat}"),
+    # T118, P13 R9: one CMS feed row, e.g. "📢 CSEN 401: new content: Lab 6".
+    Template("cms_feed_row", "📢 {course}: {kind}: {item}"),
 )
 
 
