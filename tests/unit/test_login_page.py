@@ -6,9 +6,10 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -27,8 +28,10 @@ from giu_cms_mcp.auth.oauth import (
     ConnectionGrant,
     PendingAuthorization,
 )
+from giu_cms_mcp.auth.telegram_link import LinkOffer, LinkRefusal
 from giu_cms_mcp.cms.client import CmsAuthError
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.web import login
 from giu_cms_mcp.web.app import (
@@ -155,6 +158,31 @@ class NoTokens:
         return None
 
 
+TELEGRAM_URL = "https://t.me/mcpuni_bot?start=the-secret-code"
+
+
+class FakeLinks:
+    """Records `start_link` calls; answers with `result` (or raises it)."""
+
+    def __init__(self, result: LinkOffer | LinkRefusal | Exception | None = None):
+        self.result = result or LinkOffer(
+            TELEGRAM_URL, datetime(2026, 9, 1, 12, 30, tzinfo=UTC), relink=False
+        )
+        self.calls: list[tuple[UUID, CmsCredentials, bool]] = []
+
+    async def start_link(
+        self,
+        user_id: UUID,
+        credentials: Callable[[], Awaitable[CmsCredentials]],
+        *,
+        fresh_sign_in: bool = False,
+    ) -> LinkOffer | LinkRefusal:
+        self.calls.append((user_id, await credentials(), fresh_sign_in))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
 @dataclasses.dataclass
 class Site:
     url: str
@@ -177,6 +205,7 @@ def site(
     client_ip: Any = None,
     on_signed_in: Any = None,
     site_url: str | None = WEBSITE,
+    notifications: FakeLinks | None = None,
     **request: Any,
 ) -> Iterator[Site]:
     requests_ = FakeRequests()
@@ -192,6 +221,7 @@ def site(
         client_ip=client_ip,
         on_signed_in=on_signed_in,
         site_url=site_url,
+        notifications=notifications,
     )
     server = create_hosted_server(
         SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
@@ -219,6 +249,7 @@ def submit(
     action: str = "connect",
     request_id: str = REQUEST_ID,
     grade_access: bool = False,
+    telegram_notify: bool = False,
 ) -> httpx2.Response:
     data = {
         "request": request_id,
@@ -229,6 +260,8 @@ def submit(
     }
     if grade_access:
         data["grade_access"] = "on"
+    if telegram_notify:
+        data["telegram_notify"] = "on"
     return browser.post(LOGIN_PATH, data=data)
 
 
@@ -305,6 +338,134 @@ def test_ticking_the_grades_box_turns_grade_access_on(fake_cms: FakeCms) -> None
     assert student.grade_access is True
 
 
+def telegram_box(html: str) -> str | None:
+    box = re.search(r'<input id="telegram_notify"[^>]*>', html)
+    return box.group(0) if box else None
+
+
+def test_the_telegram_box_is_only_shown_when_notifications_are_set_up(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        without = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
+    with site(fake_cms, notifications=FakeLinks()) as s, s.browser() as browser:
+        with_ = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
+
+    assert telegram_box(without) is None
+    box = telegram_box(with_)
+    assert box and 'type="checkbox"' in box and "checked" not in box
+    assert escape(TEXT["telegram_notify_label"]) in with_
+    assert escape(TEXT["telegram_notify_hint"]) in with_
+    assert f'href="{WEBSITE}/notifications/"' in with_
+
+
+def test_signing_in_with_the_telegram_box_shows_the_risk_and_the_link(
+    fake_cms: FakeCms,
+) -> None:
+    links = FakeLinks()
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser), telegram_notify=True)
+
+    assert response.status_code == 200
+    page = response.text
+    assert escape(TEXT["telegram_title"]) in page
+    assert escape(TEXT["telegram_notify_hint"]) in page
+    assert escape(TEXT["telegram_link_once"]) in page
+    assert (
+        f'<a class="primary" href="{escape(TELEGRAM_URL)}" target="_blank" '
+        'rel="noopener noreferrer">'
+    ) in page
+    # Then on to the AI app, with the authorization code.
+    callback = escape(f"{CALLBACK}?code=the-code&state=s")
+    assert f'<a class="secondary" href="{callback}">Continue to Claude</a>' in page
+    assert response.headers["content-security-policy"]
+    assert response.headers["cache-control"] == "no-store"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith("giu_login_") and "Max-Age=0" in cookie
+    assert s.page._bindings == {}
+    [(user_id, credentials, fresh)] = links.calls
+    assert user_id == UUID(int=2) and fresh is True
+    assert credentials.username.get_secret_value() == FAKE_USERNAME
+    assert credentials.nt_hash.get_secret_value() == FAKE_NT_HASH
+    assert FAKE_NT_HASH not in page and FAKE_PASSWORD not in page
+    [student] = s.vault.students
+    assert student.telegram_notify is True
+
+
+def test_an_unticked_telegram_box_goes_straight_back_to_the_ai_app(
+    fake_cms: FakeCms,
+) -> None:
+    links = FakeLinks()
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser))
+
+    assert response.status_code == 303
+    assert links.calls == []
+
+
+def test_the_telegram_box_is_ignored_when_notifications_are_not_set_up(
+    fake_cms: FakeCms,
+) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = submit(browser, open_form(browser), telegram_notify=True)
+
+    assert response.status_code == 303
+    [student] = s.vault.students
+    assert student.telegram_notify is False
+
+
+def test_already_on_notifications_need_no_telegram_page(fake_cms: FakeCms) -> None:
+    offer = LinkOffer(TELEGRAM_URL, datetime(2026, 9, 1, tzinfo=UTC), relink=True)
+    with (
+        site(fake_cms, notifications=FakeLinks(offer)) as s,
+        s.browser() as browser,
+    ):
+        response = submit(browser, open_form(browser), telegram_notify=True)
+
+    assert response.status_code == 303
+
+
+@pytest.mark.parametrize(
+    "result", [LinkRefusal.TRY_AGAIN, LinkRefusal.UNKNOWN_USER, RuntimeError("db")]
+)
+def test_a_telegram_link_that_fails_still_signs_in(
+    fake_cms: FakeCms,
+    caplog: pytest.LogCaptureFixture,
+    result: LinkRefusal | Exception,
+) -> None:
+    caplog.set_level(logging.INFO)
+    with (
+        site(fake_cms, notifications=FakeLinks(result)) as s,
+        s.browser() as browser,
+    ):
+        response = submit(browser, open_form(browser), telegram_notify=True)
+
+    assert response.status_code == 200
+    assert escape(TEXT["telegram_failed_title"]) in response.text
+    assert escape(TEXT["telegram_failed"]) in response.text
+    assert TELEGRAM_URL not in response.text
+    callback = escape(f"{CALLBACK}?code=the-code&state=s")
+    assert f'href="{callback}"' in response.text
+    assert len(s.requests.completed) == 1
+    events = [r.getMessage() for r in caplog.records if r.name == login.__name__]
+    assert events[-1] in {"login_telegram_link_refused", "login_telegram_link_failed"}
+
+
+def test_a_refused_sign_in_keeps_the_telegram_box_ticked(fake_cms: FakeCms) -> None:
+    links = FakeLinks()
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        wrong = submit(
+            browser,
+            open_form(browser),
+            password="Wrong-Passw0rd!",
+            telegram_notify=True,
+        )
+
+    box = telegram_box(wrong.text)
+    assert box and "checked" in box
+    assert links.calls == [] and s.vault.students == []
+
+
 def test_a_wrong_password_is_one_cms_login_and_is_not_retried(
     fake_cms: FakeCms,
 ) -> None:
@@ -357,6 +518,7 @@ def test_the_password_is_never_logged_or_stored(
         "nt_hash",
         "client_id",
         "grade_access",
+        "telegram_notify",
     }
 
 

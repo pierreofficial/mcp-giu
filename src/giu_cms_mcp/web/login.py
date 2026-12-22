@@ -60,6 +60,7 @@ from giu_cms_mcp.auth.oauth import (
     PendingAuthorization,
     new_connection_key,
 )
+from giu_cms_mcp.auth.telegram_link import LinkOffer, LinkRefusal
 from giu_cms_mcp.cms.client import (
     DEFAULT_TIMEOUT_SECONDS,
     CmsAuthError,
@@ -67,11 +68,12 @@ from giu_cms_mcp.cms.client import (
     canonical_username,
 )
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
-from giu_cms_mcp.web.website import home_url, privacy_url
+from giu_cms_mcp.web.website import home_url, notifications_url, privacy_url
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +184,20 @@ class SignedInStudent:
     """The AI app the connection is for."""
     grade_access: bool = False
     """Whether the "Let my assistant read my grades" box was ticked (T093)."""
+    telegram_notify: bool = False
+    """Whether the "Notify me on Telegram" box was ticked (T115)."""
+
+
+class TelegramLinks(Protocol):
+    """Turns Telegram notifications on after sign-in: `TelegramNotifications`."""
+
+    async def start_link(
+        self,
+        user_id: UUID,
+        credentials: Callable[[], Awaitable[CmsCredentials]],
+        *,
+        fresh_sign_in: bool = False,
+    ) -> LinkOffer | LinkRefusal: ...
 
 
 class ConnectionVault(Protocol):
@@ -284,6 +300,8 @@ class FormState:
     errors: list[FormError] = field(default_factory=list)
     grade_access: bool = False
     """The grades box (T093): ticked on a new form (T109); after a submit, as sent."""
+    telegram_notify: bool = False
+    """The Telegram box (T115): unticked on a new form; after a submit, as sent."""
 
 
 @dataclass(frozen=True)
@@ -549,6 +567,10 @@ class LoginPage(FormPage):
     `on_signed_in(user_id)` runs after each successful sign-in; if it fails, the
     failure is logged and the sign-in still succeeds. With `site_url` (`SITE_URL`),
     the page links to the website's privacy and home pages (T107).
+
+    With `notifications` (T115), the page has a "Notify me on Telegram" box,
+    unticked. When it is ticked, a successful sign-in shows a page with the risk
+    text and the Telegram link before going back to the AI app.
     """
 
     def __init__(
@@ -563,6 +585,7 @@ class LoginPage(FormPage):
         strings: Mapping[str, Mapping[str, str]] | None = None,
         on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
         site_url: str | None = None,
+        notifications: TelegramLinks | None = None,
     ) -> None:
         super().__init__(
             public_url=public_url,
@@ -575,6 +598,7 @@ class LoginPage(FormPage):
         self._requests = requests
         self._on_signed_in = on_signed_in
         self._vault = vault
+        self._notifications = notifications
         self._bindings: dict[str, _Binding] = {}
 
     async def _respond(self, request: Request) -> Response:
@@ -643,6 +667,7 @@ class LoginPage(FormPage):
             state = FormState(
                 form.get("username", "").strip(),
                 grade_access=form.get("grade_access") == "on",
+                telegram_notify=self._telegram_ticked(form),
             )
             state.errors.append(FormError(self._text["already_checking"]))
             return self._form(pending, cookie, state, status=409)
@@ -650,7 +675,11 @@ class LoginPage(FormPage):
         username = form.get("username", "").strip()
         password = Secret(form.get("password", ""))
         grade_access = form.get("grade_access") == "on"
-        state = FormState(username, grade_access=grade_access)
+        state = FormState(
+            username,
+            grade_access=grade_access,
+            telegram_notify=self._telegram_ticked(form),
+        )
         if not username:
             state.errors.append(FormError(self._text["enter_username"], "username"))
         if not password.get_secret_value():
@@ -676,10 +705,13 @@ class LoginPage(FormPage):
         binding.checking = True
         try:
             return await self._sign_in(
-                request_id, pending, cookie, attempt, password, grade_access
+                request_id, pending, cookie, attempt, password, state
             )
         finally:
             binding.checking = False
+
+    def _telegram_ticked(self, form: Mapping[str, str]) -> bool:
+        return self._notifications is not None and form.get("telegram_notify") == "on"
 
     async def _sign_in(
         self,
@@ -688,25 +720,29 @@ class LoginPage(FormPage):
         cookie: str,
         attempt: LoginAttempt,
         password: Secret[str],
-        grade_access: bool = False,
+        state: FormState,
     ) -> Response:
         extra = {"client_id": pending.client_id}
         result = await self._checked(attempt, password, extra)
         if isinstance(result, Refused):
-            state = FormState(
-                attempt.username.get_secret_value(), grade_access=grade_access
-            )
+            state.username = attempt.username.get_secret_value()
             state.errors.append(FormError(result.message))
             response = self._form(pending, cookie, state, status=result.status)
             if result.retry_after is not None:
                 response.headers["Retry-After"] = str(result.retry_after)
             return response
         student = SignedInStudent(
-            attempt.username, result, pending.client_id, grade_access=grade_access
+            attempt.username,
+            result,
+            pending.client_id,
+            grade_access=state.grade_access,
+            telegram_notify=state.telegram_notify,
         )
-        return await self._connect(request_id, student)
+        return await self._connect(request_id, student, self._client_name(pending))
 
-    async def _connect(self, request_id: str, student: SignedInStudent) -> Response:
+    async def _connect(
+        self, request_id: str, student: SignedInStudent, client: str
+    ) -> Response:
         extra = {"client_id": student.client_id}
         try:
             grant = await self._vault.create_connection(student, new_connection_key())
@@ -729,7 +765,40 @@ class LoginPage(FormPage):
             return self._message(500, "failed_title", "failed")
         logger.info("login_succeeded", extra=extra)
         await self._signed_in(grant, extra)
+        if student.telegram_notify and self._notifications is not None:
+            offer = await self._start_link(self._notifications, grant, student, extra)
+            if not (isinstance(offer, LinkOffer) and offer.relink):
+                return self._telegram_page(url, request_id, client, offer)
         return self._redirect(url, request_id)
+
+    async def _start_link(
+        self,
+        notifications: TelegramLinks,
+        grant: ConnectionGrant,
+        student: SignedInStudent,
+        extra: dict[str, str],
+    ) -> LinkOffer | None:
+        """The Telegram link, or `None` if it couldn't be made (logged)."""
+
+        async def credentials() -> CmsCredentials:
+            return CmsCredentials(student.username, student.nt_hash)
+
+        try:
+            result = await notifications.start_link(
+                grant.user_id, credentials, fresh_sign_in=True
+            )
+        except Exception as exc:  # noqa: BLE001 - logged; the connection still works
+            logger.error(
+                "login_telegram_link_failed",
+                extra=extra | {"error": type(exc).__name__},
+            )
+            return None
+        if isinstance(result, LinkRefusal):
+            logger.warning(
+                "login_telegram_link_refused", extra=extra | {"reason": str(result)}
+            )
+            return None
+        return result
 
     async def _signed_in(self, grant: ConnectionGrant, extra: dict[str, str]) -> None:
         if self._on_signed_in is None:
@@ -807,6 +876,74 @@ class LoginPage(FormPage):
 
     # Rendering
 
+    def _telegram_page(
+        self, url: str, request_id: str, client: str, offer: LinkOffer | None
+    ) -> Response:
+        """The page after a sign-in with the Telegram box ticked: the risk and the
+        link, then on to the AI app. Ends the binding, like `_redirect`."""
+        t = self._text
+        continue_link = (
+            f'<a class="secondary" href="{escape(url)}">'
+            f"{escape(t['telegram_continue'].format(client=client))}</a>"
+        )
+        hint = escape(t["telegram_continue_hint"].format(client=client))
+        if offer is None:
+            title = t["telegram_failed_title"]
+            main = (
+                f"<h1>{escape(title)}</h1><p>{escape(t['telegram_failed'])}</p>"
+                f'<div class="actions">{continue_link}</div><p>{hint}</p>'
+            )
+        else:
+            title = t["telegram_title"]
+            main = (
+                f"<h1>{escape(title)}</h1><p>{escape(t['telegram_intro'])}</p>"
+                f'<div class="notice" role="note" '
+                f'aria-label="{escape(t["notice_label"])}">'
+                '<span class="notice-icon" aria-hidden="true">i</span>'
+                f"<p>{escape(t['telegram_notify_hint'])}"
+                f"{self._telegram_website_link(' ')}</p></div>"
+                f"<p>{escape(t['telegram_link_once'])}</p>"
+                '<div class="actions">'
+                f'<a class="primary" href="{escape(offer.url)}" target="_blank" '
+                f'rel="noopener noreferrer">{escape(t["telegram_open"])}</a>'
+                f"{continue_link}</div><p>{hint}</p>"
+            )
+        self._bindings.pop(request_id, None)
+        response = self._page(title, main, 200, script=False)
+        response.delete_cookie(
+            self._cookie_name(request_id),
+            path="/",
+            secure=self._secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    def _telegram_website_link(self, before: str = "") -> str:
+        """`before` and a link to the website's notifications page, or nothing
+        without `SITE_URL`."""
+        if self._site_url is None:
+            return ""
+        url = notifications_url(self._site_url)
+        return f"{before}{self._website_link(url, 'telegram_notify_link')}"
+
+    def _telegram_box(self, state: FormState) -> str:
+        """The "Notify me on Telegram" box (T115, P13 R1), only when notifications
+        are set up on this server."""
+        if self._notifications is None:
+            return ""
+        t = self._text
+        return (
+            '<div class="field checkbox-field">'
+            '<input id="telegram_notify" name="telegram_notify" type="checkbox" '
+            'value="on" aria-describedby="telegram_notify-hint"'
+            f"{' checked' if state.telegram_notify else ''}>"
+            f'<label for="telegram_notify">{escape(t["telegram_notify_label"])}</label>'
+            f'<p class="field-hint" id="telegram_notify-hint">'
+            f"{escape(t['telegram_notify_hint'])}{self._telegram_website_link(' ')}</p>"
+            "</div>"
+        )
+
     def _client_name(self, pending: PendingAuthorization) -> str:
         name = " ".join((pending.client_name or "").split())
         if not name:
@@ -877,7 +1014,7 @@ class LoginPage(FormPage):
             f'aria-describedby="grade_access-hint"{" checked" if state.grade_access else ""}>'
             f'<label for="grade_access">{escape(t["grade_access_label"])}</label>'
             f'<p class="field-hint" id="grade_access-hint">{escape(t["grade_access_hint"])}</p>'
-            "</div>" + '<div class="actions">'
+            "</div>" + self._telegram_box(state) + '<div class="actions">'
             '<button type="submit" name="action" value="connect" class="primary" '
             f'data-label="{escape(t["connect"])}" '
             f'data-checking="{escape(t["checking"])}">{escape(t["connect"])}</button>'
