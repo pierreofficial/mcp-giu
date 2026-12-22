@@ -1,7 +1,7 @@
 ---
 id: T113
 title: Notifications data model and migrations
-status: Ready
+status: In Review
 milestone: M14
 related_prds: [P13, P08]
 related_decisions: [D18, D04]
@@ -35,11 +35,11 @@ Every other M14 task reads or writes these tables ([D18](../tdr/D18-opt-in-notif
 
 ## Acceptance criteria
 
-- [ ] The migration upgrades and downgrades cleanly (test).
-- [ ] Deleting a user deletes every new per-user row (`test_disconnect.py`).
-- [ ] No table has a column for a grade value or a plain username (review).
-- [ ] `unimcp_notifier` can't read or change any other table, for example `tokens`, `jobs` or `audit_log` (test).
-- [ ] Two students with the same grade get different fingerprints, and an `item_key` never equals a `fingerprint` of the same input (test).
+- [x] The migration upgrades and downgrades cleanly (test): `test_the_notifications_migration_downgrades_and_upgrades_cleanly`.
+- [x] Deleting a user deletes every new per-user row (`test_disconnect.py`): `test_the_last_disconnect_deletes_the_students_notifications_data`, `test_every_per_user_table_is_deleted_with_its_user`.
+- [x] No table has a column for a grade value or a plain username (review): reviewed, and `test_no_column_holds_a_grade_or_a_plain_username`.
+- [x] `unimcp_notifier` can't read or change any other table, for example `tokens`, `jobs` or `audit_log` (test): `tests/integration/test_notifier_role.py`.
+- [x] Two students with the same grade get different fingerprints, and an `item_key` never equals a `fingerprint` of the same input (test): `tests/unit/test_notify_keys.py`.
 
 ## Blockers
 
