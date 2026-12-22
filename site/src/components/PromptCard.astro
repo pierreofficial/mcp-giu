@@ -1,7 +1,7 @@
 ---
 // One example prompt (T106): its text, a copy button that announces the result, and the tools
 // the assistant will likely call. Grade prompts get a "Needs grade access" badge linking to the FAQ.
-import { GRADE_TOOLS, toolHref } from '../tool-links';
+import { needsGradeAccess, toolHref } from '../tool-links';
 
 interface Props {
 	prompt: string;
@@ -16,7 +16,7 @@ for (const char of prompt) {
 	hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
 }
 const textId = `prompt-${hash.toString(36)}`;
-const needsGrades = tools.some((tool) => GRADE_TOOLS.has(tool));
+const needsGrades = tools.some(needsGradeAccess);
 ---
 
 <div class="prompt-card">
