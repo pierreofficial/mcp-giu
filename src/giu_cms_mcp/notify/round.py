@@ -46,7 +46,7 @@ from giu_cms_mcp.notify.checks import (
     Item,
     News,
     evaluate,
-    group_messages,
+    grouping_for,
     record_delivery,
 )
 from giu_cms_mcp.notify.copy_key import KeyUnwrapper, open_round
@@ -583,7 +583,7 @@ def _queue_news(
     if chat_id is None:
         return
     fresh = [item for item in news if not ctx.queue.is_pending(item.event_key)]
-    for outgoing in group_messages(fresh):
+    for outgoing in grouping_for(ctx.checks[category])(fresh):
         ctx.queue.put(
             OutgoingMessage(
                 chat_id,

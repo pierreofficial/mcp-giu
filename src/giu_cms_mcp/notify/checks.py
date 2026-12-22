@@ -9,7 +9,8 @@ fingerprint of what was seen. `evaluate` compares them with what was stored:
   nothing is sent (R18);
 - a new key or a changed fingerprint is news, unless its event is already in the
   sent log (then only the fingerprint is caught up) or already queued;
-- more than `SUMMARY_THRESHOLD` news items go as one summary (R19).
+- more than `SUMMARY_THRESHOLD` news items go as one summary (R19), unless the
+  check builds its own messages (`grouping_for`).
 
 Fingerprints and sent-log rows of news are written only after Telegram accepted
 the message (`record_delivery`), so a failed or lost send is found again by the
@@ -66,7 +67,11 @@ class Sessions(Protocol):
 
 
 class Check(Protocol):
-    """One notification category."""
+    """One notification category.
+
+    A check may also have a `group(news) -> list[Outgoing]` method to build its
+    own messages (`grouping_for`); without one, `group_messages` is used.
+    """
 
     category: str
     upstream: Upstream
@@ -85,6 +90,8 @@ class News:
     event_key: bytes
     message: str
     course: str
+    changed: bool = False
+    """True when the item was seen before with something else (not a new item)."""
 
 
 @dataclass
@@ -144,7 +151,14 @@ def evaluate(
             save_fingerprint(connection, user_id, category, item_key, fingerprint, now)
             continue
         evaluation.news.append(
-            News(item_key, fingerprint, event_key, item.message, item.course)
+            News(
+                item_key,
+                fingerprint,
+                event_key,
+                item.message,
+                item.course,
+                changed=item_key in stored,
+            )
         )
     return evaluation
 
@@ -162,6 +176,17 @@ def group_messages(news: Sequence[News]) -> list[Outgoing]:
     if len(news) > SUMMARY_THRESHOLD:
         return [Outgoing(summary([item.course for item in news]), tuple(news))]
     return [Outgoing(item.message, (item,)) for item in news]
+
+
+Grouping = Callable[[Sequence[News]], list[Outgoing]]
+
+
+def grouping_for(check: Check) -> Grouping:
+    """How `check`'s news becomes messages: its own `group(news)` method if it has
+    one (e.g. the exam seats' one message with a line per exam, T120), else
+    `group_messages`."""
+    group = getattr(check, "group", None)
+    return group if callable(group) else group_messages
 
 
 def record_delivery(

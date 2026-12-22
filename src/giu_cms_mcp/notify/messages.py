@@ -232,6 +232,18 @@ TEMPLATES = _templates(
         "transcript_locked",
         "🔒 Your transcript is locked until you finish {evaluations}",
     ),
+    # T120 (P13 R11, R12)
+    Template(
+        "attendance_warning",
+        "⚠️ {course}: new attendance warning (level {level}). Level 3 means the "
+        "course is dropped; check with your faculty.",
+    ),
+    Template(
+        "attendance_dropped",
+        "⚠️ {course}: attendance warning level 3, so the course is dropped. Check "
+        "with your faculty.",
+    ),
+    Template("exam_seat", "{course} {exam}, {date}, {time}, {hall}, seat {seat}"),
 )
 
 
@@ -273,3 +285,38 @@ def _clean(value: str | int) -> str:
     if len(text) > MAX_SLOT_CHARS:
         text = text[: MAX_SLOT_CHARS - 1] + "…"
     return text
+
+
+# Attendance warnings and exam seats (T120, P13 R11 and R12)
+
+EXAM_SEATS_HEADER = "🪑 Exam seats:"
+DROPPED_LEVEL = 3
+"""`AbsenceLevel` 3: dropped from the course (T091)."""
+
+
+def attendance_warning(course: str, level: int) -> str:
+    """R11: "⚠️ MATH 203: new attendance warning (level 2). ..." for a new
+    warning or a higher level."""
+    if level == DROPPED_LEVEL:
+        return render("attendance_dropped", course=course)
+    return render("attendance_warning", course=course, level=level)
+
+
+def exam_seats(lines: Sequence[str]) -> str:
+    """R12: one message, one line per new or changed exam (`exam_seat`, changed
+    ones marked "(changed)"). Lines that don't fit `MAX_MESSAGE_CHARS` are counted
+    in an "and N more" line."""
+    if len(lines) == 1:
+        return f"{EXAM_SEATS_HEADER} {lines[0]}"
+    text = EXAM_SEATS_HEADER
+    for shown, line in enumerate(lines):
+        longer = f"{text}\n• {line}"
+        left = len(lines) - shown - 1
+        if len(longer) + (len(_more_seats(left)) if left else 0) > MAX_MESSAGE_CHARS:
+            return text + _more_seats(left + 1)
+        text = longer
+    return text
+
+
+def _more_seats(count: int) -> str:
+    return f"\n…and {count} more. Ask your AI app for all your exam seats."
