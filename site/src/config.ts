@@ -8,8 +8,18 @@ export const SERVER_URL = 'https://connect.giu.unimcp.online';
 /** The address students add to their AI app. */
 export const MCP_URL = `${SERVER_URL}/mcp`;
 
-/** The server's name in apps that ask for one, and in the commands of the code-app guides (T071). */
-export const SERVER_NAME = 'giu';
+/**
+ * The connector's name where a student types or sees it in a chat app (Claude, ChatGPT,
+ * Gemini), the same as the server's title (T131, T134).
+ */
+export const CONNECTOR_NAME = 'GIU MCP';
+
+/**
+ * The server's key in config files and its name in the code-app commands (T071, T134), the
+ * same as the server's own name (T131). No space: the CLIs take it as one word, and the
+ * ChatGPT desktop app's server names allow only letters, digits, `-` and `_`.
+ */
+export const SERVER_NAME = 'giu-mcp';
 
 /** VS Code's install link: opens VS Code and asks to add the server (T071). */
 export const VSCODE_INSTALL_URL = `vscode:mcp/install?${encodeURIComponent(
@@ -26,11 +36,11 @@ export const CURSOR_INSTALL_URL = `cursor://anysphere.cursor-deeplink/mcp/instal
  * A tapped link can open the app's phone app, where GIU can't be added. Each address carries the
  * marker that the app's apple-app-site-association file excludes from opening its iPhone app
  * (`?no_universal_links=1`, `#no_universal_links`); Gemini's /apps page isn't in its file.
- * Claude's also opens the "Add custom connector" form with GIU filled in. That isn't in
+ * Claude's also opens the "Add custom connector" form with GIU MCP filled in. That isn't in
  * Anthropic's docs, so the guide's steps still work when the form opens empty.
  */
 export const SETTINGS_LINKS = {
-	claude: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=GIU&connectorUrl=${encodeURIComponent(MCP_URL)}#no_universal_links`,
+	claude: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(CONNECTOR_NAME)}&connectorUrl=${encodeURIComponent(MCP_URL)}#no_universal_links`,
 	chatgpt: 'https://chatgpt.com/plugins?no_universal_links=1',
 	gemini: 'https://gemini.google.com/apps',
 };

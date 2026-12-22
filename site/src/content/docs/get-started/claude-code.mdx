@@ -38,7 +38,7 @@ Use GIU from Claude Code in your terminal.
 
 - Enter your GIU username and password.
 - Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it. [You can change it later](/faq/#grade-access).
-- Click **Connect**, then go back to the terminal. `/mcp` shows GIU as connected.
+- Click **Connect**, then go back to the terminal. `/mcp` shows `giu-mcp` as connected.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
@@ -48,7 +48,7 @@ What each part of the page means: [Signing in](/get-started/sign-in/).
 
 <AppDemo app="claude-code" kind="chat" />
 
-Claude Code asks before it runs a GIU tool. Answer **Yes, and don't ask again**, or allow them all with `"permissions": {"allow": ["mcp__giu__*"]}` in your settings. Every GIU tool only reads. [Why it asks](/faq/#approve-every-tool-call).
+Claude Code asks before it runs a GIU tool. Answer **Yes, and don't ask again**, or allow them all with `"permissions": {"allow": ["mcp__giu-mcp__*"]}` in your settings. Every GIU tool only reads. [Why it asks](/faq/#approve-every-tool-call).
 
 <Aside type="caution" title="Something went wrong?">
 - The sign-in page says the sign-in failed or there were too many attempts: [what each message means](/faq/#sign-in-failed).

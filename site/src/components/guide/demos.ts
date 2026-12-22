@@ -5,7 +5,7 @@
 import type { ImageMetadata } from 'astro';
 import claudeLogo from '../../assets/vendors/claude-logo-slate.svg';
 import chatgptLogo from '../../assets/vendors/chatgpt-lockup-black.svg';
-import { MCP_URL, SERVER_NAME, SERVER_URL } from '../../config';
+import { CONNECTOR_NAME, MCP_URL, SERVER_NAME, SERVER_URL } from '../../config';
 import { MESSAGES } from '../../data/notifications';
 
 export type AppId =
@@ -120,29 +120,29 @@ export const demos: Record<AppId, Demo> = {
 				url: 'claude.ai/customize/connectors',
 				title: 'Add custom connector',
 				fields: [
-					{ label: 'Name', value: 'GIU' },
+					{ label: 'Name', value: CONNECTOR_NAME },
 					{ label: 'Remote MCP server URL', value: MCP_URL },
 				],
 				button: 'Add',
-				say: 'Open the guide’s settings link in your phone’s browser. The Add custom connector box opens with GIU filled in. Tap Add.',
+				say: `Open the guide’s settings link in your phone’s browser. The Add custom connector box opens with ${CONNECTOR_NAME} filled in. Tap Add.`,
 			},
 			{
 				kind: 'list',
 				url: 'claude.ai/customize/connectors',
 				title: 'Connectors',
-				rows: [{ text: 'GIU', sub: 'Custom', icon: 'plug', action: 'Connect', tap: true }],
-				say: 'Tap Connect next to GIU.',
+				rows: [{ text: CONNECTOR_NAME, sub: 'Custom', icon: 'plug', action: 'Connect', tap: true }],
+				say: `Tap Connect next to ${CONNECTOR_NAME}.`,
 			},
 			signin('claude.ai'),
 			{
 				kind: 'list',
 				url: 'claude.ai/customize/connectors',
 				title: 'Connectors',
-				rows: [{ text: 'GIU', sub: 'Custom', icon: 'plug', badge: 'Connected' }],
-				say: 'Done. GIU now shows up in the Claude app on your phone too.',
+				rows: [{ text: CONNECTOR_NAME, sub: 'Custom', icon: 'plug', badge: 'Connected' }],
+				say: `Done. ${CONNECTOR_NAME} now shows up in the Claude app on your phone too.`,
 			},
 		],
-		chat: { placeholder: 'Reply to Claude…', tool: 'GIU · list_courses' },
+		chat: { placeholder: 'Reply to Claude…', tool: `${CONNECTOR_NAME} · list_courses` },
 	},
 	chatgpt: {
 		name: 'ChatGPT',
@@ -161,24 +161,24 @@ export const demos: Record<AppId, Demo> = {
 				url: 'chatgpt.com/plugins',
 				title: 'New MCP server',
 				fields: [
-					{ label: 'Name', value: 'GIU', typed: true },
+					{ label: 'Name', value: CONNECTOR_NAME, typed: true },
 					{ label: 'MCP server URL', value: MCP_URL, pasted: true },
 					{ label: 'Authentication', value: 'OAuth' },
 				],
 				check: 'I understand and want to continue',
 				button: 'Create',
-				say: 'Name it GIU, paste the link, pick OAuth, tick the box, then tap Create.',
+				say: `Name it ${CONNECTOR_NAME}, paste the link, pick OAuth, tick the box, then tap Create.`,
 			},
 			signin('ChatGPT'),
 			{
 				kind: 'list',
 				url: 'chatgpt.com/plugins',
 				title: 'Plugins',
-				rows: [{ text: 'GIU', sub: 'Custom', icon: 'plug', badge: 'Connected' }],
-				say: 'Done. GIU now shows up in the ChatGPT app on your phone too.',
+				rows: [{ text: CONNECTOR_NAME, sub: 'Custom', icon: 'plug', badge: 'Connected' }],
+				say: `Done. ${CONNECTOR_NAME} now shows up in the ChatGPT app on your phone too.`,
 			},
 		],
-		chat: { placeholder: 'Ask anything', tool: 'GIU · list_courses' },
+		chat: { placeholder: 'Ask anything', tool: `${CONNECTOR_NAME} · list_courses` },
 	},
 	gemini: {
 		name: 'Gemini',
@@ -207,11 +207,11 @@ export const demos: Record<AppId, Demo> = {
 				kind: 'list',
 				url: 'gemini.google.com/apps',
 				title: 'Connected Apps',
-				rows: [{ text: 'GIU', sub: 'Custom app', icon: 'plug', toggle: true }],
-				say: 'Done. GIU now works in the Gemini app on your phone too.',
+				rows: [{ text: CONNECTOR_NAME, sub: 'Custom app', icon: 'plug', toggle: true }],
+				say: `Done. ${CONNECTOR_NAME} now works in the Gemini app on your phone too.`,
 			},
 		],
-		chat: { placeholder: 'Ask Gemini', tool: 'GIU · list_courses', send: 'plane' },
+		chat: { placeholder: 'Ask Gemini', tool: `${CONNECTOR_NAME} · list_courses`, send: 'plane' },
 	},
 	vscode: {
 		name: 'VS Code',
@@ -393,7 +393,7 @@ export const demos: Record<AppId, Demo> = {
 			},
 			{
 				kind: 'note',
-				title: 'GIU connected',
+				title: `${CONNECTOR_NAME} connected`,
 				text: 'You’re back in your AI app. Ask it about your courses.',
 				done: true,
 				say: 'You’re sent back to your AI app, connected.',

@@ -19,7 +19,7 @@ To stop the prompts, allow the tools once in your app:
 - **ChatGPT**: read-only tools count as read actions, which shouldn't need a confirmation each time. In the ChatGPT desktop app, the server's approval mode in its MCP settings decides; the `writes` mode asks only for tools that aren't read-only.
 - **VS Code**: on the **Allow** button, pick **Allow in this Session**, **Allow in this Workspace** or **Always Allow**.
 - **Cursor**: in **Cursor Settings** → **Agents**, turn on auto-run or add the GIU MCP tools to the MCP allowlist.
-- **Claude Code**: answer **Yes, and don't ask again**, or allow every GIU MCP tool with `"permissions": {"allow": ["mcp__giu__*"]}` in your settings (if you named the server `giu`, as in the [guide](/get-started/claude-code/)).
+- **Claude Code**: answer **Yes, and don't ask again**, or allow every GIU MCP tool with `"permissions": {"allow": ["mcp__giu-mcp__*"]}` in your settings (if you named the server `giu-mcp`, as in the [guide](/get-started/claude-code/)).
 - **Gemini app**: Gemini asks only before actions that change something, so read-only tools shouldn't need approving.
 - **Gemini CLI**: pick one of the "always allow" options when it asks, or set `"trust": true` on the server in `settings.json` to skip every confirmation.
 
