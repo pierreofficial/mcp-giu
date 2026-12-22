@@ -1,0 +1,108 @@
+---
+title: Claude
+description: Add GIU to Claude from your phone or computer, sign in with your GIU account, and ask Claude about your courses.
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import AppDemo from '../../../components/guide/AppDemo.astro';
+import CopyAddress from '../../../components/landing/CopyAddress.astro';
+import PromptCard from '../../../components/PromptCard.astro';
+
+Connect Claude to your GIU courses in about two minutes. You do it once, in a web browser, and then GIU works everywhere you use Claude: the Claude app on your phone, claude.ai and the Claude desktop app.
+
+**You need:** a Claude account (the free plan works) and your GIU username and password, the ones you use for the CMS.
+
+<AppDemo app="claude" />
+
+## Add GIU
+
+<Tabs syncKey="device">
+<TabItem label="On your phone">
+
+Do this in your phone's web browser (Chrome or Safari), not in the Claude app. Adding a connector inside the app isn't open to everyone yet, and once you add it in the browser it shows up in the app by itself.
+
+<Steps>
+
+1. Copy the GIU link:
+
+   <CopyAddress id="phone-link" />
+
+2. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors) in your browser and sign in to Claude if it asks. If that page doesn't open, go to **Settings** → **Connectors**.
+
+3. Tap **+**, then **Add custom connector**.
+
+4. Type `GIU` as the name, paste the link into **Remote MCP server URL**, then tap **Add**.
+
+5. Tap **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+
+</Steps>
+
+<Aside type="tip" title="The link opened the Claude app?">
+Go back, press and hold the link, and choose **Open in browser** (or **Open in new tab**).
+</Aside>
+
+</TabItem>
+<TabItem label="On a computer">
+
+<Steps>
+
+1. Copy the GIU link:
+
+   <CopyAddress id="computer-link" />
+
+2. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or in the Claude desktop app go to **Settings** → **Connectors**.
+
+3. Click **+**, then **Add custom connector**.
+
+4. Type `GIU` as the name, paste the link into **Remote MCP server URL**, then click **Add**.
+
+5. Click **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+
+</Steps>
+
+</TabItem>
+</Tabs>
+
+<Aside title="Already have a custom connector?">
+The free plan allows one custom connector. If you already added another one, remove it first, or use a paid plan.
+</Aside>
+
+## Sign in with your GIU account
+
+The GIU sign-in page opens in your browser.
+
+- Enter your GIU username and password, the ones you use for the CMS.
+- Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it to keep them private. [You can change it later](/faq/#grade-access).
+- Tap **Connect**. You're sent back to Claude, and GIU shows as connected.
+
+What each part of the page means: [Signing in](/get-started/sign-in/).
+
+## Ask your first question
+
+Start a new chat. To check that GIU is on, tap **+** in the message box, then **Connectors**: GIU should be switched on. Then ask:
+
+<PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
+
+<AppDemo app="claude" kind="chat" />
+
+The first time, Claude asks before it uses a GIU tool. Choose **Always allow**: every GIU tool only reads, so it can't post, delete or change anything on the CMS. [Why it asks](/faq/#approve-every-tool-call).
+
+Claude now knows your courses. Ask it anything else: [example prompts](/prompts/).
+
+<Aside type="caution" title="Something went wrong?">
+- The sign-in page says the sign-in failed or there were too many attempts: [what each message means](/faq/#sign-in-failed).
+- Claude says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
+- You changed your university password: [connect again](/faq/#password-changed).
+</Aside>
+
+## Remove GIU
+
+<Steps>
+
+1. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or **Settings** → **Connectors** in the app.
+
+2. Tap GIU, then **⋯** → **Remove**.
+
+</Steps>
+
+This ends Claude's connection to GIU. When Claude tells the server, it deletes that connection and the encrypted form of your password it used at once. Your other apps keep working. To cut every app off at once, for example after losing your phone, see [Disconnect](/get-started/disconnect/).

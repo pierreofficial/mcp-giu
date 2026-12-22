@@ -1,0 +1,1075 @@
+---
+// One animated, stylized illustration of an app for the get-started guides (T071): how adding
+// GIU looks in that app (`kind="connect"`), or one chat that calls list_courses (`kind="chat"`).
+// The screens come from demos.ts, so a renamed menu is a one-line change there. It is captioned
+// as an illustration, hidden from screen readers (the guide writes every step out in text), and
+// plays only while on screen, with a Pause button. Without JavaScript, or with reduced motion, it
+// shows its last screen and doesn't move.
+import '@fontsource-variable/shantell-sans/wght.css';
+import { ANSWER, QUESTION, demos, type AppId, type Frame } from './demos';
+
+interface Props {
+	app: AppId;
+	kind?: 'connect' | 'chat';
+	caption?: string;
+}
+
+const { app, kind = 'connect', caption } = Astro.props;
+const demo = demos[app];
+const chat = kind === 'chat' ? demo.chat : undefined;
+if (kind === 'chat' && !chat) throw new Error(`demos.ts has no chat for ${app}`);
+const frames: Frame[] = chat ? [] : demo.connect;
+const says = chat
+	? [
+			'Ask in your own words.',
+			`${demo.name} calls GIU’s list_courses tool. The first time, it may ask you to allow it.`,
+			'The answer comes from your own course list on the CMS.',
+		]
+	: frames.map((frame) => frame.say);
+const last = says.length - 1;
+const terminal = Boolean(demo.terminal);
+const figcaption =
+	caption ??
+	(chat
+		? `Illustration with made-up courses: asking ${demo.name} about your courses. Not a real screenshot.`
+		: `Illustration: adding GIU in ${demo.name}. Not a real screenshot; the app may look a little different.`);
+const windowTitle = chat ? `${demo.name} · chat` : demo.name;
+---
+
+<figure
+	class:list={['demo', 'not-content', demo.device]}
+	data-demo
+	data-chat={chat ? '' : undefined}
+	data-step={last}
+	data-says={JSON.stringify(says)}
+>
+	<div class="inner">
+		<div class="stage">
+			<div class:list={['device', demo.device]} aria-hidden="true">
+				{
+					demo.device === 'computer' && (
+						<p class="chrome">
+							<i />
+							<i />
+							<i />
+							<span>{windowTitle}</span>
+						</p>
+					)
+				}
+				<div class:list={['screen', { term: terminal }]} data-app={app}>
+					{
+						frames.map((frame, index) => (
+							<div class:list={['frame', `k-${frame.kind}`, { on: index === last }]} data-frame>
+								{frame.url && (
+									<p class="bar">
+										<svg viewBox="0 0 12 12">
+											<rect x="2.5" y="5.5" width="7" height="5" rx="1" />
+											<path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
+										</svg>
+										<span>{frame.url}</span>
+									</p>
+								)}
+								{frame.kind === 'list' && (
+									<>
+										<p class="title">
+											<span class="back">‹</span>
+											{frame.title}
+										</p>
+										{frame.search && (
+											<p class="search">
+												<span class="typed">{frame.search}</span>
+											</p>
+										)}
+										<ul class="rows">
+											{frame.rows.map((row) => (
+												<li class:list={['row', { tap: row.tap && !row.action }]}>
+													{row.icon && <span class:list={['ic', `ic-${row.icon}`]} />}
+													<span class="rt">
+														<span>{row.text}</span>
+														{row.sub && <small>{row.sub}</small>}
+													</span>
+													{row.action && <span class:list={['act', { tap: row.tap }]}>{row.action}</span>}
+													{row.badge && <span class="badge">{row.badge}</span>}
+													{row.toggle && <span class="switch" />}
+												</li>
+											))}
+										</ul>
+									</>
+								)}
+								{frame.kind === 'form' && (
+									<>
+										<p class="title">
+											<span class="back">‹</span>
+											{frame.title}
+										</p>
+										<div class="form">
+											{frame.fields.map((field) => (
+												<>
+													<p class="fl">{field.label}</p>
+													<p class="input">
+														<span class:list={[{ typed: field.typed }]}>{field.value}</span>
+													</p>
+												</>
+											))}
+											{frame.check && (
+												<p class="check">
+													<span class="box">✓</span>
+													{frame.check}
+												</p>
+											)}
+											<p class="actions">
+												<span class="btn tap">{frame.button}</span>
+											</p>
+										</div>
+									</>
+								)}
+								{frame.kind === 'signin' && (
+									<div class="giu">
+										<p class="g-h">Connect your GIU CMS to {frame.client}</p>
+										<p class="g-p">It can read your courses, announcements and course files. It can’t post or delete anything.</p>
+										<p class="fl">GIU username</p>
+										<p class="input">
+											<span class="typed">student.name</span>
+										</p>
+										<p class="fl">Password</p>
+										<p class="input">
+											<span class="typed">••••••••••</span>
+										</p>
+										<p class="check">
+											<span class="box">✓</span>
+											Let my assistant read my grades
+										</p>
+										<p class="actions">
+											<span class="btn tap">Connect</span>
+											<span class="btn2">Cancel</span>
+										</p>
+									</div>
+								)}
+								{frame.kind === 'terminal' && (
+									<div class="tm">
+										{frame.title && <p class="tab">{frame.title}</p>}
+										{frame.lines.map((line) => (
+											<p class:list={['ln', line.kind ?? 'out']}>
+												{line.kind === 'cmd' && <span class="pr">› </span>}
+												<span class:list={[{ typed: line.typed }]}>{line.text}</span>
+											</p>
+										))}
+									</div>
+								)}
+								{frame.kind === 'note' && (
+									<div class:list={['note', { done: frame.done }]}>
+										<span class="big">{frame.done ? '✓' : ''}</span>
+										<p class="nt">{frame.title}</p>
+										<p>{frame.text}</p>
+									</div>
+								)}
+							</div>
+						))
+					}
+					{
+						chat && (
+							<div class="chat">
+								<p class="head">
+									{demo.logo ? (
+										<img src={demo.logo.src} alt="" class:list={['logo', `logo-${app}`]} />
+									) : (
+										<span class="name">{demo.name}</span>
+									)}
+									{chat.mode && <span class="mode">{chat.mode}</span>}
+								</p>
+								<div class="msgs">
+									<p class="me">{QUESTION}</p>
+									<p class="tool">
+										<span class="spin" />
+										<span class="ok">✓</span>
+										{chat.tool}
+									</p>
+									<div class="ai">
+										<p data-stream>{ANSWER.intro}</p>
+										<ul>
+											{ANSWER.courses.map((course) => (
+												<li data-stream>{course}</li>
+											))}
+										</ul>
+										<p data-stream>{ANSWER.outro}</p>
+									</div>
+								</div>
+								<p class="composer">
+									<span class="ph">{chat.placeholder}</span>
+									<span class="typed q">{QUESTION}</span>
+									<span class="send" />
+								</p>
+							</div>
+						)
+					}
+				</div>
+			</div>
+		</div>
+		<div class="side">
+			<p class="tag">Illustration</p>
+			<p class="say" aria-hidden="true" data-say>{says[last]}</p>
+			{!chat && <p class="count" aria-hidden="true" data-count>Step {last + 1} of {says.length}</p>}
+			<button type="button" class="toggle" data-toggle hidden>
+				<svg viewBox="0 0 16 16" aria-hidden="true" class="i-pause"><path d="M5 3.5v9M11 3.5v9"></path></svg>
+				<svg viewBox="0 0 16 16" aria-hidden="true" class="i-play"><path d="M5 3.2v9.6L12.5 8z"></path></svg>
+				<span data-toggle-text>Play</span>
+			</button>
+		</div>
+	</div>
+	<figcaption>{figcaption}</figcaption>
+</figure>
+
+<script>
+	import '../../scripts/demo';
+</script>
+
+<style>
+	/* The sheet of notebook paper the illustration sits on: always Paper, in both themes. */
+	.demo {
+		container-type: inline-size;
+		margin-block: var(--space-6);
+		padding: var(--space-5);
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-lg);
+		background-color: var(--paper);
+		background-image:
+			linear-gradient(var(--paper-grid) 1px, transparent 1px),
+			linear-gradient(90deg, var(--paper-grid) 1px, transparent 1px);
+		background-size: 22px 22px;
+		background-position: -1px -1px;
+		color: var(--ink);
+		box-shadow: var(--shadow-paper);
+	}
+	:global(:root[data-theme='dark']) .demo {
+		border-color: var(--ink-400);
+	}
+	.inner {
+		display: grid;
+		gap: var(--space-5);
+		justify-items: center;
+	}
+	@container (min-width: 34rem) {
+		.phone .inner {
+			grid-template-columns: auto 1fr;
+			align-items: center;
+			justify-items: start;
+		}
+	}
+	.stage {
+		width: 100%;
+		display: grid;
+		place-items: center;
+	}
+
+	/* Devices: a phone, or a computer window. */
+	.device.phone {
+		width: 16.5rem;
+		padding: 0.45rem;
+		border-radius: 2.3rem;
+		background: var(--ink);
+		box-shadow: 0 24px 40px -24px rgb(22 21 26 / 0.65);
+		rotate: -1.5deg;
+	}
+	.phone .screen {
+		height: 26rem;
+		border-radius: 1.9rem;
+	}
+	.device.computer {
+		width: 100%;
+		max-width: 38rem;
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-md);
+		overflow: hidden;
+		background: var(--ink);
+		box-shadow: var(--shadow-press);
+	}
+	.computer .screen {
+		height: 19rem;
+	}
+	.chrome {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		margin: 0;
+		padding: 0.45rem 0.7rem;
+		background: var(--ink);
+		color: var(--ink-300);
+		font: 600 0.7rem / 1 var(--brand-font);
+	}
+	.chrome i {
+		width: 0.55rem;
+		height: 0.55rem;
+		border-radius: 50%;
+		background: var(--ink-600);
+	}
+	.chrome span {
+		margin-inline-start: 0.4rem;
+	}
+
+	/* App looks: each evokes its app with its own colours and type, nothing more. */
+	.screen {
+		--bg: #ffffff;
+		--fg: #1b1b1f;
+		--muted: #5c5b64;
+		--line: #e3e3e8;
+		--surface: #f4f4f6;
+		--accent: #1b1b1f;
+		--accent-fg: #ffffff;
+		--hi: rgb(35 66 201 / 0.12);
+		--me: #f0f0f3;
+		--ok-bg: #e2f4e6;
+		--ok-fg: #17602b;
+		--head: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		--body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		position: relative;
+		display: grid;
+		overflow: hidden;
+		background: var(--bg);
+		color: var(--fg);
+		font: 400 0.78rem / 1.4 var(--body);
+		text-align: start;
+	}
+	.screen[data-app='claude'] {
+		--bg: #faf9f5;
+		--fg: #1f1e1d;
+		--muted: #5f5e59;
+		--line: #e6e3d8;
+		--surface: #ffffff;
+		--accent: #a94c2b;
+		--hi: rgb(201 100 66 / 0.14);
+		--me: #efece3;
+		--head: Georgia, 'Times New Roman', serif;
+	}
+	.screen[data-app='chatgpt'] {
+		--surface: #f4f4f4;
+		--accent: #0d0d0d;
+		--me: #f1f1f1;
+		--hi: rgb(13 13 13 / 0.08);
+	}
+	.screen[data-app='gemini'] {
+		--bg: #f8fafd;
+		--fg: #1f1f1f;
+		--muted: #575b60;
+		--line: #dde3ea;
+		--surface: #ffffff;
+		--accent: #0b57d0;
+		--hi: rgb(11 87 208 / 0.1);
+		--me: #e7edf7;
+	}
+	.screen[data-app='vscode'] {
+		--bg: #1f1f1f;
+		--fg: #d4d4d4;
+		--muted: #a6a6a6;
+		--line: #3a3a3a;
+		--surface: #252526;
+		--accent: #0e639c;
+		--hi: #04395e;
+		--me: #2d2d30;
+		--ok-bg: #1d3a25;
+		--ok-fg: #8fd49a;
+	}
+	.screen[data-app='cursor'] {
+		--bg: #181818;
+		--fg: #e4e4e4;
+		--muted: #a3a3a3;
+		--line: #303030;
+		--surface: #212121;
+		--accent: #e4e4e4;
+		--accent-fg: #181818;
+		--hi: #2f2f2f;
+		--me: #2a2a2a;
+		--ok-bg: #1d3a25;
+		--ok-fg: #8fd49a;
+	}
+	.screen[data-app='claude-code'] {
+		--bg: #1a1918;
+		--fg: #e8e6e3;
+		--muted: #a8a59f;
+		--line: #3b3936;
+		--accent: #e08a63;
+		--hi: #3a2a22;
+		--me: #262422;
+		--surface: #211f1e;
+		--ok-fg: #8fd49a;
+	}
+	.screen[data-app='gemini-cli'] {
+		--bg: #10131a;
+		--fg: #e3e6ea;
+		--muted: #a3a9b1;
+		--line: #2c313b;
+		--accent: #8ab4f8;
+		--hi: #1d2a40;
+		--me: #1a1f29;
+		--surface: #161a22;
+		--ok-fg: #8fd49a;
+	}
+	.screen.term {
+		--body: var(--font-mono);
+		--head: var(--font-mono);
+	}
+
+	/* Screens: stacked in one cell, one shown at a time. */
+	.frame,
+	.chat {
+		grid-area: 1 / 1;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		padding: 0.7rem 0.8rem;
+		background: var(--bg);
+	}
+	.frame {
+		opacity: 0;
+		visibility: hidden;
+		translate: 0 0.5rem;
+		transition:
+			opacity var(--duration-slow) var(--ease-out),
+			translate var(--duration-slow) var(--ease-out),
+			visibility 0s linear var(--duration-slow);
+	}
+	.frame.on {
+		opacity: 1;
+		visibility: visible;
+		translate: 0 0;
+		transition-delay: 0s;
+	}
+	.phone .frame,
+	.phone .chat {
+		padding-block-start: 1.1rem;
+	}
+	.screen p,
+	.screen ul {
+		margin: 0;
+	}
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		margin: 0 0 0.7rem !important;
+		padding: 0.35rem 0.6rem;
+		border-radius: 999px;
+		background: #ececef;
+		color: #3d3c44;
+		font: 500 0.66rem / 1.2 system-ui, sans-serif;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.bar span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.bar svg {
+		flex: none;
+		width: 0.7rem;
+		height: 0.7rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.3;
+	}
+	.title {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin-block-end: 0.7rem !important;
+		font: 600 1rem / 1.2 var(--head);
+	}
+	.back {
+		color: var(--muted);
+		font-size: 1.2rem;
+		line-height: 1;
+	}
+	.search,
+	.input {
+		min-height: 2rem;
+		padding: 0.45rem 0.6rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: var(--surface);
+		overflow-wrap: anywhere;
+	}
+	.search {
+		margin-block-end: 0.5rem !important;
+		border-color: var(--accent);
+	}
+	.rows {
+		padding: 0;
+		list-style: none;
+		border: 1px solid var(--line);
+		border-radius: 0.7rem;
+		background: var(--surface);
+		overflow: hidden;
+	}
+	.row {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		min-height: 2.6rem;
+		padding: 0.5rem 0.7rem;
+	}
+	.row + .row {
+		border-top: 1px solid var(--line);
+	}
+	.rt {
+		display: grid;
+		flex: 1;
+		min-width: 0;
+		font-weight: 600;
+	}
+	.rt small {
+		font-size: 0.68rem;
+		font-weight: 400;
+		color: var(--muted);
+	}
+	.ic {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 0.45rem;
+		background: var(--hi);
+		color: var(--fg);
+	}
+	.ic-plus::before {
+		content: '+';
+		font-size: 1rem;
+		line-height: 1;
+	}
+	.ic-search::before {
+		content: '⌕';
+		font-size: 0.95rem;
+		line-height: 1;
+	}
+	.ic-plug::before {
+		content: 'G';
+		font: 800 0.75rem / 1 var(--brand-font);
+	}
+	.act,
+	.btn {
+		display: inline-block;
+		position: relative;
+		padding: 0.35rem 0.8rem;
+		border-radius: 999px;
+		background: var(--accent);
+		color: var(--accent-fg);
+		font-weight: 600;
+	}
+	.badge {
+		padding: 0.15rem 0.5rem;
+		border-radius: 999px;
+		background: var(--ok-bg);
+		color: var(--ok-fg);
+		font-size: 0.68rem;
+		font-weight: 700;
+	}
+	.switch {
+		position: relative;
+		width: 1.9rem;
+		height: 1.1rem;
+		border-radius: 999px;
+		background: var(--accent);
+	}
+	.switch::after {
+		content: '';
+		position: absolute;
+		inset-block-start: 0.15rem;
+		inset-inline-end: 0.15rem;
+		width: 0.8rem;
+		height: 0.8rem;
+		border-radius: 50%;
+		background: var(--accent-fg);
+	}
+	.form {
+		display: grid;
+		gap: 0.3rem;
+	}
+	.fl {
+		margin-block-start: 0.35rem !important;
+		font-size: 0.7rem;
+		font-weight: 600;
+		color: var(--muted);
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin-block-start: 0.5rem !important;
+		font-size: 0.72rem;
+	}
+	.box {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1rem;
+		height: 1rem;
+		border-radius: 0.25rem;
+		background: var(--accent);
+		color: var(--accent-fg);
+		font-size: 0.65rem;
+		font-weight: 800;
+	}
+	.actions {
+		display: flex;
+		gap: 0.5rem;
+		margin-block-start: 0.8rem !important;
+	}
+
+	/* The server's own sign-in page, the same in every app (src/giu_cms_mcp/web/assets/site.css). */
+	.k-signin {
+		--bg: #ffffff;
+		--fg: #1b1b1f;
+		--muted: #4a4950;
+		--line: #6b6b70;
+		--surface: #ffffff;
+		--accent: #0b57d0;
+		--accent-fg: #ffffff;
+		font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		color: var(--fg);
+	}
+	.giu {
+		display: grid;
+		gap: 0.3rem;
+	}
+	.g-h {
+		font-size: 1rem;
+		font-weight: 700;
+		line-height: 1.25;
+	}
+	.g-p {
+		margin-block-end: 0.2rem !important;
+		font-size: 0.7rem;
+		color: var(--muted);
+	}
+	.k-signin .fl {
+		color: var(--fg);
+	}
+	.k-signin .input {
+		border-width: 1.5px;
+		border-radius: 0.4rem;
+	}
+	.k-signin .btn {
+		border-radius: 0.4rem;
+		padding-inline: 1.1rem;
+	}
+	.btn2 {
+		padding: 0.35rem 0.9rem;
+		border: 1.5px solid var(--accent);
+		border-radius: 0.4rem;
+		color: var(--accent);
+		font-weight: 600;
+	}
+
+	/* Terminals and code. */
+	.tm {
+		display: grid;
+		gap: 0.3rem;
+		font: 0.72rem / 1.5 var(--font-mono);
+	}
+	.tab {
+		justify-self: start;
+		margin-block-end: 0.4rem !important;
+		padding: 0.15rem 0.6rem;
+		border-block-end: 2px solid var(--accent);
+		color: var(--fg);
+	}
+	.ln {
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+	.ln.out {
+		color: var(--muted);
+	}
+	.ln.ok {
+		color: var(--ok-fg);
+	}
+	.ln.pick,
+	.pr {
+		color: var(--accent);
+	}
+
+	.note {
+		display: grid;
+		justify-items: center;
+		align-content: center;
+		gap: 0.5rem;
+		height: 100%;
+		text-align: center;
+	}
+	.big {
+		display: grid;
+		place-items: center;
+		width: 3rem;
+		height: 3rem;
+		border: 3px solid var(--line);
+		border-block-start-color: #0b57d0;
+		border-radius: 50%;
+		font-size: 1.4rem;
+		font-weight: 800;
+	}
+	.note.done .big {
+		border: 0;
+		background: var(--ok-bg);
+		color: var(--ok-fg);
+	}
+	.nt {
+		font: 700 1.05rem / 1.2 var(--head);
+	}
+
+	/* The chat. */
+	.chat {
+		gap: 0.6rem;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: 1.6rem;
+	}
+	.logo-claude {
+		height: 0.95rem;
+	}
+	.logo-chatgpt {
+		height: 1.7rem;
+		margin-inline-start: -0.35rem;
+	}
+	.name {
+		font: 600 0.95rem / 1 var(--head);
+	}
+	.mode {
+		padding: 0.15rem 0.55rem;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		color: var(--muted);
+		font-size: 0.68rem;
+	}
+	.msgs {
+		display: grid;
+		align-content: start;
+		gap: 0.6rem;
+		flex: 1;
+		min-height: 0;
+	}
+	.me {
+		justify-self: end;
+		max-width: 85%;
+		padding: 0.5rem 0.75rem;
+		border-radius: 1rem 1rem 0.3rem 1rem;
+		background: var(--me);
+		color: var(--fg);
+	}
+	.tool {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		justify-self: start;
+		padding: 0.3rem 0.6rem;
+		border: 1px solid var(--line);
+		border-radius: 0.6rem;
+		color: var(--muted);
+		font-size: 0.7rem;
+		font-weight: 600;
+	}
+	.ok {
+		color: var(--ok-fg);
+		font-weight: 800;
+	}
+	.spin {
+		display: none;
+		width: 0.7rem;
+		height: 0.7rem;
+		border: 2px solid var(--line);
+		border-block-start-color: var(--accent);
+		border-radius: 50%;
+	}
+	.ai {
+		display: grid;
+		gap: 0.35rem;
+	}
+	.ai ul {
+		display: grid;
+		gap: 0.15rem;
+		padding-inline-start: 1.1rem;
+	}
+	.ai li::marker {
+		color: var(--muted);
+	}
+	.composer {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 2.4rem;
+		padding: 0.4rem 0.4rem 0.4rem 0.8rem;
+		border: 1px solid var(--line);
+		border-radius: 1.3rem;
+		background: var(--surface);
+		color: var(--muted);
+	}
+	.composer .ph,
+	.composer .q {
+		flex: 1;
+		min-width: 0;
+	}
+	.composer .q {
+		display: none;
+		color: var(--fg);
+	}
+	.send {
+		flex: none;
+		width: 1.6rem;
+		height: 1.6rem;
+		border-radius: 50%;
+		background: var(--accent);
+	}
+	.term .chat {
+		font-size: 0.72rem;
+	}
+	.term .me {
+		justify-self: stretch;
+		max-width: none;
+		padding: 0.3rem 0.5rem;
+		border-radius: 0.2rem;
+	}
+	.term .me::before {
+		content: '> ';
+		color: var(--muted);
+	}
+	.term .tool {
+		border: 0;
+		padding: 0;
+		color: var(--accent);
+	}
+	.term .composer {
+		border-radius: 0.3rem;
+	}
+	.term .composer::before {
+		content: '>';
+		color: var(--muted);
+	}
+	.term .send {
+		display: none;
+	}
+	.computer .chat .me {
+		border-radius: 0.5rem;
+	}
+
+	/* The chat's three moments: typing (0), asking GIU (1), the answer (2, also the still frame). */
+	.demo[data-step='0'] :is(.me, .tool, .ai),
+	.demo[data-step='1'] .ai {
+		display: none;
+	}
+	.demo[data-step='0'] .composer .ph {
+		display: none;
+	}
+	.demo[data-step='0'] .composer .q {
+		display: block;
+	}
+	.demo[data-step='1'] .spin {
+		display: inline-block;
+	}
+	.demo[data-step='1'] .ok {
+		display: none;
+	}
+
+	/* Motion, only while playing (scripts/demo.ts adds .playing and sets --chars, --at, --ms). */
+	.typed {
+		display: inline-block;
+		max-width: 100%;
+	}
+	.playing .on .typed,
+	.playing[data-step='0'] .q {
+		animation: type var(--ms, 1s) steps(var(--chars, 20), end) var(--at, 0ms) both;
+	}
+	@keyframes type {
+		from {
+			clip-path: inset(0 100% 0 0);
+		}
+		to {
+			clip-path: inset(0 0 0 0);
+		}
+	}
+	.playing .tap::after {
+		content: '';
+		position: absolute;
+		inset-block-start: 50%;
+		inset-inline-end: 0.8rem;
+		width: 1.5rem;
+		height: 1.5rem;
+		margin-block-start: -0.75rem;
+		border: 2px solid #ffffff;
+		border-radius: 50%;
+		background: rgb(22 21 26 / 0.35);
+		opacity: 0;
+		pointer-events: none;
+	}
+	.playing :is(.act, .btn).tap::after {
+		inset-inline-end: calc(50% - 0.75rem);
+	}
+	.playing .tapped .tap::after {
+		animation: finger 0.9s var(--ease-out) both;
+	}
+	.playing .tapped .row.tap {
+		background: var(--hi);
+		transition: background var(--duration-base);
+	}
+	.playing .tapped :is(.act, .btn).tap {
+		animation: press 0.4s 0.25s var(--ease-out) both;
+	}
+	.playing[data-step='1'] .me {
+		animation: pop 0.45s var(--ease-out-expo) both;
+	}
+	.playing[data-step='1'] .spin {
+		animation: spin 0.8s linear infinite;
+	}
+	.playing[data-step='2'] .tool .ok {
+		animation: pop 0.4s var(--ease-out-expo) both;
+	}
+	.playing[data-step='2'] :global(.w) {
+		opacity: 0;
+		animation: word 0.22s forwards;
+		animation-delay: calc(0.3s + var(--i) * 45ms);
+	}
+	.playing .big {
+		animation: spin 0.9s linear infinite;
+	}
+	.playing .done .big {
+		animation: pop 0.5s var(--ease-out-expo) both;
+	}
+	@keyframes finger {
+		0% {
+			opacity: 0;
+			scale: 1.6;
+		}
+		40% {
+			opacity: 1;
+			scale: 1;
+		}
+		100% {
+			opacity: 0;
+			scale: 0.9;
+		}
+	}
+	@keyframes press {
+		50% {
+			scale: 0.92;
+		}
+	}
+	@keyframes pop {
+		from {
+			opacity: 0;
+			scale: 0.85;
+		}
+	}
+	@keyframes spin {
+		to {
+			rotate: 1turn;
+		}
+	}
+	@keyframes word {
+		to {
+			opacity: 1;
+		}
+	}
+
+	/* The notes beside it, in the handwriting of the notebook. */
+	.side {
+		display: grid;
+		gap: var(--space-3);
+		justify-items: start;
+		max-width: 22rem;
+	}
+	.computer .side {
+		max-width: 38rem;
+		width: 100%;
+	}
+	.tag {
+		margin: 0;
+		padding: 0.15rem 0.6rem;
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--postit);
+		font: 700 var(--text-xs) / 1.4 var(--hand-font);
+		rotate: -2deg;
+	}
+	.say {
+		min-height: 4.2em;
+		margin: 0;
+		font: 600 var(--text-md) / 1.4 var(--hand-font);
+		text-wrap: pretty;
+	}
+	.computer .say {
+		min-height: 2.8em;
+	}
+	.count {
+		margin: 0;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--ink-soft);
+	}
+	.toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 2.75rem;
+		padding: 0 var(--space-4);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--white);
+		color: var(--ink);
+		font: 700 var(--text-sm) / 1 var(--brand-font);
+		box-shadow: 0 3px 0 var(--ink);
+		cursor: pointer;
+		transition:
+			translate var(--duration-fast) var(--ease-out),
+			box-shadow var(--duration-fast) var(--ease-out);
+	}
+	.toggle[hidden] {
+		display: none;
+	}
+	.toggle:hover {
+		translate: 0 -1px;
+		box-shadow: 0 4px 0 var(--ink);
+	}
+	.toggle:active {
+		translate: 0 2px;
+		box-shadow: 0 1px 0 var(--ink);
+	}
+	.toggle:focus-visible {
+		outline: 3px solid var(--pen);
+		outline-offset: 2px;
+	}
+	.toggle svg {
+		width: 1rem;
+		height: 1rem;
+		fill: currentColor;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+	}
+	.toggle .i-play,
+	[data-paused] .toggle .i-pause {
+		display: none;
+	}
+	[data-paused] .toggle .i-play {
+		display: inline;
+	}
+	figcaption {
+		margin-block-start: var(--space-4);
+		font-size: var(--text-sm);
+		color: var(--ink-soft);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.frame,
+		.toggle {
+			transition: none;
+		}
+		.device.phone {
+			rotate: none;
+		}
+		.playing *,
+		.playing :global(.w) {
+			animation: none !important;
+		}
+	}
+</style>

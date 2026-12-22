@@ -1,0 +1,71 @@
+---
+title: VS Code
+description: Add GIU to GitHub Copilot in VS Code, sign in with your GIU account, and ask about your courses.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppDemo from '../../../components/guide/AppDemo.astro';
+import CopyAddress from '../../../components/landing/CopyAddress.astro';
+import InstallButton from '../../../components/guide/InstallButton.astro';
+import PromptCard from '../../../components/PromptCard.astro';
+import { SERVER_NAME, VSCODE_INSTALL_URL } from '../../../config';
+
+Use GIU from GitHub Copilot's chat in VS Code, on your computer.
+
+**You need:** [VS Code](https://code.visualstudio.com/) signed in to GitHub Copilot (the free plan works), and your GIU username and password, the ones you use for the CMS.
+
+<AppDemo app="vscode" />
+
+## Add GIU
+
+The quick way: click the button. VS Code opens and shows GIU's details; click **Install**.
+
+<InstallButton href={VSCODE_INSTALL_URL} label="Add GIU to VS Code" />
+
+Or add it by hand:
+
+<Steps>
+
+1. Copy the GIU link:
+
+   <CopyAddress />
+
+2. In VS Code, open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on a Mac) and run **MCP: Add Server**.
+
+3. Pick **HTTP**, paste the link and press <kbd>Enter</kbd>.
+
+4. Type <code>{SERVER_NAME}</code> as the server ID, then pick **Global** so it works in every folder.
+
+</Steps>
+
+## Sign in with your GIU account
+
+VS Code says that `giu` wants to sign in. Click **Allow**, and the GIU sign-in page opens in your browser:
+
+- Enter your GIU username and password.
+- Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it. [You can change it later](/faq/#grade-access).
+- Click **Connect**, then go back to VS Code.
+
+What each part of the page means: [Signing in](/get-started/sign-in/).
+
+## Ask your first question
+
+Open the chat (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd>, or <kbd>Ctrl</kbd>+<kbd>Cmd</kbd>+<kbd>I</kbd> on a Mac), switch it to **Agent**, and ask:
+
+<PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
+
+<AppDemo app="vscode" kind="chat" />
+
+Copilot asks before it runs a GIU tool. Open the arrow on **Allow** and pick **Always Allow**: every GIU tool only reads. [Why it asks](/faq/#approve-every-tool-call).
+
+<Aside type="caution" title="Something went wrong?">
+- The sign-in page says the sign-in failed or there were too many attempts: [what each message means](/faq/#sign-in-failed).
+- No GIU tools in the chat: run **MCP: List Servers**, pick `giu`, then **Start Server**.
+- Copilot says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
+</Aside>
+
+## Remove GIU
+
+Run **MCP: List Servers** from the Command Palette, pick `giu`, then **Uninstall**.
+
+Your other apps keep working. To make the server forget this connection right away, or to cut every app off at once, use [Disconnect](/get-started/disconnect/).

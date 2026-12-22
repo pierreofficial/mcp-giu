@@ -32,13 +32,14 @@ CI (`.github/workflows/site.yml`) runs all of these on every pull request that t
 | Path | Contents |
 |---|---|
 | `astro.config.mjs` | Site URL, Starlight config, sidebar. |
-| `src/config.ts` | Constants shared by pages, e.g. the MCP server URL. |
+| `src/config.ts` | Constants shared by pages: the MCP server URL (`SERVER_URL`, the only place it is written), the server name and the VS Code and Cursor install links. |
 | `src/pages/index.astro` | The landing page. |
-| `src/content/docs/` | The docs pages, Markdown or MDX. |
+| `src/content/docs/` | The docs pages, Markdown or MDX. `get-started/` holds one guide per app plus signing in and disconnecting. |
 | `src/pages/tools.astro` | The tools reference (`/tools/`), a Starlight page built from `src/data/`. |
 | `src/data/tools.json` | The MCP server's tools, exported by `uv run python scripts/export_tools.py` from the repo root; never edit it by hand. A Python test fails when it is stale. |
 | `src/data/tool-groups.ts` | Which group each tool is listed under on `/tools/`. The build fails on a tool without a group, so add a new tool here. |
-| `src/components/` | Starlight overrides (Footer, SocialIcons for the header links) and site components (Disclaimer, `landing/` for the landing page). |
+| `src/components/` | Starlight overrides (Footer, SocialIcons for the header links) and site components (Disclaimer, `landing/` for the landing page, `guide/` for the guides). |
+| `src/components/guide/demos.ts` | The screens of each app's guide illustration (`AppDemo.astro`). When an app renames a menu, change it here and in the guide's written steps. |
 | `src/styles/tokens.css` | Design tokens: palette, type, spacing, radius, motion (`docs/engineering/design-system.md`). |
 | `src/styles/starlight.css` | Starlight's theme mapped onto the tokens, dark and light. |
 | `src/assets/brand/` | Co-brand lockups for the header (from the owner's logo kit). |
@@ -77,4 +78,4 @@ environment that is removed when the PR closes. See `docs/engineering/operations
 | Shantell Sans (`@fontsource-variable/shantell-sans`) | SIL Open Font License 1.1 | Self-hosted font files. |
 | sharp | Apache-2.0 | Build time only (image processing), not shipped. |
 | Lighthouse CI | Apache-2.0 | CI only. |
-| AI app logos (`src/assets/vendors/`) | Trademarks of Anthropic, OpenAI, Google and Anysphere | Official files, unmodified, shown only as "works with" on the landing page. Not covered by this repository's licence. |
+| AI app logos (`src/assets/vendors/`) | Trademarks of Anthropic, OpenAI, Google and Anysphere | Official files, unmodified, shown only as "works with" on the landing page and as the label of that app's guide illustration. Not covered by this repository's licence. |
