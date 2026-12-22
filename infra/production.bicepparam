@@ -43,9 +43,9 @@ param serverDomainStage = 'live'
 param siteHostLabel = 'giu'
 param siteDomainStage = 'subdomain'
 
-// The website the sign-in pages link to and / and /privacy redirect to (T107). The
-// Static Web App's default address until the website gets its domain (T108).
-param siteUrl = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net'
+// The website the sign-in pages link to and / and /privacy redirect to (T107), on its
+// domain since T108 (the Static Web App's default address before).
+param siteUrl = 'https://giu.unimcp.online'
 
 param alertEmail = readEnvironmentVariable('ALERT_EMAIL', '')
 param ownerPrincipalId = readEnvironmentVariable('OWNER_PRINCIPAL_ID', '')

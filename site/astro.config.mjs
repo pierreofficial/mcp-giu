@@ -2,8 +2,8 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-// The free Static Web Apps address until the custom domain (T108).
-const SITE_URL = 'https://lemon-glacier-0495f190f.4.azurestaticapps.net';
+// The website's domain (T108); the free Static Web Apps address redirects to it.
+const SITE_URL = 'https://giu.unimcp.online';
 
 // https://astro.build/config
 export default defineConfig({
