@@ -218,6 +218,8 @@ The get-started guides ([T071](../tasks/T071-student-guide.md)) show each app as
 | Notebook frame | Every illustration sits on the same squared sheet as the page: Paper in Light; in Dark an Ink-900 sheet with Ink-850 grid lines, and each app in its own dark look (the vendors' dark marks are inverted to light), so nothing on the page stays light |
 | Typing | Typed text appears a whole character at a time with a caret after it (a 2 px bar in the app's accent; a block in terminals), line by line as it wraps: `scripts/demo.ts` splits each `typed` field into one span per character and times them with CSS variables. The caret blinks at the end. The GIU link is `pasted`, not typed: it appears at once with a short highlight, as the guide says to paste it. The answer streams in word by word, and a bullet appears with its first word |
 | Screen changes | The old screen fades out (150 ms) before the new one fades in (400 ms), so two screens' text never overlap |
+| Send button | Every chat composer (and the GIU Alerts composer) ends in a send button in the app's accent with a short press shadow: an up arrow for Claude, ChatGPT and Cursor, a paper plane for Gemini, VS Code and Telegram (`send` in `demos.ts`). When the question is typed it lights up with a halo and a finger presses it, then the question appears in the chat. It's drawn, not a real button: the device is `aria-hidden`, so it can't take focus. Terminals have no send button |
+| Computer window | 19 rem tall, taller on phones (21 rem, and 23.5 rem below about 340 px) so the wrapped answer and the composer always fit; the height is fixed per width, so the window never grows between steps |
 
 When an app renames a menu, change its screens in `demos.ts` and the written steps in its guide.
 
