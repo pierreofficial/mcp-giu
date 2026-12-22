@@ -56,11 +56,12 @@ param telegramBotUsername = 'mcpuni_bot'
 // the key's role assignment exist already (infra/README.md "Notifier"). The owner ran
 // `scripts/azure-bootstrap.sh secrets` with all four notifier secrets on 2026-12-22.
 param notifierSecretsReady = true
-param deployNotifier = false
+param deployNotifier = true
 // The public part of notifier-vault-key and its version, from
-// `scripts/azure-bootstrap.sh notifier-key` (T114). Not secrets. Empty: nothing runs.
-param notifierPublicKey = ''
-param notifierKeyVersion = ''
+// `scripts/azure-bootstrap.sh notifier-key` (T114), read by the owner on 2026-12-22.
+// Not secrets. Empty: nothing runs. After rotating the key, run notifier-key again.
+param notifierPublicKey = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsFcPu1ESPd0ReFUIDTKJHRa+FC8GIgvSCZgpUIxosJYibYE1gGBo7Aw6fhFTCg8StM1ahvqKv0+2KcctdPfiNZtViEnhHbm71Bf0Ljf1E1ke0c1e+qMuPPuG5O6GZNKMKmxKKmrA2rqcJCI6d7K62u15GVDyABRRm1U3OJYxu2uL9PZgT7Z2BNCSGesQFaeg3XWmTpbimkHfBlhgkj0/Eg0nR7j8frz+FVjuVWbuGIK56eClojErj8Xl1mL9q+SefMvXX6ds5QCvEmRXxZFCxXYENWoAt4OKyrPJUC2RLHrt9gAdiSMrqHin3oIqp2nOSEdL+Psd6TDwSp2/YlVRFQIDAQAB'
+param notifierKeyVersion = '92163b6b345047a2a0ea0160e20e18c3'
 param notifierMinReplicas = 1
 param notifierMaxReplicas = 1
 
