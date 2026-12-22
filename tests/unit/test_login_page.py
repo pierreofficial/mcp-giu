@@ -42,6 +42,8 @@ from giu_cms_mcp.web.app import (
 )
 from giu_cms_mcp.web.client_ip import ClientIp, parse_trusted_proxies
 from giu_cms_mcp.web.login import (
+    ASSETS_PATH,
+    FONT_FILE,
     CmsCredentialCheck,
     CmsUnavailableError,
     LoginAttempt,
@@ -383,11 +385,36 @@ def test_the_telegram_box_is_only_shown_when_notifications_are_set_up(
         with_ = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
 
     assert telegram_box(without) is None
+    # Ticked when the page opens (T132, D18 amendment), with what it brings, the
+    # risk and the website's notifications page right next to it.
     box = telegram_box(with_)
-    assert box and 'type="checkbox"' in box and "checked" not in box
+    assert box and 'type="checkbox"' in box and "checked" in box
+    assert 'aria-describedby="telegram_notify-benefit telegram_notify-hint"' in box
     assert escape(TEXT["telegram_notify_label"]) in with_
+    assert escape(TEXT["telegram_notify_benefit"]) in with_
     assert escape(TEXT["telegram_notify_hint"]) in with_
     assert f'href="{WEBSITE}/notifications/"' in with_
+    assert s.vault.students == []
+
+
+def test_an_unticked_telegram_box_stays_unticked_after_a_refused_attempt(
+    fake_cms: FakeCms,
+) -> None:
+    links = FakeLinks()
+    with site(fake_cms, notifications=links) as s, s.browser() as browser:
+        wrong = submit(browser, open_form(browser), password="Wrong-Passw0rd!")
+        ticked = submit(
+            browser,
+            open_form(browser),
+            password="Wrong-Passw0rd!",
+            telegram_notify=True,
+        )
+
+    box = telegram_box(wrong.text)
+    assert box and "checked" not in box
+    box = telegram_box(ticked.text)
+    assert box and "checked" in box
+    assert links.calls == []
 
 
 def test_signing_in_with_the_telegram_box_shows_the_risk_and_the_link(
@@ -1158,7 +1185,7 @@ def test_the_page_is_accessible_by_construction(fake_cms: FakeCms) -> None:
         response = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
 
     page = parse(response.text)
-    assert page.html == {"lang": "en", "dir": "ltr"}
+    assert page.html == {"lang": "en"}
     assert {
         "name": "viewport",
         "content": "width=device-width, initial-scale=1",
@@ -1189,41 +1216,32 @@ def website_links(html: str) -> dict[str, str]:
     return {
         unescape(text): unescape(href)
         for href, text in re.findall(
-            rf'<a href="({re.escape(WEBSITE)}[^"]*)" hreflang="en">([^<]+)</a>', html
+            rf'<a href="({re.escape(WEBSITE)}[^"]*)">([^<]+)</a>', html
         )
     }
 
 
 def test_the_page_links_to_the_website(fake_cms: FakeCms) -> None:
     with site(fake_cms) as s, s.browser() as browser:
-        english = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
-        arabic = browser.get(LOGIN_PATH, params={"request": REQUEST_ID, "lang": "ar"})
-        expired = browser.get(LOGIN_PATH, params={"request": "unknown", "lang": "en"})
+        form = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
+        expired = browser.get(LOGIN_PATH, params={"request": "unknown"})
 
     privacy = f"{WEBSITE}/privacy/"
-    assert website_links(english.text) == {
+    assert website_links(form.text) == {
         TEXT["how_this_works"]: f"{privacy}#password",
         TEXT["privacy_link"]: privacy,
         TEXT["privacy"]: privacy,
         TEXT["about_site"]: f"{WEBSITE}/",
     }
-    # The website is English only, and the Arabic links say so.
-    assert website_links(arabic.text) == {
-        AR["how_this_works"]: f"{privacy}#password",
-        AR["privacy_link"]: privacy,
-        AR["privacy"]: privacy,
-        AR["about_site"]: f"{WEBSITE}/",
-    }
-    assert all("(بالإنجليزية)" in text for text in website_links(arabic.text))
     # Messages keep the footer links.
     assert website_links(expired.text) == {
         TEXT["privacy"]: privacy,
         TEXT["about_site"]: f"{WEBSITE}/",
     }
-    # No new CSP source is needed for plain links.
-    assert english.headers["content-security-policy"] == (
+    # Plain links need no new CSP source; the website's font is served from here.
+    assert form.headers["content-security-policy"] == (
         "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
-        "base-uri 'none'; frame-ancestors 'none'"
+        "font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     )
 
 
@@ -1233,7 +1251,7 @@ def test_without_a_site_url_the_page_has_no_website_links(fake_cms: FakeCms) -> 
 
     assert response.status_code == 200
     assert "/privacy" not in response.text
-    assert 'hreflang="en">' not in response.text
+    assert WEBSITE not in response.text
     assert 'href="/disconnect"' in response.text
 
 
@@ -1243,153 +1261,65 @@ def test_every_string_the_page_uses_exists() -> None:
     for title, message in re.findall(r'_message\(\s*\d+, "(\w+)", "(\w+)"\)', source):
         used |= {title, message}
     assert used and used <= TEXT.keys()
-    assert TEXT["lang"] == "en" and TEXT["dir"] == "ltr"
 
 
-AR = load_strings("ar")
-
-
-def language_links(html: str) -> dict[str, str]:
-    """The language switch's links, by language: `{hreflang: href}`."""
-    nav = re.search(r'<nav class="language".*?</nav>', html)
-    assert nav, html
-    return {
-        lang: unescape(href)
-        for href, lang in re.findall(
-            r'<a href="([^"]+)" hreflang="(\w+)"', nav.group(0)
-        )
-    }
-
-
-def test_an_arabic_browser_gets_the_arabic_page_right_to_left(
+def test_the_page_is_english_only_with_the_logo_and_no_language_switch(
     fake_cms: FakeCms,
 ) -> None:
-    with site(fake_cms, client_name="Claude") as s, s.browser() as browser:
+    with site(fake_cms) as s, s.browser() as browser:
         response = browser.get(
             LOGIN_PATH,
-            params={"request": REQUEST_ID},
-            headers={"accept-language": "ar-EG,ar;q=0.9,en;q=0.8"},
+            params={"request": REQUEST_ID, "lang": "ar"},
+            headers={"accept-language": "ar-EG,ar;q=0.9"},
         )
 
     assert response.status_code == 200
-    page = parse(response.text)
-    assert page.html == {"lang": "ar", "dir": "rtl"}
-    assert response.headers["content-language"] == "ar"
-    assert page.labels == {
-        "username": AR["username_label"],
-        "password": AR["password_label"],
-        "grade_access": AR["grade_access_label"],
-    }
-    # Usernames and passwords are Latin: they stay left to right.
-    assert page.inputs["username"]["dir"] == page.inputs["password"]["dir"] == "ltr"
-    assert escape(AR["disclosure"]) in response.text
-    assert '<bdi class="client-host" dir="ltr">client.example</bdi>' in response.text
-    # Only an explicit choice is saved.
-    assert "giu_lang" not in response.headers.get("set-cookie", "")
-
-
-def test_the_language_switch_keeps_the_sign_in_and_persists(
-    fake_cms: FakeCms,
-) -> None:
-    with site(fake_cms) as s, s.browser() as browser:
-        english = browser.get(LOGIN_PATH, params={"request": REQUEST_ID})
-        switch = language_links(english.text)
-        arabic = browser.get(switch["ar"])
-        csrf = re.search(r'name="csrf" value="([^"]+)"', arabic.text)
-        assert csrf
-        error = submit(browser, csrf.group(1), password="")
-        back = browser.get(language_links(error.text)["en"])
-
-    assert switch == {"ar": f"{LOGIN_PATH}?request={REQUEST_ID}&lang=ar"}
-    assert '<span aria-current="true">EN</span>' in english.text
-    assert 'hreflang="ar" lang="ar">عربي</a>' in english.text
-    assert parse(arabic.text).html == {"lang": "ar", "dir": "rtl"}
-    cookie = next(
-        c for c in arabic.headers.get_list("set-cookie") if c.startswith("giu_lang=")
-    ).lower()
-    assert cookie.startswith("giu_lang=ar;")
-    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
-    assert "max-age=31536000" in cookie
-    # The POST carries no `lang`: the cookie keeps the page in Arabic.
-    assert parse(error.text).html == {"lang": "ar", "dir": "rtl"}
-    assert error_messages(error.text) == [AR["enter_password"]]
-    assert parse(back.text).html == {"lang": "en", "dir": "ltr"}
-
-
-def test_an_unknown_language_is_ignored(fake_cms: FakeCms) -> None:
-    with site(fake_cms) as s, s.browser() as browser:
-        browser.cookies.set("giu_lang", "xx")
-        response = browser.get(
-            LOGIN_PATH,
-            params={"request": REQUEST_ID, "lang": "fr"},
-            headers={"accept-language": "ar"},
-        )
-
-    assert parse(response.text).html == {"lang": "ar", "dir": "rtl"}
-    assert all(
-        not c.startswith("giu_lang=") for c in response.headers.get_list("set-cookie")
+    assert parse(response.text).html == {"lang": "en"}
+    assert 'class="language"' not in response.text
+    assert (
+        "lang=ar" not in response.text
+        and "\u0639\u0631\u0628\u064a" not in response.text
     )
-
-
-def test_the_error_pages_are_translated(fake_cms: FakeCms) -> None:
-    with site(fake_cms) as s, s.browser() as browser:
-        response = browser.get(LOGIN_PATH, params={"request": "unknown", "lang": "ar"})
-
-    assert response.status_code == 400
-    assert parse(response.text).html == {"lang": "ar", "dir": "rtl"}
-    assert escape(AR["expired_title"]) in response.text
-    assert escape(AR["expired"]) in response.text
-    # No sign-in to keep: the switch only changes the language.
-    assert language_links(response.text) == {"en": f"{LOGIN_PATH}?lang=en"}
+    assert "content-language" not in response.headers
+    assert "giu_lang" not in response.headers.get("set-cookie", "")
+    assert (
+        f'<img class="brand" src="{ASSETS_PATH}/logo.svg" alt="GIU MCP"'
+        in response.text
+    )
+    assert (
+        f'<link rel="preload" href="{ASSETS_PATH}/{FONT_FILE}" as="font" '
+        'type="font/woff2" crossorigin>'
+    ) in response.text
 
 
 @pytest.mark.parametrize(
-    ("wait", "message"),
+    ("name", "media_type"),
     [
-        (1, AR["too_many_attempts_seconds_one"]),
-        (2, AR["too_many_attempts_seconds_two"]),
-        (5, AR["too_many_attempts_seconds_few"].format(seconds=5)),
-        (45, AR["too_many_attempts_seconds_many"].format(seconds=45)),
-        (60, AR["too_many_attempts_one"]),
-        (90, AR["too_many_attempts_two"]),
-        (600, AR["too_many_attempts_few"].format(minutes=10)),
-        (900, AR["too_many_attempts_many"].format(minutes=15)),
-        (6000, AR["too_many_attempts_other"].format(minutes=100)),
+        ("site.css", "text/css"),
+        ("login.js", "text/javascript"),
+        ("logo.svg", "image/svg+xml"),
+        (FONT_FILE, "font/woff2"),
     ],
 )
-def test_arabic_waits_use_arabic_plurals(
-    fake_cms: FakeCms, wait: float, message: str
+def test_the_page_assets_are_served(
+    fake_cms: FakeCms, name: str, media_type: str
 ) -> None:
-    with site(fake_cms, limiter=RecordingLimiter(wait=wait)) as s, s.browser() as b:
-        b.cookies.set("giu_lang", "ar")
-        response = submit(b, open_form(b))
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(f"{ASSETS_PATH}/{name}")
 
-    assert response.status_code == 429
-    assert error_messages(response.text) == [message]
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(media_type)
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-security-policy"] == "default-src 'none'"
+    assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.content
 
 
-def test_over_https_the_language_cookie_is_secure_and_host_only() -> None:
-    requests_ = FakeRequests()
-    requests_.add()
-    page = LoginPage(
-        requests_, public_url="https://mcp.example.com", vault=RecordingVault()
-    )
-    server = create_hosted_server(
-        SETTINGS, token_verifier=NoTokens(), source=NoCredentials()
-    )
-    add_login_page(server, page)
-    with serve(create_web_app(SETTINGS, server)) as url:
-        response = httpx2.get(
-            f"{url}{LOGIN_PATH}", params={"request": REQUEST_ID, "lang": "ar"}
-        )
+def test_an_unknown_asset_is_not_found(fake_cms: FakeCms) -> None:
+    with site(fake_cms) as s, s.browser() as browser:
+        response = browser.get(f"{ASSETS_PATH}/bricolage-grotesque-OFL.txt")
 
-    cookie = next(
-        c
-        for c in response.headers.get_list("set-cookie")
-        if c.startswith("__Host-giu_lang=")
-    )
-    assert "secure" in cookie.lower() and "path=/" in cookie.lower()
-    assert "domain" not in cookie.lower()
+    assert response.status_code == 404
 
 
 def test_the_cms_check_returns_the_nt_hash(fake_cms: FakeCms) -> None:

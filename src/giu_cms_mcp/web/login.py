@@ -28,9 +28,9 @@ The password is wrapped in `Secret` as soon as it is read, turned into the NT ha
 for the CMS login, and then dropped: it is never logged, stored or sent back in the
 page. Usernames aren't logged either (docs/engineering/security.md#logging-rules).
 
-The page is server-rendered HTML with a small stylesheet and script (`assets/`),
-works without JavaScript, and takes all its text from `strings/<lang>.json`, in
-English or Arabic (`giu_cms_mcp.web.language`; Arabic pages are right to left).
+The page is server-rendered HTML with a small stylesheet, script, font and logo
+(`assets/`), works without JavaScript, and takes all its text from
+`strings/en.json` (English only, T132).
 """
 
 import hashlib
@@ -41,13 +41,12 @@ import math
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
 from html import escape
 from importlib import resources
 from typing import Protocol
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from requests.adapters import BaseAdapter
@@ -73,7 +72,6 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.notifications import NotifierCopy
-from giu_cms_mcp.web import language
 from giu_cms_mcp.web.client_ip import ClientIp
 from giu_cms_mcp.web.icons import HEAD_LINKS
 from giu_cms_mcp.web.website import home_url, notifications_url, privacy_url
@@ -97,7 +95,7 @@ _FORM_FIELDS = 10
 # would block the redirect back to the AI app's own URL.
 _CONTENT_SECURITY_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
-    "base-uri 'none'; frame-ancestors 'none'"
+    "font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 PAGE_HEADERS = {
     "cache-control": "no-store",
@@ -107,7 +105,20 @@ PAGE_HEADERS = {
     "x-frame-options": "DENY",
 }
 _PACKAGE = "giu_cms_mcp.web"
-_ASSETS = {"site.css": "text/css", "login.js": "text/javascript"}
+FONT_FILE = "bricolage-grotesque-latin-wght.woff2"
+"""The website's font (Bricolage Grotesque, SIL OFL: `assets/bricolage-grotesque-OFL.txt`)."""
+_ASSETS = {
+    "site.css": "text/css",
+    "login.js": "text/javascript",
+    "logo.svg": "image/svg+xml",
+    FONT_FILE: "font/woff2",
+}
+_ASSET_HEADERS = {
+    "cache-control": "public, max-age=3600",
+    # Nothing to load or run if the logo is opened on its own.
+    "content-security-policy": "default-src 'none'",
+    "x-content-type-options": "nosniff",
+}
 
 
 class AuthorizationRequests(Protocol):
@@ -274,14 +285,14 @@ class NoLoginLimiter:
         return None
 
 
-def load_strings(code: str = language.DEFAULT_LANGUAGE) -> dict[str, str]:
-    """The page text in the language `code`, from `strings/<code>.json`."""
-    path = resources.files(_PACKAGE).joinpath("strings", f"{code}.json")
+def load_strings() -> dict[str, str]:
+    """The page text, from `strings/en.json` (the pages are English only, T132)."""
+    path = resources.files(_PACKAGE).joinpath("strings", "en.json")
     strings = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(strings, dict) or not all(
         isinstance(v, str) for v in strings.values()
     ):
-        raise ValueError(f"strings/{code}.json must map names to text.")
+        raise ValueError("strings/en.json must map names to text.")
     return strings
 
 
@@ -331,7 +342,7 @@ class FormState:
     grade_access: bool = False
     """The grades box (T093): ticked on a new form (T109); after a submit, as sent."""
     telegram_notify: bool = False
-    """The Telegram box (T115): unticked on a new form; after a submit, as sent."""
+    """The Telegram box (T115): ticked on a new form (T132); after a submit, as sent."""
 
 
 @dataclass(frozen=True)
@@ -361,38 +372,17 @@ LOGIN_EVENTS = CheckEvents(
 )
 
 
-@dataclass
-class _PageLanguage:
-    """The language of the page being rendered for the current request."""
-
-    code: str
-    text: Mapping[str, str]
-    link_query: dict[str, str] = field(default_factory=dict)
-    """Query parameters the language switch keeps, like the sign-in request ID."""
-
-
-_page_language: ContextVar[_PageLanguage | None] = ContextVar(
-    "giu_page_language", default=None
-)
-
-
 class FormPage:
     """What the pages that take a username and password share (the login page and
-    the disconnect page, T057): the layout, its messages, the language, and the
-    limited check.
+    the disconnect page, T057): the layout, its messages, and the limited check.
 
     `_checked` asks the attempt limiter, then checks the username and password with
     one CMS login and records the outcome, so both pages count toward the same
     limits (P07 R10, R15).
-
-    Each request is answered in the language `giu_cms_mcp.web.language.choose`
-    picks; `_text` is that language's strings while the request runs.
     """
 
     _events = LOGIN_EVENTS
     _logger = logger
-    _path = LOGIN_PATH
-    """Where the page is served; the language switch links back to it."""
 
     def __init__(
         self,
@@ -401,7 +391,7 @@ class FormPage:
         check: CredentialCheck | None,
         limiter: LoginLimiter | None,
         client_ip: Callable[[HTTPConnection], str | None] | None,
-        strings: Mapping[str, Mapping[str, str]] | None,
+        strings: Mapping[str, str] | None,
         site_url: str | None,
     ) -> None:
         self._check: CredentialCheck = check or CmsCredentialCheck()
@@ -409,52 +399,13 @@ class FormPage:
         self._client_ip = client_ip or ClientIp()
         self._secure = public_url.startswith("https://")
         self._site_url = site_url
-        texts = strings or {code: load_strings(code) for code in language.LANGUAGES}
-        self._texts = {code: dict(texts[code]) for code in language.LANGUAGES}
+        self._text: Mapping[str, str] = dict(strings or load_strings())
 
     async def __call__(self, request: Request) -> Response:
-        code, chosen = language.choose(
-            request.query_params,
-            request.cookies,
-            self._language_cookie_name(),
-            request.headers.get("accept-language"),
-        )
-        reset = _page_language.set(_PageLanguage(code, self._texts[code]))
-        try:
-            response = await self._respond(request)
-        finally:
-            _page_language.reset(reset)
-        response.headers["content-language"] = code
-        if chosen:
-            response.set_cookie(
-                self._language_cookie_name(),
-                code,
-                max_age=language.LANGUAGE_COOKIE_MAX_AGE,
-                path="/",
-                secure=self._secure,
-                httponly=True,
-                samesite="lax",
-            )
-        return response
+        return await self._respond(request)
 
     async def _respond(self, request: Request) -> Response:
         raise NotImplementedError
-
-    @property
-    def _text(self) -> Mapping[str, str]:
-        """The strings of the current request's language (English outside one)."""
-        page = _page_language.get()
-        return page.text if page is not None else self._texts[language.DEFAULT_LANGUAGE]
-
-    def _keep_in_language_links(self, name: str, value: str) -> None:
-        """Keep `name=value` in the language switch's links of this response."""
-        page = _page_language.get()
-        if page is not None:
-            page.link_query[name] = value
-
-    def _language_cookie_name(self) -> str:
-        prefix = "__Host-" if self._secure else ""
-        return f"{prefix}{language.LANGUAGE_COOKIE}"
 
     async def _checked(
         self, attempt: LoginAttempt, password: Secret[str], extra: dict[str, str]
@@ -498,37 +449,9 @@ class FormPage:
         return self._plural("too_many_attempts", minutes, "minutes")
 
     def _plural(self, key: str, n: int, name: str) -> str:
-        """The `key_<category>` string for `n` in the page's language, else
-        `key_other`."""
-        t = self._text
-        category = language.plural_category(self._language, n)
-        text = t.get(f"{key}_{category}", t[f"{key}_other"])
+        """The `key_one` string for 1, else `key_other`."""
+        text = self._text[f"{key}_one" if n == 1 else f"{key}_other"]
         return text.format(**{name: n})
-
-    @property
-    def _language(self) -> str:
-        page = _page_language.get()
-        return page.code if page is not None else language.DEFAULT_LANGUAGE
-
-    def _language_switch(self) -> str:
-        """Links to this page in the other languages (EN / عربي)."""
-        page = _page_language.get()
-        kept = page.link_query if page is not None else {}
-        items = []
-        for code in language.LANGUAGES:
-            name = escape(self._texts[code]["language_name"])
-            if code == self._language:
-                items.append(f'<li><span aria-current="true">{name}</span></li>')
-                continue
-            query = urlencode({**kept, language.LANGUAGE_PARAMETER: code})
-            href = escape(f"{self._path}?{query}")
-            items.append(
-                f'<li><a href="{href}" hreflang="{code}" lang="{code}">{name}</a></li>'
-            )
-        return (
-            f'<nav class="language" aria-label="{escape(self._text["language_label"])}">'
-            f"<ul>{''.join(items)}</ul></nav>"
-        )
 
     def _error_summary(self, errors: list[FormError]) -> str:
         items = "".join(
@@ -548,8 +471,7 @@ class FormPage:
         return self._page(t[title], body, status, script=False)
 
     def _website_link(self, url: str, key: str) -> str:
-        # The website is English only (T107); the Arabic link texts say so.
-        return f'<a href="{escape(url)}" hreflang="en">{escape(self._text[key])}</a>'
+        return f'<a href="{escape(url)}">{escape(self._text[key])}</a>'
 
     def _privacy_link(self, key: str, fragment: str = "", *, before: str = "") -> str:
         """`before` and a link to the website's privacy page, or nothing without
@@ -573,17 +495,23 @@ class FormPage:
             )
         html = (
             "<!doctype html>"
-            f'<html lang="{escape(t["lang"])}" dir="{escape(t["dir"])}">'
+            '<html lang="en">'
             "<head>"
             '<meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta name="referrer" content="no-referrer">'
+            '<meta name="theme-color" content="#fbfbf8">'
             f"<title>{escape(title)} – {escape(t['site_name'])}</title>"
             f"{HEAD_LINKS}"
+            f'<link rel="preload" href="{ASSETS_PATH}/{FONT_FILE}" as="font" '
+            'type="font/woff2" crossorigin>'
             f'<link rel="stylesheet" href="{ASSETS_PATH}/site.css">'
             f"{script_tag}"
             "</head>"
-            f'<body><header class="top">{self._language_switch()}</header>'
+            '<body><header class="top">'
+            f'<img class="brand" src="{ASSETS_PATH}/logo.svg" '
+            f'alt="{escape(t["site_name"])}" width="1121" height="144">'
+            "</header>"
             f'<main class="page">{main}</main>'
             f'<footer class="footer" aria-label="{escape(t["footer_label"])}"><ul>'
             f"{''.join(footer)}"
@@ -600,8 +528,10 @@ class LoginPage(FormPage):
     the page links to the website's privacy and home pages (T107).
 
     With `notifications` (T115), the page has a "Notify me on Telegram" box,
-    unticked. When it is ticked, a successful sign-in shows a page with the risk
-    text and the Telegram link before going back to the AI app.
+    ticked when the page opens (T132, owner decision 2026-12-23, D18 amendment);
+    the student can untick it. When it is ticked, a successful sign-in shows a page
+    with the risk text and the Telegram link before going back to the AI app, and
+    nothing is sent until the student presses Start in Telegram.
 
     A sign-in that would turn notifications stopped by a 401 back on (T123, F12)
     first shows "Telegram notifications will turn back on" with a ticked box; they
@@ -617,7 +547,7 @@ class LoginPage(FormPage):
         check: CredentialCheck | None = None,
         limiter: LoginLimiter | None = None,
         client_ip: Callable[[HTTPConnection], str | None] | None = None,
-        strings: Mapping[str, Mapping[str, str]] | None = None,
+        strings: Mapping[str, str] | None = None,
         on_signed_in: Callable[[UUID], Awaitable[None]] | None = None,
         site_url: str | None = None,
         notifications: TelegramLinks | None = None,
@@ -650,19 +580,21 @@ class LoginPage(FormPage):
         if pending is None:
             logger.info("login_request_unknown")
             return self._message(400, "expired_title", "expired")
-        self._keep_in_language_links("request", request_id)
         binding = self._bindings.get(request_id)
         cookie = request.cookies.get(self._cookie_name(request_id))
+        new_form = FormState(
+            grade_access=True, telegram_notify=self._notifications is not None
+        )
         if binding is None:
             self._prune()
             token = secrets.token_urlsafe(32)
             self._bindings[request_id] = _Binding(_token_hash(token))
-            response = self._form(pending, token, FormState(grade_access=True))
+            response = self._form(pending, token, new_form)
             self._set_cookie(response, request_id, token, pending.expires_at)
         elif cookie is not None and hmac.compare_digest(
             _token_hash(cookie), binding.token_hash
         ):
-            response = self._form(pending, cookie, FormState(grade_access=True))
+            response = self._form(pending, cookie, new_form)
         else:
             logger.warning(
                 "login_other_browser", extra={"client_id": pending.client_id}
@@ -686,7 +618,6 @@ class LoginPage(FormPage):
             self._bindings.pop(request_id, None)
             logger.info("login_request_unknown")
             return self._message(400, "expired_title", "expired")
-        self._keep_in_language_links("request", request_id)
         binding = self._bindings.get(request_id)
         cookie = request.cookies.get(self._cookie_name(request_id), "")
         csrf = form.get("csrf", "")
@@ -1009,7 +940,7 @@ class LoginPage(FormPage):
             f'<form class="login" method="post" action="{LOGIN_PATH}">'
             f'<input type="hidden" name="request" value="{escape(request_id)}">'
             f'<input type="hidden" name="csrf" value="{escape(cookie)}">'
-            '<div class="field checkbox-field">'
+            '<div class="field checkbox-field option">'
             '<input id="telegram_rearm" name="telegram_rearm" type="checkbox" '
             'value="on" aria-describedby="telegram_rearm-hint" checked>'
             f'<label for="telegram_rearm">{escape(t["telegram_rearm_label"])}</label>'
@@ -1077,17 +1008,22 @@ class LoginPage(FormPage):
         return f"{before}{self._website_link(url, 'telegram_notify_link')}"
 
     def _telegram_box(self, state: FormState) -> str:
-        """The "Notify me on Telegram" box (T115, P13 R1), only when notifications
-        are set up on this server."""
+        """The "Notify me on Telegram" option (T115, P13 R1, R2), only when
+        notifications are set up on this server: the box, what it brings, then the
+        risk and the website's notifications page, in smaller type (T132)."""
         if self._notifications is None:
             return ""
         t = self._text
         return (
-            '<div class="field checkbox-field">'
+            '<div class="field checkbox-field option">'
             '<input id="telegram_notify" name="telegram_notify" type="checkbox" '
-            'value="on" aria-describedby="telegram_notify-hint"'
+            'value="on" aria-describedby="telegram_notify-benefit telegram_notify-hint"'
             f"{' checked' if state.telegram_notify else ''}>"
-            f'<label for="telegram_notify">{escape(t["telegram_notify_label"])}</label>'
+            f'<label for="telegram_notify">{escape(t["telegram_notify_label"])}'
+            f'<span class="option-badge">{escape(t["telegram_notify_badge"])}</span>'
+            "</label>"
+            f'<p class="option-benefit" id="telegram_notify-benefit">'
+            f"{escape(t['telegram_notify_benefit'])}</p>"
             f'<p class="field-hint" id="telegram_notify-hint">'
             f"{escape(t['telegram_notify_hint'])}{self._telegram_website_link(' ')}</p>"
             "</div>"
@@ -1250,7 +1186,8 @@ async def read_form(request: Request) -> dict[str, str] | None:
 
 
 def add_login_page(server: GiuServer, page: LoginPage) -> None:
-    """Serve `page` at `LOGIN_PATH`, and its stylesheet and script under `ASSETS_PATH`."""
+    """Serve `page` at `LOGIN_PATH`, and its stylesheet, script, font and logo under
+    `ASSETS_PATH`."""
     assets = {name: (_asset(name), media) for name, media in _ASSETS.items()}
 
     # The SDK's `custom_route` has no return annotation.
@@ -1268,11 +1205,4 @@ def add_login_page(server: GiuServer, page: LoginPage) -> None:
         if found is None:
             return Response(status_code=404)
         body, media_type = found
-        return Response(
-            body,
-            media_type=media_type,
-            headers={
-                "cache-control": "public, max-age=3600",
-                "x-content-type-options": "nosniff",
-            },
-        )
+        return Response(body, media_type=media_type, headers=_ASSET_HEADERS)

@@ -27,7 +27,7 @@ Opt-in linking is the only way notifications start ([D18](../tdr/D18-opt-in-noti
 ## How
 
 1. Tools `telegram_link`, `get_notification_settings` and `set_notification_settings`, annotated as changing GIU MCP settings only; `telegram_link` is **not** annotated read-only. `get_notification_settings` shows the linked Telegram name. `telegram_link` returns the risk text of P13 R2 and the link.
-2. A "Notify me on Telegram" box on the sign-in consent page (unticked by default); after sign-in, a page shows the risk text and the link. Its label, risk hint, the link to the website page and the re-arm note are the `telegram_*` strings in `web/strings/en.json` and `ar.json` ([T125](T125-notifications-privacy-and-website.md)).
+2. A "Notify me on Telegram" box on the sign-in consent page (unticked by default; ticked by default since [T132](T132-sign-in-page-redesign.md), owner decision 2026-12-23); after sign-in, a page shows the risk text and the link. Its label, risk hint, the link to the website page and the re-arm note are the `telegram_*` strings in `web/strings/en.json` (and `ar.json` until T132 made the pages English only) ([T125](T125-notifications-privacy-and-website.md)).
 3. Link codes as in P13 R3. The copy stays pending until `/start <code>` arrives, and is deleted when the code expires.
 4. In the notifier ([T117](T117-notifier-service-and-scheduler.md)): `/start <code>`, `/start`, `/stop`, `/unlink`, `/status`, `/help`. A "blocked by the user" send error counts as `/unlink`.
 5. Grade categories only with grade access; turning grade access off turns them off (P13 R6).

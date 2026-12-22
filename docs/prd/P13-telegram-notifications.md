@@ -2,7 +2,7 @@
 id: P13
 title: Telegram notifications and password-expiry alerts
 status: Draft
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 owner: pierreofficial
 related_tdrs: [D18, D04, D10, D16, D15]
 supersedes: null
@@ -59,7 +59,7 @@ sequenceDiagram
     N-->>S: "✅ Linked. You'll be notified about ..."
 ```
 
-1. The student asks their assistant, or ticks **"Notify me on Telegram"** on the sign-in page. Either way, `web` has the student's NT hash in memory at that moment, so it can write the notifications copy ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 1.3).
+1. The student asks their assistant, or leaves **"Notify me on Telegram"** ticked on the sign-in page (ticked when the page opens since [T132](../tasks/T132-sign-in-page-redesign.md), owner decision 2026-12-23; the student can untick it). Either way, `web` has the student's NT hash in memory at that moment, so it can write the notifications copy ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 1.3).
 2. The reply (or the page after sign-in) shows **the risk in plain words** and a link `https://t.me/<bot>?start=<code>`. The code is random, single-use and valid for 30 minutes; only its hash is stored.
 3. The student presses **Start** in the GIU Alerts bot (`@mcpuni_bot`). The notifier checks the code, links the chat, and sends a welcome message listing what is on and the quiet hours.
 4. If the code expires unused, the pending copy is deleted.
@@ -77,7 +77,7 @@ sequenceDiagram
 
 | # | Requirement |
 |---|---|
-| R1 | Notifications are **off by default**. They start only after the student asks (tool or sign-in page) **and** presses Start in Telegram with a valid code |
+| R1 | Notifications are **off by default**. They start only after the student asks (tool or sign-in page) **and** presses Start in Telegram with a valid code. The sign-in page's box is ticked when it opens (owner decision 2026-12-23, [T132](../tasks/T132-sign-in-page-redesign.md)); leaving it ticked only starts the link, and the pending copy is deleted if Start isn't pressed within 30 minutes |
 | R2 | Before linking, the student is shown, in plain words: what will be checked, that a second encrypted copy of their university password hash is kept for this, that it can log in to the CMS and the portal (grades included) if the notifier itself were compromised, that Telegram sees message texts (never grades or passwords), and how to turn it off |
 | R3 | The link code is random (at least 128 bits), single-use, valid for 30 minutes, stored only as a hash, and bound to the student who asked |
 | R4 | One Telegram chat per student. Linking a new chat replaces the old one. A chat can be linked to only one student |
