@@ -27,6 +27,7 @@ def register_tools(server: GiuServer) -> None:
         search,
         search_archive,
         sync,
+        telegram,
         transcript,
     )
 
@@ -50,3 +51,4 @@ def register_tools(server: GiuServer) -> None:
     transcript.register(server)
     attendance_detail.register(server)
     previous_semester.register(server)
+    telegram.register(server)
