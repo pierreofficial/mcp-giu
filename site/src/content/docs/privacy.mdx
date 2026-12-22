@@ -70,7 +70,7 @@ been used for 90 days. Then everything in the first two tables is deleted at onc
 <span id="notifications-data"></span>
 
 **For Telegram notifications.** {NOTIFICATIONS_LIVE
-  ? 'Only if you turn them on, except the first row, which is kept for every student.'
+  ? 'Only if you turn them on, except the first row, which is kept for every student. The notifications copy is also kept for up to 30 minutes after you sign in with the box ticked, while it waits for you to tap Start.'
   : 'Telegram notifications aren’t switched on yet, so none of this is stored today. This is what will be stored once they launch: the first row for every student, the rest only if you turn notifications on.'}{' '}
 [What notifications are](/notifications/).
 
@@ -82,7 +82,7 @@ been used for 90 days. Then everything in the first two tables is deleted at onc
 | Your Telegram chat ID, your Telegram name (as Telegram shows it, at most 64 characters, so you can check which account is linked) and when you linked it | To send your notifications to your chat, and only yours | Until you unlink, block the bot, or your data is deleted |
 | The one-time code in your Telegram link, only as a hash | To link that chat to you, and only you | 30 minutes, or until it's used |
 | Your notification settings: which kinds of updates are on, quiet hours, whether notifications are on, and when each check is next due and how the last one went | To check only what you asked for, when you asked | Until your data is deleted |
-| A second encrypted form of your password (its NT hash), with your username: the **notifications copy**. [Why, and the risk](#telegram-notifications) | To check the CMS and the portal for you while your AI app is closed | Deleted at once when you turn notifications off, unlink, the university refuses your password, or your data is deleted |
+| A second encrypted form of your password (its NT hash), with your username: the **notifications copy**. [Why, and the risk](#telegram-notifications) | To check the CMS and the portal for you while your AI app is closed | Deleted at once when you turn notifications off, unlink, the university refuses your password, or your data is deleted. If you sign in with the box ticked but never tap Start in Telegram, deleted after 30 minutes |
 | What notifications already saw: a keyed fingerprint of each item (never a grade or other value), and the number of the newest CMS notification | To send only what's new, and never the same thing twice | Until your data is deleted |
 | Which messages were sent and when, as a keyed code. Never the message text | So no message is sent twice | 90 days |
 
@@ -157,7 +157,9 @@ If you turn on Telegram notifications, a second copy is kept, locked differently
   </p>
 )}
 
-Telegram notifications are **off unless you turn them on**. When they're on, GIU MCP checks the
+The **Notify me on Telegram** box on the sign-in page is **ticked** when it opens, but
+notifications only start once you open GIU Alerts in Telegram and tap **Start**; untick the box
+if you don't want them. When they're on, GIU MCP checks the
 CMS and the student portal for you and sends a short Telegram message when something new appears,
 such as new lecture slides, an exam seat or an attendance warning. [How notifications
 work](/notifications/).
@@ -165,7 +167,7 @@ work](/notifications/).
 ### The notifications copy
 
 To check while your AI app is closed, the server needs its own way to log in as you. So when you
-turn notifications on, it keeps a **second encrypted form of your password** (its NT hash), with
+sign in with the box ticked, it keeps a **second encrypted form of your password** (its NT hash), with
 your username. This copy is locked with a key kept in Azure Key Vault that only the notifications
 service can use, not with your AI app's key. That means, unlike the form in
 [Password](#password), the server can open it without your AI app.
@@ -180,6 +182,7 @@ To keep the risk small:
 
 - The copy exists only while notifications are on. It is deleted **at once** when you turn them
   off, unlink Telegram, or the university refuses your password, and with the rest of your data.
+  If you sign in with the box ticked but never tap Start, it is deleted after 30 minutes.
 - Changing your university password makes the copy useless. The first time the university
   refuses it, notifications stop and nothing is tried again, so your account can't be locked.
   You get one message telling you to change your password and reconnect.
@@ -195,10 +198,14 @@ message. Its own privacy policy applies. A message can contain:
 - a short excerpt (about 300 characters) of an announcement that changed, which can include
   **other people's names**, such as a teacher's or a TA's;
 - attendance warning levels;
-- your **exam seats**: the exam, date, time, hall and seat.
+- your **exam seats**: the exam, date, time, hall and seat;
+- that a grade or your transcript is out, or that your transcript is locked until you fill in
+  evaluations (only with grade access);
+- account warnings: that your password stopped working, roughly when it expires, or that GIU MCP
+  is about to disconnect.
 
 Messages **never** contain a grade, percentage, GPA or rank, your password or its hash, a token,
-or your username. Grade messages only say that something new is out.
+your username, or a link. Grade messages only say that something new is out.
 
 ### GIU Alerts never asks for your password or a code
 

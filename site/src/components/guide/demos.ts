@@ -6,6 +6,7 @@ import type { ImageMetadata } from 'astro';
 import claudeLogo from '../../assets/vendors/claude-logo-slate.svg';
 import chatgptLogo from '../../assets/vendors/chatgpt-lockup-black.svg';
 import { MCP_URL, SERVER_NAME, SERVER_URL } from '../../config';
+import { MESSAGES } from '../../data/notifications';
 
 export type AppId =
 	| 'claude'
@@ -79,9 +80,27 @@ const signin = (client: string): Frame => ({
 	say: 'Sign in with your GIU username and password, then tap Connect.',
 });
 
-/** GIU Alerts' first message in Telegram (P13; the bot's real text is in T115). */
-const welcome =
-	'✅ Linked. New CMS content, announcements, attendance warnings and exam seats will come here. Quiet hours: 00:00–07:00. GIU Alerts never asks for your password or a code.';
+/**
+ * GIU Alerts in Telegram: its first message, then one of each kind, as the bot writes them
+ * (data/notifications.ts). The first message is the bot's own, without its last two lines (how to
+ * change it, and that GIU Alerts never asks for a password), so it fits the phone.
+ */
+const welcome = [
+	'✅ GIU Alerts is linked to this Telegram account (Mariam).',
+	'Notifications are on.',
+	"You'll get:\n• New CMS content and announcements\n• Edited announcements\n• Attendance warnings\n• Exam seats\n• Midterm results\n• Transcript\n• Course grades",
+	'Quiet hours: 00:00–07:00 (Cairo time). Messages wait until they end.',
+].join('\n\n');
+
+const alerts: [message: string, say: string][] = [
+	[welcome, 'GIU Alerts says you’re linked, what it will send, and when it stays quiet.'],
+	[MESSAGES.content, 'New slides or an announcement on the CMS? One short message.'],
+	[MESSAGES.edited, 'An announcement was edited? You see the start of the new text.'],
+	[MESSAGES.attendance, 'A new attendance warning, before it’s too late.'],
+	[MESSAGES.seat, 'Your exam seat, as soon as it’s out.'],
+	[MESSAGES.courseGrade, 'With grade access, it says a grade is out. Never the grade itself.'],
+	[MESSAGES.expiry, 'And a heads-up before your GIU password expires.'],
+];
 
 export const QUESTION = 'What courses am I taking this semester?';
 export const ANSWER = {
@@ -390,37 +409,14 @@ export const demos: Record<AppId, Demo> = {
 				title: 'GIU Alerts',
 				messages: [],
 				start: true,
-				say: 'Open the link your AI app gives you. GIU Alerts opens in Telegram: tap Start.',
+				say: 'After you sign in, open GIU Alerts from the button on the page and tap Start.',
 			},
-			{
+			...alerts.map(([, say], at): Frame => ({
 				kind: 'messages',
 				title: 'GIU Alerts',
-				messages: [welcome],
-				say: 'GIU Alerts says you’re linked, what it will send, and when it stays quiet.',
-			},
-			{
-				kind: 'messages',
-				title: 'GIU Alerts',
-				messages: [welcome, '📢 DEMO 201: new content: Lecture 7 slides'],
-				say: 'New slides on the CMS? You get one short message.',
-			},
-			{
-				kind: 'messages',
-				title: 'GIU Alerts',
-				messages: [welcome, '📢 DEMO 201: new content: Lecture 7 slides', '🪑 Exam seats: DEMO 230 final, Mon 13 Jan, 09:00, hall B3, seat 42'],
-				say: 'Your exam seat, as soon as it’s out.',
-			},
-			{
-				kind: 'messages',
-				title: 'GIU Alerts',
-				messages: [
-					welcome,
-					'📢 DEMO 201: new content: Lecture 7 slides',
-					'🪑 Exam seats: DEMO 230 final, Mon 13 Jan, 09:00, hall B3, seat 42',
-					'📝 DEMO 214: new grade: Quiz 3',
-				],
-				say: 'With grade access, it says a grade is out. Never the grade itself.',
-			},
+				messages: alerts.slice(0, at + 1).map(([text]) => text),
+				say,
+			})),
 		],
 	},
 };

@@ -12,6 +12,11 @@ const HOLD_MS = 1300;
 const LAST_HOLD_MS = 2800;
 // The question is sent (the send button pressed) just after it's typed, then it appears.
 const SEND_MS = 650;
+// A bot's message (the Telegram demo) lands after its "typing" dots (AppDemo's CSS: 1.3s, then a
+// 0.45s pop), and is held for its reading time.
+const BUBBLE_MS = 1750;
+const READ_CHAR_MS = 28;
+const MAX_READ_MS = 4500;
 
 function splitChars(el: HTMLElement): number {
 	// One span per character, so each appears whole and in reading order (see AppDemo's CSS).
@@ -87,6 +92,9 @@ function setup(demo: HTMLElement) {
 		const hold = i === steps - 1 ? LAST_HOLD_MS : HOLD_MS;
 		if (chat) return i === 0 ? typed[0] + SEND_MS : [0, 1900, words * 45 + 900][i] + hold;
 		const kind = frames[i].classList;
+		// A bot's message: "typing" first, then it lands; it stays long enough to be read.
+		const message = frames[i].querySelector('.bub.new')?.textContent?.length;
+		if (message) return BUBBLE_MS + Math.min(MAX_READ_MS, message * READ_CHAR_MS) + hold;
 		return typed[i] + (kind.contains('k-note') ? 1100 : 900) + hold;
 	};
 
