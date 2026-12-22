@@ -7,7 +7,7 @@ related_prds: [P13, P11]
 related_decisions: [D18, D16]
 depends_on: [T117]
 pr: ""
-issue: ""
+issue: 276
 ---
 
 # T120: Attendance-warning and exam-seat notifications

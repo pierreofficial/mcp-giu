@@ -7,7 +7,7 @@ related_prds: [P13]
 related_decisions: [D18, D15]
 depends_on: [T111]
 pr: ""
-issue: ""
+issue: 280
 ---
 
 # T124: Notifier infrastructure

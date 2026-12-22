@@ -7,7 +7,7 @@ related_prds: [P13, P03]
 related_decisions: [D18, D10]
 depends_on: [T118]
 pr: ""
-issue: ""
+issue: 275
 ---
 
 # T119: Announcement change notifications

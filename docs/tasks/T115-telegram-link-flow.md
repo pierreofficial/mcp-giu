@@ -7,7 +7,7 @@ related_prds: [P13, P07]
 related_decisions: [D18]
 depends_on: [T112, T114]
 pr: ""
-issue: ""
+issue: 271
 ---
 
 # T115: Telegram link flow and notification settings
