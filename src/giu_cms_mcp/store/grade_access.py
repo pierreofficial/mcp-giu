@@ -20,6 +20,7 @@ from sqlalchemy import Connection, Engine, delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.store.cache import cache_entries
+from giu_cms_mcp.store.notifications import drop_grade_categories
 from giu_cms_mcp.store.vault import users
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,8 @@ def set_grade_access(
     connection: Connection, user_id: UUID, *, on: bool, now: datetime
 ) -> None:
     """Turn the user's grade access on (from `now`) or off, in the caller's
-    transaction. Off also deletes their cached grade results."""
+    transaction. Off also deletes their cached grade results and removes the grade
+    categories from their Telegram notifications (P13 R6, T115)."""
     connection.execute(
         update(users)
         .where(users.c.id == user_id)
@@ -43,6 +45,7 @@ def set_grade_access(
     )
     if not on:
         delete_grade_entries(connection, user_id)
+        drop_grade_categories(connection, user_id, now)
 
 
 def delete_grade_entries(connection: Connection, user_id: UUID) -> int:

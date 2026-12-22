@@ -30,6 +30,7 @@ rate budget (`giu_cms_mcp.cms.rate_budget`, T116) owns its reads and writes.
 """
 
 import hashlib
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
@@ -64,7 +65,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, insert
 
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.oauth import metadata
-from giu_cms_mcp.store.vault import users
+from giu_cms_mcp.store.vault import connections, users
 
 LINK_CODE_LIFETIME = timedelta(minutes=30)
 """How long a `t.me/<bot>?start=<code>` link works (P13 R3)."""
@@ -109,6 +110,67 @@ class RunResult(StrEnum):
     ERROR = "error"
 
 
+class Category(StrEnum):
+    """What a student can be notified about (P13 R9-R15, T115): the values of
+    `notification_settings.categories` and `notify_schedule.category`."""
+
+    CMS_CONTENT = "cms_content"
+    """New CMS content and announcements (R9)."""
+    ANNOUNCEMENT_CHANGES = "announcement_changes"
+    """Edited announcements (R10)."""
+    ATTENDANCE_WARNINGS = "attendance_warnings"
+    """A new or higher attendance warning (R11)."""
+    EXAM_SEATS = "exam_seats"
+    """Published or changed exam seats (R12)."""
+    MIDTERMS = "midterms"
+    """Midterm results (R13); needs grade access."""
+    TRANSCRIPT = "transcript"
+    """Transcript changes (R14); needs grade access."""
+    COURSE_GRADES = "course_grades"
+    """Quiz and assignment grades (R15); needs grade access."""
+
+
+GRADE_CATEGORIES: frozenset[Category] = frozenset(
+    {Category.MIDTERMS, Category.TRANSCRIPT, Category.COURSE_GRADES}
+)
+"""Categories that read grades: only with grade access (P13 R6). Turning grade
+access off removes them from the student's settings (`drop_grade_categories`)."""
+
+CATEGORY_LABELS: dict[Category, str] = {
+    Category.CMS_CONTENT: "New CMS content and announcements",
+    Category.ANNOUNCEMENT_CHANGES: "Edited announcements",
+    Category.ATTENDANCE_WARNINGS: "Attendance warnings",
+    Category.EXAM_SEATS: "Exam seats",
+    Category.MIDTERMS: "Midterm results",
+    Category.TRANSCRIPT: "Transcript",
+    Category.COURSE_GRADES: "Course grades",
+}
+"""What the tools and the bot call each category."""
+
+
+def default_categories(*, grade_access: bool) -> tuple[Category, ...]:
+    """The categories a new link turns on: every one the student can use (P13 R5)."""
+    return tuple(c for c in Category if grade_access or c not in GRADE_CATEGORIES)
+
+
+DISPLAY_NAME_MAX_LENGTH = 64
+
+
+def clean_display_name(name: str | None) -> str | None:
+    """A Telegram name as stored in `telegram_links.display_name`: control and
+    format characters removed, whitespace collapsed, at most 64 characters.
+    `None` if nothing is left. It is still untrusted: escape it where it is shown."""
+    if name is None:
+        return None
+    kept = "".join(
+        " " if char.isspace() else char
+        for char in name
+        if char.isspace() or not unicodedata.category(char).startswith("C")
+    )
+    cleaned = " ".join(kept.split())[:DISPLAY_NAME_MAX_LENGTH].strip()
+    return cleaned or None
+
+
 def _user_id(table: str) -> Column[UUID]:
     return Column(
         "user_id",
@@ -118,14 +180,15 @@ def _user_id(table: str) -> Column[UUID]:
     )
 
 
-# Mirror migration 0019; Core only, no ORM. They share the identity tables'
-# metadata so the foreign keys to `users` resolve.
+# Mirror migration 0019 (and 0021 for `display_name`); Core only, no ORM. They
+# share the identity tables' metadata so the foreign keys to `users` resolve.
 telegram_links = Table(
     "telegram_links",
     metadata,
     _user_id("telegram_links"),
     Column("chat_id", BigInteger, nullable=False),
     Column("linked_at", DateTime(timezone=True), nullable=False),
+    Column("display_name", Text, nullable=True),
     PrimaryKeyConstraint("user_id", name="telegram_links_pkey"),
     UniqueConstraint("chat_id", name="telegram_links_chat_id_key"),
 )
@@ -389,22 +452,56 @@ def set_notify_state(
 
 
 def link_chat(
-    connection: Connection, user_id: UUID, chat_id: int, now: datetime
+    connection: Connection,
+    user_id: UUID,
+    chat_id: int,
+    now: datetime,
+    *,
+    display_name: str | None = None,
 ) -> None:
     """Link `chat_id` to the student, replacing their earlier chat.
 
-    A chat linked to another student raises `IntegrityError`; check `chat_owner`
-    first to refuse it with a message (T115).
+    `display_name` is the Telegram name sent with `/start`, cleaned with
+    `clean_display_name`. A chat linked to another student raises `IntegrityError`;
+    check `chat_owner` first to refuse it with a message (T115).
     """
+    name = clean_display_name(display_name)
     statement = insert(telegram_links).values(
-        user_id=user_id, chat_id=chat_id, linked_at=now
+        user_id=user_id, chat_id=chat_id, linked_at=now, display_name=name
     )
     connection.execute(
         statement.on_conflict_do_update(
             index_elements=[telegram_links.c.user_id],
-            set_={"chat_id": statement.excluded.chat_id, "linked_at": now},
+            set_={
+                "chat_id": statement.excluded.chat_id,
+                "linked_at": now,
+                "display_name": name,
+            },
         )
     )
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramLink:
+    """The student's linked chat. `display_name` is untrusted text."""
+
+    chat_id: int
+    linked_at: datetime
+    display_name: str | None
+
+
+def get_telegram_link(connection: Connection, user_id: UUID) -> TelegramLink | None:
+    """The student's linked chat with its Telegram name, or `None`."""
+    row = connection.execute(
+        select(
+            telegram_links.c.chat_id,
+            telegram_links.c.linked_at,
+            telegram_links.c.display_name,
+        ).where(telegram_links.c.user_id == user_id)
+    ).first()
+    if row is None:
+        return None
+    return TelegramLink(row.chat_id, row.linked_at, row.display_name)
 
 
 def linked_chat(connection: Connection, user_id: UUID) -> int | None:
@@ -479,6 +576,42 @@ def delete_link_codes(connection: Connection, user_id: UUID) -> int:
     return result.rowcount
 
 
+@dataclass(frozen=True, slots=True)
+class LinkedUse:
+    """A linked student and when they last used an active connection."""
+
+    user_id: UUID
+    chat_id: int
+    last_used_at: datetime | None
+    """The newest `last_used_at` of their active connections; `None` if none is
+    active."""
+
+
+def linked_connection_use(connection: Connection) -> list[LinkedUse]:
+    """Every linked student, whatever their `notify_state`, with their latest
+    connection use, for the connection-expiry warnings (P13 R34, T115). Reads
+    `connections` only; it never marks a connection used."""
+    last_use = (
+        select(
+            connections.c.user_id,
+            func.max(connections.c.last_used_at).label("last_used_at"),
+        )
+        .where(connections.c.status == "active")
+        .group_by(connections.c.user_id)
+        .subquery()
+    )
+    rows = connection.execute(
+        select(
+            telegram_links.c.user_id,
+            telegram_links.c.chat_id,
+            last_use.c.last_used_at,
+        )
+        .outerjoin(last_use, last_use.c.user_id == telegram_links.c.user_id)
+        .order_by(telegram_links.c.user_id)
+    ).all()
+    return [LinkedUse(row.user_id, row.chat_id, row.last_used_at) for row in rows]
+
+
 # Settings
 
 
@@ -532,6 +665,60 @@ def save_notification_settings(
             index_elements=[notification_settings.c.user_id], set_=values
         )
     )
+
+
+def ensure_notification_settings(
+    connection: Connection, user_id: UUID, *, grade_access: bool, now: datetime
+) -> NotificationSettings:
+    """The student's settings, first saving the defaults if they have none: every
+    category they can use (P13 R5) and quiet hours 00:00-07:00 (R7)."""
+    settings = get_notification_settings(connection, user_id)
+    if settings is None:
+        settings = NotificationSettings(default_categories(grade_access=grade_access))
+        save_notification_settings(connection, user_id, settings, now)
+    return settings
+
+
+def drop_grade_categories(connection: Connection, user_id: UUID, now: datetime) -> None:
+    """Grade access was turned off: remove the grade categories from the student's
+    settings and stop their checks (P13 R6). Signing in with grade access again
+    doesn't add them back; the student turns them on again."""
+    settings = get_notification_settings(connection, user_id)
+    if settings is not None and any(c in GRADE_CATEGORIES for c in settings.categories):
+        kept = tuple(c for c in settings.categories if c not in GRADE_CATEGORIES)
+        save_notification_settings(
+            connection,
+            user_id,
+            NotificationSettings(kept, settings.quiet_start, settings.quiet_end),
+            now,
+        )
+    unschedule_checks(connection, user_id, GRADE_CATEGORIES)
+
+
+def sync_schedule(
+    connection: Connection, user_id: UUID, categories: Iterable[str], now: datetime
+) -> None:
+    """Make the student's `notify_schedule` rows match `categories`: a newly turned
+    on category is due at `now` (its first check is the baseline), one already
+    scheduled keeps its time, and the others are deleted."""
+    wanted = sorted(set(categories))
+    stale = delete(notify_schedule).where(notify_schedule.c.user_id == user_id)
+    if wanted:
+        stale = stale.where(notify_schedule.c.category.not_in(wanted))
+    connection.execute(stale)
+    if wanted:
+        connection.execute(
+            insert(notify_schedule)
+            .values(
+                [
+                    {"user_id": user_id, "category": category, "next_due_at": now}
+                    for category in wanted
+                ]
+            )
+            .on_conflict_do_nothing(
+                index_elements=[notify_schedule.c.user_id, notify_schedule.c.category]
+            )
+        )
 
 
 # The notifications copy (`notifier_vault`)

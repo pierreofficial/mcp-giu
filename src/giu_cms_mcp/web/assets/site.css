@@ -293,6 +293,25 @@ button[hidden] {
   border: 0.125rem solid var(--color-primary);
 }
 
+/* Links that look like the buttons: the Telegram page after sign-in (T115). */
+a.primary,
+a.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--tap);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+
+a.primary:hover {
+  color: #ffffff;
+}
+
 .privacy-line {
   margin-block: var(--space-4) 0;
   color: var(--color-muted);

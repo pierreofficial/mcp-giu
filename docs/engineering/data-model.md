@@ -347,6 +347,7 @@ New `users` columns, for **every** student:
 | `user_id` | uuid PK → users, cascade | One linked chat per student |
 | `chat_id` | bigint unique | Telegram private chat ID |
 | `linked_at` | timestamptz | |
+| `display_name` | text null | Added by migration `0021` ([T115](../tasks/T115-telegram-link-flow.md)). The Telegram first and last name sent with `/start <code>`, so the student can check which account got linked ([security review F4](security-review-T111.md)). Untrusted text: at most 64 characters, control characters removed (`clean_display_name`); escaped in tool output and sent to Telegram as plain text. Null when Telegram sent none |
 
 ### `telegram_link_codes`
 

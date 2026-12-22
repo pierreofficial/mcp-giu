@@ -70,6 +70,7 @@ from mcp.server.auth.settings import (
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
+from sqlalchemy import Engine
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -78,6 +79,7 @@ from giu_cms_mcp.auth.disconnect import Disconnector
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
 from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, load_web_notifier_key
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
+from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
@@ -264,6 +266,21 @@ def _origin(value: str) -> str | None:
     return f"{url.scheme}://{host}"
 
 
+def telegram_notifications(
+    settings: WebSettings, engine: Engine
+) -> TelegramNotifications | None:
+    """Telegram notifications (T115), or None while `NOTIFICATIONS_ENABLED` is off
+    or there is no bot: linking is then unavailable."""
+    if settings.notifier_key is None or settings.telegram_bot_username is None:
+        return None
+    return TelegramNotifications(
+        engine,
+        settings.notifier_key,
+        settings.telegram_bot_username,
+        site_url=settings.site_url,
+    )
+
+
 def token_user_id(_: Context[Any, Any]) -> str:
     """The caller's user ID: the subject of the bearer token of this request."""
     token = get_access_token()
@@ -329,6 +346,7 @@ def create_hosted_server(
     sync_state: SyncStore | None = None,
     archive_search: ArchiveSearchStore | None = None,
     grade_access: GradeAccessStore | None = None,
+    notifications: TelegramNotifications | None = None,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -339,7 +357,8 @@ def create_hosted_server(
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
     keeps where a sync stopped (T049), all keyed by the token's user;
     `archive_search` searches the shared student archive (T081);
-    `grade_access` says which students turned grade access on (T093).
+    `grade_access` says which students turned grade access on (T093);
+    `notifications` is Telegram notifications (T115), when they are enabled.
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -358,6 +377,7 @@ def create_hosted_server(
         sync_state=sync_state,
         archive_search=archive_search,
         grade_access=grade_access,
+        notifications=notifications,
     )
 
 
@@ -468,6 +488,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         resource_url=settings.resource_url,
         on_connection_revoked=disconnector.connection_revoked,
     )
+    notifications = telegram_notifications(settings, engine)
     server = create_hosted_server(
         settings,
         auth_server_provider=provider,
@@ -483,6 +504,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         sync_state=SyncStateStore(engine),
         archive_search=ArchiveSearch(engine),
         grade_access=GradeAccess(engine),
+        notifications=notifications,
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)
@@ -494,6 +516,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         client_ip=client_ip,
         on_signed_in=lambda user_id: pool.reset(str(user_id)),
         site_url=settings.site_url,
+        notifications=notifications,
     )
     add_login_page(server, page)
     add_disconnect_page(

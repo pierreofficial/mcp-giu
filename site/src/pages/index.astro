@@ -15,7 +15,7 @@ import { NAV_LINKS } from '../config';
 
 const title = 'GIU MCP: ask your AI about your actual GIU courses';
 const description =
-	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you. Free, read-only, an independent student project.';
+	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you. Free, never changes anything in your CMS or portal account, an independent student project.';
 
 // Made-up demo content: the course DEMO 204 and every file name are invented.
 const course = 'DEMO 204';
@@ -65,7 +65,7 @@ const features: { id: Doodle; title: string; body: string; ask: string; tone: st
 	{
 		id: 'private',
 		title: 'Read-only. Password not stored.',
-		body: 'It can’t post, submit or change anything. Disconnect and your data is deleted. Grades only if you allow it.',
+		body: 'It can’t post, submit or change anything in your CMS or portal account. Disconnect and your data is deleted. Grades only if you allow it.',
 		ask: 'Can it submit my lab? Nope.',
 		tone: 'pink',
 	},
@@ -384,7 +384,7 @@ const prompts = [
 
 			<section class="end-cta" aria-labelledby="end-title" data-reveal>
 				<h2 id="end-title">Ask about week 7 tonight.</h2>
-				<p>Free, read-only, about two minutes to set up.</p>
+				<p>Free, never changes anything in your CMS, about two minutes to set up.</p>
 				<a class="cta" href="/get-started/">Get started, free</a>
 			</section>
 		</main>

@@ -2,6 +2,8 @@
 // grouping lives here, in the site; groupTools fails the build when a tool has no group, so a
 // new tool must be placed before the site builds (T105).
 
+import { NOTIFICATIONS_LIVE } from '../config';
+
 export interface ToolGroup {
 	/** The group's anchor on /tools/. */
 	id: string;
@@ -11,6 +13,8 @@ export interface ToolGroup {
 	tools: string[];
 	/** The group of the tools that read grades: each of its tools must need grade access. */
 	grades?: boolean;
+	/** Shown as "coming soon": the tools exist but students can't use them yet. */
+	comingSoon?: boolean;
 }
 
 export const TOOL_GROUPS: ToolGroup[] = [
@@ -66,6 +70,14 @@ export const TOOL_GROUPS: ToolGroup[] = [
 		title: 'Service status',
 		summary: 'Whether seasonal portal services are open, and the evaluations you still have to do.',
 		tools: ['get_portal_service_status', 'get_pending_evaluations'],
+	},
+	{
+		id: 'telegram-notifications',
+		title: 'Telegram notifications',
+		summary:
+			'Turn on short Telegram messages from GIU Alerts when something new appears, and choose what they are about. These tools change only your GIU MCP notification settings, never anything in your CMS or portal account.',
+		tools: ['telegram_link', 'get_notification_settings', 'set_notification_settings'],
+		comingSoon: !NOTIFICATIONS_LIVE,
 	},
 ];
 

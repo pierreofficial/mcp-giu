@@ -9,7 +9,8 @@ links a different PDF. Student A also takes course 2618; student B takes 2620
 instead. In each case one student calls a tool, then the other calls it with the
 same arguments: the answer must be the caller's own, read from their own account.
 The student archive is shared, so `search_archive` must find only the archive
-files of the caller's own courses.
+files of the caller's own courses. Each student links their own Telegram chat, and
+the Telegram tools only ever show or change the caller's own link and settings.
 
 The tools are those `create_server` registers: a tool without a case here fails
 `test_every_registered_tool_has_an_isolation_case`.
@@ -21,14 +22,15 @@ import re
 import secrets
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from archive_rows import add_archive_file
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_cms import FakeCms, Page
 from fake_cms import redirect as redirect_to
 from fake_portal import (
@@ -50,11 +52,15 @@ from sqlalchemy import Engine, insert, select, text, update
 from tool_harness import CMS, HTML, FakeCredentialSource, call, fixture, page_requests
 from tool_harness import text as result_text
 
+from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey
+from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.cms.allow_list import check_request
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import md4, nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, SessionPool
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.notify.bot import BotCommands, BotUpdate
+from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper, open_copy
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.parsers.attendance_detail import ATTENDANCE_DETAIL_PATH
 from giu_cms_mcp.parsers.attendance_warnings import ATTENDANCE_WARNINGS_PATH
@@ -78,6 +84,13 @@ from giu_cms_mcp.store.announcements import AnnouncementHistory
 from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.grade_access import MIDTERM_RESULTS_KEY, GradeAccess
+from giu_cms_mcp.store.notifications import (
+    NotifyState,
+    get_notification_settings,
+    load_copy,
+    telegram_link_codes,
+    telegram_links,
+)
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.sync import SyncStateStore, sync_state
@@ -104,6 +117,7 @@ NOT_ON_PAGE = "**Error `not_found`:** That file link is not on"
 CHANGED = "Changed since you last looked"
 ARCHIVE_WORD = "archiveword"
 PORTAL_FIXTURES = Path(__file__).parents[1] / "fixtures" / "portal"
+NOTIFIER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 COVERED: set[str] = set()
 
@@ -330,6 +344,12 @@ class World:
             sync_state=self.sync_state,
             archive_search=ArchiveSearch(self.engine),
             grade_access=GradeAccess(self.engine),
+            notifications=TelegramNotifications(
+                self.engine,
+                NotifierPublicKey(version="v1", key=NOTIFIER_KEY.public_key()),
+                "@mcpuni_bot",
+                clock=lambda: T0,
+            ),
         )
 
     def call(self, student: Student, tool: str, **arguments: Any) -> CallToolResult:
@@ -1009,6 +1029,73 @@ def test_get_previous_semester_grades(
     assert f"{first.marker} / 10" in world.own(
         first, "get_previous_semester_grades", **arguments
     )
+
+
+def link_telegram(world: World, student: Student, chat_id: int) -> None:
+    """`student` asks for a link and presses Start in chat `chat_id`, which
+    Telegram names after them."""
+    result = world.call(student, "telegram_link")
+    body = result_text(result)
+    assert not result.is_error, body
+    code = re.search(r"\?start=([A-Za-z0-9_-]+)", body)
+    assert code is not None, body
+    BotCommands(world.engine).handle(
+        BotUpdate(chat_id, "private", f"/start {code[1]}", f"{student.marker} phone"),
+        T0 + timedelta(minutes=1),
+    )
+
+
+@covers("telegram_link", "get_notification_settings", "set_notification_settings")
+def test_telegram_notifications(world: World, pair: tuple[Student, Student]) -> None:
+    """Each student's link code, sealed password copy, linked chat and settings are
+    their own (T115): changing or turning off one's never touches the other's."""
+    first, second = pair
+    link_telegram(world, first, 1001)
+    link_telegram(world, second, 1002)
+
+    unwrapper = LocalKeyUnwrapper({"v1": NOTIFIER_KEY})
+    with world.engine.connect() as connection:
+        for student in pair:
+            user_id = UUID(student.user_id)
+            copy = load_copy(connection, user_id)
+            assert copy is not None
+            sealed = open_copy(copy, user_id, unwrapper)
+            assert sealed.username.get_secret_value() == student.username
+        chats = {
+            row.user_id: row.chat_id
+            for row in connection.execute(
+                select(telegram_links.c.user_id, telegram_links.c.chat_id)
+            )
+        }
+        codes_left = connection.execute(select(telegram_link_codes.c.user_id)).all()
+    assert chats == {UUID(first.user_id): 1001, UUID(second.user_id): 1002}
+    assert codes_left == []
+
+    body = world.own(second, "get_notification_settings")
+    assert f"{second.marker} phone" in body and "**Status:** on." in body
+
+    body = world.own(
+        second, "set_notification_settings", categories={"Exam seats": False}
+    )
+    assert "| Exam seats | `exam_seats` | off |" in body
+    body = world.own(first, "get_notification_settings")
+    assert "| Exam seats | `exam_seats` | on |" in body
+
+    result = world.call(second, "set_notification_settings", turn_off=True)
+    assert not result.is_error, result_text(result)
+    assert first.marker not in result_text(result)
+    with world.engine.connect() as connection:
+        assert load_copy(connection, UUID(second.user_id)) is None
+        assert load_copy(connection, UUID(first.user_id)) is not None
+        settings = get_notification_settings(connection, UUID(first.user_id))
+        states = {
+            row.id: row.notify_state
+            for row in connection.execute(select(users.c.id, users.c.notify_state))
+        }
+    assert settings is not None and "exam_seats" in settings.categories
+    assert states[UUID(first.user_id)] == NotifyState.ON
+    assert states[UUID(second.user_id)] == NotifyState.OFF
+    assert "**Status:** on." in world.own(first, "get_notification_settings")
 
 
 @covers("get_pending_evaluations")

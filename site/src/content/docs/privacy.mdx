@@ -35,9 +35,11 @@ used for ads, or shared with anyone else.
 
 ### Read-only
 
-The service only **reads**. It can't post, delete, rate or mark anything as seen on the CMS or the
-student portal. Every request it sends is checked against a fixed list of allowed read requests,
-and anything else is blocked before it leaves the server.
+The service only **reads** the CMS and the student portal: it never changes anything in your CMS
+or portal account. It can't post, delete, rate or mark anything as seen there. Every request it
+sends is checked against a fixed list of allowed read requests, and anything else is blocked
+before it leaves the server. The only things you can change through GIU MCP are its own
+settings, such as your Telegram notifications.
 
 ## What we store
 
@@ -77,7 +79,7 @@ been used for 90 days. Then everything in the first two tables is deleted at onc
 | What | Why | How long |
 | --- | --- | --- |
 | Your password dates, for every student: when your university login last worked, when the university first refused your password, and roughly when you last changed it | To stop using a refused password at once, so your account can't be locked, and to warn you before your password probably expires | Until your data is deleted. Signing in again clears the "refused" date |
-| Your Telegram chat ID and when you linked it | To send your notifications to your chat, and only yours | Until you unlink, block the bot, or your data is deleted |
+| Your Telegram chat ID, your Telegram name (as Telegram shows it, at most 64 characters, so you can check which account is linked) and when you linked it | To send your notifications to your chat, and only yours | Until you unlink, block the bot, or your data is deleted |
 | The one-time code in your Telegram link, only as a hash | To link that chat to you, and only you | 30 minutes, or until it's used |
 | Your notification settings: which kinds of updates are on, quiet hours, whether notifications are on, and when each check is next due and how the last one went | To check only what you asked for, when you asked | Until your data is deleted |
 | A second encrypted form of your password (its NT hash), with your username: the **notifications copy**. [Why, and the risk](#telegram-notifications) | To check the CMS and the portal for you while your AI app is closed | Deleted at once when you turn notifications off, unlink, the university refuses your password, or your data is deleted |

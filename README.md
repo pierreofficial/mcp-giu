@@ -1,6 +1,6 @@
 # mcp-giu
 
-An MCP server that gives AI assistants **read-only** access to the GIU university CMS (`https://cms.giu-uni.de`).
+An MCP server that lets AI assistants read the GIU university CMS (`https://cms.giu-uni.de`). It never changes anything in a student's CMS or portal account.
 
 A student adds one URL to their AI assistant (Claude web, mobile or desktop, or any client that supports remote MCP with OAuth). They log in once with their university account. From then on the assistant can list their courses, read weekly content and course announcements, follow the notification feed, read the lecture files themselves, and connect information across courses. The student does not have to download and upload PDFs, and installs nothing.
 
@@ -11,11 +11,11 @@ A student adds one URL to their AI assistant (Claude web, mobile or desktop, or 
 - The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
 - **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([D02](docs/tdr/D02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
 - The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
-- The server can only read. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)), and every tool is marked read-only with MCP tool annotations, so AI apps can offer to "Always allow" them once ([T109](docs/tasks/T109-tool-annotations-grades-default.md)). The approval stays with the student in their AI app.
+- The server can only read the CMS and the portal: it never changes anything in a student's CMS or portal account. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)). Every tool that only reads is marked read-only with MCP tool annotations, so AI apps can offer to "Always allow" them once ([T109](docs/tasks/T109-tool-annotations-grades-default.md)). The three Telegram tools change only the student's own GIU MCP notification settings, so they are not marked read-only ([T115](docs/tasks/T115-telegram-link-flow.md)). The approval stays with the student in their AI app.
 
 ## MCP tools
 
-Every tool is read-only. The [tools reference](https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
+No tool changes anything in the CMS or the portal. Every tool is read-only except the three Telegram notification tools, which change only the student's GIU MCP notification settings. The [tools reference](https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.(https://lemon-glacier-0495f190f.4.azurestaticapps.net/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
 
 | What it reads | Tools |
 |---|---|
@@ -26,6 +26,7 @@ Every tool is read-only. The [tools reference](https://lemon-glacier-0495f190f.4
 | Schedule and attendance | `get_my_schedule`, `get_attendance_warnings`, `get_attendance_detail`, `get_exam_seats` |
 | Grades, only with grade access, which the student turns on at sign-in | `get_midterm_results`, `get_course_grades`, `get_transcript`, `get_previous_semester_grades` |
 | Service status | `get_portal_service_status`, `get_pending_evaluations` |
+| Telegram notifications (change only GIU MCP's own settings; coming soon) | `telegram_link`, `get_notification_settings`, `set_notification_settings` |
 
 For every course file (lectures, labs, assignments, sheets), M10 brings compact lossless text, token-budgeted `read_file` chunks and partial reads while OCR runs ([P10](docs/prd/P10-file-reading-quality.md)).
 

@@ -15,6 +15,7 @@ const tools = (await getCollection('tools')).map((entry) => ({
 }));
 const sections = groupTools(tools);
 const allReadOnly = tools.every((tool) => tool.annotations.readOnlyHint === true);
+const settingsCount = tools.filter((tool) => tool.annotations.readOnlyHint !== true).length;
 
 const typeOf = (property: ToolProperty) => {
 	const types = property.anyOf ? property.anyOf.map((option) => option.type) : [property.type];
@@ -40,6 +41,8 @@ const headings = sections.flatMap(({ group, tools }) => [
 		GIU MCP gives your AI assistant these {tools.length} tools. Your assistant picks the tool and its
 		parameters from what you ask; you don't call them yourself.
 		{allReadOnly && ' Every tool is read-only: it never submits, posts or changes anything.'}
+		{!allReadOnly &&
+			` No tool changes anything in your CMS or portal account: they never submit or post anything there. ${settingsCount === 1 ? 'The one tool' : `The ${settingsCount} tools`} not marked read-only change only your GIU MCP notification settings.`}
 	</p>
 	<p>
 		This page is generated from the server's tool definitions, so each description below is the one
@@ -53,6 +56,12 @@ const headings = sections.flatMap(({ group, tools }) => [
 					{group.title}
 				</AnchorHeading>
 				<p>{group.summary}</p>
+				{group.comingSoon && (
+					<p>
+						<Badge text="Coming soon" variant="note" /> Telegram notifications aren't available yet; these
+						tools will work when they launch.
+					</p>
+				)}
 				{tools.map((tool) => {
 					const parameters = Object.entries(tool.inputSchema.properties);
 					return (
@@ -62,6 +71,10 @@ const headings = sections.flatMap(({ group, tools }) => [
 							</AnchorHeading>
 							<p class="tool-badges">
 								{tool.annotations.readOnlyHint === true && <Badge text="Read-only" variant="success" />}
+								{tool.annotations.readOnlyHint !== true && (
+									<Badge text="Changes notification settings" variant="note" />
+								)}
+								{group.comingSoon && <Badge text="Coming soon" variant="note" />}
 								{tool.needsGradeAccess && <Badge text="Needs grade access" variant="caution" />}
 							</p>
 							<Fragment set:html={tool.html} />

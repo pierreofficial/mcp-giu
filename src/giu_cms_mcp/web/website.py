@@ -26,6 +26,11 @@ def home_url(site_url: str) -> str:
     return f"{site_url}/"
 
 
+def notifications_url(site_url: str) -> str:
+    """The website's Telegram notifications page: what is sent, and the risk (T125)."""
+    return f"{site_url}/notifications/"
+
+
 def add_website_redirects(server: GiuServer, site_url: str) -> None:
     """Redirect `GET /privacy` and `GET /` to the website at `site_url`."""
 

@@ -337,6 +337,22 @@
       "needsGradeAccess": false
     },
     {
+      "name": "get_notification_settings",
+      "title": null,
+      "description": "Show the student's Telegram notifications: whether they are on, the\n        linked Telegram account, which categories are on, and the quiet hours\n        (Cairo time). Change them with set_notification_settings; turn them on\n        with telegram_link.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "needsGradeAccess": false
+    },
+    {
       "name": "get_notifications",
       "title": null,
       "description": "List the student's CMS notifications, newest first, as a table.\n\n        Each row has its date and time (as the CMS shows them), type, title,\n        course (with courseId and seasonId), who posted it and its\n        notificationId. Types are as the CMS names them, such as \"Content\"\n        (new material), \"Week\" (a new week) and \"Announcement\" (an\n        announcement was added or changed).\n\n        Filters, all optional and combined: `course` is a course code\n        (\"CSEN 401\"), part of its name or its courseId (if several courses\n        match, the reply lists them: ask the student which one, then call\n        again with its courseId); `since` is a date, YYYY-MM-DD, keeping\n        notifications from that day on; `type` keeps one type, such as\n        \"Announcement\" (any letter case).\n\n        `limit` rows are shown (default 20), skipping the first `offset`\n        matching rows. When more rows match, the last line gives the exact\n        call for the next ones; copy it as is. The feed is cached for 10\n        minutes; a cached result says how old it is, and refresh: true reads\n        the CMS again.\n        ",
@@ -893,6 +909,52 @@
       "needsGradeAccess": false
     },
     {
+      "name": "set_notification_settings",
+      "title": null,
+      "description": "Change the student's Telegram notifications. Only what is passed\n        changes; settings can be changed before Telegram is linked.\n\n        `categories` turns categories on (true) or off (false), for example\n        {\"cms_content\": true, \"exam_seats\": false}. The categories are\n        cms_content (new CMS content and announcements), announcement_changes\n        (edited announcements), attendance_warnings, exam_seats, and, only with\n        grade access, midterms, transcript and course_grades.\n        `quiet_hours` is \"HH:MM-HH:MM\" in Cairo time, for example \"23:00-07:00\",\n        or \"off\": messages that would arrive in quiet hours wait until they end.\n        `turn_off: true` turns notifications off and deletes the encrypted copy\n        of the password; Telegram stays linked (to forget the chat, the student\n        sends /unlink to GIU Alerts in Telegram). Turn them on again with\n        telegram_link.\n\n        This changes only GIU MCP's own notification settings, never anything in\n        the student's CMS or portal account.\n        ",
+      "inputSchema": {
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "turn_off": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "needsGradeAccess": false
+    },
+    {
       "name": "sync",
       "title": null,
       "description": "Pre-fetch the student's courses so search covers all of them, and\n        show the sync's progress.\n\n        By default syncs every active course of the current season: each\n        course page, its announcements and items. `course` (a code, part of a\n        name or a courseId) syncs one course; `season` (\"current\" or a\n        seasonId such as 70) syncs that season's courses. include_files: true\n        also downloads every course file (never videos) so their text becomes\n        searchable; this takes longer. Only call this when the student asks to\n        sync or to search everything.\n\n        A sync works for a short while in each call, then pauses and goes on\n        during the student's next tool calls. Call sync again with the same\n        arguments to see progress (it doesn't start the work again). Returns a\n        table of the courses with their page and file progress, and whether\n        the sync is done or paused.\n        ",
@@ -938,6 +1000,22 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": true
+      },
+      "needsGradeAccess": false
+    },
+    {
+      "name": "telegram_link",
+      "title": null,
+      "description": "Turn on Telegram notifications from GIU Alerts (@mcpuni_bot): short\n        messages when something new appears on the CMS or the student portal,\n        sent even while the AI app is closed. Call it only when the student asks\n        for Telegram notifications.\n\n        The reply explains the risk (GIU MCP keeps a second encrypted copy of the\n        student's password) and gives a link that works once, for 30 minutes:\n        show the student the whole reply, including the risk and the link, and\n        tell them to open it and press Start in Telegram. The link is a secret\n        until used: never repeat it elsewhere. If notifications are already on,\n        the link moves them to another Telegram account.\n\n        This changes only GIU MCP's own notification settings, never anything in\n        the student's CMS or portal account.\n        ",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
       },
       "needsGradeAccess": false
     },

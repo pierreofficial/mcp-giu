@@ -11,11 +11,11 @@ import { DISCONNECT_URL, ISSUES_URL, NOTIFICATIONS_LIVE, SUPPORT_EMAIL, TELEGRAM
 
 ## My assistant asks me to approve every tool call
 
-Every GIU MCP tool only reads. None of them posts, deletes, submits or marks anything as seen on the CMS or the student portal. The server marks each tool as read-only (the MCP `readOnlyHint` annotation), and your app uses that, with your own settings, to decide when to ask. The server never approves a call itself: the choice stays with you, in your app.
+No GIU MCP tool changes anything in your CMS or portal account: none of them posts, deletes, submits or marks anything as seen on the CMS or the student portal. The server marks each tool that only reads as read-only (the MCP `readOnlyHint` annotation), and your app uses that, with your own settings, to decide when to ask. The Telegram notification tools aren't marked read-only, because they change your GIU MCP notification settings, so your app may still ask before those. The server never approves a call itself: the choice stays with you, in your app.
 
 To stop the prompts, allow the tools once in your app:
 
-- **Claude** (web, desktop and mobile): choose **Always allow** when it asks. Claude lists GIU MCP's tools as read-only tools, and you can also set their permissions in the connector's settings.
+- **Claude** (web, desktop and mobile): choose **Always allow** when it asks. Claude lists GIU MCP's reading tools as read-only tools, and you can also set their permissions in the connector's settings.
 - **ChatGPT**: read-only tools count as read actions, which shouldn't need a confirmation each time. In the ChatGPT desktop app, the server's approval mode in its MCP settings decides; the `writes` mode asks only for tools that aren't read-only.
 - **VS Code**: on the **Allow** button, pick **Allow in this Session**, **Allow in this Workspace** or **Always Allow**.
 - **Cursor**: in **Cursor Settings** → **Agents**, turn on auto-run or add the GIU MCP tools to the MCP allowlist.
