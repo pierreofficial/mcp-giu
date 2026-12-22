@@ -293,4 +293,6 @@ output workerIdentityId string = workerIdentity.id
 output migrateIdentityId string = migrateIdentity.id
 output notifierIdentityId string = notifierIdentity.id
 output notifierIdentityClientId string = notifierIdentity.properties.clientId
+@description('The notifier identity\'s object ID: the only caller expected in the key\'s unwrap audit (T126 alerts).')
+output notifierPrincipalId string = notifierIdentity.properties.principalId
 output notifierKeyUri string = notifierKey.properties.keyUri

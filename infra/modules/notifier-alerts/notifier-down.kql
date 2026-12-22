@@ -1,0 +1,8 @@
+// Notifier down (T126): no notify_budget line, which the notifier logs every minute
+// whatever its switches, for 10 minutes. One row when it is down, none when it is up.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(10m)
+| where ContainerAppName_s == "{notifier_app}"
+| where Log_s has '"event": "notify_budget"'
+| summarize lines = count()
+| where lines == 0

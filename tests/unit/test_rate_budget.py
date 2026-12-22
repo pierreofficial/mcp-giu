@@ -25,6 +25,7 @@ from giu_cms_mcp.cms.rate_limiter import (
     take_slot,
 )
 from giu_cms_mcp.config import ConfigError
+from giu_cms_mcp.notify.service import BudgetReport
 
 CAP = 5.0
 BACKGROUND_CAP = 2.5
@@ -284,3 +285,29 @@ def test_without_a_fallback_live_requests_get_nothing_either() -> None:
 
     with pytest.raises(RateBudgetUnavailable):
         budget.acquire()
+
+
+def test_the_notifier_logs_its_background_use_every_report(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = FakeClock()
+    budget, _ = down_budget(clock, fallback=None)
+    budget._count_background(slot=True, waited=False)
+    budget._count_background(slot=True, waited=True)
+    budget._count_background(slot=False, waited=True)
+    budgets = {"cms.giu-uni.de": budget, "other": object()}
+    report = BudgetReport(budgets, clock=clock)  # type: ignore[arg-type]
+
+    clock.now += 60
+    with caplog.at_level(logging.INFO):
+        report.log()
+        clock.now += 60
+        report.log()
+
+    lines = [r.__dict__ for r in caplog.records if r.message == "notify_budget"]
+    assert [
+        (line["upstream"], line["slots"], line["waited"], line["busy"])
+        for line in lines
+    ] == [("cms", 2, 1, 1), ("cms", 0, 0, 0)]
+    assert lines[0]["window_seconds"] == 60
+    assert lines[0]["background_rps"] == 2.5

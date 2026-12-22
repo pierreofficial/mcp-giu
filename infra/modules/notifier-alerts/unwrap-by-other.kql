@@ -1,0 +1,14 @@
+// Unwraps on notifier-vault-key by any identity other than the notifier's, or that
+// Key Vault refused or failed (T126, F1, F8). One row per such request.
+AzureDiagnostics
+| where TimeGenerated > ago(5m)
+| where ResourceProvider == "MICROSOFT.KEYVAULT" and Category == "AuditEvent"
+| where OperationName in ("KeyUnwrap", "KeyDecrypt")
+| extend key_uri = strcat(tostring(column_ifexists("id_s", "")), " ", tostring(column_ifexists("requestUri_s", "")))
+| where key_uri contains "/keys/notifier-vault-key"
+| extend caller = coalesce(
+    tostring(column_ifexists("identity_claim_oid_g", "")),
+    tostring(column_ifexists("identity_claim_http_schemas_microsoft_com_identity_claims_objectidentifier_g", "")))
+| extend status = toint(column_ifexists("httpStatusCode_d", real(null)))
+| where caller != "{notifier_principal}" or status != 200
+| project TimeGenerated, OperationName, caller, status, ResultSignature, CallerIPAddress

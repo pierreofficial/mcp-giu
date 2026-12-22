@@ -3,6 +3,10 @@
 `mcp-giu kill-switch on | off | status` pauses or resumes all CMS traffic;
 with `--portal` it flips the student portal's own switch (T088).
 
+`mcp-giu notifications delete-all-copies --yes` deletes every notifications copy
+(the "suspected notifier compromise" runbook) and `mcp-giu notifications rebaseline
+--yes` forgets what every check has seen (rotating `notifier-hmac-key`), both T126.
+
 `mcp-giu archive import [--dry-run] [--yes] <folder>` is the admin's student archive
 import (T077). It is run by the operator inside the server container; no tool or page
 reaches it.
@@ -24,6 +28,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from giu_cms_mcp.kill_switch_cli import main as kill_switch_main
 
         return kill_switch_main(argv[1:])
+    if argv[:1] == ["notifications"]:
+        from giu_cms_mcp.notifications_cli import main as notifications_main
+
+        return notifications_main(argv[1:])
     parser = argparse.ArgumentParser(prog="mcp-giu", description=__doc__)
     commands = parser.add_subparsers(dest="process", required=True, metavar="process")
     commands.add_parser("web", help="hosted mode, MCP over Streamable HTTP")

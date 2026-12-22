@@ -1,0 +1,20 @@
+// Capacity (T126): the notifier's background budget for an upstream was at its cap
+// in every 5 minutes of the last hour. At the cap means a background request gave up
+// (busy) or the slots taken reached 90% of what the background cap allows. One row
+// per upstream at its cap.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| where ContainerAppName_s == "{notifier_app}"
+| where Log_s has '"event": "notify_budget"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "notify_budget"
+| extend
+    upstream = tostring(entry.upstream),
+    slots = toint(entry.slots),
+    busy = toint(entry.busy),
+    allowed = todouble(entry.background_rps) * todouble(entry.window_seconds)
+| summarize slots = sum(slots), busy = sum(busy), allowed = sum(allowed)
+    by upstream, bin(TimeGenerated, 5m)
+| summarize bins = count(), at_cap = countif(busy > 0 or slots >= 0.9 * allowed)
+    by upstream
+| where bins >= 11 and at_cap == bins

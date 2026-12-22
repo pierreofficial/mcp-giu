@@ -795,6 +795,23 @@ def delete_copy(
     return connection.execute(statement).rowcount > 0
 
 
+DELETE_ALL_COPIES = text(
+    "WITH gone AS (DELETE FROM notifier_vault RETURNING user_id),"
+    " turned_off AS (UPDATE users SET notify_state = 'off'"
+    " WHERE id IN (SELECT user_id FROM gone)"
+    " AND notify_state IN ('pending', 'on', 'auth_stopped') RETURNING id)"
+    " SELECT count(*) FROM gone"
+)
+"""Every notifications copy deleted, and their students' notifications turned off,
+in one statement (T126, the "suspected notifier compromise" runbook, F1). Telegram
+links stay, so every linked student can still be told what happened."""
+
+
+def delete_all_copies(connection: Connection) -> int:
+    """Run `DELETE_ALL_COPIES`; how many copies were deleted."""
+    return int(connection.execute(DELETE_ALL_COPIES).scalar_one())
+
+
 def copies_to_rewrap(
     connection: Connection,
     key_version: str,
@@ -1082,6 +1099,16 @@ def save_fingerprint(
             set_={"fingerprint": fingerprint, "seen_at": now},
         )
     )
+
+
+def forget_everything_seen(connection: Connection) -> int:
+    """Delete every student's fingerprints and sent-log entries, so each check's
+    next run is a silent baseline: the step that makes rotating `notifier-hmac-key`
+    safe (T126, T111 F5). Without it every stored item would look new under the new
+    key and every student would get a message about each. Returns the fingerprint
+    rows deleted."""
+    connection.execute(delete(notify_sent_log))
+    return connection.execute(delete(notify_fingerprints)).rowcount
 
 
 def delete_fingerprints(

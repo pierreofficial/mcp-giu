@@ -14,7 +14,9 @@ it checks that no webhook is set (a webhook would hide every message from
 `getUpdates`) and queues the connection-expiry warnings due (`notify.expiry`),
 each recorded as sent once Telegram accepted it. Every minute it queues the
 level 1 alerts due (`notify.auth_alert`, T122): a 401 seen by the notifier or by
-`web` stopped the student's notifications. A send Telegram refuses with 403
+`web` stopped the student's notifications. Every minute it also logs
+`notify_budget`, its background use of each rate budget and its heartbeat (T126).
+A send Telegram refuses with 403
 (the student blocked the bot) unlinks the chat, as `/unlink` does.
 
 Three switches stop it (operations.md#kill-switch): `notifications_paused` (and
@@ -32,6 +34,7 @@ import logging
 import os
 import signal
 import sys
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -94,6 +97,8 @@ logger = logging.getLogger(__name__)
 PERIODIC_INTERVAL = timedelta(hours=1)
 PASSWORD_ALERT_INTERVAL = timedelta(minutes=1)
 """How often the level 1 alerts due are looked for (T122)."""
+BUDGET_REPORT_INTERVAL = timedelta(minutes=1)
+"""How often `notify_budget` (the heartbeat, T126) is logged."""
 STARTUP_LOCK = "notifier_startup"
 COMMAND_CATEGORY = "command"
 """The send queue's category for the bot's replies (logged if one is dropped)."""
@@ -354,6 +359,43 @@ async def _every(
             await asyncio.wait_for(stop.wait(), interval)
 
 
+class BudgetReport:
+    """Logs `notify_budget` per upstream every `BUDGET_REPORT_INTERVAL` (T126):
+    the background slots this process took, waited for and gave up on since the
+    last line. It is also the notifier's heartbeat: the "notifier down" alert fires
+    when no line arrives for 10 minutes (operations.md#notifier-alerts)."""
+
+    def __init__(
+        self,
+        host_budgets: Mapping[str, Budget],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._budgets = [
+            budget
+            for budget in host_budgets.values()
+            if isinstance(budget, SharedRateBudget)
+        ]
+        self._clock = clock
+        self._since = clock()
+
+    def log(self) -> None:
+        now = self._clock()
+        window, self._since = now - self._since, now
+        for budget in self._budgets:
+            stats = budget.take_background_stats()
+            logger.info(
+                "notify_budget",
+                extra={
+                    "upstream": budget.upstream,
+                    "slots": stats.slots,
+                    "waited": stats.waited,
+                    "busy": stats.busy,
+                    "background_rps": budget.background_per_second,
+                    "window_seconds": round(window, 1),
+                },
+            )
+
+
 async def serve(
     settings: NotifierSettings,
     keys: NotifierKeys,
@@ -421,6 +463,11 @@ async def serve(
         if not notifications():
             await password_alerts.run_once()
 
+    report = BudgetReport(host_budgets)
+
+    async def budget_report() -> None:
+        report.log()
+
     await refresh_switches()
     loops = [
         asyncio.create_task(_every(1.0, stop, refresh_switches)),
@@ -433,6 +480,9 @@ async def serve(
         ),
         asyncio.create_task(
             _every(PASSWORD_ALERT_INTERVAL.total_seconds(), stop, password_stopped)
+        ),
+        asyncio.create_task(
+            _every(BUDGET_REPORT_INTERVAL.total_seconds(), stop, budget_report)
         ),
         asyncio.create_task(queue.run(stop)),
         asyncio.create_task(scheduler.run(stop)),

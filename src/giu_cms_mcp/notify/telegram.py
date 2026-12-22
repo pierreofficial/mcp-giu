@@ -218,7 +218,13 @@ async def poll_updates(
         try:
             updates = await asyncio.to_thread(api.get_updates, offset, timeout)
         except TelegramError as exc:
-            logger.warning("notify_poll_failed", extra={"error": type(exc).__name__})
+            if isinstance(exc, TelegramRejected) and exc.status == 409:
+                # Another getUpdates or a webhook on this token (F4).
+                logger.error("notify_poll_conflict")
+            else:
+                logger.warning(
+                    "notify_poll_failed", extra={"error": type(exc).__name__}
+                )
             await sleep(backoff)
             backoff = min(backoff * 2, POLL_BACKOFF_MAX_SECONDS)
             continue
@@ -405,6 +411,9 @@ class SendQueue:
         try:
             await self._send(chat_id, message.text)
         except TelegramRetryAfter as exc:
+            logger.warning(
+                "notify_send_throttled", extra={"retry_after": exc.retry_after}
+            )
             retry_at = now + max(exc.retry_after, self._per_chat_interval)
         except TelegramBlocked:
             await self._blocked(chat_id)

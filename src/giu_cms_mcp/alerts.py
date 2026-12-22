@@ -29,6 +29,19 @@ Rules (`rule`, and the fields it adds besides `count`):
   or more) or failed CMS requests (`cms_request_failed`) within its window.
   `threshold`, `window_seconds`.
 
+The notifier's rules (T126, operations.md#notifier-alerts):
+
+- `notify_webhook_set`: a webhook is set on the bot, which only someone holding the
+  token can do (security-review-T111.md F4). No fields.
+- `notify_poll_conflict`: `getUpdates` answered 409 Conflict: another process polls
+  with the same token, or a webhook is set (F4). No fields.
+- `notify_unwrap_failed`: a student's notifications copy didn't open. `reason`
+  (`unavailable`, `refused` or `corrupt`), one alert key per reason.
+- `notify_auth_stopped_spike`: `AUTH_STOPPED_SPIKE.threshold` or more
+  `notify_auth_stopped` within its window. `threshold`, `window_seconds`.
+- `notify_send_throttled_spike`: as many Telegram 429s (`notify_send_throttled`)
+  within its window. `threshold`, `window_seconds`.
+
 Each rule (and page) alerts at most once per cooldown. `count` is how many times
 the rule matched since its last alert, or for a spike, the events in the window.
 Counts are per process: with several web replicas, each one counts its own.
@@ -62,6 +75,8 @@ class Spike:
 
 AUTH_REJECTED_SPIKE = Spike(threshold=10, window_seconds=5 * 60.0)
 CMS_ERRORS_SPIKE = Spike(threshold=10, window_seconds=5 * 60.0)
+AUTH_STOPPED_SPIKE = Spike(threshold=5, window_seconds=60 * 60.0)
+SEND_THROTTLED_SPIKE = Spike(threshold=5, window_seconds=10 * 60.0)
 
 # Events that alert every time (within the cooldown), and the fields the alert copies.
 _IMMEDIATE: dict[str, tuple[str, ...]] = {
@@ -70,12 +85,20 @@ _IMMEDIATE: dict[str, tuple[str, ...]] = {
     "cms_layout_changed": ("page",),
     "kill_switch_on": ("source",),
     "portal_switch_on": ("source",),
+    "notify_webhook_set": (),
+    "notify_poll_conflict": (),
+    "notify_unwrap_failed": ("reason",),
 }
 # The field whose value gets its own cooldown, so each broken page type alerts.
-_KEY_FIELDS: dict[str, str] = {"cms_layout_changed": "page"}
+_KEY_FIELDS: dict[str, str] = {
+    "cms_layout_changed": "page",
+    "notify_unwrap_failed": "reason",
+}
 
 AUTH_REJECTED_RULE = "cms_auth_rejected_spike"
 CMS_ERRORS_RULE = "cms_errors_spike"
+AUTH_STOPPED_RULE = "notify_auth_stopped_spike"
+SEND_THROTTLED_RULE = "notify_send_throttled_spike"
 
 
 class AlertMonitor:
@@ -91,10 +114,17 @@ class AlertMonitor:
         cooldown_seconds: float = DEFAULT_COOLDOWN_SECONDS,
         auth_rejected: Spike = AUTH_REJECTED_SPIKE,
         cms_errors: Spike = CMS_ERRORS_SPIKE,
+        auth_stopped: Spike = AUTH_STOPPED_SPIKE,
+        send_throttled: Spike = SEND_THROTTLED_SPIKE,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._cooldown = cooldown_seconds
-        self._spikes = {AUTH_REJECTED_RULE: auth_rejected, CMS_ERRORS_RULE: cms_errors}
+        self._spikes = {
+            AUTH_REJECTED_RULE: auth_rejected,
+            CMS_ERRORS_RULE: cms_errors,
+            AUTH_STOPPED_RULE: auth_stopped,
+            SEND_THROTTLED_RULE: send_throttled,
+        }
         self._clock = clock
         self._state = threading.Lock()
         self._last_alert: dict[tuple[str, str], float] = {}
@@ -158,11 +188,18 @@ class AlertMonitor:
         return {"rule": rule, "count": matches if count is None else count} | values
 
 
+_SPIKE_EVENTS: dict[str, str] = {
+    "cms_auth_rejected": AUTH_REJECTED_RULE,
+    "cms_request_failed": CMS_ERRORS_RULE,
+    "notify_auth_stopped": AUTH_STOPPED_RULE,
+    "notify_send_throttled": SEND_THROTTLED_RULE,
+}
+
+
 def _spike_rule(event: str, record: logging.LogRecord) -> str | None:
-    if event == "cms_auth_rejected":
-        return AUTH_REJECTED_RULE
-    if event == "cms_request_failed":
-        return CMS_ERRORS_RULE
+    rule = _SPIKE_EVENTS.get(event)
+    if rule is not None:
+        return rule
     if event == "cms_request":
         status = getattr(record, "status", None)
         if isinstance(status, int) and status >= 500:

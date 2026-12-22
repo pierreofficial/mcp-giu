@@ -113,6 +113,17 @@ a lock or statement timeout, a pool timeout, or no row for the upstream."""
 
 
 @dataclass(frozen=True)
+class BackgroundStats:
+    """This process's background requests since the last `take_background_stats`
+    (T126): slots taken, how many of those first had to wait, and how many gave up
+    with `RateBudgetBusy`."""
+
+    slots: int = 0
+    waited: int = 0
+    busy: int = 0
+
+
+@dataclass(frozen=True)
 class RateBudgetSettings:
     """The caps per upstream, in requests per second, for every process."""
 
@@ -336,11 +347,32 @@ class SharedRateBudget:
         self._async_sleep = async_sleep
         self._lock = threading.Lock()
         self._down_until: float | None = None
+        self._stats = BackgroundStats()
 
     @property
     def per_second(self) -> float:
         """The cap, in requests per second."""
         return self._per_second
+
+    @property
+    def background_per_second(self) -> float:
+        """The background cap, in requests per second."""
+        return self._background_per_second
+
+    def take_background_stats(self) -> BackgroundStats:
+        """The background counts since the last call, which start again at zero."""
+        with self._lock:
+            stats, self._stats = self._stats, BackgroundStats()
+        return stats
+
+    def _count_background(self, *, slot: bool, waited: bool) -> None:
+        with self._lock:
+            stats = self._stats
+            self._stats = BackgroundStats(
+                slots=stats.slots + slot,
+                waited=stats.waited + (slot and waited),
+                busy=stats.busy + (not slot),
+            )
 
     @property
     def upstream(self) -> str:
@@ -385,13 +417,17 @@ class SharedRateBudget:
                 self._sleep(wait)
             return
         deadline = self._clock() + timeout
+        waited = False
         while True:
             retry = self._try_background()
             if retry is None:
+                self._count_background(slot=True, waited=waited)
                 return
             remaining = deadline - self._clock()
             if remaining <= 0:
+                self._count_background(slot=False, waited=True)
                 raise RateBudgetBusy()
+            waited = True
             self._sleep(min(max(retry, MIN_RETRY_SECONDS), remaining))
 
     async def aacquire(
@@ -407,13 +443,17 @@ class SharedRateBudget:
                 await self._async_sleep(wait)
             return
         deadline = self._clock() + timeout
+        waited = False
         while True:
             retry = await asyncio.to_thread(self._try_background)
             if retry is None:
+                self._count_background(slot=True, waited=waited)
                 return
             remaining = deadline - self._clock()
             if remaining <= 0:
+                self._count_background(slot=False, waited=True)
                 raise RateBudgetBusy()
+            waited = True
             await self._async_sleep(min(max(retry, MIN_RETRY_SECONDS), remaining))
 
     # Database
