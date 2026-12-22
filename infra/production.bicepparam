@@ -37,6 +37,11 @@ param serverHostLabel = 'connect.giu'
 // off, dns, hostname, live: one stage per Infra run (infra/README.md "Custom domain").
 // live switches PUBLIC_URL, the OAuth issuer, so the owner re-adds his connector.
 param serverDomainStage = 'live'
+// The website's host in the zone (T108): giu.unimcp.online; the bare domain redirects to
+// it. off, subdomain, apex: one stage per Infra run (infra/README.md "Website domain").
+// apex needs the bare domain added by hand first and its token below.
+param siteHostLabel = 'giu'
+param siteDomainStage = 'subdomain'
 
 // The website the sign-in pages link to and / and /privacy redirect to (T107). The
 // Static Web App's default address until the website gets its domain (T108).

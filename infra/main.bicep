@@ -138,6 +138,20 @@ param fileShareAlertGiB int = 50
 @description('Region of the website\'s Static Web App. It holds only metadata; the files are served from the global edge (D17). Static Web Apps has no Switzerland North region, and West Europe refused this subscription on 2026-12-21 ("not accepting new customers").')
 param siteLocation string = 'eastus2'
 
+@description('The website\'s host name inside dnsZoneName: giu for GIU (owner, 2026-12-22; one subdomain per university, T108). Its CNAME and the Static Web App custom domain come from it. Empty: no website domain.')
+param siteHostLabel string = ''
+
+@description('How far the website\'s domains are rolled out (T108, infra/README.md "Website domain"). off: nothing. subdomain: the CNAME <siteHostLabel> to the Static Web App and its custom domain (cname-delegation). apex: also the bare domain\'s ALIAS record to the Static Web App and its TXT validation records (siteApexValidationToken). ARM can\'t create the bare domain\'s custom domain (its token exists only once it is added), so it is added by hand before the apex stage.')
+@allowed([
+  'off'
+  'subdomain'
+  'apex'
+])
+param siteDomainStage string = 'off'
+
+@description('The token Static Web Apps generated for the bare domain (az staticwebapp hostname show --hostname <zone> --query validationToken). It is published in public DNS, so it is not a secret. Empty: no TXT record.')
+param siteApexValidationToken string = ''
+
 @description('GitHub repository whose site workflow deploys the website, as owner/name.')
 param githubRepository string = 'pierreofficial/mcp-giu'
 
@@ -181,6 +195,13 @@ var webCustomDomains = serverHostnameAdded
         : { name: serverHost, bindingType: 'Disabled' }
     ]
   : []
+var staticSiteName = 'swa-${prefix}-${environmentName}'
+// The website's hostnames (T108): <siteHostLabel>.<zone>, then the bare zone, which
+// the Static Web App redirects to it once that is set as its default domain (portal).
+var siteDomainSet = !empty(dnsZoneName) && !empty(siteHostLabel)
+var siteHost = siteDomainSet ? '${siteHostLabel}.${dnsZoneName}' : ''
+var siteSubdomainOn = siteDomainSet && siteDomainStage != 'off'
+var siteApexOn = siteDomainSet && siteDomainStage == 'apex'
 // The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
 // (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
 var notifierDbPasswordSecretName = 'notifier-db-password'
@@ -308,7 +329,7 @@ module site 'modules/site.bicep' = {
   params: {
     siteLocation: siteLocation
     identityLocation: location
-    staticSiteName: 'swa-${prefix}-${environmentName}'
+    staticSiteName: staticSiteName
     identityName: 'id-${prefix}-site-deploy'
     federatedSubjects: {
       'github-website': 'repo:${githubRepository}:environment:website'
@@ -363,6 +384,71 @@ resource serverAsuid 'Microsoft.Network/dnsZones/TXT@2018-05-01' = if (serverDns
     ]
   }
 }
+
+// The website's domains (T108). Top-level too, so the what-if shows them.
+resource staticSite 'Microsoft.Web/staticSites@2024-11-01' existing = {
+  name: staticSiteName
+}
+
+resource siteCname 'Microsoft.Network/dnsZones/CNAME@2018-05-01' = if (siteSubdomainOn) {
+  parent: dnsZone
+  name: empty(siteHostLabel) ? 'unused-site' : siteHostLabel
+  properties: {
+    TTL: 3600
+    CNAMERecord: {
+      cname: site.outputs.defaultHostname
+    }
+  }
+}
+
+// cname-delegation checks the CNAME when it is added, so the deployment completes; the
+// certificate is issued afterwards and renewed while the CNAME stays.
+resource siteSubdomain 'Microsoft.Web/staticSites/customDomains@2024-11-01' = if (siteSubdomainOn) {
+  parent: staticSite
+  name: empty(siteHost) ? 'unused.invalid' : siteHost
+  properties: {
+    validationMethod: 'cname-delegation'
+  }
+  dependsOn: [
+    siteCname
+  ]
+}
+
+// The bare domain can't have a CNAME, so it is an alias to the Static Web App. Its
+// custom domain (dns-txt-token) is added by hand: ARM waits for a validation that needs
+// the token it hasn't returned yet (infra/README.md "Website domain").
+resource siteApexAlias 'Microsoft.Network/dnsZones/A@2018-05-01' = if (siteApexOn) {
+  parent: dnsZone
+  name: '@'
+  properties: {
+    TTL: 3600
+    targetResource: {
+      id: staticSite.id
+    }
+  }
+  dependsOn: [
+    site
+  ]
+}
+
+// The docs put the token at @, while Static Web Apps also reads _dnsauth.<domain>; both
+// hold it so validation finds it either way.
+resource siteApexTxt 'Microsoft.Network/dnsZones/TXT@2018-05-01' = [
+  for name in ['@', '_dnsauth']: if (siteApexOn && !empty(siteApexValidationToken)) {
+    parent: dnsZone
+    name: name
+    properties: {
+      TTL: 3600
+      TXTRecords: [
+        {
+          value: [
+            siteApexValidationToken
+          ]
+        }
+      ]
+    }
+  }
+]
 
 var effectivePublicUrl = serverDomainLive
   ? 'https://${serverHost}'
@@ -456,5 +542,8 @@ output serverHost string = serverHost
 output serverDomainStage string = serverDomainSet ? serverDomainStage : 'off'
 @description('Name of the managed certificate the hostname stage creates (Microsoft.App/managedEnvironments/managedCertificates).')
 output serverCertificateName string = serverDomainSet ? serverCertificateName : ''
+@description('The website\'s custom hostname (T108), whatever the stage. Empty: none configured.')
+output siteHost string = siteHost
+output siteDomainStage string = siteDomainSet ? siteDomainStage : 'off'
 @description('The name servers the registrar must use for dnsZoneName.')
 output dnsNameServers array = empty(dnsZoneName) ? [] : dnsZone!.properties.nameServers

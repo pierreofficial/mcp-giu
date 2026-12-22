@@ -1,7 +1,7 @@
 ---
 id: T108
 title: Website custom domain
-status: Blocked
+status: In Progress
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
@@ -26,27 +26,27 @@ Serve the website on the project's domain, in the layout the owner chose on 2026
 
 ## How
 
-1. In `infra/`, add to the Azure DNS zone `unimcp.online` that [T068](T068-domain-and-https.md) adopts (`dnsZone` in `main.bicep`):
-   - `giu`: a `CNAME` to the Static Web App's default address;
-   - the bare domain: an `ALIAS` record to the Static Web App, plus the `TXT` validation record.
-   Keep the website's host label a parameter next to T068's `serverHostLabel`, so another university's subdomain is a parameter change.
-2. Add both hostnames to the Static Web App as custom domains (`Microsoft.Web/staticSites/customDomains`), `giu` first because it validates fast (`cname-delegation`). Apex validation (`dns-txt-token`) can take up to 72 hours ([apex domains](https://learn.microsoft.com/en-us/azure/static-web-apps/apex-domain-azure-dns)). Static Web Apps issues and renews the certificates itself. The Free plan allows 2 custom domains, which these two use up ([plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans)); no `www`.
-3. Redirect the bare domain to `https://giu.unimcp.online` (`301`): make `giu.unimcp.online` the Static Web App's default domain, which redirects its other custom domains to it (`staticwebapp.config.json` can't match on host name). If that redirect doesn't cover the apex, record what does.
-4. Change the site's `SERVER_URL` (`site/src/config.ts`) to `https://connect.giu.unimcp.online`, so `MCP_URL`, `DISCONNECT_URL` and the VS Code and Cursor install links follow. This goes out right after T068's `live` stage: from then on `/mcp` accepts only the new host, so the old address on the site stops working. Change the site's own `SITE_URL` (`site/astro.config.mjs`, Astro's `site`) to `https://giu.unimcp.online`, so canonical links and the sitemap use the domain.
-5. Set the server's `SITE_URL` ([T107](T107-server-links-to-website.md)) to `https://giu.unimcp.online`: the `siteUrl` parameter in `infra/production.bicepparam`, which goes to `unimcp-web` and to the notifier's `/help` link. Only after `https://giu.unimcp.online` serves the site.
-6. Record the hostnames, the records and the renewal condition in [operations: website](../engineering/operations.md#website).
+The domain layout is the owner's (T068 Q1, 2026-12-22). Each stage is a pull request and an Infra run, like [T068](T068-domain-and-https.md)'s, so nothing breaks while a domain validates ([infra/README.md "Website domain"](../../infra/README.md#website-domain)).
+
+1. **`giu` in Bicep** (`siteHostLabel = 'giu'`, `siteDomainStage = 'subdomain'`). In the zone `unimcp.online` that T068 adopted: `CNAME giu` → the Static Web App's default address, then the custom domain `giu.unimcp.online` on `swa-unimcp-prod` (`Microsoft.Web/staticSites/customDomains`, `cname-delegation`), which validates as it is added. Static Web Apps issues and renews the certificate. The host label is a parameter next to T068's `serverHostLabel`, so another university's subdomain is a parameter change.
+2. **The site's own address.** Once `https://giu.unimcp.online` serves the site: the site's `SITE_URL` (`site/astro.config.mjs`, Astro's `site`, so canonical links and the sitemap use the domain) and the link check's base, and the server's `SITE_URL` ([T107](T107-server-links-to-website.md)): `siteUrl` in `infra/production.bicepparam`, which reaches `unimcp-web` and the notifier's `/help` link with the next Infra apply.
+3. **The bare domain's custom domain, by hand.** ARM can't create it: with `dns-txt-token` the deployment waits for a validation that needs the token the resource returns only once created ([static-web-apps#608](https://github.com/Azure/static-web-apps/issues/608)). So it is added once with `az staticwebapp hostname set … --validation-method dns-txt-token --no-wait`, and its token copied into `siteApexValidationToken`. The token is published in DNS, so it is not a secret. Incremental deployments leave this custom domain alone.
+4. **The bare domain's records in Bicep** (`siteDomainStage = 'apex'`): an Azure DNS alias `A` record at `@` pointing at the Static Web App (a bare domain can't have a `CNAME`; [apex domains](https://learn.microsoft.com/en-us/azure/static-web-apps/apex-domain-azure-dns)), and the token in `TXT @` and `TXT _dnsauth` (the docs name the first, the service also reads the second). Validation can take up to 72 hours. The Free plan allows 2 custom domains, which these two use up ([plans](https://learn.microsoft.com/en-us/azure/static-web-apps/plans)); no `www`.
+5. **The redirect.** Make `giu.unimcp.online` the app's default domain (portal: Custom domains → Set default; there is no ARM or `az` setting for it), which redirects the other custom domains and the free address to it with a `301`. `staticwebapp.config.json` can't match on host name.
+6. **The server's address on the site** (done right after T068's `live`, [#312](https://github.com/pierreofficial/mcp-giu/pull/312)): `SERVER_URL` in `site/src/config.ts` is `https://connect.giu.unimcp.online`, so `MCP_URL`, `DISCONNECT_URL` and the VS Code and Cursor install links follow.
+7. Record the hostnames, the records and the renewal condition in [operations: website](../engineering/operations.md#website).
 
 ## Acceptance criteria
 
 - [ ] `https://giu.unimcp.online/` serves the site with a valid certificate, and `https://unimcp.online/` redirects to it.
-- [ ] The DNS records and custom domains are in Bicep, and a second deploy changes nothing.
-- [ ] The site shows `https://connect.giu.unimcp.online/mcp` everywhere it shows the server address.
+- [ ] The DNS records and the `giu` custom domain are in Bicep, and a second deploy changes nothing. The bare domain's custom domain and the default-domain setting are the documented manual steps (3 and 5).
+- [x] The site shows `https://connect.giu.unimcp.online/mcp` everywhere it shows the server address ([#312](https://github.com/pierreofficial/mcp-giu/pull/312), deployed 2026-12-22).
 - [ ] The server's links and redirects go to `https://giu.unimcp.online`.
-- [ ] operations names the hostnames and records.
+- [x] operations names the hostnames and records.
 
 ## Blockers
 
-- The server's hostname must be live first ([T068](T068-domain-and-https.md) `serverDomainStage = 'live'`), for step 4's `SERVER_URL`.
+None. The server is live on its domain since 2026-12-22 ([T068](T068-domain-and-https.md)).
 
 ## Open questions
 

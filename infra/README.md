@@ -193,6 +193,48 @@ The owner runs each step; each stage change is a one-line PR to `production.bice
 
 `deploy.yml` only changes the image, and checks `/healthz` on the default address, which keeps working, so deploys keep the binding. The certificate renews itself while the `CNAME` points at `unimcp-web` ([operations: hosting](../docs/engineering/operations.md#hosting)).
 
+## Website domain
+
+The website's hostnames ([T108](../docs/tasks/T108-website-custom-domain.md)): `giu.unimcp.online`, and the bare `unimcp.online` redirecting to it. In the same zone as the server's, with three parameters:
+
+| Parameter | Value | Meaning |
+|---|---|---|
+| `siteHostLabel` | `giu` | The site's host inside `dnsZoneName`. Empty: no website domain |
+| `siteDomainStage` | `off`, `subdomain` or `apex` | How far the rollout has gone, below |
+| `siteApexValidationToken` | The bare domain's token | Public in DNS, not a secret. Empty: no `TXT` record |
+
+| Stage | Adds |
+|---|---|
+| `off` | Nothing |
+| `subdomain` | `CNAME giu` → `swa-unimcp-prod`'s default address, then the custom domain `giu.unimcp.online` (`cname-delegation`). Static Web Apps validates the `CNAME` when the domain is added, then issues the certificate within minutes |
+| `apex` | An alias `A` record at `@` pointing at `swa-unimcp-prod`, and `TXT @` and `TXT _dnsauth` holding `siteApexValidationToken` |
+
+The bare domain's custom domain itself isn't in Bicep: with `dns-txt-token` the deployment would wait for a validation that needs the token the new resource hasn't returned yet ([static-web-apps#608](https://github.com/Azure/static-web-apps/issues/608)). It is added by hand once, before the `apex` stage; an incremental deployment leaves it alone. Nor is the redirect: "Set default" on a custom domain is a portal action, with no ARM or `az` setting.
+
+Nothing here costs money: Static Web Apps custom domains and certificates are free (the Free plan allows 2, which these use up), and DNS record sets in an existing zone only add query charges of cents. No new role: the Infra identity is already Contributor on the resource group, which the manual step also needs.
+
+### Rollout
+
+1. **`subdomain`** (a PR to `production.bicepparam`). What-if: `CNAME/giu` and `staticSites/customDomains giu.unimcp.online` `Create`, nothing else. Apply, then:
+   ```powershell
+   az staticwebapp hostname show -n swa-unimcp-prod -g rg-unimcp-prod --hostname giu.unimcp.online --query status -o tsv   # Ready
+   curl.exe -sI https://giu.unimcp.online/       # 200, the site's headers, a valid certificate
+   ```
+2. **The site's address** (a PR): `SITE_URL` in `site/astro.config.mjs` and `siteUrl` in `production.bicepparam` become `https://giu.unimcp.online`. Merge only after step 1 checks out; the Site workflow redeploys the site, then run Infra with `apply` so `unimcp-web` and the notifier get the new `SITE_URL`. Check `curl.exe -sI https://connect.giu.unimcp.online/privacy` → `location: https://giu.unimcp.online/privacy`.
+3. **The bare domain, by hand** (Contributor on `rg-unimcp-prod`):
+   ```powershell
+   az staticwebapp hostname set -n swa-unimcp-prod -g rg-unimcp-prod --hostname unimcp.online --validation-method dns-txt-token --no-wait
+   az staticwebapp hostname show -n swa-unimcp-prod -g rg-unimcp-prod --hostname unimcp.online --query validationToken -o tsv   # repeat until not empty
+   ```
+4. **`apex`** (a PR setting `siteDomainStage = 'apex'` and `siteApexValidationToken` to that token). What-if: `A/@`, `TXT/@` and `TXT/_dnsauth` `Create`. Apply, then wait until the `hostname show` above says `Ready` (minutes to 72 hours). `nslookup -type=TXT unimcp.online 8.8.8.8` shows the token.
+5. **The redirect, in the portal:** `swa-unimcp-prod` → Custom domains → `giu.unimcp.online` → Set default. Then:
+   ```powershell
+   curl.exe -sI https://unimcp.online/                                          # 301, location: https://giu.unimcp.online/
+   curl.exe -sI https://lemon-glacier-0495f190f.4.azurestaticapps.net/          # 301 to giu.unimcp.online
+   ```
+   and open a PR's preview address, which must still serve that preview.
+
+A new environment starts at `off`. Going back from `apex` to `subdomain` deletes nothing: incremental deployments leave the records, so remove them by hand if needed.
 ## Region
 
 Production runs in **Switzerland North** (`switzerlandnorth`). [D15 "Region"](../docs/tdr/D15-azure-container-apps-hosting.md#region) explains the choice. The CMS is in Egypt, and of the two regions where this subscription could actually create a B1ms Postgres server, Switzerland North was the fastest: CMS median 80 ms, p90 99 ms. North Europe was the other, at 130 ms and 148 ms. Switzerland is in Europe but outside the EU (Swiss law, with an EU adequacy decision).
