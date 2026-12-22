@@ -41,7 +41,7 @@ The global caps are in-process today, so a second process would push the total p
 
 ## Blockers
 
-Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+Waits for [T113](T113-notifications-data-model.md).
 
 ## Open questions
 

@@ -25,7 +25,7 @@ The slow work could run in a separate process. If that process could also talk t
 - OCR and rendering run **only in the worker**, so they never block a tool call.
 - Start with one `web` and one `worker` container.
 
-> **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), proposed):** D18 would add a third process, `notifier`, that also talks to the CMS and the student portal through the same clients, for students who opt in to Telegram notifications. The worker would still have no credentials, no CMS client and no keys.
+> **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), accepted):** D18 adds a third process, `notifier`, that also talks to the CMS and the student portal through the same clients, for students who opt in to Telegram notifications. The worker still has no credentials, no CMS client and no keys.
 
 ## Options considered
 

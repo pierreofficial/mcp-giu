@@ -31,7 +31,7 @@ The vault design ([D04](D04-nt-hash-vault-per-connection-key.md)) means the serv
 
 The same rule applies to the whole server: **the CMS is contacted only while serving a student's request** (or finishing work that request started, like `sync`).
 
-> **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), proposed):** D18 would add an exception for students who opt in to Telegram notifications: a `notifier` process would check the CMS and the portal on a schedule for them, and store announcement versions in the same table. On-demand tracking stays as it is for every student.
+> **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), accepted):** D18 adds an exception for students who opt in to Telegram notifications: a `notifier` process checks the CMS and the portal on a schedule for them, and stores announcement versions in the same table. On-demand tracking stays as it is for every student.
 
 ## Options considered
 

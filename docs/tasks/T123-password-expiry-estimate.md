@@ -26,21 +26,23 @@ Students can only change the password from a university PC, so a few days' warni
 
 ## How
 
-1. On a successful sign-in with `users.auth_failed_at` set: set `users.password_changed_at` to the last successful login before the 401 (Q1), clear `auth_failed_at`, and, if Telegram is still linked, write a new copy ([T114](T114-notifications-key.md)) and send "✅ Notifications are back on."
+1. On a successful sign-in with `users.cms_auth_failed_at` or `users.portal_auth_failed_at` set: set `users.password_changed_at` to the last successful login before the 401 (Q1), clear both flags, and, if Telegram is still linked, write a new copy ([T114](T114-notifications-key.md)) and send "✅ Notifications are back on." to the linked chat. Re-arm only from `auth_stopped`, never from `off`.
 2. Config settings `password_cycle_days` (default 30, Q2) and `password_note_days` (3).
 3. The notifier sends the 7, 3 and 1 day warnings once each per estimate, through the sent log.
 4. `web` adds the note of P13 R27 to tool replies, at most once an hour per connection (Q3), for every student with an estimate in the window.
 5. No estimate, warning or note before the first observed change, or when the estimate is stale (P13 R28).
+6. Whenever a sign-in would re-arm notifications, the consent page says "Telegram notifications will turn back on" with a box, ticked, that the student can untick ([F12](../engineering/security-review-T111.md#f12-low-planned-re-arming-at-sign-in-is-silent)).
 
 ## Acceptance criteria
 
 - [ ] A sign-in after a 401 records the estimate and re-arms notifications without relinking (test).
 - [ ] Warnings go out at 7, 3 and 1 days, once each (test with a fake clock).
 - [ ] The note appears only in the window and at the agreed frequency (test).
+- [ ] The consent page shows the re-arm line only when a re-arm would happen, and unticking it leaves notifications stopped; a student who turned notifications `off` is never re-armed (tests).
 
 ## Blockers
 
-Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+Waits for [T122](T122-password-stopped-alert.md) and [T115](T115-telegram-link-flow.md).
 
 ## Open questions
 

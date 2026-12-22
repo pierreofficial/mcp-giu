@@ -317,17 +317,17 @@ A path whose content changed is not updated in place: the old entry is removed (
 
 Duplicates of CMS files are not stored as a flag: they are detected at search and read time, for every student, so an archive file is hidden as soon as a matching CMS file is in the shared cache, even if it arrived after the import ([T080](../tasks/T080-archive-duplicate-hiding.md)). An archive file is a duplicate if a CMS `files` row has the same `sha256` (in any status, since its bytes are already in the cache), or a `ready` CMS row has the same non-null `text_sha256` (the same text after normalising whitespace and case). File names are never compared. The predicate is `giu_cms_mcp.store.archive.cms_duplicate(files)`: queries over archive files add `~cms_duplicate(files)`. `is_hidden_duplicate(connection, file_id)` checks one file, and `get_visible_archive_entry(connection, entry_id)` returns an entry only if its file is not hidden, for archive search ([T081](../tasks/T081-search-archive-tool.md)) and reading ([T082](../tasks/T082-archive-file-reading.md)).
 
-## Notifications (proposed, D18)
+## Notifications (D18)
 
-Proposed for M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)); created by one migration in [T113](../tasks/T113-notifications-data-model.md) once D18 is accepted. Every per-user table references `users.id` with `ON DELETE CASCADE`. No table stores a grade value, a message text or a plain username.
+Planned for M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), accepted 2026-12-22); created by one migration in [T113](../tasks/T113-notifications-data-model.md). The notifier connects as its own role, `unimcp_notifier`, which can reach only these tables, the `users` columns below, `connections` and `vault_entries` (to invalidate them on a CMS 401), `announcement_versions`, `settings` and `rate_budget` ([security review F11](security-review-T111.md#f11-low-planned-o4-the-notifier-would-use-the-role-that-can-change-every-table)). Every per-user table references `users.id` with `ON DELETE CASCADE`. No table stores a grade value, a message text or a plain username.
 
 New `users` columns, for **every** student:
 
 | Column | Type | Notes |
 |---|---|---|
 | `last_auth_ok_at` | timestamptz null | Last successful NTLM login (CMS or portal) by `web` or the notifier; not every request |
-| `auth_failed_at` | timestamptz null | First 401 since the last successful sign-in. Both `web` and the notifier read it before an NTLM login and don't log in while it is set; a new sign-in clears it |
-| `password_changed_at` | timestamptz null | Estimated password change: on a sign-in while `auth_failed_at` is set, the `last_auth_ok_at` before the 401. Next expiry = this + the `password_cycle_days` setting (default 30, [T123](../tasks/T123-password-expiry-estimate.md)). Null in the first cycle |
+| `cms_auth_failed_at`, `portal_auth_failed_at` | timestamptz null | First 401 from that system since the last successful sign-in. A CMS 401 sets both (an expired password fails everywhere), a portal 401 only the portal one. `web` and the notifier read them under a per-student advisory lock before an NTLM login and don't log in to a system whose flag is set; a new sign-in clears both ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 2.4) |
+| `password_changed_at` | timestamptz null | Estimated password change: on a sign-in while `cms_auth_failed_at` or `portal_auth_failed_at` is set, the `last_auth_ok_at` before the 401. Next expiry = this + the `password_cycle_days` setting (default 30, [T123](../tasks/T123-password-expiry-estimate.md)). Null in the first cycle |
 | `notify_state` | text null | Null (never turned on), `pending` (waiting for Start in Telegram), `on`, `auth_stopped` (first 401) or `off` |
 
 ### `telegram_links`
@@ -352,7 +352,7 @@ New `users` columns, for **every** student:
 |---|---|---|
 | `user_id` | uuid PK → users, cascade | |
 | `categories` | text[] | Categories turned on ([P13](../prd/P13-telegram-notifications.md) R9–R15); grade categories also need grade access |
-| `quiet_start`, `quiet_end` | time null | Quiet hours, Africa/Cairo; default 00:00 and 07:00; null means turned off. Messages found then are held and sent when they end |
+| `quiet_start`, `quiet_end` | time null | Quiet hours, Africa/Cairo; default 00:00 and 07:00; null means turned off. No check runs for the student then; what changed is sent at the first check after they end (no message is stored) |
 | `updated_at` | timestamptz | |
 
 ### `notifier_vault`
@@ -378,8 +378,8 @@ New `users` columns, for **every** student:
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id`, `category`, `item_key` | PK; `user_id` → users, cascade | `item_key`: HMAC-SHA256 with `notifier-hmac-key` of the item's identity (for example course and grade element) |
-| `fingerprint` | bytea | HMAC-SHA256 of what was seen (for a grade, the value too); no value is stored |
+| `user_id`, `category`, `item_key` | PK; `user_id` → users, cascade | `item_key`: HMAC-SHA256 with `notifier-hmac-key` of a purpose tag, the user ID, the category and the item's identity (for example course and grade element), each length-prefixed |
+| `fingerprint` | bytea | HMAC-SHA256 of a purpose tag, the user ID, the category, the item and what was seen (for a grade, the value too), each length-prefixed, so equal grades of two students differ; no value is stored. Written only after the message is sent |
 | `seen_at` | timestamptz | |
 
 ### `notify_seen_feed`
@@ -394,7 +394,7 @@ New `users` columns, for **every** student:
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id`, `event_key` | PK; `user_id` → users, cascade | `event_key`: HMAC of the event, so it is never sent twice |
+| `user_id`, `event_key` | PK; `user_id` → users, cascade | `event_key`: HMAC of a purpose tag, the user ID, the category and the event, so it is never sent twice. Written only after the message is sent |
 | `sent_at` | timestamptz | Indexed; rows older than 90 days are deleted by the worker's hourly sweep |
 
 ### `rate_budget`
@@ -424,8 +424,8 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 |---|---|
 | `cms_paused` | `true` or `false`; seeded `false` by the migration. Kill switch ([operations](operations.md#kill-switch)); a missing row counts as off. The `CMS_PAUSED` environment variable can force it on |
 | `portal_paused` | `true` or `false`. The student portal's own kill switch ([operations](operations.md#portal-kill-switch), [T088](../tasks/T088-portal-client.md)); not seeded: a missing row counts as off, and `mcp-giu kill-switch --portal` creates it. The `PORTAL_PAUSED` environment variable can force it on |
-| `notifications_paused` | Proposed (M14, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)): `true` or `false`; stops every notifier check and message. A missing row counts as off. The `NOTIFICATIONS_PAUSED` environment variable can force it on |
-| `notify_fast` | Proposed (M14): for `exam_seats` and `transcript`, when the notifier last found a new item for any student. The faster cadence applies until that time plus the quiet window ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). No personal data |
+| `notifications_paused` | Planned (M14, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)): `true` or `false`; stops every notifier check and message. A missing row counts as off. The `NOTIFICATIONS_PAUSED` environment variable can force it on |
+| `notify_fast` | Planned (M14): for `exam_seats` and `transcript`, when the notifier last found a new item for any student. The faster cadence applies until that time plus the quiet window ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 4.1). No personal data |
 
 ## Retention summary
 
@@ -439,6 +439,6 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
 | `files`, `file_pages`, images | Permanent (shared, no personal data), except student-archive files removed as below |
 | `login_attempts` | 1 hour |
-| Notifications tables (proposed, [above](#notifications-proposed-d18)) | Deleted with the user. `notifier_vault` also at once when notifications are turned off, Telegram is unlinked or the first 401 is seen; `telegram_link_codes` after 30 minutes; `notify_sent_log` after 90 days; `rate_budget` after a minute |
+| Notifications tables (planned, [above](#notifications-d18)) | Deleted with the user. `notifier_vault` also at once when notifications are turned off, Telegram is unlinked or the first 401 is seen; `telegram_link_codes` after 30 minutes; `notify_sent_log` after 90 days; `rate_budget` after a minute |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Student archive: `archive_entries` and the archive's `files` and `file_pages` rows, page images and originals (M9) | Shared; kept until the file is removed from the owner's folder and the folder is re-imported. That deletes the entry and, when no other entry has the same content, the file's row, jobs, page text, page images and original (an original also used by a CMS file is kept) ([T075](../tasks/T075-archive-storage.md) Q2) |

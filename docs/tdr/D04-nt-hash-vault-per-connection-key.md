@@ -32,7 +32,7 @@ Facts that shape the decision:
 7. **Secrets never appear in logs, errors, tool output or backups in plain form.** Backups only contain encrypted entries, useless without the tokens.
 8. **Only the web process ever decrypts the vault.** The worker never sees credentials or keys ([D09](D09-web-owns-cms-worker-has-no-credentials.md)).
 
-   > **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), proposed):** D18 would add an opt-in exception. For students who turn on Telegram notifications, and only for them, a second copy of the NT hash would be kept under a Key Vault key that only a new `notifier` process can use, so the server could log in for them without a live request. This is a variant of option C below. Students who don't opt in are unchanged.
+   > **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), accepted):** D18 adds an opt-in exception. For students who turn on Telegram notifications, and only for them, a second copy of the NT hash is kept under a Key Vault key that only a new `notifier` process can use, so the server can log in for them without a live request. This is a variant of option C below. Students who don't opt in are unchanged.
 
 ### Proposed mechanism (to be confirmed in M6)
 

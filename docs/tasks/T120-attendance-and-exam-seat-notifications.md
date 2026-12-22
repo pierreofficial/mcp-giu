@@ -39,7 +39,7 @@ Both are time-critical and easy to miss.
 
 ## Blockers
 
-Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+Waits for [T117](T117-notifier-service-and-scheduler.md).
 
 ## Open questions
 

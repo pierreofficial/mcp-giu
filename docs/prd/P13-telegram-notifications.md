@@ -61,7 +61,7 @@ sequenceDiagram
 
 1. The student asks their assistant, or ticks **"Notify me on Telegram"** on the sign-in page. Either way, `web` has the student's NT hash in memory at that moment, so it can write the notifications copy ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 1.3).
 2. The reply (or the page after sign-in) shows **the risk in plain words** and a link `https://t.me/<bot>?start=<code>`. The code is random, single-use and valid for 30 minutes; only its hash is stored.
-3. The student presses **Start** in the GIU Alerts bot (`@unimcp_bot`). The notifier checks the code, links the chat, and sends a welcome message listing what is on and the quiet hours.
+3. The student presses **Start** in the GIU Alerts bot (`@mcpuni_bot`). The notifier checks the code, links the chat, and sends a welcome message listing what is on and the quiet hours.
 4. If the code expires unused, the pending copy is deleted.
 
 ### Turning it off
@@ -81,7 +81,7 @@ sequenceDiagram
 | R2 | Before linking, the student is shown, in plain words: what will be checked, that a second encrypted copy of their university password hash is kept for this, that it can log in to the CMS and the portal (grades included) if the notifier itself were compromised, that Telegram sees message texts (never grades or passwords), and how to turn it off |
 | R3 | The link code is random (at least 128 bits), single-use, valid for 30 minutes, stored only as a hash, and bound to the student who asked |
 | R4 | One Telegram chat per student. Linking a new chat replaces the old one. A chat can be linked to only one student |
-| R5 | The student can turn each category below on or off, and change or turn off quiet hours. Messages found during quiet hours are held and delivered when they end, oldest first, with the summary rule of R19. Defaults: every category on that the student has access to; quiet hours 00:00–07:00 Africa/Cairo |
+| R5 | The student can turn each category below on or off, and change or turn off quiet hours. Nothing is sent during quiet hours: the student's checks wait, and what changed is sent when they end, with the summary rule of R19 (no message text is stored, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#8-security-review-decisions-2026-12-22) decision 8). Defaults: every category on that the student has access to; quiet hours 00:00–07:00 Africa/Cairo |
 | R6 | Grade categories (midterms, transcript, course grades) are offered only to students with grade access on ([T109](../tasks/T109-tool-annotations-grades-default.md)). Turning grade access off turns them off |
 | R7 | `/stop`, the assistant or the sign-in page turn notifications off and **delete the notifications copy at once**. `/unlink` also deletes the chat ID. `/status` in the bot says what is on. `/start` without a code explains how to link |
 | R8 | Tools: `telegram_link` (link or relink, returns the link), `get_notification_settings`, `set_notification_settings` (categories, quiet hours, off). They change only GIU MCP settings, never anything at the university, and are annotated as such |
@@ -160,7 +160,7 @@ Telegram's limits are not a bottleneck: if a result is published for 1,800 stude
 
 ## Privacy
 
-New stored items, all per user and deleted with the user ([P08](P08-privacy-and-trust.md), [data-model](../engineering/data-model.md#notifications-proposed-d18)):
+New stored items, all per user and deleted with the user ([P08](P08-privacy-and-trust.md), [data-model](../engineering/data-model.md#notifications-d18)):
 
 - Telegram chat ID and link time; pending link codes (hash only, 30 minutes).
 - Notification settings (categories, quiet hours; default 00:00–07:00 Africa/Cairo).
@@ -185,7 +185,7 @@ Telegram receives the message texts and learns the chat's link to GIU MCP. Messa
 - [ ] With notifications off (the default), no notifications copy exists and the notifier makes no request for the student (story 1). _Evidence:_
 - [ ] Linking from the assistant and from the sign-in page both work end to end with a test bot against production, using the owner's account; an expired or reused code is refused (stories 1, R3). _Evidence:_
 - [ ] `/stop`, unlinking, blocking the bot and disconnecting each delete the copy; a test checks the row is gone (story 10, R7). _Evidence:_
-- [ ] A message found at 02:00 Cairo time with the default quiet hours is delivered at 07:00; with quiet hours off it is sent at once (R5). _Evidence:_
+- [ ] A change made at 02:00 Cairo time with the default quiet hours is sent at the first check after 07:00; with quiet hours off it is sent at the next check (R5). _Evidence:_
 - [ ] A student with Telegram linked and an unused connection gets the 7-day and 1-day expiry warnings, once each (R34). _Evidence:_
 - [ ] A new CMS item, an edited announcement, a new attendance warning, published seats, a midterm, a transcript change and a course grade each send exactly one message, after a silent baseline (stories 2–6, R9–R15, R18–R19). _Evidence:_
 - [ ] A test scans every message template and every message sent in the test suite for grade values and credentials and finds none (R16). _Evidence:_
@@ -208,8 +208,8 @@ The first draft's open questions, decided by the owner and the coordinator. Also
 | Detail in attendance and seat messages | The warning level (R11), and each exam's date, time, hall and seat (R12). Still no grade values | Owner |
 | Warning before the 90-day connection expiry | Yes, 7 days and 1 day before (R34) | Owner |
 | Results season and seat publishing | Fixed cadences; faster only after the first new item is seen, back after a quiet window (R12, R14) | Coordinator |
-| Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off; messages are held and delivered when they end (R5) | Owner |
-| The bot | Display name "GIU Alerts", username `@unimcp_bot` (generic, so the same bot can serve other universities later); the owner confirms in BotFather. Description: "Notifications for your GIU grades, attendance, exam seats, and new course content." | Owner |
+| Default quiet hours | 00:00–07:00 Africa/Cairo; the student can change or turn them off; what changed is sent when they end (R5) | Owner |
+| The bot | Display name "GIU Alerts", username `@mcpuni_bot` (generic, so the same bot can serve other universities later); created by the owner in BotFather on 2026-12-22. Description: "Notifications for your GIU grades, attendance, exam seats, and new course content." | Owner |
 | Key Vault tier and data-key cache | Standard (software-protected RSA 2048 key); no cache of unwrapped data keys | Coordinator |
 | GitHub issues for T111–T127 | Created after D18 is accepted | Coordinator |
 
@@ -221,5 +221,5 @@ None open. The first draft's questions are decided [above](#decisions-2026-12-22
 
 - TDRs: [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) (the security decision), [D04](../tdr/D04-nt-hash-vault-per-connection-key.md), [D10](../tdr/D10-on-demand-announcement-tracking.md), [D15](../tdr/D15-azure-container-apps-hosting.md), [D16](../tdr/D16-portal-access.md)
 - PRDs: [P03](P03-announcements-notifications.md), [P07](P07-student-login-and-onboarding.md), [P08](P08-privacy-and-trust.md), [P11](P11-student-portal.md), [P12](P12-public-website.md)
-- Engineering docs: [security](../engineering/security.md#notifications-key-proposed-d18), [data-model](../engineering/data-model.md#notifications-proposed-d18), [operations](../engineering/operations.md#rate-limits)
+- Engineering docs: [security](../engineering/security.md#notifications-key-d18), [data-model](../engineering/data-model.md#notifications-d18), [operations](../engineering/operations.md#rate-limits)
 - Milestone: [M14](../engineering/roadmap.md#m14-telegram-notifications), tasks [T111](../tasks/T111-d18-security-review.md)–[T127](../tasks/T127-per-session-attendance-notifications.md)
