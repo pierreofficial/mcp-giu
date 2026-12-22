@@ -398,7 +398,7 @@ New `users` columns, for **every** student:
 | Column | Type | Notes |
 |---|---|---|
 | `user_id` | uuid PK → users, cascade | |
-| `max_notification_id` | bigint | Highest CMS notificationId seen in the feed |
+| `max_notification_id` | bigint | Highest CMS notificationId seen in the feed. The `cms_content` check (T118) stores it at its baseline and moves it up only past rows whose message was sent, never past one still to send; a row at or below it is never news |
 | `updated_at` | timestamptz | |
 
 ### `notify_sent_log`

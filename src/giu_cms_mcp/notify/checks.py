@@ -12,6 +12,14 @@ fingerprint of what was seen. `evaluate` compares them with what was stored:
 - more than `SUMMARY_THRESHOLD` news items go as one summary (R19), unless the
   check builds its own messages (`grouping_for`).
 
+Feed rows (items with a `feed_id`, T118, D18 decision 7) are news only above the
+highest notificationId stored in `notify_seen_feed`, so an older row that slides
+into the feed's window is never news. The baseline stores the highest one; after
+that each check moves it up past the rows whose message was sent (their
+fingerprints, which kept them from being sent twice until then, are dropped),
+never past one still to send. The table has one row per student: only one
+category may use it.
+
 Fingerprints and sent-log rows of news are written only after Telegram accepted
 the message (`record_delivery`), so a failed or lost send is found again by the
 next check. Messages are never stored (T111 F6).
@@ -32,9 +40,12 @@ from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.store.notifications import (
     RunResult,
     Upstream,
+    delete_fingerprint_keys,
     get_fingerprints,
+    get_seen_notification_id,
     record_sent,
     save_fingerprint,
+    save_seen_notification_id,
     was_sent,
 )
 
@@ -56,6 +67,8 @@ class Item:
     silent: bool = False
     """A state to record, never news: a change is saved, not sent (e.g. the
     transcript unlocking, so its next lock is news again)."""
+    feed_id: int | None = None
+    """A CMS notificationId, for the feed check only (T118): see `evaluate`."""
 
 
 class Sessions(Protocol):
@@ -136,6 +149,17 @@ def evaluate(
             hasher.fingerprint(user_id, category, BASELINE_MARK, ()),
             now,
         )
+    feed = [item.feed_id for item in items if item.feed_id is not None]
+    if feed:
+        seen_id = get_seen_notification_id(connection, user_id)
+        if baseline:
+            save_seen_notification_id(connection, user_id, max(feed), now)
+        items = [
+            item
+            for item in items
+            if item.feed_id is None
+            or not (baseline or (seen_id is not None and item.feed_id <= seen_id))
+        ]
     for item in items:
         item_key = hasher.item_key(user_id, category, item.key)
         fingerprint = hasher.fingerprint(user_id, category, item.key, item.seen)
@@ -160,7 +184,40 @@ def evaluate(
                 changed=item_key in stored,
             )
         )
+    if feed and not baseline:
+        _advance_seen_feed(
+            connection, hasher, user_id, category, items, evaluation, now
+        )
     return evaluation
+
+
+def _advance_seen_feed(
+    connection: Connection,
+    hasher: NotifyHasher,
+    user_id: UUID,
+    category: str,
+    items: Sequence[Item],
+    evaluation: Evaluation,
+    now: datetime,
+) -> None:
+    """Move the stored notificationId up past the feed rows already sent, oldest
+    first, stopping at the first row still to send; drop their fingerprints."""
+    pending = {news.item_key for news in evaluation.news}
+    done: list[tuple[int, bytes]] = []
+    rows = sorted(
+        (item for item in items if item.feed_id is not None),
+        key=lambda item: item.feed_id or 0,
+    )
+    for item in rows:
+        item_key = hasher.item_key(user_id, category, item.key)
+        if item_key in pending:
+            break
+        done.append((item.feed_id or 0, item_key))
+    if done:
+        save_seen_notification_id(connection, user_id, done[-1][0], now)
+        delete_fingerprint_keys(
+            connection, user_id, category, [item_key for _, item_key in done]
+        )
 
 
 @dataclass(frozen=True)

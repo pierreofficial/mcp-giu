@@ -1096,6 +1096,25 @@ def delete_fingerprints(
     return connection.execute(statement).rowcount
 
 
+def delete_fingerprint_keys(
+    connection: Connection,
+    user_id: UUID,
+    category: str,
+    item_keys: Iterable[bytes],
+) -> None:
+    """Forget these items of `category` (feed rows the stored ID moved past)."""
+    keys = list(item_keys)
+    if not keys:
+        return
+    connection.execute(
+        delete(notify_fingerprints).where(
+            notify_fingerprints.c.user_id == user_id,
+            notify_fingerprints.c.category == category,
+            notify_fingerprints.c.item_key.in_(keys),
+        )
+    )
+
+
 def get_seen_notification_id(connection: Connection, user_id: UUID) -> int | None:
     """The highest CMS notificationId seen in the student's feed, or `None`."""
     return connection.execute(
