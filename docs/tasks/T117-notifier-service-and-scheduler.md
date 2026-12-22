@@ -1,0 +1,52 @@
+---
+id: T117
+title: Notifier service and scheduler
+status: Blocked
+milestone: M14
+related_prds: [P13]
+related_decisions: [D18, D09]
+depends_on: [T114, T116]
+pr: ""
+issue: ""
+---
+
+# T117: Notifier service and scheduler
+
+**Related:** [P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)  
+**Engineering:** [architecture](../engineering/architecture.md), [cms-reference: politeness](../engineering/cms-reference.md#politeness)  
+**Depends on:** [T114](T114-notifications-key.md), [T116](T116-shared-rate-budget.md)
+
+## What
+
+`mcp-giu notifier` runs the due checks for opted-in students and sends Telegram messages, with dedup, summaries, quiet hours and the pause switches ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decisions 3 and 4).
+
+## Why
+
+Every check category ([T118](T118-cms-feed-notifications.md) to [T121](T121-grade-notifications.md)) plugs into this loop.
+
+## How
+
+1. A new entry point `mcp-giu notifier` that loads only what it needs: the database URL, the bot token, `notifier-hmac-key` and the Key Vault key ID.
+2. Scheduler: claim due `notify_schedule` rows with `FOR UPDATE SKIP LOCKED`; group a student's due categories into one round (one unwrap, one session); take the per-student lock; run each category's check; set `next_run_at` with jitter so students are spread evenly. Cadences are settings (P13 R9–R15); results season and seat publishing as decided in Q1.
+3. Before any login, check `notifications_paused`, `cms_paused`, `portal_paused` and the student's auth state (D18 decision 2.4). On a 401, hand over to [T122](T122-password-stopped-alert.md).
+4. Check framework: each category returns items with a stable key and a fingerprint (HMAC with `notifier-hmac-key`). The framework does the baseline, comparison, summary (more than 5 items), dedup log and quiet hours (P13 R16–R21).
+5. Telegram: long polling for commands; a send queue of at most 1 a second per chat and 25 a second overall; retries with back-off for up to 1 hour (P13 R32).
+6. Message templates in one module; a test checks that no template has a slot for a grade value.
+7. Log events without content: `notify_check` (category, result, duration), `notify_sent` (category), `notify_auth_stopped`.
+
+## Acceptance criteria
+
+- [ ] Against a fake CMS, a fake portal and a fake Telegram API, due checks run, a new item sends one message, and a repeated run sends nothing (tests).
+- [ ] `notifications_paused` and the kill switches stop the notifier within one round (tests).
+- [ ] Two notifier instances never check the same student at once (test).
+
+## Blockers
+
+Blocked until the owner accepts [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) after the security review ([T111](T111-d18-security-review.md)).
+
+## Open questions
+
+| # | Question | Status | Answer |
+|---|---|---|---|
+| Q1 | How results season and "seats being published" are detected: dates the owner sets, the portal service status, or a change seen in the last days ([P13](../prd/P13-telegram-notifications.md#open-questions)) | Open |  |
+| Q2 | Keep NTLM sessions warm between rounds, or log in each round ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md#open-points) open point 4) | Open |  |

@@ -8,6 +8,7 @@ Status: **planned** (no code yet). This describes the target system agreed in th
 - **Postgres** holds users, the encrypted vault, OAuth records, per-user caches, the shared file cache, search indexes, announcement history and the job table ([D05](../tdr/D05-postgres-storage-and-search.md)).
 - A **disk volume** holds rendered page and slide images (and downloaded bytes until the worker has processed them).
 - Only `web` talks to `cms.giu-uni.de`, through one CMS client with the allow-list, rate limits and no-retry-on-401 ([D08](../tdr/D08-read-only-request-allow-list.md), [D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)).
+- Proposed for M14 ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), [P13](../prd/P13-telegram-notifications.md)): a third process, **`notifier`**, that checks the CMS and the portal on a schedule for students who opt in to Telegram notifications, through the same clients and a rate budget shared with `web`, and sends Telegram messages.
 - Hosted in Europe ([D11](../tdr/D11-hosting-region-and-provider.md)) on Azure Container Apps with Postgres Flexible Server and an Azure Files share for the file store ([D15](../tdr/D15-azure-container-apps-hosting.md)). Dev mode runs the same code over stdio with one account from environment variables ([D02](../tdr/D02-hosted-remote-mcp-as-production.md)).
 
 ## Component overview
@@ -60,6 +61,7 @@ flowchart LR
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
 | `worker` | Separate process, same image. Polls the job table, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
+| `notify/` (notifier, proposed) | M14: `mcp-giu notifier`. Scheduler, unwrap of the opt-in notifications copy, checks through `cms/` and `portal/`, fingerprints, Telegram long polling and sending. No ingress ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) |
 
 ## Tool call flow
 

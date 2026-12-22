@@ -10,6 +10,8 @@ How the server protects students' credentials, data and university accounts, and
 | NT hashes | Log in to NTLM services as the student: the CMS and the student portal with its grades (same NTLM login; logging in to the portal with the hash itself was checked on 2026-12-20, [T088](../tasks/T088-portal-client.md) Q5) |
 | Per-connection vault keys and OAuth tokens | Together with the database, unlock the NT hash |
 | Live CMS sessions | Act as the student in the CMS |
+| Notifications copies and `notifier-vault-key` (proposed, [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)) | Together, give NTLM access for every student who opted in to Telegram notifications, without their token |
+| The Telegram bot token (proposed) | Send messages to every linked student as GIU MCP |
 | Per-user data (courses, announcements history, notifications, chat) | Personal data of the student and, in chats, of other students |
 | Students' AD accounts' availability | Too many bad logins lock the account university-wide |
 | The service's standing with the university | Write requests or heavy traffic could get it blocked |
@@ -34,6 +36,7 @@ How the server protects students' credentials, data and university accounts, and
 | S14 | Prompt injection in CMS content (an announcement or chat message tells the AI to do something) | Tools are read-only and only return the caller's own data, so an injected instruction can't make the server write or leak other students' data. Proposed: return content clearly delimited as data |
 | S15 | Student archive (M9): imported files contain personal data (names, IDs, grades), or someone other than the owner adds content | Import is admin-only; students can't upload; the owner removes personal data before import and the importer doesn't scan contents ([T077](../tasks/T077-archive-import.md)); the privacy page lists the archive ([P08](../prd/P08-privacy-and-trust.md) D11) |
 | S16 | Student portal (planned, M11): a stolen hash or a bug exposes grades, or the server opens a page that shows credentials for another system or changes state | Decided in [D16](../tdr/D16-portal-access.md): a separate deny-by-default portal allow-list with a hard deny list (the bus and German placement reservation pages, account access, admission pages, the assessment hand-off, every button and upload); GET only in M11, plus in M12 only the exact read-only dropdown postbacks of decision 10 (option C); grades opt-in and cached per user only |
+| S17 | Telegram notifications (proposed, M14): the notifier runtime is compromised, a notifications copy is misused, the bot token leaks, or a message reveals grades | Proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), review in [T111](../tasks/T111-d18-security-review.md): opt-in only; the [notifications key](#notifications-key-proposed-d18) can be used only by the notifier identity; the first 401 stops everything; messages never contain grade values or credentials; fingerprints are keyed hashes; the bot token is notifier-only and allows only messaging. Residual risk: a compromised notifier gives NTLM access for every opted-in student |
 
 ## Password vault
 
@@ -48,8 +51,20 @@ How the server protects students' credentials, data and university accounts, and
 - The "disconnect all devices" page (`/disconnect`) takes the username and password, goes through the [login limiter](#login-page-protection), and revokes all of the student's connections. Its form is bound to the browser that opened it (a random token in a `SameSite=Strict` cookie and a hidden field), and its confirmation is the same whether or not the student had a connection. When the last connection is removed, all the student's personal data is deleted; the shared file cache is kept.
 - Every disconnect also drops the student's shared CMS session in the web process, so a session opened with a revoked connection's credentials isn't reused.
 - The username is stored only as a keyed hash (HMAC-SHA256 with `GIU_HMAC_KEY`, a server secret of at least 32 characters; the web process refuses to start without it); the plain username is inside the encrypted vault entry. Changing `GIU_HMAC_KEY` makes every student a new user, so it is set once per database.
-- Only `web` decrypts. The worker never sees keys or hashes: it reads `DATABASE_URL` only, refuses to start if any `GIU_*` variable is set, and imports none of the CMS, auth or web code ([T027](../tasks/T027-job-table-and-worker.md)).
+- Only `web` decrypts (proposed exception: the notifier unwraps notifications copies, [below](#notifications-key-proposed-d18)). The worker never sees keys or hashes: it reads `DATABASE_URL` only, refuses to start if any `GIU_*` variable is set, and imports none of the CMS, auth or web code ([T027](../tasks/T027-job-table-and-worker.md)).
 - Wrap secrets in types whose `repr`/`str` print `***`, so they can't leak through f-strings, logs or tracebacks: `giu_cms_mcp.config.Secret` ([T006](../tasks/T006-config-and-secret-types.md)).
+
+## Notifications key (proposed, D18)
+
+Proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md); nothing is built before the security review ([T111](../tasks/T111-d18-security-review.md)). Only for students who turn on Telegram notifications ([P13](../prd/P13-telegram-notifications.md)).
+
+- A second copy of the username and NT hash, the **notifications copy**, one per student: AES-256-GCM under a random data key, with the user ID and the copy's ID as associated data. The data key is wrapped with RSA-OAEP-256 under `notifier-vault-key`, a non-exportable Key Vault key.
+- `web` wraps with the key's public part and has no Key Vault permission on it. Only `id-unimcp-notifier-prod` can unwrap, through a role assignment scoped to that one key. A stolen database, backup or `web` can't open a copy.
+- **The honest risk:** whoever controls the running notifier (its code, image or identity) can unwrap every copy, and so has NTLM access to the CMS and the student portal, grades included, for every opted-in student. That is what D04 avoids for everyone else. Students who don't opt in are unchanged.
+- Off by default. Deleted at once on turning off, unlinking, `/stop`, disconnecting, "disconnect all devices", 90 days unused, or the first 401.
+- The first 401 from the CMS or the portal deletes the copy and stops all checks for that student: exactly one failed attempt. Both `web` and the notifier check the student's 401 flag in Postgres before an NTLM login ([lockout protection](#lockout-protection)).
+- Never used for anything but the scheduled checks: not for `sync`, downloads or tool calls. `web` never unwraps.
+- Key Vault logs every unwrap (`AuditEvent`); an alert fires when unwraps exceed the expected rate ([T126](../tasks/T126-notifications-monitoring-and-alerts.md)).
 
 ## OAuth client secrets
 
@@ -151,9 +166,9 @@ As a safety net the formatter writes a `Secret` as `***` and bytes as their size
 
 - HTTPS only, with automatic TLS: Azure Container Apps terminates TLS with a free managed certificate, first on the `*.azurecontainerapps.io` address, then on our own domain before the student launch ([T068](../tasks/T068-domain-and-https.md)). When `PUBLIC_URL` is `https`, every response has `Strict-Transport-Security: max-age=31536000`, without `includeSubDomains` (the `azurecontainerapps.io` hosts aren't ours), and no `server` header ([T066](../tasks/T066-security-review.md)).
 - Postgres is not exposed publicly. `web` and `worker` connect as `unimcp_app`, a role that can only read and change rows; only the `migrate` job uses the admin login, and it creates or updates `unimcp_app` after each upgrade (`mcp-giu migrate`). Every connection verifies the server certificate (`sslmode=verify-full`) against the Azure roots the image bundles ([T066](security-review-T066.md#owner-decisions-2026-12-21) F3, F9).
-- Each app has its own identity, and each identity can read only its own Key Vault secrets: `web` the app database URL and `hmac-key`, `worker` the app database URL, `migrate` the admin database URL and the app role's password (T066 F2). Key Vault access is logged to Log Analytics (`AuditEvent`, T066 F7).
+- Each app has its own identity, and each identity can read only its own Key Vault secrets: `web` the app database URL and `hmac-key`, `worker` the app database URL, `migrate` the admin database URL and the app role's password (T066 F2). Proposed for M14: `notifier` the app database URL, `telegram-bot-token`, `notifier-hmac-key` and unwrap on `notifier-vault-key` only ([T124](../tasks/T124-notifier-infrastructure.md)). Key Vault access is logged to Log Analytics (`AuditEvent`, T066 F7).
 - The worker keeps outbound internet access: the owner declined cutting it on 2026-12-21, because the worker needs to reach the CMS ([T066 Q3](../tasks/T066-security-review.md#open-questions)). It has no CMS credentials and no ingress, and the deck LibreOffice converts has its external links removed, so a PPTX can't make the worker fetch a URL or read a file. A read-only filesystem except the image volume is still proposed.
-- Daily backups; vault entries in backups stay useless without tokens.
+- Daily backups; vault entries in backups stay useless without tokens, and notifications copies (proposed) without the notifier's Key Vault permission.
 - Dependencies pinned with `uv`; base images pinned by digest; image rebuilt on each merge. GitHub: Dependabot alerts on, and weekly Dependabot version updates (`.github/dependabot.yml`: `uv`, `npm` for `site/`, `github-actions`, `docker`, `docker-compose`; minor and patch grouped), actions must be pinned to a full commit SHA, and `main` accepts only commits whose CI checks passed (T066 F6, F10).
 
 ## Before the repository goes public
