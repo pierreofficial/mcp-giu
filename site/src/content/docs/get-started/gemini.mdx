@@ -11,6 +11,7 @@ import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import { MCP_URL, SERVER_NAME } from '../../../config';
 import GuideIcon from '../../../components/guide/GuideIcon.astro';
+import SettingsLink from '../../../components/guide/SettingsLink.astro';
 
 Connect Gemini to your GIU courses. You add GIU once on gemini.google.com, and then it works in the Gemini app on your phone too. If you write code, you can use [Gemini CLI](#gemini-cli) instead.
 
@@ -34,17 +35,25 @@ Google's help says to add custom apps on a computer. On a phone, the computer ve
 
 <Steps>
 
-1. <GuideIcon name="copy" />Copy the GIU link:
+1. <GuideIcon name="open" />Open Gemini's **Connected Apps** page in Chrome with this link, and sign in with your personal Google account. Keep this guide open in its own tab: you'll come back for the GIU link.
+
+   <SettingsLink app="gemini" name="Gemini" />
+
+   If you don't see **Custom apps**, open Chrome's **⋮** menu and tick **Desktop site**.
+
+2. <GuideIcon name="add" />Under **Custom apps**, tap **Add a custom app**.
+
+3. <GuideIcon name="copy" />Come back to this tab and copy the GIU link:
 
    <CopyAddress id="phone-link" />
 
-2. <GuideIcon name="open" />Open [gemini.google.com/apps](https://gemini.google.com/apps) in Chrome and sign in with your personal Google account. If it opens the Gemini app or shows no **Custom apps**, open Chrome's **⋮** menu and tick **Desktop site**.
-
-3. <GuideIcon name="add" />Under **Custom apps**, tap **Add a custom app**.
-
-4. <GuideIcon name="paste" />Paste the link into the MCP server URL box, then tap **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+4. <GuideIcon name="paste" />In the Gemini tab, paste the link into the MCP server URL box, then tap **Next**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
+
+<Aside type="tip" title="The link opened the Gemini app?">
+Go back and tap **Copy the settings link**, then paste it into Chrome's address bar: a link pasted there never opens an app. Or press and hold the link and choose **Open in browser** (or **Open in new tab**).
+</Aside>
 
 If you still can't see **Custom apps** on your phone, do these steps once on any computer, signed in to the same Google account. GIU then works in the Gemini app on your phone.
 

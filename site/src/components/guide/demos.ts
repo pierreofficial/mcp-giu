@@ -97,25 +97,15 @@ export const demos: Record<AppId, Demo> = {
 		device: 'phone',
 		connect: [
 			{
-				kind: 'list',
-				url: 'claude.ai/customize/connectors',
-				title: 'Connectors',
-				rows: [
-					{ text: 'Browse connectors', icon: 'search' },
-					{ text: 'Add custom connector', icon: 'plus', tap: true },
-				],
-				say: 'In your phone’s browser, open Connectors on claude.ai. Tap Add custom connector.',
-			},
-			{
 				kind: 'form',
 				url: 'claude.ai/customize/connectors',
 				title: 'Add custom connector',
 				fields: [
-					{ label: 'Name', value: 'GIU', typed: true },
-					{ label: 'Remote MCP server URL', value: MCP_URL, pasted: true },
+					{ label: 'Name', value: 'GIU' },
+					{ label: 'Remote MCP server URL', value: MCP_URL },
 				],
 				button: 'Add',
-				say: 'Name it GIU, paste the link, then tap Add.',
+				say: 'Open the guide’s settings link in your phone’s browser. The Add custom connector box opens with GIU filled in. Tap Add.',
 			},
 			{
 				kind: 'list',
@@ -145,7 +135,7 @@ export const demos: Record<AppId, Demo> = {
 				url: 'chatgpt.com/plugins',
 				title: 'Plugins',
 				rows: [{ text: 'Add custom MCP server', icon: 'plus', tap: true }],
-				say: 'In your phone’s browser, open Plugins on chatgpt.com. Tap +, then Add custom MCP server.',
+				say: 'Open the guide’s settings link in your phone’s browser: it opens Plugins on chatgpt.com. Tap +, then Add custom MCP server.',
 			},
 			{
 				kind: 'form',
@@ -183,7 +173,7 @@ export const demos: Record<AppId, Demo> = {
 					{ text: 'Custom apps', sub: 'Apps you add yourself' },
 					{ text: 'Add a custom app', icon: 'plus', tap: true },
 				],
-				say: 'On gemini.google.com, open Connected Apps. Tap Add a custom app.',
+				say: 'Open the guide’s settings link in your phone’s browser: it opens Connected Apps on gemini.google.com. Tap Add a custom app.',
 			},
 			{
 				kind: 'form',

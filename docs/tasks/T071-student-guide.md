@@ -48,7 +48,7 @@ Moved to M13 on 2026-12-21: the owner decided that the student guide lives on th
    - three or four numbered steps with a phone illustration;
    - a tip for when the link opens the native app instead of the browser: long-press the link → **Open in browser**, or turn on Chrome's **Desktop site**;
    - a note that after adding, the connector appears in the native app by itself.
-   There is no official link that opens the Claude or ChatGPT custom-connector form with the address filled in, so the pages must not promise one-tap install for these apps.
+   There is no official link that opens the Claude or ChatGPT custom-connector form with the address filled in, so the pages must not promise one-tap install for these apps. ([T129](T129-phone-settings-links.md) later added a copy-the-settings-link button and Claude's unofficial pre-fill link as a best-effort shortcut, with the manual steps kept.)
 5. End every guide with a first prompt that calls `list_courses`, and link the prompts page and the FAQ ([T106](T106-example-prompts-and-faq.md)).
 6. Add a short "Sign in" page with an illustration of the login and consent page, the grade-access box, and links to the privacy page ([T070](T070-privacy-and-risk-page.md)).
 7. Add a "Disconnect" page: removing the connector in each app, and "Disconnect all devices" for a lost device ([P07](../prd/P07-student-login-and-onboarding.md) R11, R15).

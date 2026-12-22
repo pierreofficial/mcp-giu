@@ -1,0 +1,204 @@
+---
+// The link to the page of a chat app where a student adds GIU, for the phone steps of its guide
+// (T129). On a phone, a tapped link can open the app's phone app, where GIU can't be added, so
+// the main action copies the link to paste into the browser's address bar: an address typed
+// there always stays in the browser. On Android, "Open in Chrome" is an intent:// link that asks
+// Android to open the page in Chrome rather than in the app; scripts/android.ts shows it.
+import '@fontsource-variable/shantell-sans/wght.css';
+import { SETTINGS_LINKS } from '../../config';
+
+interface Props {
+	app: keyof typeof SETTINGS_LINKS;
+	/** The app's name, as students know it. */
+	name: string;
+	/** Prefix of the element ids; must be unique on the page. */
+	id?: string;
+}
+
+const { app, name, id = 'settings-link' } = Astro.props;
+const href = SETTINGS_LINKS[app];
+const url = new URL(href);
+const page = `${url.host}${url.pathname}`;
+// Intent.parseUri reads the part after the last "#" as the intent, so the page's own "#" is
+// dropped and the fallback address is encoded.
+const chrome = `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+---
+
+<div class="settings not-content" data-copy-root>
+	<p class="label" id={`${id}-label`}>{name}’s settings page</p>
+	<div class="field">
+		<a class="page" href={href} id={`${id}-value`} aria-labelledby={`${id}-label ${id}-value`}>{page}</a>
+		<button
+			type="button"
+			class="copy"
+			data-copy-value={href}
+			data-copy-done="Settings link copied. Paste it into your browser’s address bar."
+			aria-describedby={`${id}-label`}
+		>
+			<svg viewBox="0 0 16 16" aria-hidden="true"
+				><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-6A1.25 1.25 0 0 0 2 3.25v6A1.25 1.25 0 0 0 3.25 10.5h.25"></path></svg
+			>
+			<span data-copy-text>Copy the settings link</span>
+		</button>
+	</div>
+	<p class="how">
+		Then open a new tab in Chrome or Safari, paste it into the address bar at the top and go. A link
+		pasted there stays in your browser, so the {name} app won’t open.
+	</p>
+	<p class="android" data-android hidden>
+		<a href={chrome}>
+			<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 3.5h5v5M16.5 3.5l-7 7M14 11.5v4a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"></path></svg>
+			Open in Chrome
+		</a>
+	</p>
+	<p class="status" role="status" aria-live="polite" data-copy-status></p>
+</div>
+
+<script>
+	import '../../scripts/hand-font';
+	import '../../scripts/copy';
+	import '../../scripts/android';
+</script>
+
+<style>
+	.settings {
+		margin-block: var(--space-3);
+	}
+	.label {
+		margin: 0 0 var(--space-2);
+		font-family: var(--hand-font-late);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--ink-soft);
+	}
+	.field {
+		display: flex;
+		align-items: stretch;
+		border: var(--stroke) solid var(--ink);
+		border-radius: var(--radius-md);
+		background: var(--white);
+		box-shadow: 0 4px 0 var(--ink);
+	}
+	.page {
+		flex: 1;
+		min-width: 0;
+		align-self: center;
+		padding: var(--space-3) var(--space-4);
+		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+		line-height: 1.5;
+		color: var(--pen);
+		overflow-wrap: anywhere;
+	}
+	.copy {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-shrink: 0;
+		justify-content: center;
+		min-width: 8.5rem;
+		min-height: 2.75rem;
+		margin: var(--space-1);
+		padding: 0 var(--space-4);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--pink);
+		color: var(--ink);
+		font: 700 var(--text-sm) / 1 var(--brand-font);
+		cursor: pointer;
+		transition:
+			translate var(--duration-fast) var(--ease-out),
+			box-shadow var(--duration-fast) var(--ease-out);
+		box-shadow: 0 3px 0 var(--ink);
+	}
+	.copy:hover {
+		translate: 0 -1px;
+		box-shadow: 0 4px 0 var(--ink);
+	}
+	.copy:active {
+		translate: 0 2px;
+		box-shadow: 0 1px 0 var(--ink);
+	}
+	.copy:focus-visible,
+	.android a:focus-visible,
+	.page:focus-visible {
+		outline: 3px solid var(--pen);
+		outline-offset: 2px;
+	}
+	svg {
+		width: 1rem;
+		height: 1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.how {
+		margin: var(--space-3) 0 0;
+		font-size: var(--text-sm);
+		color: var(--ink-soft);
+	}
+	.android {
+		margin: var(--space-3) 0 0;
+	}
+	.android[hidden] {
+		display: none;
+	}
+	.android a {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 2.75rem;
+		padding: 0 var(--space-4);
+		border: 2px solid var(--ink);
+		border-radius: var(--radius-sm);
+		background: var(--white);
+		color: var(--ink);
+		font: 700 var(--text-sm) / 1 var(--brand-font);
+		text-decoration: none;
+		box-shadow: 0 3px 0 var(--ink);
+	}
+	.status {
+		min-height: 1.5em;
+		margin: var(--space-2) 0 0;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--pen);
+	}
+	/* The docs' dark theme (Ink), as CopyAddress. */
+	:global(:root[data-theme='dark']) .label,
+	:global(:root[data-theme='dark']) .how {
+		color: var(--ink-300);
+	}
+	:global(:root[data-theme='dark']) .status,
+	:global(:root[data-theme='dark']) .page {
+		color: var(--sky-light);
+	}
+	:global(:root[data-theme='dark']) .field {
+		border-color: var(--ink-400);
+		background: var(--ink-850);
+		box-shadow: 0 4px 0 var(--sky);
+	}
+	:global(:root[data-theme='dark']) .android a {
+		border-color: var(--ink-400);
+		background: var(--ink-850);
+		color: var(--ink-100);
+		box-shadow: 0 3px 0 var(--sky);
+	}
+	:global(:root[data-theme='dark']) .copy:focus-visible,
+	:global(:root[data-theme='dark']) .android a:focus-visible,
+	:global(:root[data-theme='dark']) .page:focus-visible {
+		outline-color: var(--sky);
+	}
+	@media (max-width: 30rem) {
+		.field {
+			flex-direction: column;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.copy {
+			transition: none;
+		}
+	}
+</style>
