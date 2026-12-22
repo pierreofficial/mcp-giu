@@ -5,7 +5,7 @@ status: Blocked
 milestone: M8
 related_prds: [P07]
 related_decisions: [D11, D15, D17]
-depends_on: [T064]
+depends_on: []
 pr: ""
 issue: 69
 ---
@@ -14,7 +14,7 @@ issue: 69
 
 **Related:** [P07](../prd/P07-student-login-and-onboarding.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md#tls-and-domain), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)  
 **Engineering:** [operations: hosting](../engineering/operations.md#hosting)  
-**Depends on:** [T064](T064-staging-deployment.md)
+**Depends on:** none. [T064](T064-staging-deployment.md) was dropped: it was closed as won't do (production directly, no separate staging, owner 2026-12-21), and the production infrastructure it planned is in place.
 
 ## What
 

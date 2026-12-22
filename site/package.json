@@ -23,6 +23,9 @@
     "astro": "^7.5.1",
     "sharp": "^0.35.6"
   },
+  "overrides": {
+    "css-what": "^8.1.0"
+  },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@lhci/cli": "^0.17.0",

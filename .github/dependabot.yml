@@ -1,0 +1,48 @@
+# Weekly version updates for every ecosystem the repository uses (T066 F6, F10). Minor and patch
+# updates come grouped, one pull request per ecosystem; major updates come one by one.
+version: 2
+updates:
+  # The server's Python dependencies (pyproject.toml, uv.lock).
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+
+  # The website (site/package.json, site/package-lock.json).
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: weekly
+    groups:
+      site-minor-patch:
+        update-types: [minor, patch]
+
+  # The workflows' actions, pinned to full commit SHAs.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  # The Dockerfile's base images, pinned by digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+
+  # docker-compose.yml's Postgres image (local development).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      compose-minor-patch:
+        update-types: [minor, patch]

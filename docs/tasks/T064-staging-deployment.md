@@ -1,7 +1,7 @@
 ---
 id: T064
 title: Staging deployment on Azure Container Apps
-status: Blocked
+status: Done
 milestone: M7
 related_prds: [P01]
 related_decisions: [D02, D11, D15]
@@ -15,6 +15,8 @@ issue: 65
 **Related:** [P01](../prd/P01-product-overview.md), [D02](../tdr/D02-hosted-remote-mcp-as-production.md), [D11](../tdr/D11-hosting-region-and-provider.md), [D15](../tdr/D15-azure-container-apps-hosting.md)  
 **Engineering:** [operations: deployment](../engineering/operations.md#deployment), [operations: environments](../engineering/operations.md#environments), [`infra/README.md`](../../infra/README.md)  
 **Depends on:** [T051](T051-streamable-http-server.md), [T052](T052-oauth-authorization-server.md), [T053](T053-login-page.md), [T054](T054-nt-hash-vault.md), [T056](T056-hosted-user-context.md), [T059](T059-global-cms-cap.md), [T060](T060-kill-switch.md), [T061](T061-structured-logging.md), [T063](T063-health-endpoint.md)
+
+> **Closed as won't do: production directly, no separate staging (owner, 2026-12-21).** The infrastructure and deploy work this task planned shipped under production (`infra/`, `.github/workflows/infra.yml` and `deploy.yml`, [operations](../engineering/operations.md#deployment)), and its live checks (steps 11 and 12) run on production before the beta launch ([T073](T073-beta-launch.md)). The status is `Done` because the task statuses have no "won't do"; issue #65 is closed as not planned.
 
 > **Decision (owner, 2026-12-21): production directly, no separate staging.** The first and only Azure environment is production, in resource group `rg-unimcp-prod`. The checks this task planned for staging (step 11) and the Claude web check (step 12) run on production before the beta launch ([T073](T073-beta-launch.md)), with only the owner's CMS account (Q1). The Bicep takes the environment name as a parameter, so a staging environment can still be added later with its own parameter file. The task keeps its id and title so links stay valid.
 
@@ -192,7 +194,7 @@ Waiting for the owner:
 
 ## Blockers
 
-The live steps (owner steps 1–6, then steps 11 and 12) wait for the owner's Azure setup. The provider is decided ([D15](../tdr/D15-azure-container-apps-hosting.md)).
+None: closed as won't do (see the note at the top). The live checks of steps 11 and 12 run on production before the beta launch ([T073](T073-beta-launch.md)).
 
 ## Decisions
 
