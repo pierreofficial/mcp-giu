@@ -6,18 +6,24 @@ import dataclasses
 import secrets
 import time
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
+from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp.server.auth.provider import AuthorizationParams
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 from sqlalchemy import Engine, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 
+from giu_cms_mcp.auth.notifier_vault import (
+    NotifierPublicKey,
+    seal_copy,
+    write_pending_copy,
+)
 from giu_cms_mcp.auth.oauth import (
     SCOPE,
     ConnectionGrant,
@@ -34,6 +40,7 @@ from giu_cms_mcp.auth.vault import (
     VaultKeyMismatch,
 )
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.grade_access import (
@@ -43,6 +50,14 @@ from giu_cms_mcp.store.grade_access import (
     LocalGradeAccess,
 )
 from giu_cms_mcp.store.migrate import alembic_config, upgrade_to_head
+from giu_cms_mcp.store.notifications import (
+    NotifyState,
+    Upstream,
+    get_auth_health,
+    link_chat,
+    load_copy,
+    set_notify_state,
+)
 from giu_cms_mcp.store.vault import (
     UNUSED_CONNECTION_LIFETIME,
     connections,
@@ -398,6 +413,85 @@ def test_invalidating_a_user_ends_all_their_connections_only(
     again = create(vault, client)
     assert again.user_id == first.user_id
     assert open_entry(vault, again)[0] == USERNAME
+
+
+def notifications_copy(engine: Engine, user_id: UUID) -> None:
+    """Turn notifications on for the student, with Telegram linked (T114)."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    copy = seal_copy(
+        CmsCredentials(Secret(USERNAME), Secret("0" * 32)),
+        user_id,
+        NotifierPublicKey("v1", key.public_key()),
+        datetime.now(UTC),
+    )
+    with engine.begin() as connection:
+        chat_id = user_id.int % 10**12 + 1
+        link_chat(connection, user_id, chat_id, datetime.now(UTC))
+        assert write_pending_copy(connection, user_id, copy)
+        set_notify_state(connection, user_id, NotifyState.ON)
+
+
+@pytest.mark.parametrize("upstream", [Upstream.CMS, Upstream.PORTAL])
+def test_a_401_deletes_the_notifications_copy_and_signing_in_clears_the_flag(
+    engine: Engine,
+    vault: NtHashVault,
+    client: OAuthClientInformationFull,
+    upstream: Upstream,
+) -> None:
+    """D18 decision 2.3: a CMS 401 (`invalidate_user`) or a portal 401
+    (`portal_refused`) deletes the copy in the same transaction."""
+    grant = create(vault, client)
+    notifications_copy(engine, grant.user_id)
+
+    if upstream is Upstream.CMS:
+        asyncio.run(vault.invalidate_user(grant.user_id))
+    else:
+        asyncio.run(vault.portal_refused(grant.user_id))
+
+    with engine.connect() as connection:
+        assert load_copy(connection, grant.user_id) is None
+        health = get_auth_health(connection, grant.user_id)
+        assert health is not None
+        assert health.notify_state is NotifyState.AUTH_STOPPED
+        assert not health.may_log_in(upstream)
+    # A portal 401 leaves the connection working for the CMS (T088).
+    if upstream is Upstream.PORTAL:
+        assert open_entry(vault, grant)[0] == USERNAME
+
+    create(vault, client)
+    with engine.connect() as connection:
+        health = get_auth_health(connection, grant.user_id)
+        assert health is not None
+        assert health.may_log_in(Upstream.CMS) and health.may_log_in(Upstream.PORTAL)
+
+
+def test_disconnecting_or_going_unused_deletes_the_notifications_copy(
+    engine: Engine,
+    vault: NtHashVault,
+    client: OAuthClientInformationFull,
+    clock: FakeClock,
+) -> None:
+    """D18 decision 1.4: the last connection deleted, "disconnect all devices" and
+    90 days unused each delete the user, and so the copy (ON DELETE CASCADE)."""
+    disconnected = create(vault, client)
+    everywhere = create(vault, client, "john.doe")
+    unused = create(vault, client, "rita.unused")
+    for grant in (disconnected, everywhere, unused):
+        notifications_copy(engine, grant.user_id)
+
+    def copies() -> set[UUID]:
+        with engine.connect() as connection:
+            return set(
+                connection.execute(text("SELECT user_id FROM notifier_vault")).scalars()
+            )
+
+    assert asyncio.run(vault.delete_connection(disconnected.connection_id))
+    assert copies() == {everywhere.user_id, unused.user_id}
+    assert asyncio.run(vault.delete_user(everywhere.user_id))
+    assert copies() == {unused.user_id}
+    clock.advance(UNUSED_CONNECTION_LIFETIME)
+    assert asyncio.run(vault.delete_unused()) == 1
+    assert copies() == set()
 
 
 def test_deleting_the_last_connection_deletes_the_user(

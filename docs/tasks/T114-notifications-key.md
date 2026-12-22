@@ -1,12 +1,12 @@
 ---
 id: T114
 title: Notifications key: wrap and unwrap
-status: Blocked
+status: In Review
 milestone: M14
 related_prds: [P13, P08]
 related_decisions: [D18, D04]
 depends_on: [T113]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/293"
 issue: 270
 ---
 
@@ -37,17 +37,17 @@ issue: 270
 
 ## Acceptance criteria
 
-- [ ] A copy written by `web` can be opened by the notifier; `web` has no unwrap path (test and review).
-- [ ] A copy moved to another user's row doesn't decrypt (test).
-- [ ] Every deletion path in D18 decision 1.4 leaves no row (tests).
-- [ ] The log tests find no hash, data key or username.
-- [ ] After a round, the data key buffer is zeroed and no unwrapped key is kept between rounds (test).
-- [ ] After a rotation every copy opens with the new key version and no student's notifications stop (test with two local keys).
-- [ ] An unwrap failure sends the student one message and logs no content (test).
+- [x] A copy written by `web` can be opened by the notifier; `web` has no unwrap path (test and review).
+- [x] A copy moved to another user's row doesn't decrypt (test).
+- [x] Every deletion path in D18 decision 1.4 leaves no row (tests).
+- [x] The log tests find no hash, data key or username.
+- [x] After a round, the data key buffer is zeroed and no unwrapped key is kept between rounds (test).
+- [x] After a rotation every copy opens with the new key version and no student's notifications stop (test with two local keys).
+- [x] An unwrap failure sends the student one message and logs no content (test).
 
 ## Blockers
 
-Waits for [T113](T113-notifications-data-model.md).
+None. [T113](T113-notifications-data-model.md) is merged.
 
 ## Open questions
 

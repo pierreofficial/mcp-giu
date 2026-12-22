@@ -58,6 +58,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -76,6 +77,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from giu_cms_mcp.auth.client_auth import replace_client_authenticator
 from giu_cms_mcp.auth.disconnect import Disconnector
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
+from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, load_web_notifier_key
 from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
@@ -162,6 +164,9 @@ class WebSettings:
     telegram_bot_username: str | None = None
     """`TELEGRAM_BOT_USERNAME`: the notifications bot students open, without the `@`
     (T112). None: no bot."""
+    notifier_key: NotifierPublicKey | None = None
+    """The public notifications key copies are wrapped with (T114): set only when
+    `NOTIFICATIONS_ENABLED` is on. None: notifications can't be turned on."""
 
     @property
     def resource_url(self) -> str:
@@ -171,7 +176,8 @@ class WebSettings:
 
 def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
     """Read `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`, `GIU_TRUSTED_PROXIES`,
-    `GIU_CMS_GLOBAL_RPS`, `GIU_PORTAL_GLOBAL_RPS` and `TELEGRAM_BOT_USERNAME`.
+    `GIU_CMS_GLOBAL_RPS`, `GIU_PORTAL_GLOBAL_RPS`, `TELEGRAM_BOT_USERNAME`, and
+    `NOTIFICATIONS_ENABLED` with the notifications key it then requires.
 
     The variables come from `environ`, by default the process environment.
 
@@ -192,6 +198,7 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
         cms_global_rps=_parse_rps(env, CMS_GLOBAL_RPS_VARIABLE),
         portal_global_rps=_parse_rps(env, PORTAL_GLOBAL_RPS_VARIABLE),
         telegram_bot_username=load_telegram_bot_username(env),
+        notifier_key=load_web_notifier_key(env),
     )
 
 
@@ -441,6 +448,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         portal_global_limiter=GlobalRateLimiter(
             per_second=settings.portal_global_rps, upstream="portal"
         ),
+        on_portal_refused=lambda user_id: vault.portal_refused(UUID(user_id)),
     )
     disconnector = Disconnector(
         vault, on_disconnected=lambda user_id: pool.reset(str(user_id))

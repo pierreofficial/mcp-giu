@@ -307,7 +307,7 @@ Opt-in Telegram notifications (M14, [P13](../prd/P13-telegram-notifications.md),
 
 - **App:** `unimcp-notifier`, the same image with the command `mcp-giu notifier`, 0.25 vCPU and 0.5 GiB, exactly one replica, always on (it long-polls Telegram, so nothing would wake it from zero), **no ingress**.
 - **Identity:** `id-unimcp-notifier-prod`. It reads only `database-url-notifier`, `telegram-bot-token` and `notifier-hmac-key` (Key Vault Secrets User on each secret), and has Key Vault Crypto User on the key `notifier-vault-key` only. `web` has **no** role on the key ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)).
-- **Environment:** `DATABASE_URL` (the role `unimcp_notifier`, owner decision O4), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets), `NOTIFIER_VAULT_KEY_ID` (the key's URI, without a version) and `AZURE_CLIENT_ID` (its identity, for the managed-identity login). Nothing else: no `hmac-key`, no app or admin database URL, no `GIU_*` ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)).
+- **Environment:** `DATABASE_URL` (the role `unimcp_notifier`, owner decision O4), `TELEGRAM_BOT_TOKEN`, `NOTIFIER_HMAC_KEY` (secrets), `NOTIFIER_VAULT_KEY_ID` (the key's URI, without a version) and `AZURE_CLIENT_ID` (its identity, for the managed-identity login), and `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION`, the same non-secret values `web` gets ([The notifications key](#the-notifications-key)). Nothing else: no `hmac-key`, no app or admin database URL, no `GIU_*` ([F1](security-review-T111.md#f1-high-accepted-o1-a-compromised-notifier-can-log-in-as-every-opted-in-student)).
 - **Database role:** `migrate` creates `unimcp_notifier` with the password in `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md)); only `migrate` reads that secret.
 - **Cost:** about 7–9 USD a month while it runs ([D15](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)); the identity and key cost nothing measurable.
 
@@ -374,6 +374,36 @@ One setting stops **every** notifier check and message, without affecting tool c
 ### The notifications key check
 
 `scripts/check_notifier_key_access.py` runs in every Deploy (before the migrations) and at the end of every Infra run ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)). It lists every role assignment that applies to `notifier-vault-key`, inherited ones included, and fails if any principal other than `id-unimcp-notifier-prod` has a role whose data actions include `unwrapKey` or `decrypt` (wildcards counted, `notDataActions` subtracted, a role it can't read counted as allowing it). Before the key exists it passes with a notice. If it fails, remove the named assignment (owner) and run the workflow again.
+
+### The notifications key
+
+How `web` and the notifier use `notifier-vault-key` ([T114](../tasks/T114-notifications-key.md), [security](security.md#notifications-key-d18)).
+
+- **`web`** has no role on the key. It gets three non-secret settings: `NOTIFICATIONS_ENABLED` (`true` lets it write notifications copies; unset or `false`, the default, it writes none), `NOTIFIER_PUBLIC_KEY` (the key version's public part, as a PEM or the base64 of its DER on one line) and `NOTIFIER_KEY_VERSION` (that version, the last part of its key ID). With `NOTIFICATIONS_ENABLED` on and either missing or invalid, `web` exits with code 1 at start-up.
+- **The notifier** gets the same two values, `NOTIFIER_VAULT_KEY_ID` and `AZURE_CLIENT_ID`. At start-up it reads that key version from Key Vault and exits unless its public part is `NOTIFIER_PUBLIC_KEY` ([F8](security-review-T111.md#f8-low-planned-webs-permission-to-read-the-public-key-isnt-pinned-down)). It unwraps with `{NOTIFIER_VAULT_KEY_ID}/{version of the copy}`, so copies wrapped under an older version still open while that version is enabled.
+- Get the values (read-only):
+
+  ```sh
+  az keyvault key show --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key --query key.kid -o tsv   # .../keys/notifier-vault-key/<version>
+  az keyvault key download --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key --version <version> -e PEM -f notifier-public.pem
+  ```
+
+| Event | When |
+|---|---|
+| `notify_unwrap_failed` | A copy didn't open. Field `reason`: `unavailable` (warning; Key Vault unreachable, throttled, failing or refusing the identity; the copy is kept for the next round), `refused` (error; Key Vault refused the key version or the request) or `corrupt` (error; the data key doesn't open the copy). On `refused` and `corrupt` the copy is deleted, notifications turned off and the student told once |
+| `notify_unwrap_message_failed` | The Telegram message after such a failure wasn't sent (warning). Field `error`, the error's class |
+| `notify_rewrap_failed` | A copy couldn't be re-wrapped during a rotation and was left as it was (warning). Field `reason`, as above |
+| `notify_rewrap_done` | A re-wrap pass ended (info). Fields `rewrapped`, `failed`, `version` |
+| `portal_refused_hook_failed` | A portal 401 couldn't stop the student's notifications or delete their copy (error). Field `error`. The notifier's own next 401 stops them ([T122](../tasks/T122-password-stopped-alert.md)) |
+
+### Rotating the notifications key
+
+Routine (yearly, or to move to RSA 3072 before 2030), or when the key may be exposed. No student has to sign in again ([T111 F9](security-review-T111.md#f9-low-planned-key-rotation-silently-stops-everyones-notifications)).
+
+1. Create a new version (owner): `az keyvault key rotate --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key`, or `az keyvault key create` with the same name, type and size. The old version stays enabled.
+2. Download the new version's public PEM (above) and set `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION` to it on **both** `web` and the notifier, then deploy. New copies are wrapped under the new version; the notifier still opens old ones.
+3. The notifier re-wraps every copy under the new version at start-up (`rewrap_copies`, [T117](../tasks/T117-notifier-service-and-scheduler.md)); check its `notify_rewrap_done` line.
+4. When `SELECT key_version, count(*) FROM notifier_vault GROUP BY 1` shows only the new version, disable the old one: `az keyvault key set-attributes --vault-name kv-unimcp-prod-kdjza -n notifier-vault-key --version <old> --enabled false`. A copy still on it fails as `refused` at its next round: it is deleted and the student asked to link again.
 
 ## Backups
 

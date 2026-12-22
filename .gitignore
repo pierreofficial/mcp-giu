@@ -2,6 +2,8 @@
 .env*
 # The template has no values and is committed.
 !.env.example
+# Keys, like the notifier's dev key (.notifier-dev-key.pem), are never committed.
+*.pem
 
 # Virtual environments
 .venv/

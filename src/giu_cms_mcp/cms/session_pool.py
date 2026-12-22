@@ -29,14 +29,15 @@ same per-user rate limit, and each also passes the portal's own global cap.
 A portal 401 is handled differently from a CMS 401
 (T088 Q2): it is never retried and the vault is **not** invalidated, since the
 same hash may still work on the CMS; instead no portal request is sent for that
-user for `PORTAL_AUTH_PAUSE_SECONDS` (one hour).
+user for `PORTAL_AUTH_PAUSE_SECONDS` (one hour), and `on_portal_refused` runs
+once (hosted mode stops the student's notifications, D18 decision 2.3).
 """
 
 import asyncio
 import hmac
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -142,8 +143,10 @@ class SessionPool:
         global_limiter: GlobalRateLimiter | None = None,
         portal_global_limiter: GlobalRateLimiter | None = None,
         clock: Callable[[], float] = time.monotonic,
+        on_portal_refused: Callable[[str], Awaitable[object]] | None = None,
     ) -> None:
         self._source = source
+        self._on_portal_refused = on_portal_refused
         self._client_factory = client_factory
         self._portal_client_factory = portal_client_factory
         self._rate_limiter = rate_limiter or RateLimiter()
@@ -354,6 +357,14 @@ class SessionPool:
             "portal_user_paused", extra={"seconds": PORTAL_AUTH_PAUSE_SECONDS}
         )
         await asyncio.to_thread(client.close)
+        if self._on_portal_refused is not None:
+            # Hosted mode stops the student's notifications (D18 decision 2.3).
+            try:
+                await self._on_portal_refused(user_id)
+            except Exception as exc:  # noqa: BLE001 - the pause already applies
+                logger.error(
+                    "portal_refused_hook_failed", extra={"error": type(exc).__name__}
+                )
 
     async def reset(self, user_id: str) -> None:
         """Forget the user's sessions, refusal and portal pause: they reconnected

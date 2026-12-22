@@ -182,6 +182,18 @@ uv run alembic revision -m "Add the jobs table" --rev-id 0002
 - Use SQLAlchemy Core (`sqlalchemy.Table`, `op.create_table`), not ORM models.
 - Integration tests use the `migrated_engine` fixture (`tests/integration/conftest.py`), which applies the migrations first. They are skipped when `DATABASE_URL` is not set.
 
+### Notifications key in dev
+
+Production keeps the notifications key's private part in Key Vault ([security](security.md#notifications-key-d18)). In dev, make a local RSA key once and point both processes at it ([T114](../tasks/T114-notifications-key.md)). The `.notifier-dev-key.pem` file is git-ignored: never commit it, and never use it outside your machine.
+
+```powershell
+# The private key (for the notifier) and its public part on one line (for web and the notifier)
+uv run python -c "from cryptography.hazmat.primitives.asymmetric import rsa; from cryptography.hazmat.primitives import serialization as s; k = rsa.generate_private_key(public_exponent=65537, key_size=2048); open('.notifier-dev-key.pem', 'wb').write(k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()))"
+uv run python -c "import base64; from cryptography.hazmat.primitives import serialization as s; k = s.load_pem_private_key(open('.notifier-dev-key.pem', 'rb').read(), None); print(base64.b64encode(k.public_key().public_bytes(s.Encoding.DER, s.PublicFormat.SubjectPublicKeyInfo)).decode())"
+```
+
+Then set in `.env`: `NOTIFICATIONS_ENABLED=1`, `NOTIFIER_PUBLIC_KEY=<the printed line>` and `NOTIFIER_KEY_VERSION=dev1` for `web`, and the same two plus `NOTIFIER_DEV_KEY_FILE=.notifier-dev-key.pem` for the notifier. The notifier refuses to start if the file isn't the private part of `NOTIFIER_PUBLIC_KEY`.
+
 ## Environment variables
 
 Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may be added in M1. `giu_cms_mcp.config.load_settings()` reads them and wraps each value in a `Secret`, whose `str`/`repr` print `***`. A missing required variable raises `ConfigError`, which names the variable and prints no value. An empty variable counts as unset. The developer's CMS credentials are read from the environment in dev mode only ([P07](../prd/P07-student-login-and-onboarding.md) R14).
@@ -212,6 +224,10 @@ Names are confirmed ([T006](../tasks/T006-config-and-secret-types.md)); more may
 | `TELEGRAM_BOT_USERNAME` | Web | The notifications bot's username, with or without the `@`, like `mcpuni_bot` ([T112](../tasks/T112-telegram-bot-setup.md)); 5 to 32 letters, digits or `_`, starting with a letter, or `ConfigError`. Unset: no bot. Production sets it in `infra/production.bicepparam`. Not a secret |
 | `TELEGRAM_BOT_TOKEN` | Notifier | The bot's token from BotFather, read into a `Secret` (`load_telegram_bot_token()`); a value not shaped like `<digits>:<at least 30 characters>` raises `ConfigError` without the value. Production reads it from the Key Vault secret `telegram-bot-token`. Never in `.env.example`, never commit, never print |
 | `NOTIFICATIONS_PAUSED` | Notifier, `mcp-giu kill-switch --notifications` | The same as `CMS_PAUSED` for the [notifications switch](operations.md#notifications-switch): forces it on for the process's lifetime. Not a secret |
+| `NOTIFICATIONS_ENABLED` | Web | `1` (or `true`, `yes`, `on`) lets `web` write notifications copies ([T114](../tasks/T114-notifications-key.md)); it then requires `NOTIFIER_PUBLIC_KEY` and `NOTIFIER_KEY_VERSION` and exits with code 1 if either is missing or invalid. Unset, empty or `0` (the default): no copy is ever written. Not a secret |
+| `NOTIFIER_PUBLIC_KEY`, `NOTIFIER_KEY_VERSION` | Web, notifier | The public part of the notifications key, as a PEM (literal `\n` sequences count as line breaks) or the base64 of its DER on one line, and its version. RSA, at least 2048 bits, exponent 65537, or `ConfigError` without the value. Production: [the notifications key](operations.md#the-notifications-key). In dev, any short name works as the version, like `dev1`. Not secrets |
+| `NOTIFIER_DEV_KEY_FILE` | Notifier (dev) | A PEM file with the private key matching `NOTIFIER_PUBLIC_KEY`, instead of Key Vault ([notifications key in dev](#notifications-key-in-dev)). Set it or `NOTIFIER_VAULT_KEY_ID`, never both. Never commit the file |
+| `NOTIFIER_VAULT_KEY_ID`, `AZURE_CLIENT_ID` | Notifier (production) | The Key Vault key's URI without a version, like `https://kv-unimcp-prod-kdjza.vault.azure.net/keys/notifier-vault-key`, and the notifier identity's client ID for the managed-identity login. Set by the Bicep. Not secrets |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | docker compose | The dev database account and name, and the host port (default `5432`). The password goes into `DATABASE_URL` as is, so use letters and digits |
 
 - Keep them in a local `.env` file that is git-ignored (start from `.env.example`), or in your shell session. Never in the repository.

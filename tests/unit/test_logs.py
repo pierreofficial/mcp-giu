@@ -1,22 +1,30 @@
 import asyncio
+import base64
+import contextlib
 import io
 import json
 import logging
 import warnings
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page, redirect
 from mcp.client import Client
 
+from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, seal_copy
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.logs import APP_LOGGER, JsonFormatter, configure_logging, scrub
+from giu_cms_mcp.notify import copy_key
+from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper, UnwrapUnavailable, open_round
 from giu_cms_mcp.server import GiuServer
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -253,3 +261,71 @@ def test_the_scan_catches_a_logged_secret(log_stream: io.StringIO) -> None:
     logger.info("login", extra={"password": FAKE_PASSWORD})
 
     assert leaked(log_stream.getvalue(), [FAKE_PASSWORD]) == [FAKE_PASSWORD]
+
+
+def test_opening_notifications_copies_logs_no_credential_or_key(
+    log_stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T114: unwrap failures, the student's message failing and a re-wrap log
+    reasons and counts only, never the copy, its data key or the credentials."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = NotifierPublicKey("v1", key.public_key())
+    user_id = uuid4()
+    copy = seal_copy(
+        CmsCredentials(Secret(FAKE_USERNAME), Secret(NT_HASH)),
+        user_id,
+        public,
+        datetime.now(UTC),
+    )
+    data_keys: list[bytes] = []
+
+    class Unwrapper(LocalKeyUnwrapper):
+        def unwrap(self, version: str, wrapped_key: bytes) -> bytearray:
+            buffer = super().unwrap(version, wrapped_key)
+            data_keys.append(bytes(buffer))
+            return buffer
+
+    class Unavailable(LocalKeyUnwrapper):
+        def unwrap(self, version: str, wrapped_key: bytes) -> bytearray:
+            raise UnwrapUnavailable(f"Key Vault down ({NT_HASH})")
+
+    class Engine:
+        def connect(self) -> contextlib.nullcontext[None]:
+            return contextlib.nullcontext()
+
+    monkeypatch.setattr(copy_key, "load_copy", lambda connection, uid: copy)
+    monkeypatch.setattr(copy_key, "_stop_unopenable", lambda engine, uid, cid: 42)
+
+    async def send(chat_id: int, text: str) -> None:
+        raise RuntimeError(f"Telegram refused {FAKE_USERNAME} {NT_HASH}")
+
+    async def run() -> None:
+        engine = cast(Any, Engine())
+        ok = await open_round(engine, user_id, Unwrapper({"v1": key}), send)
+        assert ok is not None
+        assert await open_round(engine, user_id, Unavailable({}), send) is None
+        assert await open_round(engine, uuid4(), Unwrapper({"v1": key}), send) is None
+        assert await open_round(engine, user_id, Unwrapper({}), send) is None
+
+    asyncio.run(run())
+
+    entries = lines(log_stream)
+    assert [(e["event"], e.get("reason")) for e in entries] == [
+        ("notify_unwrap_failed", "unavailable"),
+        ("notify_unwrap_failed", "corrupt"),
+        ("notify_unwrap_message_failed", None),
+        ("notify_unwrap_failed", "refused"),
+        ("notify_unwrap_message_failed", None),
+    ]
+    assert entries[2]["error"] == "RuntimeError"
+    material = [copy.ciphertext, copy.wrapped_key, copy.nonce, *data_keys]
+    secrets = [
+        FAKE_USERNAME,
+        NT_HASH,
+        NT_HASH.lower(),
+        str(user_id),
+        *[m.hex() for m in material],
+        *[base64.b64encode(m).decode() for m in material],
+    ]
+    assert len(data_keys) == 2
+    assert leaked(log_stream.getvalue(), secrets) == []
