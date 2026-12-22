@@ -7,7 +7,7 @@ related_prds: [P13]
 related_decisions: [D18, D09]
 depends_on: [T114, T116]
 pr: ""
-issue: ""
+issue: 273
 ---
 
 # T117: Notifier service and scheduler

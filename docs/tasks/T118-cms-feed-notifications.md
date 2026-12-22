@@ -7,7 +7,7 @@ related_prds: [P13, P03]
 related_decisions: [D18, D10]
 depends_on: [T117]
 pr: ""
-issue: ""
+issue: 274
 ---
 
 # T118: CMS new-content and announcement notifications

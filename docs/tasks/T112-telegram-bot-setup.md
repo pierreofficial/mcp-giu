@@ -7,7 +7,7 @@ related_prds: [P13]
 related_decisions: [D18]
 depends_on: [T111]
 pr: ""
-issue: ""
+issue: 268
 ---
 
 # T112: Telegram bot setup

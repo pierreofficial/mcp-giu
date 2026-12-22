@@ -7,7 +7,7 @@ related_prds: [P13]
 related_decisions: [D18, D15]
 depends_on: [T113]
 pr: ""
-issue: ""
+issue: 272
 ---
 
 # T116: Shared rate budget with live priority

@@ -7,7 +7,7 @@ related_prds: [P13, P11]
 related_decisions: [D18, D16]
 depends_on: [T120]
 pr: ""
-issue: ""
+issue: 283
 ---
 
 # T127: Per-session attendance notifications (phase 2)

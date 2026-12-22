@@ -7,7 +7,7 @@ related_prds: [P13]
 related_decisions: [D18]
 depends_on: [T117, T124]
 pr: ""
-issue: ""
+issue: 282
 ---
 
 # T126: Notifications monitoring and alerts

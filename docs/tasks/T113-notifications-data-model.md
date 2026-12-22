@@ -7,7 +7,7 @@ related_prds: [P13, P08]
 related_decisions: [D18, D04]
 depends_on: [T111]
 pr: ""
-issue: ""
+issue: 269
 ---
 
 # T113: Notifications data model and migrations
