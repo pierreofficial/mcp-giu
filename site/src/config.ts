@@ -33,6 +33,16 @@ export const DISCONNECT_URL = `${SERVER_URL}/disconnect`;
  */
 export const SUPPORT_EMAIL = 'pierre.remon.raafat@gmail.com';
 
+/** The Telegram bot that sends notifications (P13, D18), and its display name. */
+export const TELEGRAM_BOT = 'mcpuni_bot';
+export const TELEGRAM_BOT_NAME = 'GIU Alerts';
+
+/**
+ * Whether students can turn Telegram notifications on yet (T125). While false, the site says
+ * "coming soon" and never links to the bot. The launch sets it to true.
+ */
+export const NOTIFICATIONS_LIVE = false;
+
 /** Where bugs are reported (T070 Q2). */
 export const ISSUES_URL = 'https://github.com/pierreofficial/mcp-giu/issues';
 

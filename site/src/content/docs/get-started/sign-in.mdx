@@ -6,7 +6,7 @@ note: your AI never sees your password
 
 import { Aside } from '@astrojs/starlight/components';
 import AppDemo from '../../../components/guide/AppDemo.astro';
-import { SERVER_URL } from '../../../config';
+import { NOTIFICATIONS_LIVE, SERVER_URL } from '../../../config';
 
 export const host = new URL(SERVER_URL).host;
 
@@ -22,6 +22,7 @@ The page's address starts with <code>{host}</code>. Its title says **Connect you
 
 - **GIU username** and **Password**: the ones you use for the CMS. **Show password** lets you check what you typed.
 - **Let my assistant read my grades**: ticked when the page opens. Leave it ticked to ask about your grades, or untick it to keep them private. The latest sign-in decides for all your apps, and you can [change it later](/faq/#grade-access).
+- **Notify me on Telegram** ({NOTIFICATIONS_LIVE ? 'unticked when the page opens' : 'coming soon, not on the page yet'}): tick it to get a Telegram message when something new is posted. Next to it, the page says what is checked and the risk: a second encrypted copy of your password is kept for this. Read [Telegram notifications](/notifications/) before you tick it.
 
 The page also says what your assistant can do: it can read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen.
 

@@ -74,6 +74,7 @@ export default defineConfig({
 				},
 				{ label: 'Example prompts', link: '/prompts/' },
 				{ label: 'Tools', link: '/tools/' },
+					{ label: 'Telegram notifications', link: '/notifications/' },
 				{ label: 'FAQ', link: '/faq/' },
 				{
 					label: 'Legal',
