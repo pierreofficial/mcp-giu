@@ -1,7 +1,7 @@
 ---
 id: T133
 title: Turn the notifications pages on
-status: In Progress
+status: In Review
 milestone: M14
 related_prds: [P13, P12]
 related_decisions: [D18]
@@ -36,8 +36,8 @@ GIU Alerts (@mcpuni_bot) is live in production. Once the owner has checked that 
 
 ## Acceptance criteria
 
-- [ ] `NOTIFICATIONS_LIVE` is `true`, and no page says notifications are coming soon.
-- [ ] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
+- [x] `NOTIFICATIONS_LIVE` is `true`, and no page says notifications are coming soon.
+- [x] `npm run build`, `npm run check` and `npm run check:links` pass in `site/`.
 
 ## Notes
 
