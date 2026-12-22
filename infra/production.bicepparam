@@ -36,7 +36,7 @@ param dnsZoneName = 'unimcp.online'
 param serverHostLabel = 'connect.giu'
 // off, dns, hostname, live: one stage per Infra run (infra/README.md "Custom domain").
 // live switches PUBLIC_URL, the OAuth issuer, so the owner re-adds his connector.
-param serverDomainStage = 'hostname'
+param serverDomainStage = 'live'
 
 // The website the sign-in pages link to and / and /privacy redirect to (T107). The
 // Static Web App's default address until the website gets its domain (T108).
