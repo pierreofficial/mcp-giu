@@ -6,7 +6,7 @@ milestone: M7
 related_prds: [P04]
 related_decisions: [D09, D15]
 depends_on: [T027, T101]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/258"
 issue: 256
 ---
 
