@@ -35,10 +35,10 @@ Every message and every link goes through the bot ([P13](../prd/P13-telegram-not
 
 ## Acceptance criteria
 
-- [ ] `getMe` with the stored token returns the expected username (manual check, recorded).
-- [ ] The token is only in Key Vault; a secret scan of the repository finds nothing.
+- [x] `getMe` with the stored token returns the expected username (manual check, recorded). _Evidence:_ 2026-12-22, with the token in `kv-unimcp-prod-kdjza`: `getMe` returns `mcpuni_bot`. The earlier token was revoked and now returns 401.
+- [x] The token is only in Key Vault; a secret scan of the repository finds nothing. _Evidence:_ 2026-12-22, a search of every commit on every branch for the bot token format (`<digits>:<35 characters>`) finds nothing; the token is read only from the `telegram-bot-token` secret ([PR #287](https://github.com/pierreofficial/mcp-giu/pull/287)).
 - [x] The rotation steps are in operations.md. _Evidence:_ [operations: rotating the bot token](../engineering/operations.md#rotating-the-bot-token).
-- [ ] Group joining is off and privacy mode is on; `getWebhookInfo` shows no webhook (manual check, recorded).
+- [ ] Group joining is off and privacy mode is on; `getWebhookInfo` shows no webhook (manual check, recorded). _Done so far:_ 2026-12-22, `getWebhookInfo` shows an empty `url`; the description, short description and commands are set through the Bot API. _Left for the owner in BotFather:_ `/setjoingroups` → Disable and `/setuserpic`, then record that privacy mode is on.
 
 ## Blockers
 

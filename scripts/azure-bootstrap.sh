@@ -59,8 +59,8 @@ ENV_SHORT="${RESOURCE_GROUP##*-}"
 DEPLOY_IDENTITY="id-unimcp-deploy-${ENV_SHORT}"
 WEB_APP="unimcp-web"
 MIGRATE_JOB="unimcp-migrate"
-# TODO(T113): placeholder until T113 names the secret with the unimcp_notifier role's
-# password; it must match notifierDbPasswordSecretName in infra/main.bicep.
+# The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
+# (T113); it must match notifierDbPasswordSecretName in infra/main.bicep.
 NOTIFIER_DB_PASSWORD_SECRET="notifier-db-password"
 BUDGET_NAME="unimcp"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

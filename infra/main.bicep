@@ -130,8 +130,8 @@ var webAppName = '${prefix}-web'
 var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
 var notifierAppName = '${prefix}-notifier'
-// TODO(T113): placeholder until T113 names the Key Vault secret with the
-// unimcp_notifier role's password. Change it here and in scripts/azure-bootstrap.sh.
+// The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
+// (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
 var notifierDbPasswordSecretName = 'notifier-db-password'
 var pgServerName = postgresServerName(prefix, environmentName, suffix, postgresServerNameRevision)
 var tags = {
