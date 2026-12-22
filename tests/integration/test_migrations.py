@@ -2,10 +2,17 @@
 
 import psycopg
 import pytest
+from alembic import command
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from giu_cms_mcp.store.migrate import current_revision, head_revision, upgrade_to_head
+from giu_cms_mcp.store.migrate import (
+    alembic_config,
+    current_revision,
+    head_revision,
+    upgrade_to_head,
+)
+from giu_cms_mcp.store.notifications import NOTIFICATION_TABLES
 
 SCHEMA_SNAPSHOT = text(
     "SELECT table_schema, table_name FROM information_schema.tables"
@@ -48,3 +55,54 @@ def test_sql_errors_hide_bound_parameters(migrated_engine: Engine) -> None:
             {"value": "fake-secret-parameter"},
         )
     assert "fake-secret-parameter" not in str(excinfo.value)
+
+
+def downgrade_to(engine: Engine, revision: str) -> None:
+    config = alembic_config()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.downgrade(config, revision)
+
+
+def notifications_schema(engine: Engine) -> tuple[list[str], list[str]]:
+    """The notification tables that exist, and the notifications columns of users."""
+    with engine.connect() as connection:
+        tables = connection.execute(
+            text(
+                "SELECT table_name FROM information_schema.tables"
+                " WHERE table_schema = 'public' AND table_name = ANY(:names)"
+                " ORDER BY 1"
+            ),
+            {"names": [table.name for table in NOTIFICATION_TABLES]},
+        ).scalars()
+        columns = connection.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND table_name = 'users'"
+                " AND (column_name LIKE '%auth%' OR column_name LIKE 'notify%'"
+                " OR column_name = 'password_changed_at') ORDER BY 1"
+            )
+        ).scalars()
+        return list(tables), list(columns)
+
+
+def test_the_notifications_migration_downgrades_and_upgrades_cleanly(
+    migrated_engine: Engine,
+) -> None:
+    at_head = notifications_schema(migrated_engine)
+    assert len(at_head[0]) == len(NOTIFICATION_TABLES)
+    assert at_head[1] == [
+        "cms_auth_failed_at",
+        "last_auth_ok_at",
+        "notify_state",
+        "password_changed_at",
+        "portal_auth_failed_at",
+    ]
+    try:
+        downgrade_to(migrated_engine, "0018")
+        assert current_revision(migrated_engine) == "0018"
+        assert notifications_schema(migrated_engine) == ([], [])
+    finally:
+        upgrade_to_head(migrated_engine)
+    assert current_revision(migrated_engine) == head_revision()
+    assert notifications_schema(migrated_engine) == at_head

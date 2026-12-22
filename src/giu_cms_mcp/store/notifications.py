@@ -1,0 +1,849 @@
+"""The notifications tables and their store functions (T113, data-model.md#notifications-d18).
+
+Opt-in Telegram notifications (M14, P13, D18). Every per-user table references
+`users.id` with `ON DELETE CASCADE`, so disconnecting the last connection, "disconnect
+all devices" or 90 days unused deletes all of a student's notification rows with
+them. No table stores a grade value, a message text or a plain username: what was
+seen is kept only as keyed hashes made by `giu_cms_mcp.notify.keys.NotifyHasher`.
+
+The per-user functions take a SQLAlchemy `Connection` and the caller's user ID, and
+touch only that student's rows. They run in the caller's transaction, so a state
+change and the deletion of the notifications copy can commit together (D18
+decision 1.4). The notifier calls them as `unimcp_notifier`, whose grants
+(`store/notifier_role.py`) cover exactly these tables, `rate_budget`, the `users`
+columns below and what invalidating connections needs; `web` and the worker call
+them as `unimcp_app`.
+
+`users` columns added for every student by the same migration (0019):
+
+- `last_auth_ok_at`: last successful NTLM login (CMS or portal), `record_auth_ok`.
+- `cms_auth_failed_at`, `portal_auth_failed_at`: the first 401 since the last
+  sign-in. A CMS 401 sets both, a portal 401 only the portal one (T111 F2, D18
+  decision 2.4); `record_auth_failure`. Don't log in to a system whose flag is set
+  (`AuthHealth.may_log_in`); a new sign-in clears both (`record_sign_in`).
+- `password_changed_at`: the estimated password change (`record_sign_in`, T123).
+- `notify_state`: `NotifyState`, or null if never turned on.
+
+The worker's hourly retention sweep calls `delete_old_sent_log` and
+`delete_expired_link_codes`. `rate_budget` has no functions here yet: the shared
+limiter (T116) owns its reads and writes.
+"""
+
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    Connection,
+    DateTime,
+    Engine,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    PrimaryKeyConstraint,
+    Table,
+    Text,
+    Time,
+    UniqueConstraint,
+    Uuid,
+    case,
+    delete,
+    exists,
+    func,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, insert
+
+from giu_cms_mcp.config import Secret
+from giu_cms_mcp.store.oauth import metadata
+from giu_cms_mcp.store.vault import users
+
+LINK_CODE_LIFETIME = timedelta(minutes=30)
+"""How long a `t.me/<bot>?start=<code>` link works (P13 R3)."""
+SENT_LOG_RETENTION = timedelta(days=90)
+"""`notify_sent_log` rows older than this are deleted by the worker."""
+QUIET_HOURS_TIME_ZONE = "Africa/Cairo"
+"""The time zone of `quiet_start` and `quiet_end`."""
+DEFAULT_QUIET_START = time(0, 0)
+DEFAULT_QUIET_END = time(7, 0)
+
+
+class NotifyState(StrEnum):
+    """`users.notify_state`; null means notifications were never turned on."""
+
+    PENDING = "pending"
+    """The copy is written; waiting for Start in Telegram."""
+    ON = "on"
+    """The only state in which the notifier checks the student (T111)."""
+    AUTH_STOPPED = "auth_stopped"
+    """Stopped by the first 401; the copy is deleted."""
+    OFF = "off"
+    """Turned off, unlinked, or the link code expired unused; no copy."""
+
+
+class Upstream(StrEnum):
+    """A university system the server logs in to; also `rate_budget.upstream`."""
+
+    CMS = "cms"
+    PORTAL = "portal"
+
+
+class RunResult(StrEnum):
+    """`notify_schedule.last_result`."""
+
+    OK = "ok"
+    BASELINE = "baseline"
+    """The first check of a category: what is there is recorded, nothing is sent."""
+    CLOSED = "closed"
+    LOCKED = "locked"
+    """The transcript is locked."""
+    RATE_LIMITED = "rate_limited"
+    ERROR = "error"
+
+
+def _user_id(table: str) -> Column[UUID]:
+    return Column(
+        "user_id",
+        Uuid,
+        ForeignKey(users.c.id, name=f"{table}_user_id_fkey", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+
+# Mirror migration 0019; Core only, no ORM. They share the identity tables'
+# metadata so the foreign keys to `users` resolve.
+telegram_links = Table(
+    "telegram_links",
+    metadata,
+    _user_id("telegram_links"),
+    Column("chat_id", BigInteger, nullable=False),
+    Column("linked_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("user_id", name="telegram_links_pkey"),
+    UniqueConstraint("chat_id", name="telegram_links_chat_id_key"),
+)
+
+telegram_link_codes = Table(
+    "telegram_link_codes",
+    metadata,
+    Column("code_hash", LargeBinary, nullable=False),
+    _user_id("telegram_link_codes"),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("code_hash", name="telegram_link_codes_pkey"),
+    CheckConstraint(
+        "octet_length(code_hash) = 32", name="telegram_link_codes_code_hash_check"
+    ),
+    Index("telegram_link_codes_user_id_idx", "user_id"),
+    Index("telegram_link_codes_expires_at_idx", "expires_at"),
+)
+
+notification_settings = Table(
+    "notification_settings",
+    metadata,
+    _user_id("notification_settings"),
+    Column(
+        "categories",
+        ARRAY(Text),
+        nullable=False,
+        server_default=text("'{}'::text[]"),
+    ),
+    Column("quiet_start", Time, nullable=True, server_default=text("'00:00'")),
+    Column("quiet_end", Time, nullable=True, server_default=text("'07:00'")),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("user_id", name="notification_settings_pkey"),
+    CheckConstraint(
+        "(quiet_start IS NULL) = (quiet_end IS NULL)",
+        name="notification_settings_quiet_hours_check",
+    ),
+)
+
+notifier_vault = Table(
+    "notifier_vault",
+    metadata,
+    _user_id("notifier_vault"),
+    Column("id", Uuid, nullable=False),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("nonce", LargeBinary, nullable=False),
+    Column("wrapped_key", LargeBinary, nullable=False),
+    Column("key_version", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("user_id", name="notifier_vault_pkey"),
+    UniqueConstraint("id", name="notifier_vault_id_key"),
+)
+
+notify_schedule = Table(
+    "notify_schedule",
+    metadata,
+    _user_id("notify_schedule"),
+    Column("category", Text, nullable=False),
+    Column("next_due_at", DateTime(timezone=True), nullable=False),
+    Column("last_run_at", DateTime(timezone=True), nullable=True),
+    Column("last_result", Text, nullable=True),
+    PrimaryKeyConstraint("user_id", "category", name="notify_schedule_pkey"),
+    CheckConstraint(
+        "last_result IN ('ok', 'baseline', 'closed', 'locked', 'rate_limited',"
+        " 'error')",
+        name="notify_schedule_last_result_check",
+    ),
+    Index("notify_schedule_next_due_at_idx", "next_due_at"),
+)
+
+notify_fingerprints = Table(
+    "notify_fingerprints",
+    metadata,
+    _user_id("notify_fingerprints"),
+    Column("category", Text, nullable=False),
+    Column("item_key", LargeBinary, nullable=False),
+    Column("fingerprint", LargeBinary, nullable=False),
+    Column("seen_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint(
+        "user_id", "category", "item_key", name="notify_fingerprints_pkey"
+    ),
+    CheckConstraint(
+        "octet_length(item_key) = 32 AND octet_length(fingerprint) = 32",
+        name="notify_fingerprints_hmac_check",
+    ),
+)
+
+notify_seen_feed = Table(
+    "notify_seen_feed",
+    metadata,
+    _user_id("notify_seen_feed"),
+    Column("max_notification_id", BigInteger, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("user_id", name="notify_seen_feed_pkey"),
+)
+
+notify_sent_log = Table(
+    "notify_sent_log",
+    metadata,
+    _user_id("notify_sent_log"),
+    Column("event_key", LargeBinary, nullable=False),
+    Column("sent_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("user_id", "event_key", name="notify_sent_log_pkey"),
+    CheckConstraint(
+        "octet_length(event_key) = 32", name="notify_sent_log_event_key_check"
+    ),
+    Index("notify_sent_log_sent_at_idx", "sent_at"),
+)
+
+rate_budget = Table(
+    "rate_budget",
+    metadata,
+    Column("upstream", Text, nullable=False),
+    Column("window_start", DateTime(timezone=True), nullable=False),
+    Column("live", Integer, nullable=False, server_default=text("0")),
+    Column("background", Integer, nullable=False, server_default=text("0")),
+    PrimaryKeyConstraint("upstream", "window_start", name="rate_budget_pkey"),
+    CheckConstraint("upstream IN ('cms', 'portal')", name="rate_budget_upstream_check"),
+    CheckConstraint("live >= 0 AND background >= 0", name="rate_budget_counts_check"),
+)
+
+PER_USER_TABLES = (
+    telegram_links,
+    telegram_link_codes,
+    notification_settings,
+    notifier_vault,
+    notify_schedule,
+    notify_fingerprints,
+    notify_seen_feed,
+    notify_sent_log,
+)
+"""The notifications tables with a `user_id`; `rate_budget` has none."""
+
+NOTIFICATION_TABLES = (*PER_USER_TABLES, rate_budget)
+
+
+# Sign-in health and `notify_state` (`users` columns)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthHealth:
+    """A student's sign-in health columns and notifications state."""
+
+    last_auth_ok_at: datetime | None
+    cms_auth_failed_at: datetime | None
+    portal_auth_failed_at: datetime | None
+    password_changed_at: datetime | None
+    notify_state: NotifyState | None
+
+    def may_log_in(self, upstream: Upstream) -> bool:
+        """False once `upstream` has refused the password since the last sign-in.
+
+        Read under the per-student lock before an NTLM login, so the password is
+        tried at most once per system after it stops working (D18 decision 2.4).
+        """
+        if upstream is Upstream.CMS:
+            return self.cms_auth_failed_at is None
+        return self.portal_auth_failed_at is None
+
+
+def get_auth_health(connection: Connection, user_id: UUID) -> AuthHealth | None:
+    """The student's `AuthHealth`, or `None` if the user doesn't exist."""
+    row = connection.execute(
+        select(
+            users.c.last_auth_ok_at,
+            users.c.cms_auth_failed_at,
+            users.c.portal_auth_failed_at,
+            users.c.password_changed_at,
+            users.c.notify_state,
+        ).where(users.c.id == user_id)
+    ).first()
+    if row is None:
+        return None
+    state = None if row.notify_state is None else NotifyState(row.notify_state)
+    return AuthHealth(
+        row.last_auth_ok_at,
+        row.cms_auth_failed_at,
+        row.portal_auth_failed_at,
+        row.password_changed_at,
+        state,
+    )
+
+
+def record_auth_ok(connection: Connection, user_id: UUID, now: datetime) -> None:
+    """A successful NTLM login to the CMS or the portal (not every request)."""
+    connection.execute(
+        update(users).where(users.c.id == user_id).values(last_auth_ok_at=now)
+    )
+
+
+def record_auth_failure(
+    connection: Connection, user_id: UUID, upstream: Upstream, now: datetime
+) -> None:
+    """A 401 from `upstream`. A CMS 401 sets both flags (an expired password fails
+    everywhere), a portal 401 only the portal one (T111 F2). A flag already set
+    keeps its time: it records the first 401 since the last sign-in."""
+    values = {
+        "portal_auth_failed_at": func.coalesce(users.c.portal_auth_failed_at, now)
+    }
+    if upstream is Upstream.CMS:
+        values["cms_auth_failed_at"] = func.coalesce(users.c.cms_auth_failed_at, now)
+    connection.execute(update(users).where(users.c.id == user_id).values(**values))
+
+
+def record_sign_in(connection: Connection, user_id: UUID, now: datetime) -> None:
+    """A new sign-in: the password works. Clears both 401 flags and sets
+    `last_auth_ok_at`. If a flag was set, the password was probably changed since
+    the last successful login, so `password_changed_at` becomes that earlier
+    `last_auth_ok_at` (data-model.md, T123)."""
+    failed = users.c.cms_auth_failed_at.is_not(
+        None
+    ) | users.c.portal_auth_failed_at.is_not(None)
+    connection.execute(
+        update(users)
+        .where(users.c.id == user_id)
+        .values(
+            # SET expressions read the row as it was before this update.
+            password_changed_at=case(
+                (failed, users.c.last_auth_ok_at), else_=users.c.password_changed_at
+            ),
+            last_auth_ok_at=now,
+            cms_auth_failed_at=None,
+            portal_auth_failed_at=None,
+        )
+    )
+
+
+def set_notify_state(
+    connection: Connection, user_id: UUID, state: NotifyState | None
+) -> None:
+    connection.execute(
+        update(users).where(users.c.id == user_id).values(notify_state=state)
+    )
+
+
+# Telegram link and link codes
+
+
+def link_chat(
+    connection: Connection, user_id: UUID, chat_id: int, now: datetime
+) -> None:
+    """Link `chat_id` to the student, replacing their earlier chat.
+
+    A chat linked to another student raises `IntegrityError`; check `chat_owner`
+    first to refuse it with a message (T115).
+    """
+    statement = insert(telegram_links).values(
+        user_id=user_id, chat_id=chat_id, linked_at=now
+    )
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[telegram_links.c.user_id],
+            set_={"chat_id": statement.excluded.chat_id, "linked_at": now},
+        )
+    )
+
+
+def linked_chat(connection: Connection, user_id: UUID) -> int | None:
+    """The student's linked chat ID, or `None`."""
+    return connection.execute(
+        select(telegram_links.c.chat_id).where(telegram_links.c.user_id == user_id)
+    ).scalar_one_or_none()
+
+
+def chat_owner(connection: Connection, chat_id: int) -> UUID | None:
+    """The student a chat is linked to, for commands that arrive from Telegram."""
+    return connection.execute(
+        select(telegram_links.c.user_id).where(telegram_links.c.chat_id == chat_id)
+    ).scalar_one_or_none()
+
+
+def unlink_chat(connection: Connection, user_id: UUID) -> bool:
+    """Forget the student's chat. True if one was linked."""
+    result = connection.execute(
+        delete(telegram_links).where(telegram_links.c.user_id == user_id)
+    )
+    return result.rowcount > 0
+
+
+def link_code_hash(code: Secret[str]) -> bytes:
+    """`telegram_link_codes.code_hash`: SHA-256 of the code. The code is random
+    (at least 128 bits), so no key is needed; the code itself is never stored."""
+    return hashlib.sha256(code.get_secret_value().encode()).digest()
+
+
+def add_link_code(
+    connection: Connection, user_id: UUID, code_hash: bytes, now: datetime
+) -> datetime:
+    """Store a new link code for the student and return when it expires.
+
+    The student's earlier unused codes are deleted, so only the newest link works
+    (T111 F3).
+    """
+    expires_at = now + LINK_CODE_LIFETIME
+    connection.execute(
+        delete(telegram_link_codes).where(telegram_link_codes.c.user_id == user_id)
+    )
+    connection.execute(
+        insert(telegram_link_codes).values(
+            code_hash=code_hash, user_id=user_id, expires_at=expires_at
+        )
+    )
+    return expires_at
+
+
+def redeem_link_code(
+    connection: Connection, code_hash: bytes, now: datetime
+) -> UUID | None:
+    """Use a link code: delete it and return its student, or `None` if it is
+    unknown or expired. The delete makes it single-use even when two `/start`
+    messages race (T111 F3)."""
+    return connection.execute(
+        delete(telegram_link_codes)
+        .where(
+            telegram_link_codes.c.code_hash == code_hash,
+            telegram_link_codes.c.expires_at > now,
+        )
+        .returning(telegram_link_codes.c.user_id)
+    ).scalar_one_or_none()
+
+
+def delete_link_codes(connection: Connection, user_id: UUID) -> int:
+    """Delete the student's unused link codes."""
+    result = connection.execute(
+        delete(telegram_link_codes).where(telegram_link_codes.c.user_id == user_id)
+    )
+    return result.rowcount
+
+
+# Settings
+
+
+@dataclass(frozen=True, slots=True)
+class NotificationSettings:
+    """What the student is notified about, and their quiet hours (Africa/Cairo).
+
+    `quiet_start` and `quiet_end` are both set or both `None` (turned off).
+    """
+
+    categories: tuple[str, ...] = ()
+    quiet_start: time | None = DEFAULT_QUIET_START
+    quiet_end: time | None = DEFAULT_QUIET_END
+
+    def __post_init__(self) -> None:
+        if (self.quiet_start is None) != (self.quiet_end is None):
+            raise ValueError("Quiet hours need both a start and an end, or neither.")
+
+
+def get_notification_settings(
+    connection: Connection, user_id: UUID
+) -> NotificationSettings | None:
+    """The student's settings, or `None` if they never saved any."""
+    row = connection.execute(
+        select(
+            notification_settings.c.categories,
+            notification_settings.c.quiet_start,
+            notification_settings.c.quiet_end,
+        ).where(notification_settings.c.user_id == user_id)
+    ).first()
+    if row is None:
+        return None
+    return NotificationSettings(tuple(row.categories), row.quiet_start, row.quiet_end)
+
+
+def save_notification_settings(
+    connection: Connection,
+    user_id: UUID,
+    settings: NotificationSettings,
+    now: datetime,
+) -> None:
+    values = {
+        "categories": list(settings.categories),
+        "quiet_start": settings.quiet_start,
+        "quiet_end": settings.quiet_end,
+        "updated_at": now,
+    }
+    statement = insert(notification_settings).values(user_id=user_id, **values)
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[notification_settings.c.user_id], set_=values
+        )
+    )
+
+
+# The notifications copy (`notifier_vault`)
+
+
+@dataclass(frozen=True, slots=True)
+class NotifierCopy:
+    """The encrypted notifications copy of a student's username and NT hash.
+
+    Sealed and opened by T114: AES-256-GCM under a data key wrapped with
+    RSA-OAEP-256 under `notifier-vault-key` version `key_version`; the user ID and
+    `id` are the associated data. Nothing here is readable without that key.
+    """
+
+    id: UUID
+    ciphertext: bytes
+    nonce: bytes
+    wrapped_key: bytes
+    key_version: str
+    created_at: datetime
+
+
+def save_copy(connection: Connection, user_id: UUID, copy: NotifierCopy) -> None:
+    """Write the student's copy, replacing an earlier one."""
+    values = {
+        "id": copy.id,
+        "ciphertext": copy.ciphertext,
+        "nonce": copy.nonce,
+        "wrapped_key": copy.wrapped_key,
+        "key_version": copy.key_version,
+        "created_at": copy.created_at,
+    }
+    statement = insert(notifier_vault).values(user_id=user_id, **values)
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[notifier_vault.c.user_id], set_=values
+        )
+    )
+
+
+def load_copy(connection: Connection, user_id: UUID) -> NotifierCopy | None:
+    row = connection.execute(
+        select(
+            notifier_vault.c.id,
+            notifier_vault.c.ciphertext,
+            notifier_vault.c.nonce,
+            notifier_vault.c.wrapped_key,
+            notifier_vault.c.key_version,
+            notifier_vault.c.created_at,
+        ).where(notifier_vault.c.user_id == user_id)
+    ).first()
+    if row is None:
+        return None
+    return NotifierCopy(
+        row.id,
+        row.ciphertext,
+        row.nonce,
+        row.wrapped_key,
+        row.key_version,
+        row.created_at,
+    )
+
+
+def delete_copy(connection: Connection, user_id: UUID) -> bool:
+    """Delete the student's copy. True if there was one."""
+    result = connection.execute(
+        delete(notifier_vault).where(notifier_vault.c.user_id == user_id)
+    )
+    return result.rowcount > 0
+
+
+# Schedule
+
+
+@dataclass(frozen=True, slots=True)
+class DueCheck:
+    user_id: UUID
+    category: str
+
+
+def schedule_check(
+    connection: Connection, user_id: UUID, category: str, next_due_at: datetime
+) -> None:
+    """Schedule the student's next check of `category`, keeping its last result."""
+    statement = insert(notify_schedule).values(
+        user_id=user_id, category=category, next_due_at=next_due_at
+    )
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[notify_schedule.c.user_id, notify_schedule.c.category],
+            set_={"next_due_at": next_due_at},
+        )
+    )
+
+
+def unschedule_checks(
+    connection: Connection, user_id: UUID, categories: Iterable[str] | None = None
+) -> int:
+    """Stop the student's checks of `categories` (default: all of them)."""
+    statement = delete(notify_schedule).where(notify_schedule.c.user_id == user_id)
+    if categories is not None:
+        statement = statement.where(notify_schedule.c.category.in_(list(categories)))
+    return connection.execute(statement).rowcount
+
+
+def claim_due_checks(
+    connection: Connection, now: datetime, limit: int
+) -> list[DueCheck]:
+    """Lock up to `limit` checks due at `now`, oldest first, for this transaction.
+
+    Only students whose `notify_state` is `on` are picked: a pending copy is never
+    used (T111). Rows another notifier transaction holds are skipped (`FOR UPDATE
+    SKIP LOCKED`). Quiet hours and the per-student lock are the caller's (T117).
+    """
+    rows = connection.execute(
+        select(notify_schedule.c.user_id, notify_schedule.c.category)
+        .join(users, users.c.id == notify_schedule.c.user_id)
+        .where(
+            notify_schedule.c.next_due_at <= now,
+            users.c.notify_state == NotifyState.ON,
+        )
+        .order_by(notify_schedule.c.next_due_at)
+        .limit(limit)
+        .with_for_update(of=notify_schedule, skip_locked=True)
+    ).all()
+    return [DueCheck(row.user_id, row.category) for row in rows]
+
+
+def record_check(
+    connection: Connection,
+    user_id: UUID,
+    category: str,
+    result: RunResult,
+    now: datetime,
+    next_due_at: datetime,
+) -> None:
+    """Record a finished check and when the next one is due."""
+    connection.execute(
+        update(notify_schedule)
+        .where(
+            notify_schedule.c.user_id == user_id,
+            notify_schedule.c.category == category,
+        )
+        .values(last_run_at=now, last_result=result, next_due_at=next_due_at)
+    )
+
+
+# Fingerprints and the feed
+
+
+def get_fingerprints(
+    connection: Connection, user_id: UUID, category: str
+) -> dict[bytes, bytes]:
+    """The student's `item_key` to `fingerprint` map for `category`."""
+    rows = connection.execute(
+        select(notify_fingerprints.c.item_key, notify_fingerprints.c.fingerprint).where(
+            notify_fingerprints.c.user_id == user_id,
+            notify_fingerprints.c.category == category,
+        )
+    ).all()
+    return {row.item_key: row.fingerprint for row in rows}
+
+
+def save_fingerprint(
+    connection: Connection,
+    user_id: UUID,
+    category: str,
+    item_key: bytes,
+    fingerprint: bytes,
+    now: datetime,
+) -> None:
+    """Record what was seen in an item. Call it only after the message about it
+    was sent (or for the baseline), so a failed send is retried."""
+    statement = insert(notify_fingerprints).values(
+        user_id=user_id,
+        category=category,
+        item_key=item_key,
+        fingerprint=fingerprint,
+        seen_at=now,
+    )
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                notify_fingerprints.c.user_id,
+                notify_fingerprints.c.category,
+                notify_fingerprints.c.item_key,
+            ],
+            set_={"fingerprint": fingerprint, "seen_at": now},
+        )
+    )
+
+
+def delete_fingerprints(
+    connection: Connection, user_id: UUID, category: str | None = None
+) -> int:
+    """Forget what was seen in `category` (default: every category)."""
+    statement = delete(notify_fingerprints).where(
+        notify_fingerprints.c.user_id == user_id
+    )
+    if category is not None:
+        statement = statement.where(notify_fingerprints.c.category == category)
+    return connection.execute(statement).rowcount
+
+
+def get_seen_notification_id(connection: Connection, user_id: UUID) -> int | None:
+    """The highest CMS notificationId seen in the student's feed, or `None`."""
+    return connection.execute(
+        select(notify_seen_feed.c.max_notification_id).where(
+            notify_seen_feed.c.user_id == user_id
+        )
+    ).scalar_one_or_none()
+
+
+def save_seen_notification_id(
+    connection: Connection, user_id: UUID, notification_id: int, now: datetime
+) -> None:
+    """Record a feed item as seen. The stored ID never goes down."""
+    statement = insert(notify_seen_feed).values(
+        user_id=user_id, max_notification_id=notification_id, updated_at=now
+    )
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[notify_seen_feed.c.user_id],
+            set_={
+                "max_notification_id": func.greatest(
+                    notify_seen_feed.c.max_notification_id,
+                    statement.excluded.max_notification_id,
+                ),
+                "updated_at": now,
+            },
+        )
+    )
+
+
+# Sent log
+
+
+def was_sent(connection: Connection, user_id: UUID, event_key: bytes) -> bool:
+    return connection.execute(
+        select(
+            exists().where(
+                notify_sent_log.c.user_id == user_id,
+                notify_sent_log.c.event_key == event_key,
+            )
+        )
+    ).scalar_one()
+
+
+def record_sent(
+    connection: Connection, user_id: UUID, event_key: bytes, now: datetime
+) -> bool:
+    """Record a sent message. False if it was already recorded."""
+    sent = connection.execute(
+        insert(notify_sent_log)
+        .values(user_id=user_id, event_key=event_key, sent_at=now)
+        .on_conflict_do_nothing(
+            index_elements=[notify_sent_log.c.user_id, notify_sent_log.c.event_key]
+        )
+        .returning(notify_sent_log.c.event_key)
+    ).first()
+    return sent is not None
+
+
+# Retention (the worker's hourly sweep)
+
+
+def delete_old_sent_log(engine: Engine, now: datetime) -> int:
+    """Delete `notify_sent_log` rows older than `SENT_LOG_RETENTION`. Returns how
+    many were deleted."""
+    with engine.begin() as connection:
+        result = connection.execute(
+            delete(notify_sent_log).where(
+                notify_sent_log.c.sent_at < now - SENT_LOG_RETENTION
+            )
+        )
+    return result.rowcount
+
+
+@dataclass(frozen=True, slots=True)
+class ExpiredCodes:
+    codes: int
+    """Link codes deleted."""
+    copies: int
+    """Pending notifications copies deleted with them."""
+
+
+def delete_expired_link_codes(engine: Engine, now: datetime) -> ExpiredCodes:
+    """Delete expired link codes, and the pending copy of each student left with
+    none (P13: "if the code expires unused, the pending copy is deleted"). Their
+    `notify_state` becomes `off`.
+
+    A student still `pending` with a newer, unexpired code keeps their copy. Their
+    `users` rows are locked before the codes are checked again, so a code added at
+    the same time (with the state set in the same transaction) is seen.
+    """
+    with engine.begin() as connection:
+        deleted = list(
+            connection.execute(
+                delete(telegram_link_codes)
+                .where(telegram_link_codes.c.expires_at <= now)
+                .returning(telegram_link_codes.c.user_id)
+            ).scalars()
+        )
+        if not deleted:
+            return ExpiredCodes(0, 0)
+        codes, owners = len(deleted), set(deleted)
+        pending = list(
+            connection.execute(
+                select(users.c.id)
+                .where(
+                    users.c.id.in_(owners), users.c.notify_state == NotifyState.PENDING
+                )
+                .order_by(users.c.id)
+                .with_for_update()
+            ).scalars()
+        )
+        if not pending:
+            return ExpiredCodes(codes, 0)
+        # A new statement, so it sees what committed while the rows were locked.
+        abandoned = list(
+            connection.execute(
+                select(users.c.id).where(
+                    users.c.id.in_(pending),
+                    users.c.notify_state == NotifyState.PENDING,
+                    ~exists().where(telegram_link_codes.c.user_id == users.c.id),
+                )
+            ).scalars()
+        )
+        if not abandoned:
+            return ExpiredCodes(codes, 0)
+        copies = connection.execute(
+            delete(notifier_vault).where(notifier_vault.c.user_id.in_(abandoned))
+        ).rowcount
+        connection.execute(
+            update(users)
+            .where(users.c.id.in_(abandoned))
+            .values(notify_state=NotifyState.OFF)
+        )
+    return ExpiredCodes(codes, copies)

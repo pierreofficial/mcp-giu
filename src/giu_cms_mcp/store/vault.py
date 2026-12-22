@@ -48,6 +48,17 @@ users = Table(
     # Migration 0016 (T093): when the student's latest sign-in turned grade
     # access on; NULL means off.
     Column("grade_access_at", DateTime(timezone=True), nullable=True),
+    # Migration 0019 (T113, D18 decision 2): sign-in health, for every student, and
+    # the notifications state. Written through `store/notifications.py`.
+    Column("last_auth_ok_at", DateTime(timezone=True), nullable=True),
+    Column("cms_auth_failed_at", DateTime(timezone=True), nullable=True),
+    Column("portal_auth_failed_at", DateTime(timezone=True), nullable=True),
+    Column("password_changed_at", DateTime(timezone=True), nullable=True),
+    Column("notify_state", Text, nullable=True),
+    CheckConstraint(
+        "notify_state IN ('pending', 'on', 'auth_stopped', 'off')",
+        name="users_notify_state_check",
+    ),
 )
 
 connections = Table(

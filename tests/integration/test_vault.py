@@ -191,6 +191,11 @@ def test_migration_creates_the_identity_and_vault_tables(engine: Engine) -> None
         "created_at",
         "last_seen_at",
         "grade_access_at",
+        "last_auth_ok_at",
+        "cms_auth_failed_at",
+        "portal_auth_failed_at",
+        "password_changed_at",
+        "notify_state",
     }
     assert {c["name"] for c in schema.get_columns("connections")} == {
         "id",

@@ -61,35 +61,39 @@ def scram_sha256_verifier(
     return f"SCRAM-SHA-256${iterations}:{b64(salt)}${b64(stored_key)}:{b64(server_key)}"
 
 
-def check_role_name(role: str) -> str:
+def check_role_name(role: str, what: str = "app role") -> str:
     if not _ROLE_NAME.fullmatch(role):
         raise AppRoleError(
-            "The app role name must be lowercase letters, digits and underscores."
+            f"The {what} name must be lowercase letters, digits and underscores."
         )
     return role
 
 
-def check_password(password: str) -> str:
+def check_password(password: str, what: str = "app role") -> str:
     if len(password) < MIN_PASSWORD_LENGTH or not _PASSWORD.fullmatch(password):
         raise AppRoleError(
-            f"The app role password must be at least {MIN_PASSWORD_LENGTH} printable "
+            f"The {what} password must be at least {MIN_PASSWORD_LENGTH} printable "
             "ASCII characters without spaces."
         )
     return password
 
 
-def ensure_app_role(connection: Connection, role: str, password: str) -> None:
-    """Create or update `role` as the DML-only app login, in the current transaction.
+def ensure_login_role(
+    connection: Connection, role: str, password: str, what: str = "app role"
+) -> str:
+    """Create or update `role` as a plain login with `password`, then give it
+    `CONNECT` on the database and `USAGE` on `public`. Returns the quoted name.
 
-    Run it as the admin that owns the tables (the migrate job's login).
+    Shared by the app role and the notifier role (`store/notifier_role.py`). Refuses
+    to run as `role` itself and a role with admin attributes.
     """
-    check_role_name(role)
-    check_password(password)
+    check_role_name(role, what)
+    check_password(password, what)
     preparer = connection.dialect.identifier_preparer
     quoted = preparer.quote(role)
     current_user = connection.execute(text("SELECT current_user")).scalar_one()
     if current_user == role:
-        raise AppRoleError("Run this as the admin login, not as the app role.")
+        raise AppRoleError(f"Run this as the admin login, not as the {what}.")
     # The verifier is base64, digits, `$` and `:` only, so it needs no escaping.
     verifier = scram_sha256_verifier(password)
     exists = connection.execute(
@@ -111,9 +115,31 @@ def ensure_app_role(connection: Connection, role: str, password: str) -> None:
         )
 
     database = connection.execute(text("SELECT current_database()")).scalar_one()
+    connection.exec_driver_sql(
+        f"GRANT CONNECT ON DATABASE {preparer.quote(database)} TO {quoted}"
+    )
+    connection.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {quoted}")
+    return quoted
+
+
+def revoke_migrations_table(connection: Connection, quoted: str) -> None:
+    """Take every right on `alembic_version` from the quoted role, if it exists."""
+    if connection.execute(
+        text("SELECT to_regclass(:name) IS NOT NULL"),
+        {"name": f"public.{_MIGRATIONS_TABLE}"},
+    ).scalar_one():
+        connection.exec_driver_sql(
+            f"REVOKE ALL ON TABLE public.{_MIGRATIONS_TABLE} FROM {quoted}"
+        )
+
+
+def ensure_app_role(connection: Connection, role: str, password: str) -> None:
+    """Create or update `role` as the DML-only app login, in the current transaction.
+
+    Run it as the admin that owns the tables (the migrate job's login).
+    """
+    quoted = ensure_login_role(connection, role, password)
     statements = [
-        f"GRANT CONNECT ON DATABASE {preparer.quote(database)} TO {quoted}",
-        f"GRANT USAGE ON SCHEMA public TO {quoted}",
         f"GRANT {_TABLE_PRIVILEGES} ON ALL TABLES IN SCHEMA public TO {quoted}",
         f"GRANT {_SEQUENCE_PRIVILEGES} ON ALL SEQUENCES IN SCHEMA public TO {quoted}",
         (
@@ -127,13 +153,7 @@ def ensure_app_role(connection: Connection, role: str, password: str) -> None:
     ]
     for statement in statements:
         connection.exec_driver_sql(statement)
-    if connection.execute(
-        text("SELECT to_regclass(:name) IS NOT NULL"),
-        {"name": f"public.{_MIGRATIONS_TABLE}"},
-    ).scalar_one():
-        connection.exec_driver_sql(
-            f"REVOKE ALL ON TABLE public.{_MIGRATIONS_TABLE} FROM {quoted}"
-        )
+    revoke_migrations_table(connection, quoted)
 
 
 def app_role_from_environment(

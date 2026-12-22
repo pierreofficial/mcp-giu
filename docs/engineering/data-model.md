@@ -319,7 +319,17 @@ Duplicates of CMS files are not stored as a flag: they are detected at search an
 
 ## Notifications (D18)
 
-Planned for M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), accepted 2026-12-22); created by one migration in [T113](../tasks/T113-notifications-data-model.md). The notifier connects as its own role, `unimcp_notifier`, which can reach only these tables, the `users` columns below, `connections` and `vault_entries` (to invalidate them on a CMS 401), `announcement_versions`, `settings` and `rate_budget` ([security review F11](security-review-T111.md#f11-low-planned-o4-the-notifier-would-use-the-role-that-can-change-every-table)). Every per-user table references `users.id` with `ON DELETE CASCADE`. No table stores a grade value, a message text or a plain username.
+For M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md), accepted 2026-12-22). Created by migration `0019` ([T113](../tasks/T113-notifications-data-model.md)); the queries are in `giu_cms_mcp.store.notifications` and the keyed hashes in `giu_cms_mcp.notify.keys.NotifyHasher`. Every per-user table references `users.id` with `ON DELETE CASCADE`. No table stores a grade value, a message text or a plain username. Every HMAC column holds exactly 32 bytes (a check constraint).
+
+The notifier connects as its own role, `unimcp_notifier`, created by `mcp-giu migrate` when `NOTIFIER_DB_PASSWORD` is set (`giu_cms_mcp.store.notifier_role`, [security review F11](security-review-T111.md#f11-low-planned-o4-the-notifier-would-use-the-role-that-can-change-every-table)). It gets no default privileges, so a later table is out of its reach until it is added to `NOTIFIER_GRANTS`. Its rights:
+
+| Table | Rights |
+|---|---|
+| The nine tables below | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `users` | `SELECT` on `id`, `grade_access_at` and the five columns below; `UPDATE` on the five columns below |
+| `connections` | `SELECT` on `id`, `user_id`, `status`, `last_used_at`; `UPDATE` on `status` (to invalidate them on a CMS 401) |
+| `vault_entries` | `SELECT` on `connection_id`; `DELETE` |
+| `announcement_versions`, `settings` | `SELECT`, `INSERT`, `UPDATE` |
 
 New `users` columns, for **every** student:
 
@@ -328,7 +338,7 @@ New `users` columns, for **every** student:
 | `last_auth_ok_at` | timestamptz null | Last successful NTLM login (CMS or portal) by `web` or the notifier; not every request |
 | `cms_auth_failed_at`, `portal_auth_failed_at` | timestamptz null | First 401 from that system since the last successful sign-in. A CMS 401 sets both (an expired password fails everywhere), a portal 401 only the portal one. `web` and the notifier read them under a per-student advisory lock before an NTLM login and don't log in to a system whose flag is set; a new sign-in clears both ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 2.4) |
 | `password_changed_at` | timestamptz null | Estimated password change: on a sign-in while `cms_auth_failed_at` or `portal_auth_failed_at` is set, the `last_auth_ok_at` before the 401. Next expiry = this + the `password_cycle_days` setting (default 30, [T123](../tasks/T123-password-expiry-estimate.md)). Null in the first cycle |
-| `notify_state` | text null | Null (never turned on), `pending` (waiting for Start in Telegram), `on`, `auth_stopped` (first 401) or `off` |
+| `notify_state` | text null | Null (never turned on), `pending` (waiting for Start in Telegram), `on`, `auth_stopped` (first 401) or `off`. Only `on` students are checked; an expired unused link code turns a `pending` student `off` |
 
 ### `telegram_links`
 
@@ -342,9 +352,9 @@ New `users` columns, for **every** student:
 
 | Column | Type | Notes |
 |---|---|---|
-| `code_hash` | bytea PK | SHA-256 of the one-time code in the `t.me/<bot>?start=<code>` link; the code itself is not stored |
-| `user_id` | uuid → users, cascade | |
-| `expires_at` | timestamptz | 30 minutes after creation. An unused expired code is deleted with any pending notifications copy |
+| `code_hash` | bytea PK | SHA-256 of the one-time code in the `t.me/<bot>?start=<code>` link; the code itself is not stored. Redeeming deletes the row, so a code works once; a new code deletes the student's earlier ones |
+| `user_id` | uuid → users, cascade | Indexed |
+| `expires_at` | timestamptz | Indexed. 30 minutes after creation. The worker's hourly sweep deletes expired codes, and the pending notifications copy of a student left with no code |
 
 ### `notification_settings`
 
@@ -406,7 +416,7 @@ Shared by `web` and the notifier ([D18](../tdr/D18-opt-in-notifications-key-and-
 | `upstream`, `window_start` | PK | `cms` or `portal`; the start of a one-second window |
 | `live`, `background` | int | Requests sent in that window by live tool calls and by the notifier |
 
-Rows older than a minute are deleted as new windows are written.
+Rows older than a minute are deleted as new windows are written ([T116](../tasks/T116-shared-rate-budget.md), which owns the queries).
 
 ## Settings
 
@@ -439,6 +449,6 @@ One row per server-wide setting. Created by migration `0007` ([T060](../tasks/T0
 | `file_access`, `search_docs`, `sync_state` | Deleted with the user |
 | `files`, `file_pages`, images | Permanent (shared, no personal data), except student-archive files removed as below |
 | `login_attempts` | 1 hour |
-| Notifications tables (planned, [above](#notifications-d18)) | Deleted with the user. `notifier_vault` also at once when notifications are turned off, Telegram is unlinked or the first 401 is seen; `telegram_link_codes` after 30 minutes; `notify_sent_log` after 90 days; `rate_budget` after a minute |
+| Notifications tables ([above](#notifications-d18)) | Deleted with the user. `notifier_vault` also at once when notifications are turned off, Telegram is unlinked or the first 401 is seen; `telegram_link_codes` after 30 minutes (with a pending copy left without a code); `notify_sent_log` after 90 days (both by the worker's hourly retention sweep); `rate_budget` after a minute |
 | Downloaded original bytes | Permanent, once per URL (shared, no personal data; [D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Student archive: `archive_entries` and the archive's `files` and `file_pages` rows, page images and originals (M9) | Shared; kept until the file is removed from the owner's folder and the folder is re-imported. That deletes the entry and, when no other entry has the same content, the file's row, jobs, page text, page images and original (an original also used by a CMS file is kept) ([T075](../tasks/T075-archive-storage.md) Q2) |
