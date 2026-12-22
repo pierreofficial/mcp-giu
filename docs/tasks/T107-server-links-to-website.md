@@ -40,10 +40,10 @@ The website's address comes from a new setting.
 
 ## Acceptance criteria
 
-- [ ] The login, consent and disconnect pages, in English and Arabic, link the privacy page and the home page on `SITE_URL`; the "How this works" link keeps `#password`.
-- [ ] `GET /privacy` and `GET /` return `302` to the website; `/mcp`, the OAuth routes, `/disconnect` and `/healthz` behave as before (tests).
-- [ ] An invalid `SITE_URL` stops startup with a clear message, and `SITE_URL` is set in production (tests, Bicep).
-- [ ] `test_language.py` passes with the new strings.
+- [x] The login, consent and disconnect pages, in English and Arabic, link the privacy page and the home page on `SITE_URL`; the "How this works" link keeps `#password`.
+- [x] `GET /privacy` and `GET /` return `302` to the website; `/mcp`, the OAuth routes, `/disconnect` and `/healthz` behave as before (tests).
+- [x] An invalid `SITE_URL` stops startup with a clear message, and `SITE_URL` is set in production (tests, Bicep).
+- [x] `test_language.py` passes with the new strings.
 
 ## Blockers
 
