@@ -22,7 +22,7 @@ On 2026-12-21 the owner chose to deploy production directly, without a separate 
 
 What is left here, before the student launch:
 
-- move `web` to the custom domain ([T068](T068-domain-and-https.md)): take `serverDomainStage` in `infra/production.bicepparam` to `live`, which binds the domain and sets `PUBLIC_URL`;
+- ~~move `web` to the custom domain~~ done in [T068](T068-domain-and-https.md) on 2026-12-22: `serverDomainStage` is `live` in `infra/production.bicepparam`, which binds the domain and sets `PUBLIC_URL`;
 - the alert channels beyond email ([T062](T062-metrics-and-alerts.md), [operations](../engineering/operations.md#wiring-the-channels-at-deploy-time));
 - the [launch checklist](../engineering/operations.md#launch-checklist).
 
