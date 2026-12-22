@@ -275,11 +275,8 @@ def test_fingerprints_feed_and_sent_log(engine: Engine) -> None:
             " updated_at) VALUES (:u, '01:00', NULL, now())"
         ),
         "UPDATE users SET notify_state = 'maybe' WHERE id = :u",
-        "INSERT INTO rate_budget (upstream, window_start) VALUES ('moodle', now())",
-        (
-            "INSERT INTO rate_budget (upstream, window_start, live)"
-            " VALUES ('cms', now(), -1)"
-        ),
+        "INSERT INTO rate_budget (upstream) VALUES ('moodle')",
+        "UPDATE rate_budget SET live_sent = -1 WHERE upstream = 'cms'",
     ],
 )
 def test_the_constraints_refuse_bad_rows(engine: Engine, statement: str) -> None:

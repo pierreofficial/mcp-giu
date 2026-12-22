@@ -25,8 +25,8 @@ them as `unimcp_app`.
 - `notify_state`: `NotifyState`, or null if never turned on.
 
 The worker's hourly retention sweep calls `delete_old_sent_log` and
-`delete_expired_link_codes`. `rate_budget` has no functions here yet: the shared
-limiter (T116) owns its reads and writes.
+`delete_expired_link_codes`. `rate_budget` has no functions here: the shared
+rate budget (`giu_cms_mcp.cms.rate_budget`, T116) owns its reads and writes.
 """
 
 import hashlib
@@ -45,7 +45,6 @@ from sqlalchemy import (
     Engine,
     ForeignKey,
     Index,
-    Integer,
     LargeBinary,
     PrimaryKeyConstraint,
     Table,
@@ -61,7 +60,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, insert
 
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.oauth import metadata
@@ -238,13 +237,38 @@ notify_sent_log = Table(
 rate_budget = Table(
     "rate_budget",
     metadata,
+    # One row per upstream, seeded by migration 0020 and locked with `SELECT ... FOR
+    # UPDATE` by `giu_cms_mcp.cms.rate_budget.SharedRateBudget` (T116). Times are
+    # seconds since the Unix epoch on the Postgres clock.
     Column("upstream", Text, nullable=False),
-    Column("window_start", DateTime(timezone=True), nullable=False),
-    Column("live", Integer, nullable=False, server_default=text("0")),
-    Column("background", Integer, nullable=False, server_default=text("0")),
-    PrimaryKeyConstraint("upstream", "window_start", name="rate_budget_pkey"),
+    Column("tokens", DOUBLE_PRECISION),
+    Column("tokens_at", DOUBLE_PRECISION),
+    Column(
+        "sends", ARRAY(DOUBLE_PRECISION), nullable=False, server_default=text("'{}'")
+    ),
+    Column(
+        "live_sends",
+        ARRAY(DOUBLE_PRECISION),
+        nullable=False,
+        server_default=text("'{}'"),
+    ),
+    Column("background_tokens", DOUBLE_PRECISION),
+    Column("background_tokens_at", DOUBLE_PRECISION),
+    Column(
+        "background_sends",
+        ARRAY(DOUBLE_PRECISION),
+        nullable=False,
+        server_default=text("'{}'"),
+    ),
+    Column("live_sent", BigInteger, nullable=False, server_default=text("0")),
+    Column("live_refused", BigInteger, nullable=False, server_default=text("0")),
+    Column("background_sent", BigInteger, nullable=False, server_default=text("0")),
+    PrimaryKeyConstraint("upstream", name="rate_budget_pkey"),
     CheckConstraint("upstream IN ('cms', 'portal')", name="rate_budget_upstream_check"),
-    CheckConstraint("live >= 0 AND background >= 0", name="rate_budget_counts_check"),
+    CheckConstraint(
+        "live_sent >= 0 AND live_refused >= 0 AND background_sent >= 0",
+        name="rate_budget_counts_check",
+    ),
 )
 
 PER_USER_TABLES = (

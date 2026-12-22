@@ -153,6 +153,9 @@ uv run pytest tests/integration/test_load_benchmark.py
   - Readers follow each footer's `Next:` call until "End of file". A `still_processing` answer is retried after 5 s, the same call it names (the message gives no wait time). A partial read ([T101](../tasks/T101-worker-priority-chunked-ocr.md)) ends in "End of file, but … still being read"; its call is read again every 5 s until no page is still in OCR.
   - The web process keeps idle connections for 60 s instead of uvicorn's default 5 s. At 5 s, a busy server can close a connection just as a student reuses it after a 5-second wait, and the driver fails with `httpx` `ReadError`.
 - **Options:** `--students`, `--courses`, `--files-per-course`, `--reads`, `--spread`, `--seed`, `--scanned-pages`, `--long-pages`, `--cms-delay`, `--login-delay`, `--workers`. The defaults are the full run.
+  - `--budget shared` (the default) gives `web` the shared Postgres budget, as in production ([T116](../tasks/T116-shared-rate-budget.md)); `--budget in-process` gives it the old in-process cap.
+  - `--background` also starts a `notifier` process that takes background CMS slots from the shared budget as fast as it gives them, without sending anything. A trigger in the throwaway database logs every slot by the Postgres clock, so the report shows the most slots in any one second (live, background, all) and the shortest time any cap + 1 slots in a row spanned (under 1 s would mean the cap was passed).
+  - *Taking a CMS slot* is what the cap costs a request, the wait for a slot aside: for the shared budget, its database round trips.
 - **Reading the numbers** (times in seconds):
   - *Cached read calls* and *First-time read calls*: every `read_file` call, including footer and retry calls. A first-time call that waits the full 20 s and answers `still_processing` counts too.
   - *Other calls*: `list_courses` and `get_course`. The first call of each student includes its CMS login.

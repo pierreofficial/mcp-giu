@@ -16,10 +16,13 @@ NTLM handshake legs and redirect hops it needs. Student portal requests
 request per hop, the session bootstrap included, because the portal redirects
 through several pages; NTLM handshake legs still don't count.
 
-On top of that, `GlobalRateLimiter` caps what the whole server sends to one
-upstream host, across all users (T059): 5 requests per second by default, one
-limiter for the CMS and one for the portal. Requests are counted the same way
-as for the per-user limit, and only after the per-user limit let them through.
+On top of that, a global cap limits what the whole server sends to one upstream
+host, across all users (T059): 5 requests per second by default, one cap for the
+CMS and one for the portal. Requests are counted the same way as for the per-user
+limit, and only after the per-user limit let them through. `GlobalRateLimiter`
+enforces it within one process; `SharedRateBudget` (`cms/rate_budget.py`, T116)
+enforces it across `web` and the notifier through Postgres, with the same rules
+(`next_slot`, `take_slot`).
 """
 
 import asyncio
@@ -30,6 +33,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -122,21 +126,86 @@ class RateLimiter:
         )
 
 
+class GlobalLimiter(Protocol):
+    """What `SessionPool` needs from a global cap: one live slot per request hop.
+
+    `GlobalRateLimiter` (in-process) and `SharedRateBudget` (Postgres, T116) both
+    provide it.
+    """
+
+    def acquire(self) -> None: ...
+
+    async def aacquire(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class SlotState:
+    """A global cap's state: a token bucket and the latest send times (T059).
+
+    The bucket refills at `per_second` with a burst of `slot_burst(per_second)`;
+    `sends` holds the scheduled send times of the latest `burst` requests, oldest
+    first, some maybe still ahead, because the bucket alone would let a full burst
+    and the refill through in the same second. `tokens` None means a full bucket.
+    The same rules run in process (`GlobalRateLimiter`) and on a Postgres row
+    (`SharedRateBudget`).
+    """
+
+    tokens: float | None = None
+    updated: float | None = None
+    sends: tuple[float, ...] = ()
+
+
+def slot_burst(per_second: float) -> int:
+    """The bucket size for `per_second`: one second's worth, at least 1."""
+    return max(1, math.floor(per_second))
+
+
+def _tokens_at(state: SlotState, at: float, per_second: float, burst: int) -> float:
+    if state.tokens is None or state.updated is None:
+        return float(burst)
+    return min(float(burst), state.tokens + max(0.0, at - state.updated) * per_second)
+
+
+def next_slot(state: SlotState, now: float, per_second: float) -> float:
+    """The earliest time at or after `now` a request may be sent.
+
+    Never earlier than the last slot taken, so slots go out in the order they
+    were taken.
+    """
+    burst = slot_burst(per_second)
+    start = now if state.updated is None else max(now, state.updated)
+    tokens = _tokens_at(state, start, per_second, burst)
+    ready = start if tokens >= 1 else start + (1 - tokens) / per_second
+    if len(state.sends) >= burst:
+        ready = max(ready, state.sends[-burst] + GLOBAL_WINDOW_SECONDS)
+    return ready
+
+
+def take_slot(state: SlotState, at: float, per_second: float) -> SlotState:
+    """`state` after taking the slot at `at`, a time `next_slot` allowed."""
+    burst = slot_burst(per_second)
+    return SlotState(
+        tokens=_tokens_at(state, at, per_second, burst) - 1,
+        updated=at,
+        sends=(*state.sends, at)[-burst:],
+    )
+
+
 class GlobalRateLimiter:
-    """Caps the requests the whole server sends to one upstream host (T059).
+    """Caps the requests one process sends to one upstream host (T059).
 
     At most `per_second` requests leave in any one second across all users: a
     token bucket that refills at `per_second`, with a burst of one second's
-    worth, together with a sliding one-second window of as many requests,
-    because the bucket alone would let a full burst and the refill through in
-    the same second. A fractional rate keeps a burst of 1.
+    worth, together with a sliding one-second window of as many requests
+    (`SlotState`). A fractional rate keeps a burst of 1.
 
     A request with no free slot waits for the next one, in arrival order; one
     that would have to wait more than `max_wait` seconds (2 s by default) gets
     `RateLimitedError` at once, without being sent and without using a slot.
     A slot is taken when the wait starts, so an abandoned wait only makes the
-    cap stricter. One limiter is global only within one process: `web` runs a
-    single replica (D15).
+    cap stricter. One limiter is global only within one process: `web` uses it
+    alone in tests and local runs, and as the fallback of the shared Postgres
+    budget (`SharedRateBudget`, T116) while the database can't be reached.
     """
 
     def __init__(
@@ -152,17 +221,13 @@ class GlobalRateLimiter:
         if not per_second > 0 or math.isinf(per_second):
             raise ValueError("per_second must be a positive number")
         self._per_second = per_second
-        self._burst = max(1, math.floor(per_second))
         self._max_wait = max_wait
         self._upstream = upstream
         self._clock = clock
         self._sleep = sleep
         self._async_sleep = async_sleep
         self._lock = threading.Lock()
-        self._tokens = float(self._burst)
-        self._updated: float | None = None
-        # The send times of the latest `burst` requests, some maybe still ahead.
-        self._scheduled: deque[float] = deque(maxlen=self._burst)
+        self._state = SlotState()
         self._refused = 0
 
     @property
@@ -178,17 +243,7 @@ class GlobalRateLimiter:
         """
         with self._lock:
             now = self._clock()
-            if self._updated is None:
-                start, tokens = now, self._tokens
-            else:
-                start = max(now, self._updated)
-                tokens = min(
-                    float(self._burst),
-                    self._tokens + (start - self._updated) * self._per_second,
-                )
-            ready = start if tokens >= 1 else start + (1 - tokens) / self._per_second
-            if len(self._scheduled) == self._burst:
-                ready = max(ready, self._scheduled[0] + GLOBAL_WINDOW_SECONDS)
+            ready = next_slot(self._state, now, self._per_second)
             wait = ready - now
             if wait > self._max_wait:
                 self._refused += 1
@@ -198,15 +253,7 @@ class GlobalRateLimiter:
                     extra={"upstream": self._upstream, "refused_total": self._refused},
                 )
                 raise RateLimitedError()
-            self._tokens = (
-                min(
-                    float(self._burst),
-                    tokens + (ready - start) * self._per_second,
-                )
-                - 1
-            )
-            self._updated = ready
-            self._scheduled.append(ready)
+            self._state = take_slot(self._state, ready, self._per_second)
             return max(0.0, wait)
 
     def acquire(self) -> None:

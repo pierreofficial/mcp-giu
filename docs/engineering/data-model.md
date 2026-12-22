@@ -411,12 +411,16 @@ New `users` columns, for **every** student:
 
 Shared by `web` and the notifier ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5); no personal data.
 
+One token-bucket row per upstream ([T116](../tasks/T116-shared-rate-budget.md) Q1, migration `0020`), seeded for `cms` and `portal`. Every slot is taken in one transaction that locks the row (`SELECT ... FOR UPDATE`), reads the Postgres clock after the lock, decides and writes back (`giu_cms_mcp.cms.rate_budget`). Times are seconds since the Unix epoch on that clock, so every process agrees on them. Nothing grows: the arrays keep at most one second's worth of slots.
+
 | Column | Type | Notes |
 |---|---|---|
-| `upstream`, `window_start` | PK | `cms` or `portal`; the start of a one-second window |
-| `live`, `background` | int | Requests sent in that window by live tool calls and by the notifier |
-
-Rows older than a minute are deleted as new windows are written ([T116](../tasks/T116-shared-rate-budget.md), which owns the queries).
+| `upstream` | text PK | `cms` or `portal` |
+| `tokens`, `tokens_at` | float8 null | The whole cap's bucket (`GIU_CMS_GLOBAL_RPS` or `GIU_PORTAL_GLOBAL_RPS`) and when it was last counted; null is a full bucket |
+| `sends` | float8[] | The last slots of either kind, up to the cap's burst, some maybe ahead of now for live requests that wait |
+| `live_sends` | float8[] | Live slots in the last second, so background requests can see whether live used half the cap |
+| `background_tokens`, `background_tokens_at`, `background_sends` | float8 null, float8[] | The same bucket and slots for background requests (`NOTIFY_CMS_RPS` or `NOTIFY_PORTAL_RPS`) |
+| `live_sent`, `live_refused`, `background_sent` | bigint | Totals since the migration, never reset; for checks, not alerts |
 
 ## Settings
 

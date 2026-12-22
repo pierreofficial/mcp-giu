@@ -51,7 +51,6 @@ The server's settings come from `WEB_HOST`, `WEB_PORT`, `PUBLIC_URL`, `SITE_URL`
 """
 
 import logging
-import math
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -82,6 +81,13 @@ from giu_cms_mcp.auth.oauth import SCOPE, GiuOAuthProvider
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault
 from giu_cms_mcp.auth.vault_source import VaultCredentialSource
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
+from giu_cms_mcp.cms.rate_budget import (
+    CMS_GLOBAL_RPS_VARIABLE,
+    PORTAL_GLOBAL_RPS_VARIABLE,
+    SharedRateBudget,
+    create_budget_engine,
+    parse_rps,
+)
 from giu_cms_mcp.cms.rate_limiter import GLOBAL_REQUESTS_PER_SECOND, GlobalRateLimiter
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.config import (
@@ -101,6 +107,7 @@ from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.cache import UserCache
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.grade_access import GradeAccess
+from giu_cms_mcp.store.notifications import Upstream
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import SearchIndex
 from giu_cms_mcp.store.sync import SyncStateStore, SyncStore
@@ -132,9 +139,6 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_PUBLIC_URL = "http://localhost:8000"
 SITE_URL_VARIABLE = "SITE_URL"
-# Web-only: the worker never talks to the CMS or the portal (D09).
-CMS_GLOBAL_RPS_VARIABLE = "GIU_CMS_GLOBAL_RPS"
-PORTAL_GLOBAL_RPS_VARIABLE = "GIU_PORTAL_GLOBAL_RPS"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1")
@@ -157,10 +161,11 @@ class WebSettings:
     trusted_proxies: tuple[Network, ...] = ()
     """The reverse proxies whose `X-Forwarded-For` gives the client IP (`client_ip`)."""
     cms_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
-    """`GIU_CMS_GLOBAL_RPS`: CMS requests per second for the whole server (T059)."""
+    """`GIU_CMS_GLOBAL_RPS`: CMS requests per second for the whole server, `web` and
+    the notifier together (T059, T116)."""
     portal_global_rps: float = GLOBAL_REQUESTS_PER_SECOND
     """`GIU_PORTAL_GLOBAL_RPS`: student portal requests per second for the whole
-    server (T059)."""
+    server, `web` and the notifier together (T059, T116)."""
     telegram_bot_username: str | None = None
     """`TELEGRAM_BOT_USERNAME`: the notifications bot students open, without the `@`
     (T112). None: no bot."""
@@ -203,16 +208,7 @@ def load_web_settings(environ: Mapping[str, str] | None = None) -> WebSettings:
 
 
 def _parse_rps(env: Mapping[str, str], name: str) -> float:
-    value = env.get(name, "").strip()
-    if not value:
-        return GLOBAL_REQUESTS_PER_SECOND
-    try:
-        rate = float(value)
-    except ValueError:
-        rate = math.nan
-    if not 0 < rate < math.inf:
-        raise ConfigError(f"{name} must be a positive number of requests per second.")
-    return rate
+    return parse_rps(env, name, GLOBAL_REQUESTS_PER_SECOND)
 
 
 def _parse_port(value: str | None) -> int:
@@ -440,13 +436,26 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     # One pool for the process, so the login page and every disconnect can reset a
     # student's session.
     source = VaultCredentialSource(vault)
+    # The global caps are shared with the notifier through Postgres (T116); the
+    # in-process caps take over while the database can't be reached.
+    budget_engine = create_budget_engine(config)
     pool = SessionPool(
         source,
-        global_limiter=GlobalRateLimiter(
-            per_second=settings.cms_global_rps, upstream="cms"
+        global_limiter=SharedRateBudget(
+            budget_engine,
+            upstream=Upstream.CMS,
+            per_second=settings.cms_global_rps,
+            fallback=GlobalRateLimiter(
+                per_second=settings.cms_global_rps, upstream="cms"
+            ),
         ),
-        portal_global_limiter=GlobalRateLimiter(
-            per_second=settings.portal_global_rps, upstream="portal"
+        portal_global_limiter=SharedRateBudget(
+            budget_engine,
+            upstream=Upstream.PORTAL,
+            per_second=settings.portal_global_rps,
+            fallback=GlobalRateLimiter(
+                per_second=settings.portal_global_rps, upstream="portal"
+            ),
         ),
         on_portal_refused=lambda user_id: vault.portal_refused(UUID(user_id)),
     )
