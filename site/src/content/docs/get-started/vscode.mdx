@@ -1,5 +1,6 @@
 ---
 title: VS Code
+app: vscode
 description: Add GIU to GitHub Copilot in VS Code, sign in with your GIU account, and ask about your courses.
 note: the free Copilot plan works
 ---
@@ -10,6 +11,7 @@ import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import InstallButton from '../../../components/guide/InstallButton.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import { SERVER_NAME, VSCODE_INSTALL_URL } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 Use GIU from GitHub Copilot's chat in VS Code, on your computer.
 
@@ -17,7 +19,7 @@ Use GIU from GitHub Copilot's chat in VS Code, on your computer.
 
 <AppDemo app="vscode" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 The quick way: click the button. VS Code opens and shows GIU's details; click **Install**.
 
@@ -27,19 +29,19 @@ Or add it by hand:
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress />
 
-2. In VS Code, open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on a Mac) and run **MCP: Add Server**.
+2. <GuideIcon name="add" />In VS Code, open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on a Mac) and run **MCP: Add Server**.
 
-3. Pick **HTTP**, paste the link and press <kbd>Enter</kbd>.
+3. <GuideIcon name="paste" />Pick **HTTP**, paste the link and press <kbd>Enter</kbd>.
 
-4. Type <code>{SERVER_NAME}</code> as the server ID, then pick **Global** so it works in every folder.
+4. <GuideIcon name="check" />Type <code>{SERVER_NAME}</code> as the server ID, then pick **Global** so it works in every folder.
 
 </Steps>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 VS Code says that `giu` wants to sign in. Click **Allow**, and the GIU sign-in page opens in your browser:
 
@@ -49,7 +51,7 @@ VS Code says that `giu` wants to sign in. Click **Allow**, and the GIU sign-in p
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 Open the chat (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd>, or <kbd>Ctrl</kbd>+<kbd>Cmd</kbd>+<kbd>I</kbd> on a Mac), switch it to **Agent**, and ask:
 
@@ -65,7 +67,7 @@ Copilot asks before it runs a GIU tool. Open the arrow on **Allow** and pick **A
 - Copilot says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 Run **MCP: List Servers** from the Command Palette, pick `giu`, then **Uninstall**.
 

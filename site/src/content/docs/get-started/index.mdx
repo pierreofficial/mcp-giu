@@ -4,7 +4,8 @@ description: Connect your AI app to your GIU courses in a few minutes, from your
 note: a few minutes, once
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { CardGrid } from '@astrojs/starlight/components';
+import AppCard from '../../../components/guide/AppCard.astro';
 import AppDemo from '../../../components/guide/AppDemo.astro';
 
 GIU MCP lets your AI app read your GIU CMS for you: your courses, announcements, course files and, if you want, your grades. Once it's connected, you just ask, in your own words:
@@ -24,18 +25,18 @@ It only reads: it can't post, delete or submit anything on the CMS.
 ## Pick your app
 
 <CardGrid>
-	<LinkCard title="Claude" description="Phone, web and desktop. The free plan works." href="/get-started/claude/" />
-	<LinkCard title="ChatGPT" description="Phone, web and desktop. The free plan works." href="/get-started/chatgpt/" />
-	<LinkCard title="Gemini" description="Phone and web. Needs a personal Google account, 18 or older." href="/get-started/gemini/" />
+	<AppCard app="claude" title="Claude" description="Phone, web and desktop. The free plan works." href="/get-started/claude/" />
+	<AppCard app="chatgpt" title="ChatGPT" description="Phone, web and desktop. The free plan works." href="/get-started/chatgpt/" />
+	<AppCard app="gemini" title="Gemini" description="Phone and web. Needs a personal Google account, 18 or older." href="/get-started/gemini/" />
 </CardGrid>
 
 ### If you write code
 
 <CardGrid>
-	<LinkCard title="VS Code" description="GitHub Copilot's chat, in Agent mode." href="/get-started/vscode/" />
-	<LinkCard title="Cursor" description="Cursor's agent. The free plan works." href="/get-started/cursor/" />
-	<LinkCard title="Claude Code" description="One command in your terminal." href="/get-started/claude-code/" />
-	<LinkCard title="Gemini CLI" description="One command in your terminal." href="/get-started/gemini/#gemini-cli" />
+	<AppCard app="vscode" title="VS Code" description="GitHub Copilot's chat, in Agent mode." href="/get-started/vscode/" />
+	<AppCard app="cursor" title="Cursor" description="Cursor's agent. The free plan works." href="/get-started/cursor/" />
+	<AppCard app="claude-code" title="Claude Code" description="One command in your terminal." href="/get-started/claude-code/" />
+	<AppCard app="gemini" title="Gemini CLI" description="One command in your terminal." href="/get-started/gemini/#gemini-cli" />
 </CardGrid>
 
 ## Later

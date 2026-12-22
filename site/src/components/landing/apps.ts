@@ -14,7 +14,7 @@ export type Mark = { name: string; src: string; width: number; height: number; t
 
 // Heights give the marks a similar optical size; the ChatGPT lockup carries its own clear space.
 // Google ships the Gemini mark only as a large PNG, so it is served resized (2x), not altered.
-async function mark(name: string, img: ImageMetadata, height: number, tight = false): Promise<Mark> {
+export async function mark(name: string, img: ImageMetadata, height: number, tight = false): Promise<Mark> {
 	const width = Math.round((img.width / img.height) * height);
 	const src = img.format === 'svg' ? img.src : (await getImage({ src: img, height: height * 2, format: 'webp' })).src;
 	return { name, src, width, height, tight };

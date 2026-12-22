@@ -1,5 +1,6 @@
 ---
 title: Cursor
+app: cursor
 description: Add GIU to Cursor, sign in with your GIU account, and ask Cursor's agent about your courses.
 note: the free Hobby plan works
 ---
@@ -10,6 +11,7 @@ import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import InstallButton from '../../../components/guide/InstallButton.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import { CURSOR_INSTALL_URL, MCP_URL, SERVER_NAME } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 export const mcpJson = JSON.stringify({ mcpServers: { [SERVER_NAME]: { url: MCP_URL } } }, null, 2);
 
@@ -19,7 +21,7 @@ Use GIU from Cursor's agent, on your computer.
 
 <AppDemo app="cursor" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 The quick way: click the button. Cursor opens and asks to add GIU; click **Install**.
 
@@ -29,9 +31,9 @@ Or add it by hand:
 
 <Steps>
 
-1. In Cursor, open **Cursor Settings** → **Tools & MCP** and click **New MCP Server**. Cursor opens a file called `mcp.json`.
+1. <GuideIcon name="settings" />In Cursor, open **Cursor Settings** → **Tools & MCP** and click **New MCP Server**. Cursor opens a file called `mcp.json`.
 
-2. Copy this, replace everything in the file with it, and save:
+2. <GuideIcon name="paste" />Copy this, replace everything in the file with it, and save:
 
    <CopyAddress id="cursor-json" value={mcpJson} label="mcp.json" button="Copy" done="Copied. Paste it into mcp.json and save." />
 
@@ -39,7 +41,7 @@ Or add it by hand:
 
 </Steps>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 Back in **Tools & MCP**, click **Connect** next to `giu` (it says it needs a sign-in). The GIU sign-in page opens in your browser:
 
@@ -49,7 +51,7 @@ Back in **Tools & MCP**, click **Connect** next to `giu` (it says it needs a sig
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 Open the agent chat (<kbd>Ctrl</kbd>+<kbd>I</kbd>, or <kbd>Cmd</kbd>+<kbd>I</kbd> on a Mac) and ask:
 
@@ -64,7 +66,7 @@ Cursor asks before it runs a tool. To stop the questions, go to **Cursor Setting
 - Cursor says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 In **Cursor Settings** → **Tools & MCP**, hover over `giu` and delete it (or remove its line from `mcp.json`).
 

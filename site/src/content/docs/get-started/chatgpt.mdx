@@ -1,5 +1,6 @@
 ---
 title: ChatGPT
+app: chatgpt
 description: Add GIU to ChatGPT from your phone or computer, including on the free plan, sign in with your GIU account, and ask about your courses.
 note: the free plan works
 ---
@@ -8,6 +9,7 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import AppDemo from '../../../components/guide/AppDemo.astro';
 import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 Connect ChatGPT to your GIU courses in a few minutes. You add GIU once, on chatgpt.com or in the ChatGPT desktop app, and then it works everywhere you use ChatGPT, including the app on your phone.
 
@@ -15,7 +17,7 @@ Connect ChatGPT to your GIU courses in a few minutes. You add GIU once, on chatg
 
 <AppDemo app="chatgpt" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 <Tabs syncKey="device">
 <TabItem label="On your phone">
@@ -24,17 +26,17 @@ Do this in your phone's web browser (Chrome or Safari), not in the ChatGPT app. 
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="phone-link" />
 
-2. Open [chatgpt.com](https://chatgpt.com/) in your browser and sign in. Open the menu, then **Plugins**.
+2. <GuideIcon name="open" />Open [chatgpt.com](https://chatgpt.com/) in your browser and sign in. Open the menu, then **Plugins**.
 
-3. Tap **+**, then **Add custom MCP server**.
+3. <GuideIcon name="add" />Tap **+**, then **Add custom MCP server**.
 
-4. Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+4. <GuideIcon name="paste" />Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
 
-5. Tick **I understand and want to continue**, then tap **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+5. <GuideIcon name="check" />Tick **I understand and want to continue**, then tap **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
@@ -47,17 +49,17 @@ Go back, press and hold the link, and choose **Open in browser** (or **Open in n
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="computer-link" />
 
-2. Open [chatgpt.com](https://chatgpt.com/), then **Plugins** in the side menu.
+2. <GuideIcon name="open" />Open [chatgpt.com](https://chatgpt.com/), then **Plugins** in the side menu.
 
-3. Click **+**, then **Add custom MCP server**.
+3. <GuideIcon name="add" />Click **+**, then **Add custom MCP server**.
 
-4. Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
+4. <GuideIcon name="paste" />Type `GIU` as the name and paste the link into **MCP server URL**. Leave **Authentication** on **OAuth**.
 
-5. Tick **I understand and want to continue**, then click **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+5. <GuideIcon name="check" />Tick **I understand and want to continue**, then click **Create**. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
@@ -70,7 +72,7 @@ Go back, press and hold the link, and choose **Open in browser** (or **Open in n
 ChatGPT is changing where these settings live. If you don't see **Plugins**, go to **Settings** → **Apps** → **Advanced settings** and turn on **Developer mode**. Then go back to **Apps**, tap **Create**, and fill in the name, the link and **OAuth** as above.
 </Aside>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 The GIU sign-in page opens in your browser.
 
@@ -80,7 +82,7 @@ The GIU sign-in page opens in your browser.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 Start a new chat. Tap **+** in the message box and pick **GIU** (it can be under **More**, or under **Developer mode** if you used it). Then ask:
 
@@ -98,13 +100,13 @@ ChatGPT now knows your courses. Ask it anything else: [example prompts](/prompts
 - You changed your university password: [connect again](/faq/#password-changed).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 <Steps>
 
-1. On chatgpt.com, open **Plugins** (or **Settings** → **Apps**).
+1. <GuideIcon name="settings" />On chatgpt.com, open **Plugins** (or **Settings** → **Apps**).
 
-2. Open GIU and choose **Disconnect** or **Delete**. In the desktop app: **Settings** → **MCP servers**, then remove GIU.
+2. <GuideIcon name="remove" />Open GIU and choose **Disconnect** or **Delete**. In the desktop app: **Settings** → **MCP servers**, then remove GIU.
 
 </Steps>
 

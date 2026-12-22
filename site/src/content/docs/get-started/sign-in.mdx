@@ -7,6 +7,7 @@ note: your AI never sees your password
 import { Aside } from '@astrojs/starlight/components';
 import AppDemo from '../../../components/guide/AppDemo.astro';
 import { NOTIFICATIONS_LIVE, SERVER_URL } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 export const host = new URL(SERVER_URL).host;
 
@@ -14,11 +15,11 @@ When you connect GIU in your AI app, a GIU sign-in page opens in your browser. I
 
 <AppDemo app="giu" caption="Illustration: the GIU sign-in page. Not a real screenshot; the page may look a little different." />
 
-## Check it's the real page
+## <GuideIcon name="shield" />Check it's the real page
 
 The page's address starts with <code>{host}</code>. Its title says **Connect your GIU CMS to** and the name of your AI app. If the address is different, close the page and don't type your password.
 
-## What it asks for
+## <GuideIcon name="sign-in" />What it asks for
 
 - **GIU username** and **Password**: the ones you use for the CMS. **Show password** lets you check what you typed.
 - **Let my assistant read my grades**: ticked when the page opens. Leave it ticked to ask about your grades, or untick it to keep them private. The latest sign-in decides for all your apps, and you can [change it later](/faq/#grade-access).
@@ -26,7 +27,7 @@ The page's address starts with <code>{host}</code>. Its title says **Connect you
 
 The page also says what your assistant can do: it can read your courses, announcements, notifications, group chats and course files. It can't post, delete, rate or mark anything as seen.
 
-## What happens when you tap Connect
+## <GuideIcon name="connect" />What happens when you tap Connect
 
 1. The page says **Checking…** while it asks the CMS whether your username and password are right. This takes a few seconds.
 2. If they're right, you're sent back to your AI app, connected. Go back to your guide and ask your first question.

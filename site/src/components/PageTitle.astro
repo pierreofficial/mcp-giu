@@ -1,16 +1,30 @@
 ---
 // Replaces Starlight's page title to add the page's optional handwritten note (`note` in the
 // frontmatter, see content.config.ts): one short line in Shantell under the title, like a note in
-// a notebook's margin. Its styles are in styles/starlight.css.
+// a notebook's margin. A guide (`app` in the frontmatter) also gets its app's mark as a sticker
+// beside the title. Its styles are in styles/starlight.css.
+import { appMarks } from './guide/marks';
 
 // Starlight's PAGE_TITLE_ID; its "constants" module isn't exported. The "On this page" menu links
 // to it.
 const PAGE_TITLE_ID = '_top';
 
-const { title, note } = Astro.locals.starlightRoute.entry.data;
+const { title, note, app } = Astro.locals.starlightRoute.entry.data;
+const mark = app ? appMarks[app] : undefined;
 ---
 
-<h1 id={PAGE_TITLE_ID}>{title}</h1>
+{
+	mark ? (
+		<div class="title-row">
+			<h1 id={PAGE_TITLE_ID}>{title}</h1>
+			<span class:list={['app-mark', { 'app-mark-tight': mark.tight }]}>
+				<img src={mark.src} alt="" width={mark.width} height={mark.height} decoding="async" />
+			</span>
+		</div>
+	) : (
+		<h1 id={PAGE_TITLE_ID}>{title}</h1>
+	)
+}
 {
 	note && (
 		<p class="hand-note">

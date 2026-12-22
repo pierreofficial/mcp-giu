@@ -1,0 +1,62 @@
+---
+// A Get started link card with the app's mark: Starlight's <LinkCard> markup (so the notebook's
+// sticker card styles in styles/starlight.css apply) with the mark above the title. The title
+// stays as text, so the link's name is the app's name for screen readers.
+import { Icon } from '@astrojs/starlight/components';
+import { appMarks, type GuideApp } from './marks';
+
+interface Props {
+	app: GuideApp;
+	title: string;
+	description: string;
+	href: string;
+}
+
+const { app, title, description, href } = Astro.props;
+const mark = appMarks[app];
+---
+
+<div class="sl-link-card app-card">
+	<span class="sl-flex stack">
+		<span class:list={['app-mark', { 'app-mark-tight': mark.tight }]}>
+			<img src={mark.src} alt="" width={mark.width} height={mark.height} loading="lazy" decoding="async" />
+		</span>
+		<a href={href}><span class="title">{title}</span></a>
+		<span class="description">{description}</span>
+	</span>
+	<Icon name="right-arrow" size="1.333em" class="icon rtl:flip" />
+</div>
+
+<style>
+	.app-card {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.5rem;
+		position: relative;
+	}
+	.stack {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+	a {
+		text-decoration: none;
+		line-height: var(--sl-line-height-headings);
+		color: var(--sl-color-white);
+		font-size: var(--sl-text-lg);
+	}
+	/* The whole card is the link. */
+	a::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+	}
+	.description {
+		color: var(--sl-color-gray-3);
+		line-height: 1.5;
+	}
+	.app-card :global(.icon) {
+		align-self: center;
+		color: var(--sl-color-gray-3);
+	}
+</style>

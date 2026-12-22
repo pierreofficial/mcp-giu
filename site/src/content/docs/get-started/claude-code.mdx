@@ -1,5 +1,6 @@
 ---
 title: Claude Code
+app: claude-code
 description: Add GIU to Claude Code with one command, sign in with your GIU account, and ask about your courses.
 note: one command
 ---
@@ -9,6 +10,7 @@ import AppDemo from '../../../components/guide/AppDemo.astro';
 import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
 import { MCP_URL, SERVER_NAME } from '../../../config';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 Use GIU from Claude Code in your terminal.
 
@@ -16,23 +18,23 @@ Use GIU from Claude Code in your terminal.
 
 <AppDemo app="claude-code" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 <Steps>
 
-1. Run this in your terminal:
+1. <GuideIcon name="terminal" />Run this in your terminal:
 
    <CopyAddress id="claude-code-add" value={`claude mcp add --transport http ${SERVER_NAME} ${MCP_URL}`} label="Add command" button="Copy command" done="Command copied. Paste it into your terminal." />
 
    Add `--scope user` after `add` to use GIU in every folder, not only the one you're in.
 
-2. Start Claude Code with `claude`, then type `/mcp`.
+2. <GuideIcon name="settings" />Start Claude Code with `claude`, then type `/mcp`.
 
-3. Pick <code>{SERVER_NAME}</code>, then **Authenticate**. Your browser opens the GIU sign-in page.
+3. <GuideIcon name="sign-in" />Pick <code>{SERVER_NAME}</code>, then **Authenticate**. Your browser opens the GIU sign-in page.
 
 </Steps>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 - Enter your GIU username and password.
 - Leave **Let my assistant read my grades** ticked if you want to ask about your grades, or untick it. [You can change it later](/faq/#grade-access).
@@ -40,7 +42,7 @@ Use GIU from Claude Code in your terminal.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 <PromptCard prompt="What courses am I taking this semester? List them with their codes." tools={['list_courses']} />
 
@@ -53,7 +55,7 @@ Claude Code asks before it runs a GIU tool. Answer **Yes, and don't ask again**,
 - Claude Code says a file is still being read: [wait a few minutes and ask again](/faq/#still-processing).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 <CopyAddress id="claude-code-remove" value={`claude mcp remove ${SERVER_NAME}`} label="Remove command" button="Copy command" done="Command copied. Paste it into your terminal." />
 

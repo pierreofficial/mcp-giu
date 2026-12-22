@@ -1,5 +1,6 @@
 ---
 title: Claude
+app: claude
 description: Add GIU to Claude from your phone or computer, sign in with your GIU account, and ask Claude about your courses.
 note: about 2 minutes, once
 ---
@@ -8,6 +9,7 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import AppDemo from '../../../components/guide/AppDemo.astro';
 import CopyAddress from '../../../components/landing/CopyAddress.astro';
 import PromptCard from '../../../components/PromptCard.astro';
+import GuideIcon from '../../../components/guide/GuideIcon.astro';
 
 Connect Claude to your GIU courses in about two minutes. You do it once, in a web browser, and then GIU works everywhere you use Claude: the Claude app on your phone, claude.ai and the Claude desktop app.
 
@@ -15,7 +17,7 @@ Connect Claude to your GIU courses in about two minutes. You do it once, in a we
 
 <AppDemo app="claude" />
 
-## Add GIU
+## <GuideIcon name="connect" />Add GIU
 
 <Tabs syncKey="device">
 <TabItem label="On your phone">
@@ -24,17 +26,17 @@ Do this in your phone's web browser (Chrome or Safari), not in the Claude app. A
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="phone-link" />
 
-2. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors) in your browser and sign in to Claude if it asks. If that page doesn't open, go to **Settings** → **Connectors**.
+2. <GuideIcon name="open" />Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors) in your browser and sign in to Claude if it asks. If that page doesn't open, go to **Settings** → **Connectors**.
 
-3. Tap **+**, then **Add custom connector**.
+3. <GuideIcon name="add" />Tap **+**, then **Add custom connector**.
 
-4. Type `GIU` as the name, paste the link into **Remote MCP server URL**, then tap **Add**.
+4. <GuideIcon name="paste" />Type `GIU` as the name, paste the link into **Remote MCP server URL**, then tap **Add**.
 
-5. Tap **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+5. <GuideIcon name="connect" />Tap **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
@@ -47,17 +49,17 @@ Go back, press and hold the link, and choose **Open in browser** (or **Open in n
 
 <Steps>
 
-1. Copy the GIU link:
+1. <GuideIcon name="copy" />Copy the GIU link:
 
    <CopyAddress id="computer-link" />
 
-2. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or in the Claude desktop app go to **Settings** → **Connectors**.
+2. <GuideIcon name="open" />Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or in the Claude desktop app go to **Settings** → **Connectors**.
 
-3. Click **+**, then **Add custom connector**.
+3. <GuideIcon name="add" />Click **+**, then **Add custom connector**.
 
-4. Type `GIU` as the name, paste the link into **Remote MCP server URL**, then click **Add**.
+4. <GuideIcon name="paste" />Type `GIU` as the name, paste the link into **Remote MCP server URL**, then click **Add**.
 
-5. Click **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
+5. <GuideIcon name="connect" />Click **Connect** next to GIU. The GIU sign-in page opens: [sign in](#sign-in-with-your-giu-account).
 
 </Steps>
 
@@ -68,7 +70,7 @@ Go back, press and hold the link, and choose **Open in browser** (or **Open in n
 The free plan allows one custom connector. If you already added another one, remove it first, or use a paid plan.
 </Aside>
 
-## Sign in with your GIU account
+## <GuideIcon name="sign-in" />Sign in with your GIU account
 
 The GIU sign-in page opens in your browser.
 
@@ -78,7 +80,7 @@ The GIU sign-in page opens in your browser.
 
 What each part of the page means: [Signing in](/get-started/sign-in/).
 
-## Ask your first question
+## <GuideIcon name="ask" />Ask your first question
 
 Start a new chat. To check that GIU is on, tap **+** in the message box, then **Connectors**: GIU should be switched on. Then ask:
 
@@ -96,13 +98,13 @@ Claude now knows your courses. Ask it anything else: [example prompts](/prompts/
 - You changed your university password: [connect again](/faq/#password-changed).
 </Aside>
 
-## Remove GIU
+## <GuideIcon name="remove" />Remove GIU
 
 <Steps>
 
-1. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or **Settings** → **Connectors** in the app.
+1. <GuideIcon name="open" />Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), or **Settings** → **Connectors** in the app.
 
-2. Tap GIU, then **⋯** → **Remove**.
+2. <GuideIcon name="remove" />Tap GIU, then **⋯** → **Remove**.
 
 </Steps>
 

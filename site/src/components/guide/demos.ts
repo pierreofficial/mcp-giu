@@ -32,7 +32,8 @@ export type Row = {
 	tap?: boolean;
 };
 
-export type Field = { label: string; value: string; typed?: boolean };
+/** `typed` types the value in; `pasted` drops it in at once, as the guides say to paste links. */
+export type Field = { label: string; value: string; typed?: boolean; pasted?: boolean };
 
 export type Line = { text: string; kind?: 'cmd' | 'out' | 'ok' | 'pick'; typed?: boolean };
 
@@ -108,7 +109,7 @@ export const demos: Record<AppId, Demo> = {
 				title: 'Add custom connector',
 				fields: [
 					{ label: 'Name', value: 'GIU', typed: true },
-					{ label: 'Remote MCP server URL', value: MCP_URL, typed: true },
+					{ label: 'Remote MCP server URL', value: MCP_URL, pasted: true },
 				],
 				button: 'Add',
 				say: 'Name it GIU, paste the link, then tap Add.',
@@ -149,7 +150,7 @@ export const demos: Record<AppId, Demo> = {
 				title: 'New MCP server',
 				fields: [
 					{ label: 'Name', value: 'GIU', typed: true },
-					{ label: 'MCP server URL', value: MCP_URL, typed: true },
+					{ label: 'MCP server URL', value: MCP_URL, pasted: true },
 					{ label: 'Authentication', value: 'OAuth' },
 				],
 				check: 'I understand and want to continue',
@@ -185,7 +186,7 @@ export const demos: Record<AppId, Demo> = {
 				kind: 'form',
 				url: 'gemini.google.com/apps',
 				title: 'Add a custom app',
-				fields: [{ label: 'MCP server URL', value: MCP_URL, typed: true }],
+				fields: [{ label: 'MCP server URL', value: MCP_URL, pasted: true }],
 				button: 'Next',
 				say: 'Paste the link, then tap Next.',
 			},
@@ -220,7 +221,7 @@ export const demos: Record<AppId, Demo> = {
 			{
 				kind: 'form',
 				title: 'Enter Server URL',
-				fields: [{ label: 'URL', value: MCP_URL, typed: true }],
+				fields: [{ label: 'URL', value: MCP_URL, pasted: true }],
 				button: 'Enter',
 				say: 'Paste the link and press Enter.',
 			},

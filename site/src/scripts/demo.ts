@@ -5,21 +5,40 @@
 // through the screens without movement. Without this script the last screen shows.
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-const CHAR_MS = 38;
-const MAX_TYPE_MS = 1500;
+const CHAR_MS = 55;
+const MAX_TYPE_MS = 1600;
+const PASTE_MS = 700;
 const HOLD_MS = 1300;
 const LAST_HOLD_MS = 2800;
 
+function splitChars(el: HTMLElement): number {
+	// One span per character, so each appears whole and in reading order (see AppDemo's CSS).
+	const chars = Array.from(el.textContent ?? '');
+	el.textContent = '';
+	chars.forEach((char, i) => {
+		const span = document.createElement('span');
+		span.className = i === chars.length - 1 ? 'c end' : 'c';
+		span.style.setProperty('--c', String(i));
+		span.textContent = char;
+		el.append(span);
+	});
+	return Math.max(1, chars.length);
+}
+
 function typeTimes(root: Element): number {
-	// Fields are typed one after another; returns when the last one is done.
-	let at = 250;
-	for (const el of root.querySelectorAll<HTMLElement>('.typed')) {
-		const chars = Math.max(1, (el.textContent ?? '').length);
-		const ms = Math.min(MAX_TYPE_MS, chars * CHAR_MS);
-		el.style.setProperty('--chars', String(chars));
-		el.style.setProperty('--ms', `${ms}ms`);
+	// Fields are typed (or pasted) one after another, once the screen has come in; returns when
+	// the last one is done.
+	let at = 450;
+	for (const el of root.querySelectorAll<HTMLElement>('.typed, .pasted')) {
 		el.style.setProperty('--at', `${at}ms`);
-		at += ms + 200;
+		if (el.classList.contains('pasted')) {
+			at += PASTE_MS;
+			continue;
+		}
+		const chars = splitChars(el);
+		const step = Math.round(Math.min(CHAR_MS, MAX_TYPE_MS / chars));
+		el.style.setProperty('--step', `${step}ms`);
+		at += chars * step + 250;
 	}
 	return at;
 }
@@ -29,6 +48,7 @@ function wrapWords(blocks: Iterable<HTMLElement>): number {
 	for (const block of blocks) {
 		const words = (block.textContent ?? '').split(/\s+/).filter(Boolean);
 		block.textContent = '';
+		block.style.setProperty('--first', String(i));
 		words.forEach((word, n) => {
 			const span = document.createElement('span');
 			span.className = 'w';
