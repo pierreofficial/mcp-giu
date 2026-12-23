@@ -236,6 +236,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T137](T137-stateless-mcp.md) | [#345](https://github.com/pierreofficial/mcp-giu/issues/345) | Stateless MCP over Streamable HTTP | In Review | The hosted server keeps no MCP sessions, so an open chat keeps working after a deploy or a long break. Bottom layer of the stack T137, T138, T143. |
 | [T138](T138-log-refused-mcp-requests.md) | [#348](https://github.com/pierreofficial/mcp-giu/issues/348) | Log refused /mcp requests | In Review | An error response on `/mcp` writes one log event with the method, status and duration, and nothing about the caller, so a failed connection can be seen. Middle layer of the stack T137, T138, T143. |
 | [T141](T141-clearer-telegram-messages.md) | [#341](https://github.com/pierreofficial/mcp-giu/issues/341) | Clearer Telegram messages | In Review | Rows not graded yet are no longer announced, every message shows the course as "Name (CODE)", and the messages get a clearer layout. |
+| [T143](T143-wait-instead-of-refusing.md) | [#350](https://github.com/pierreofficial/mcp-giu/issues/350) | Wait for the rate limit instead of refusing | In Review | A tool call over the student's own request limit waits up to about 15 seconds for its turn, for every CMS and portal tool, so a question about all courses no longer fails partway. The limit is unchanged. Top layer of the stack T137, T138, T143. |
 
 ## M10 order
 

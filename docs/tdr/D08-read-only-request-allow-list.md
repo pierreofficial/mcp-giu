@@ -82,7 +82,7 @@ Resolved (2026-12-20, [T059](../tasks/T059-global-cms-cap.md)):
 - Global limit: at most **5 CMS requests per second for the whole server**, across all users, on top of the per-user limit. It is a setting so it can be tuned after the beta.
 
 Resolved (2026-12-19):
-- Per-user limit: 30 CMS requests per minute, burst of 10 ([T010](../tasks/T010-per-user-rate-limiter.md)).
+- Per-user limit: 30 CMS requests per minute, burst of 10 ([T010](../tasks/T010-per-user-rate-limiter.md)). Since [T143](../tasks/T143-wait-instead-of-refusing.md) a tool call waits up to about 15 seconds for it instead of being refused at once; the limit is unchanged.
 
 Resolved (2026-12-20, [T024](../tasks/T024-chat-protocol-discovery.md)):
 - The chat page is `/apps/student/Chat/StnGroupChat.aspx` (a subfolder, so `GET /apps/student/*.aspx` doesn't cover it and it needs its own entry). Its read PageMethods are `POST /apps/student/Chat/StnGroupChat.aspx/GetallPosts` and `/getolderposts` ([cms-reference](../engineering/cms-reference.md#group-chat-chatstngroupchataspx)). The entries are added in [T025](../tasks/T025-chat-allow-list-entries.md).
