@@ -1,0 +1,8 @@
+// Tool calls that hit a bug, by tool and type of error (T142).
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "tool_call"' and Log_s has '"crash"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "tool_call" and entry.outcome == "crash"
+| summarize Crashes = count(), ['Last time'] = max(TimeGenerated)
+    by Tool = tostring(entry.tool), Error = tostring(entry.error_type)
+| order by Crashes desc, Tool asc

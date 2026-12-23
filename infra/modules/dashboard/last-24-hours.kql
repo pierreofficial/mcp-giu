@@ -1,0 +1,22 @@
+// What happened in the last 24 hours, whatever the time range (T142).
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(24h)
+| where Log_s has_any ('"event": "tool_call"', '"event": "login_succeeded"', '"event": "notify_sent"', '"event": "alert"')
+| extend entry = parse_json(Log_s)
+| extend event = tostring(entry.event), outcome = tostring(entry.outcome)
+| summarize
+    calls = countif(event == "tool_call"),
+    failed = countif(event == "tool_call" and outcome !in ("ok", "crash")),
+    crashed = countif(event == "tool_call" and outcome == "crash"),
+    sign_ins = countif(event == "login_succeeded"),
+    sent = countif(event == "notify_sent" and entry.category != "command"),
+    alerts = countif(event == "alert")
+| mv-expand tile = pack_array(
+    pack_array(1, "Tool calls", calls, "Questions the AI apps asked the server"),
+    pack_array(2, "Not completed", failed, "Tool calls answered with a clear error"),
+    pack_array(3, "Crashes", crashed, "Tool calls that hit a bug. Should be 0"),
+    pack_array(4, "Sign-ins", sign_ins, "Successful, not different students"),
+    pack_array(5, "Notifications sent", sent, "Telegram messages, without replies to commands"),
+    pack_array(6, "Alerts", alerts, "A few are normal after an update of the bot. See Alerts below"))
+| project Order = toint(tile[0]), Title = tostring(tile[1]), Value = tolong(tile[2]), Note = tostring(tile[3])
+| order by Order asc

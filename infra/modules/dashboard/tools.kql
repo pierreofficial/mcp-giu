@@ -1,0 +1,15 @@
+// Each tool's use and speed, most used first (T142).
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "tool_call"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "tool_call"
+| extend outcome = tostring(entry.outcome), seconds = todouble(entry.duration_ms) / 1000
+| summarize
+    Calls = count(),
+    ['Not completed'] = countif(outcome !in ("ok", "crash")),
+    Crashed = countif(outcome == "crash"),
+    p50 = percentile(seconds, 50),
+    p95 = percentile(seconds, 95)
+    by Tool = tostring(entry.tool)
+| order by Calls desc, Tool asc
+| project Tool, Calls, ['Not completed'], Crashed, ['Usual time (p50), s'] = round(p50, 1), ['Slow time (p95), s'] = round(p95, 1)

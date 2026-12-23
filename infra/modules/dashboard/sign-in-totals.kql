@@ -1,0 +1,14 @@
+// Sign-ins on the connect page, in total (T142). Same events as sign-ins.kql.
+let results = datatable(Order: int, event: string, Result: string, Meaning: string) [
+    1, "login_succeeded", "Succeeded", "A student connected an AI app",
+    2, "login_wrong_credentials", "Wrong password", "The university refused the username or password",
+    3, "login_blocked", "Rate limited", "Stopped after too many tries, to protect the account",
+    4, "login_cms_unavailable", "CMS not available", "The CMS was down, so the password could not be checked"
+];
+let attempts = ContainerAppConsoleLogs_CL
+    | where Log_s has '"event": "login_'
+    | summarize Attempts = count() by event = tostring(parse_json(Log_s).event);
+results
+| join kind=leftouter attempts on event
+| order by Order asc
+| project Result, Attempts = coalesce(Attempts, 0), Meaning

@@ -1,0 +1,43 @@
+// One row per part of the service (T142): is it working now? Always the last day,
+// whatever the time range. The worker logs usage_snapshot every 10 minutes, which also
+// proves that the database answered; the notifier logs notify_budget every minute. The
+// platform checks /healthz on the web server every 10 seconds and logs ProbeFailed; one
+// or two are normal while a new version starts.
+let never = datetime(1970-01-01);
+let lines = ContainerAppConsoleLogs_CL | where TimeGenerated > ago(1d);
+let counted = toscalar(lines | where Log_s has '"event": "usage_snapshot"' | summarize max(TimeGenerated));
+let count_failed = toscalar(lines | where Log_s has '"event": "usage_snapshot_failed"' | summarize max(TimeGenerated));
+let database_down = toscalar(lines | where Log_s has '"event": "health_database_down"' | summarize max(TimeGenerated));
+let bot = toscalar(lines | where Log_s has '"event": "notify_budget"' | summarize max(TimeGenerated));
+let web = toscalar(lines | where Log_s has '"process": "web"' | summarize max(TimeGenerated));
+let failed_checks = toscalar(
+    ContainerAppSystemLogs_CL
+    | where TimeGenerated > ago(10m)
+    | where ContainerAppName_s == "{web_app}" and Reason_s == "ProbeFailed"
+    | count);
+let counted_at = coalesce(counted, never);
+let worker_at = max_of(counted_at, coalesce(count_failed, never));
+let database_problem_at = max_of(coalesce(count_failed, never), coalesce(database_down, never));
+let bot_at = coalesce(bot, never);
+union
+    (print Order = 1, Part = "Web server (what AI apps connect to)",
+        Status = iff(failed_checks >= 3, "Problem", "OK"),
+        LastSign = web,
+        Check = "OK = Azure's health check has not failed 3 times or more in the last 10 minutes. With no visitors the last sign can be old."),
+    (print Order = 2, Part = "Worker (reads files and slides)",
+        Status = case(worker_at > ago(30m), "OK", worker_at == never, "No data", "Problem"),
+        LastSign = iff(worker_at == never, datetime(null), worker_at),
+        Check = "OK = it reported in the last 30 minutes. It reports every 10 minutes."),
+    (print Order = 3, Part = "Bot (Telegram notifications)",
+        Status = case(bot_at > ago(10m), "OK", bot_at == never, "No data", "Problem"),
+        LastSign = iff(bot_at == never, datetime(null), bot_at),
+        Check = "OK = it reported in the last 10 minutes. It reports every minute."),
+    (print Order = 4, Part = "Database",
+        Status = case(
+            database_problem_at > ago(30m) and database_problem_at > counted_at, "Problem",
+            counted_at > ago(30m), "OK",
+            "No data"),
+        LastSign = iff(counted_at == never, datetime(null), counted_at),
+        Check = "OK = it answered the worker in the last 30 minutes.")
+| order by Order asc
+| project Part, Status, ['Last sign'] = LastSign, ['How this is checked'] = Check

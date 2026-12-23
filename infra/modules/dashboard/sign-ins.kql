@@ -1,0 +1,14 @@
+// Sign-ins on the connect page, over time (T142). Attempts, not students.
+// login_blocked is one per blocked attempt; login_limit_reached is logged for the same
+// attempt and by the disconnect page, so it is not counted.
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "login_'
+| extend event = tostring(parse_json(Log_s).event)
+| where event in ("login_succeeded", "login_wrong_credentials", "login_blocked", "login_cms_unavailable")
+| summarize
+    ['Succeeded'] = countif(event == "login_succeeded"),
+    ['Wrong password'] = countif(event == "login_wrong_credentials"),
+    ['Rate limited'] = countif(event == "login_blocked"),
+    ['CMS not available'] = countif(event == "login_cms_unavailable")
+    by bin(TimeGenerated, {TimeRange:grain})
+| order by TimeGenerated asc
