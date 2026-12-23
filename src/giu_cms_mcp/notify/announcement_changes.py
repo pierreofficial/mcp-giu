@@ -68,6 +68,7 @@ def update_items(rows: Sequence[Notification]) -> list[Item]:
                 seen=(str(newest.notification_id), newest.posted_at.isoformat()),
                 message=announcement_changed(label, None),
                 course=label,
+                label="Announcement changed",
                 event=("update", str(newest.notification_id)),
             )
         )

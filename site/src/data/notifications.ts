@@ -29,15 +29,17 @@ export interface NotifyGroup {
 export const MESSAGES = {
 	/** The first two paragraphs of the bot's reply to Start (messages.welcome). */
 	linked: '✅ GIU Alerts is linked to this Telegram account.\nNotifications are on.',
-	content: '📢 DEMO 201: new content: Lecture 7 slides',
+	content: '📢 New content\n📚 Data Structures (DEMO 201)\n📄 Lecture 7 slides',
 	edited:
-		'✏️ DEMO 201: announcement changed\nThe quiz moved to Thursday, same time and room.\nAsk your AI app for the full announcement.',
+		'✏️ Announcement changed\n📚 Data Structures (DEMO 201)\n\nThe quiz moved to Thursday, same time and room.\n\nAsk your AI app for the full announcement.',
 	attendance:
-		'⚠️ DEMO 230: new attendance warning (level 2). Level 3 means the course is dropped; check with your faculty.',
-	seat: '🪑 Exam seats: Data Structures final, Sun 10 Jan, 09:00, Hall B1, seat 42',
+		'⚠️ Attendance warning: level 2\n📚 Probability (DEMO 230)\n\nAt level 3 the course is dropped. Check with your faculty.',
+	seat: '🪑 Exam seat\n📚 Data Structures\n📝 Final\n📅 Sun 10 Jan, 09:00\n📍 Hall B1, seat 42',
 	/** With /grades off (the default), grade messages end with the hint line (messages.GRADE_VALUES_HINT). */
-	courseGrade: '📝 DEMO 214: new grade: Quiz 3\n💡 Send /grades on to see your grades right here.',
-	midterm: '📝 DEMO 214: midterm grade is out\n💡 Send /grades on to see your grades right here.',
+	courseGrade:
+		'📝 New grade\n📚 Digital Logic (DEMO 214)\n✏️ Quiz 3\n\n💡 Send /grades on to see your grades right here.',
+	midterm:
+		'📝 Midterm grade is out\n📚 Digital Logic (DEMO 214)\n\n💡 Send /grades on to see your grades right here.',
 	transcript: '🎓 Your transcript was updated.',
 	locked: '🔒 Your transcript is locked until you finish 2 evaluations',
 	stopped:
@@ -47,7 +49,6 @@ export const MESSAGES = {
 	disconnect:
 		"⌛ GIU MCP will disconnect in about 7 days because you haven't used it. Ask your AI app anything about GIU before then to stay connected; Telegram notifications stop too if it disconnects.",
 	backOn: '✅ Notifications are back on.',
-	summary: '📢 6 new items in 3 courses: DEMO 201, DEMO 214 and DEMO 230',
 } as const;
 
 export const NOTIFY_GROUPS: NotifyGroup[] = [

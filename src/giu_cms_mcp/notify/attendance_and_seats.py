@@ -11,8 +11,8 @@ T092, and return `Item`s for the framework (`notify.checks`) to compare:
   and the exam type (with a counter for a second exam of the same type), and
   fingerprinted by its date, start time, hall and seat. A published exam is a
   new key, a moved one a changed fingerprint. All of one check's new and
-  changed exams go as one message, one line each with the date, start time,
-  hall and seat, changed ones marked "changed" (R12, T120 Q1).
+  changed exams go as one message, one block each with the date, start time,
+  hall and seat, changed ones marked "changed" (R12, T120 Q1, T141).
 
 The seats switch to their faster cadence after the first new seat is found for
 any student, and back after the quiet window: the round does that for every
@@ -27,7 +27,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from giu_cms_mcp.notify.checks import Check, Item, News, Outgoing, Sessions
-from giu_cms_mcp.notify.messages import attendance_warning, exam_seats, render
+from giu_cms_mcp.notify.messages import (
+    attendance_warning,
+    course_title,
+    exam_seats,
+    render,
+)
 from giu_cms_mcp.parsers.attendance_warnings import (
     ATTENDANCE_WARNINGS_PATH,
     AttendanceWarning,
@@ -67,12 +72,13 @@ class AttendanceWarningsCheck:
 
 
 def warning_item(warning: AttendanceWarning) -> Item:
-    course = warning.code or warning.name
+    course = course_title(warning.name, warning.code)
     return Item(
         key=(warning.settings_title, warning.code, str(warning.level)),
         seen=(),
         message=attendance_warning(course, warning.level),
         course=course,
+        label=render("attendance_line", level=warning.level),
     )
 
 
@@ -91,15 +97,8 @@ class ExamSeatsCheck:
         """One message for all of a check's new and changed exams."""
         if not news:
             return []
-        lines = [
-            f"{item.message}{CHANGED_MARK}" if item.changed else item.message
-            for item in news
-        ]
-        return [Outgoing(exam_seats(lines), tuple(news))]
-
-
-CHANGED_MARK = " (changed)"
-"""Ends the line of an exam whose date, time, hall or seat changed (R12)."""
+        exams = [(item.message, item.changed) for item in news]
+        return [Outgoing(exam_seats(exams), tuple(news))]
 
 
 def seat_items(seats: Sequence[ExamSeat]) -> list[Item]:
@@ -115,24 +114,30 @@ def seat_items(seats: Sequence[ExamSeat]) -> list[Item]:
             Item(
                 key=(seat.course, seat.exam_type, str(number)),
                 seen=(seat.date_text, seat.start, seat.hall, seat.seat),
-                message=seat_line(seat),
+                message=seat_block(seat),
                 course=course_name(seat.course),
+                label=render("exam_seat_line", exam=_exam(seat)),
             )
         )
     return items
 
 
-def seat_line(seat: ExamSeat) -> str:
-    """'Networks final, Wed 23 Dec, 12:30, Hall B1, seat 17' (R12)."""
+def seat_block(seat: ExamSeat) -> str:
+    """The exam's course, type, date and time, hall and seat, one line each (R12).
+    The page gives the course's name only, no code."""
     return render(
         "exam_seat",
         course=course_name(seat.course),
-        exam=seat.exam_type.lower() or "exam",
+        exam=_exam(seat),
         date=_date(seat),
         time=_time(seat.start),
         hall=_hall(seat.hall),
         seat=seat.seat or "not given",
     )
+
+
+def _exam(seat: ExamSeat) -> str:
+    return seat.exam_type.strip() or "Exam"
 
 
 def course_name(cell: str) -> str:

@@ -27,11 +27,11 @@ This PRD adds **opt-in Telegram notifications** and **password-expiry warnings**
 ## User stories
 
 1. As a student, I ask my assistant "Notify me on Telegram", get a link, press **Start** in Telegram, and from then on I'm notified.
-2. As a student, I'm told on Telegram "📢 CSEN 401: new content: Lecture 7 slides" within about 15 minutes of the CMS showing it.
+2. As a student, I'm told on Telegram "📢 New content" with the course, "📚 Machine Learning (ICS504)", and the item, "📄 Lecture 7 slides", within about 15 minutes of the CMS showing it.
 3. As a student, when a course announcement is edited, I'm told what changed ("Quiz 2 moved to Tuesday 12:00"), not only that something changed.
-4. As a student, I get "⚠️ MATH 203: new attendance warning (level 2)" as soon as the portal shows it, so I don't miss more sessions.
+4. As a student, I get "⚠️ Attendance warning: level 2" with the course's name as soon as the portal shows it, so I don't miss more sessions.
 5. As a student in the exam period, I'm told when my exam seats are published, with each exam's date, time, hall and seat.
-6. As a student who turned on grade access, I'm told "📝 MATH 203: midterm grade is out", "📝 CSEN 401: new grade: Quiz 3" or "🎓 Your transcript was updated", and I open my AI app to see the grade. The grade itself is never in Telegram.
+6. As a student who turned on grade access, I'm told "📝 Midterm grade is out", "📝 New grade" or "🎓 Your transcript was updated", with the course and the quiz or assignment, and I open my AI app to see the grade. The grade itself is never in Telegram.
 7. As a student, when my password expires, I get one Telegram message saying so and what to do, instead of finding out from an error the next time I need GIU MCP.
 8. As a student who has changed my password at least once while using GIU MCP, I'm warned 7, 3 and 1 days before it probably expires again.
 9. As a student without Telegram, in the last days before my password probably expires, my AI app's answers end with a short note telling me to change it.
@@ -88,25 +88,25 @@ sequenceDiagram
 
 ### What is checked (phase 1)
 
-| # | Category | Source | Default cadence (setting) | Message example |
+| # | Category | Source | Default cadence (setting) | Message example (each `/` is a new line, [T141](../tasks/T141-clearer-telegram-messages.md)) |
 |---|---|---|---|---|
-| R9 | New CMS content and new announcements | CMS notification feed, new notificationIds ([cms-reference](../engineering/cms-reference.md#notification-feed-allnotificationaspx)) | 15 min | 📢 CSEN 401: new content: Lecture 7 slides |
-| R10 | Edited announcement: what changed | That course page, fetched only when the feed shows "Update: Announcement" for it; diff as in [D10](../tdr/D10-on-demand-announcement-tracking.md) | With the feed | ✏️ CSEN 401 announcement changed: "Quiz moved from Sunday to Tuesday". The excerpt comes from the stored diff and is cut at about 300 characters, then "Ask your AI app for the full announcement." |
-| R11 | New attendance warning or a higher level | Portal attendance warnings ([T091](../tasks/T091-get-attendance-warnings.md)) | 1 h | ⚠️ MATH 203: new attendance warning (level 2). Level 3 means the course is dropped |
-| R12 | Exam seats published or changed | Portal exam seats ([T092](../tasks/T092-get-exam-seats.md)) | 1 h; 15 min after the first new seat is seen for anyone, back to 1 h after 3 days with none | 🪑 Exam seats: CSEN 401 final, Mon 13 Jan, 09:00, hall B3, seat 42 (one line per new or changed exam, changed ones marked "changed") |
-| R13 | Midterm result published | Portal midterm results ([T093](../tasks/T093-get-midterm-results.md)); grade access | 1 h | 📝 MATH 203: midterm grade is out |
+| R9 | New CMS content and new announcements | CMS notification feed, new notificationIds ([cms-reference](../engineering/cms-reference.md#notification-feed-allnotificationaspx)) | 15 min | 📢 New content / 📚 Machine Learning (ICS504) / 📄 Lecture 7 slides. The first line is "New announcement" or "New week" for those; a week reads 📅 Week of 20 Dec 2026 |
+| R10 | Edited announcement: what changed | That course page, fetched only when the feed shows "Update: Announcement" for it; diff as in [D10](../tdr/D10-on-demand-announcement-tracking.md) | With the feed | ✏️ Announcement changed / 📚 Machine Learning (ICS504) / the excerpt. The excerpt comes from the stored diff and is cut at about 300 characters, then "Ask your AI app for the full announcement." |
+| R11 | New attendance warning or a higher level | Portal attendance warnings ([T091](../tasks/T091-get-attendance-warnings.md)) | 1 h | ⚠️ Attendance warning: level 2 / 📚 Machine Learning (ICS504) / At level 3 the course is dropped. Check with your faculty. Level 3 starts with ⛔ and says the course is dropped |
+| R12 | Exam seats published or changed | Portal exam seats ([T092](../tasks/T092-get-exam-seats.md)) | 1 h; 15 min after the first new seat is seen for anyone, back to 1 h after 3 days with none | 🪑 Exam seat / 📚 Machine Learning / 📝 Final / 📅 Wed 23 Dec, 12:30 / 📍 Hall B1, seat 17 (several exams are one message with a block each; changed ones say "changed"). The page gives no course code |
+| R13 | Midterm result published | Portal midterm results ([T093](../tasks/T093-get-midterm-results.md)); grade access | 1 h | 📝 Midterm grade is out / 📚 Machine Learning (ICS504) |
 | R14 | Transcript updated (finals), or locked by evaluations | Portal transcript ([T099](../tasks/T099-get-transcript.md)); grade access | 24 h; 2 h after the first transcript change is seen for anyone, back to 24 h after 3 days with none | 🎓 Your transcript was updated. / 🔒 Your transcript is locked until you finish 2 evaluations |
-| R15 | New or changed quiz or assignment grade in a course | Portal course grades ([T097](../tasks/T097-get-course-grades.md)); grade access | 6 h | 📝 CSEN 401: new grade: Quiz 3 |
+| R15 | New or changed quiz or assignment grade in a course | Portal course grades ([T097](../tasks/T097-get-course-grades.md)); grade access | 6 h | 📝 New grade / 📚 Machine Learning (ICS504) / ✏️ Quiz 3. A row that isn't graded yet (`/ 40`, the maximum alone) is not a grade; `0 / 20` is |
 
 ### Message rules
 
 | # | Requirement |
 |---|---|
-| R16 | **No grade value, percentage, GPA or rank ever appears in a Telegram message**, nor any password, hash, token or username. Messages name the course and the item only. **Amended 2026-12-23 (owner decision, [T136](../tasks/T136-grade-values-in-telegram.md)):** this stays the default. A student with grade access can send `/grades on` in the bot to see their new midterm and course grades in the message, hidden as a Telegram spoiler until tapped (`/grades off` goes back). The transcript still says only that it was updated. With it off, grade messages end with a short line suggesting `/grades on`. Values are still never stored or logged (only keyed fingerprints), there is no "from X to Y", and grades that came out before turning it on are not sent |
+| R16 | **No grade value, percentage, GPA or rank ever appears in a Telegram message**, nor any password, hash, token or username. Messages name the course, as "Name (CODE)", and the item only. **Amended 2026-12-23 (owner decision, [T136](../tasks/T136-grade-values-in-telegram.md)):** this stays the default. A student with grade access can send `/grades on` in the bot to see their new midterm and course grades in the message, hidden as a Telegram spoiler until tapped (`/grades off` goes back). The transcript still says only that it was updated. With it off, grade messages end with a short line suggesting `/grades on`. Values are still never stored or logged (only keyed fingerprints), there is no "from X to Y", and grades that came out before turning it on are not sent |
 | R17 | Messages are in English, short, and end with what to do when there is something to do. They link to nothing but GIU MCP's own pages and the CMS or portal home page |
 | R18 | The first check of each category after turning on is a **silent baseline**: nothing that already existed is sent |
-| R19 | The same event is never sent twice. More than 5 new items from one check go as one summary message ("📢 6 new items in 3 courses: ...") |
-| R20 | When notifications start again after being stopped (R25), changes that happened meanwhile are sent as one summary message |
+| R19 | The same event is never sent twice. More than 5 new items from one check go as one summary message: "📢 6 new items", then the items under each course ("• New content: Lab 6"); what doesn't fit ends with "…and N more. Ask your AI app for the rest." ([T141](../tasks/T141-clearer-telegram-messages.md)) |
+| R20 | When notifications start again after being stopped (R25), changes that happened meanwhile are sent as one summary message: "📢 While notifications were stopped: 6 updates", then the same list, never with a grade value |
 | R21 | A closed portal service (redirect to the system-message page) is skipped without a message. An unexpected page or an upstream error is skipped and logged; the student gets nothing |
 
 ### Password expiry

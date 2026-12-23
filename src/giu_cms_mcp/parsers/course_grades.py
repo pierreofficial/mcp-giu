@@ -6,7 +6,8 @@ inside the row `ContentPlaceHolder1_nttTr`: a header row of `td` cells (their
 text in `<strong>`), **Quiz/Assignment**, **Element Name**, **Grade** and
 **Prof./Lecturer/TA**, then one row per graded item. Columns are found by
 header text, and every one is returned (T097 Q1). The grade cell is kept as the
-portal shows it (`8.5 / 10`, for example). The structure is the one recorded in
+portal shows it (`8.5 / 10`, for example; `/ 10` when it isn't graded yet). The
+quiz or assignment is filled only on the first row of its group. The structure is the one recorded in
 the supervised check of T096 (docs/engineering/cms-reference.md#detail-pages-structure-only);
 only the header row was seen live, so data rows are assumed to be four `td`
 cells, as the synthetic fake portal serves them.

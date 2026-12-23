@@ -235,7 +235,7 @@ def test_the_registered_checks_are_the_attendance_and_seat_checks() -> None:
 
 # Attendance warnings (R11)
 
-WARNING = "Level 3 means the course is dropped; check with your faculty."
+AT_LEVEL_3 = "At level 3 the course is dropped. Check with your faculty."
 
 
 def test_a_new_warning_or_a_higher_level_sends_one_message(notifier: Notifier) -> None:
@@ -248,8 +248,8 @@ def test_a_new_warning_or_a_higher_level_sends_one_message(notifier: Notifier) -
 
     notifier.show(ATTENDANCE_WARNINGS_PATH, attendance(FAKE_101=2, FAKE_202=1))
     assert notifier.round(student, ATTENDANCE) == [
-        f"⚠️ FAKE 101: new attendance warning (level 2). {WARNING}",
-        f"⚠️ FAKE 202: new attendance warning (level 1). {WARNING}",
+        f"⚠️ Attendance warning: level 2\n📚 Fake Course One (FAKE 101)\n\n{AT_LEVEL_3}",
+        f"⚠️ Attendance warning: level 1\n📚 Fake Lab & Studio (FAKE 202)\n\n{AT_LEVEL_3}",
     ]
     assert notifier.result(student, ATTENDANCE) == RunResult.OK
 
@@ -262,8 +262,8 @@ def test_a_new_warning_or_a_higher_level_sends_one_message(notifier: Notifier) -
         ATTENDANCE_WARNINGS_PATH, attendance(FAKE_101=1, FAKE_202=1, FAKE_303=3)
     )
     assert notifier.round(student, ATTENDANCE) == [
-        "⚠️ FAKE 303: attendance warning level 3, so the course is dropped. "
-        + "Check with your faculty."
+        "⛔ Attendance warning: level 3\n📚 Fake Course Three (FAKE 303)\n\n"
+        + "This means the course is dropped. Check with your faculty."
     ]
 
 
@@ -290,9 +290,10 @@ def test_new_seats_go_as_one_message_and_bring_the_faster_cadence(
 
     notifier.show(EXAM_SEATS_PATH, seats("Networks", "Programming"))
     assert notifier.round(student, SEATS) == [
-        "🪑 Exam seats:\n"
-        + "• Example Programming midterm, Mon 21 Dec, 15:00, Exam Hall 3, seat 42\n"
-        + "• Example Networks final, Wed 23 Dec, 12:30, Hall B1, seat 17"
+        "🪑 Exam seats\n\n"
+        + "📚 Example Programming\n📝 Midterm\n📅 Mon 21 Dec, 15:00\n"
+        + "📍 Exam Hall 3, seat 42\n\n"
+        + "📚 Example Networks\n📝 Final\n📅 Wed 23 Dec, 12:30\n📍 Hall B1, seat 17"
     ]
     assert notifier.due_in(student, SEATS) <= timedelta(minutes=15) * 1.1
 
@@ -307,18 +308,20 @@ def test_a_changed_seat_is_marked_changed(notifier: Notifier) -> None:
         seats("Networks", "Programming", "German", Hall_B1="Hall B2"),
     )
     assert notifier.round(student, SEATS) == [
-        "🪑 Exam seats:\n"
-        + "• Example Networks final, Wed 23 Dec, 12:30, Hall B2, seat 17 (changed)\n"
-        + "• Example German & Writing makeup, Tue 5 Jan, 11:15, Lab C7.02, seat 5"
+        "🪑 Exam seats\n\n"
+        + "📚 Example Networks (changed)\n📝 Final\n📅 Wed 23 Dec, 12:30\n"
+        + "📍 Hall B2, seat 17\n\n"
+        + "📚 Example German & Writing\n📝 Makeup\n📅 Tue 5 Jan, 11:15\n"
+        + "📍 Lab C7.02, seat 5"
     ]
 
-    # One exam alone is one line; an exam taken off the page sends nothing.
+    # One exam alone says it changed in its first line; an exam taken off the page sends nothing.
     notifier.show(
         EXAM_SEATS_PATH, seats("Networks", "German", Hall_B1="Hall B2", **{"17": "18"})
     )
     assert notifier.round(student, SEATS) == [
-        "🪑 Exam seats: Example Networks final, Wed 23 Dec, 12:30, Hall B2, seat 18"
-        + " (changed)"
+        "🪑 Exam seat changed\n📚 Example Networks\n📝 Final\n"
+        + "📅 Wed 23 Dec, 12:30\n📍 Hall B2, seat 18"
     ]
 
 
