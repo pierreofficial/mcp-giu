@@ -94,7 +94,7 @@ For **Claude Desktop**, add the server to `claude_desktop_config.json` (Settings
 - `/authorize` sends the browser to the login page, `/login?request=<id>` ([T053](../tasks/T053-login-page.md)). It checks the username and password with one CMS login (a 401 is never retried), stores the username and NT hash in the vault, encrypted with the new connection's key ([T054](../tasks/T054-nt-hash-vault.md)), and then sends the browser back to the client with the code. Tool calls then run as that connection: each request opens its vault entry, and all of a student's connections share one CMS session ([T056](../tasks/T056-hosted-user-context.md)). Tests sign in through the page with the fake CMS (`tests/unit/test_login_page.py`, `tests/integration/test_oauth.py`) or use a test token verifier (`tests/unit/test_web.py`).
 - Tokens must be issued for this server's resource, `PUBLIC_URL/mcp` (RFC 8707); a token for another resource gets 401.
 - Requests must name the public host in `Host` (and, from a browser, the public origin in `Origin`), or they get HTTP 421 or 403 (DNS-rebinding protection). With a loopback `PUBLIC_URL` any loopback host and port is accepted.
-- There is no access log: it would hold client IPs ([security](security.md#logging-rules)).
+- There is no access log: it would hold client IPs ([security](security.md#logging-rules)). Only an error response on `/mcp` is logged, as `mcp_request_refused` with its method, status and duration ([T138](../tasks/T138-log-refused-mcp-requests.md)).
 
 ```powershell
 # Start it by hand (Ctrl+C to stop)
