@@ -1,7 +1,7 @@
 ---
 id: T135
 title: Website launch QA fixes
-status: In Review
+status: Done
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
