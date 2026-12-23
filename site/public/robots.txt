@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://giu.unimcp.online/sitemap-index.xml

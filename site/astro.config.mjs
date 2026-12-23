@@ -5,6 +5,11 @@ import starlight from '@astrojs/starlight';
 // The website's domain (T108); the free Static Web Apps address redirects to it.
 const SITE_URL = 'https://giu.unimcp.online';
 
+// The card a link preview shows (WhatsApp, Telegram, X…), on every page. The landing page sets the
+// same tags in its own head (pages/index.astro).
+const SOCIAL_IMAGE = `${SITE_URL}/og.png`;
+const SOCIAL_IMAGE_ALT = 'GIU MCP: Stop downloading PDFs. Ask your AI about your actual GIU courses.';
+
 // https://astro.build/config
 export default defineConfig({
 	site: SITE_URL,
@@ -37,6 +42,12 @@ export default defineConfig({
 				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
 				{ tag: 'link', attrs: { rel: 'manifest', href: '/site.webmanifest' } },
 				{ tag: 'meta', attrs: { name: 'theme-color', content: '#FBFBF8' } },
+				{ tag: 'meta', attrs: { property: 'og:image', content: SOCIAL_IMAGE } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{ tag: 'meta', attrs: { property: 'og:image:alt', content: SOCIAL_IMAGE_ALT } },
+				{ tag: 'meta', attrs: { name: 'twitter:image', content: SOCIAL_IMAGE } },
+				{ tag: 'meta', attrs: { name: 'twitter:image:alt', content: SOCIAL_IMAGE_ALT } },
 			],
 			customCss: [
 				// Bricolage Grotesque, the brand face (brand guidelines, section 5).
