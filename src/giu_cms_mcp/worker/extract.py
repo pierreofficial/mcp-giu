@@ -8,7 +8,8 @@ Pages with no text layer (T031) and pages with large embedded images (T074), inc
 the page of a PNG or JPG file, which is one large image, are queued as `ocr` jobs of at
 most `OCR_BATCH_SIZE` pages or images each (T101), and the file stays `processing`
 until its last batch is done; otherwise it becomes `ready`. Any failure marks the file
-`failed` with a message that is safe to store.
+`failed` with a message that is safe to store. Files read by an older version of the
+extraction are read again by `worker.reextract` (T144).
 """
 
 import hashlib
@@ -17,7 +18,13 @@ from typing import Any
 
 from sqlalchemy import Engine, delete, func, insert, update
 
-from giu_cms_mcp.extract import ExtractError, Page, extract_file, is_image
+from giu_cms_mcp.extract import (
+    EXTRACTION_VERSION,
+    ExtractError,
+    Page,
+    extract_file,
+    is_image,
+)
 from giu_cms_mcp.extract.zip import extension, is_zip, read_zip
 from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
 from giu_cms_mcp.store.jobs import Job, jobs, queue_job
@@ -36,32 +43,19 @@ def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
         file = connection.execute(
             update(files)
             .where(files.c.id == job.file_id)
-            .values(status="processing", error=None, text_sha256=None)
+            .values(
+                status="processing",
+                error=None,
+                text_sha256=None,
+                extraction_version=EXTRACTION_VERSION,
+            )
             .returning(files.c.ext, files.c.original_path)
         ).one()
     try:
-        try:
-            data = store.read(file.original_path)
-        except (FileNotFoundError, InvalidStorePath):
-            raise JobError(
-                "The original file is missing from the file store."
-            ) from None
-        image_paths: dict[tuple[str, int], str] = {}
-        try:
-            if is_zip(file.ext):
-                contents = read_zip(data)
-                pages = contents.pages
-                for inner_path, content in contents.images.items():
-                    image_paths[(inner_path, 1)] = write_inner_image(
-                        store, inner_path, content
-                    )
-            else:
-                pages = extract_file(file.ext, data)
-                if is_image(file.ext):
-                    image_paths[("", 1)] = file.original_path
-        except ExtractError as exc:
-            raise JobError(str(exc)) from None
-        save_pages(engine, job.file_id, pages, image_paths)
+        pages, image_paths = read_original(store, file.ext, file.original_path)
+        save_pages(
+            engine, job.file_id, pages, image_paths, job.payload.get("ocr_priority")
+        )
     # The file must not stay `processing` whatever went wrong; the job loop records
     # the job's own failure.
     except Exception as exc:
@@ -72,6 +66,33 @@ def handle_extract(engine: Engine, store: FileStore, job: Job) -> None:
                 .values(status="failed", error=safe_error(exc))
             )
         raise
+
+
+def read_original(
+    store: FileStore, ext: str, original_path: str
+) -> tuple[list[Page], dict[tuple[str, int], str]]:
+    """The pages of a kept original, and the volume path of each page that is an image
+    itself, by `(inner_path, page_no)`."""
+    try:
+        data = store.read(original_path)
+    except (FileNotFoundError, InvalidStorePath):
+        raise JobError("The original file is missing from the file store.") from None
+    image_paths: dict[tuple[str, int], str] = {}
+    try:
+        if is_zip(ext):
+            contents = read_zip(data)
+            pages = contents.pages
+            for inner_path, content in contents.images.items():
+                image_paths[(inner_path, 1)] = write_inner_image(
+                    store, inner_path, content
+                )
+        else:
+            pages = extract_file(ext, data)
+            if is_image(ext):
+                image_paths[("", 1)] = original_path
+    except ExtractError as exc:
+        raise JobError(str(exc)) from None
+    return pages, image_paths
 
 
 def write_inner_image(store: FileStore, inner_path: str, content: bytes) -> str:
@@ -87,6 +108,7 @@ def save_pages(
     file_id: int,
     pages: list[Page],
     image_paths: Mapping[tuple[str, int], str] | None = None,
+    ocr_priority: int | None = None,
 ) -> None:
     """Replace the file's pages, queue OCR batches for pages with no text layer or
     with large images, and record the page count and status, in one transaction.
@@ -107,6 +129,7 @@ def save_pages(
                         "text": page.text,
                         "ocr": False,
                         "has_images": page.has_images,
+                        "has_formula": page.has_formula,
                         "image_path": image_paths.get((page.inner_path, page.page_no)),
                     }
                     for page in pages
@@ -123,7 +146,13 @@ def save_pages(
             .values(status="failed", error=SUPERSEDED_ERROR)
         )
         for batch in batches:
-            queue_job(connection, kind="ocr", file_id=file_id, payload=batch)
+            queue_job(
+                connection,
+                kind="ocr",
+                file_id=file_id,
+                payload=batch,
+                priority=ocr_priority,
+            )
         connection.execute(
             update(files)
             .where(files.c.id == file_id)

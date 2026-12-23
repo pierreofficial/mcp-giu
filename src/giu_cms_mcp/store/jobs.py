@@ -62,6 +62,8 @@ JobKind = Literal["extract", "render", "ocr"]
 # Lower is claimed first (T101 Q4, Q5). Every render job today comes from a waiting
 # `view_page`, so it runs before OCR batches: `view_page` waits at most one batch.
 JOB_PRIORITY: dict[JobKind, int] = {"extract": 0, "render": 1, "ocr": 2}
+# Work no student waits for: old files read again (T144).
+BACKGROUND_PRIORITY = 3
 
 
 @dataclass(frozen=True)
@@ -79,17 +81,18 @@ def queue_job(
     kind: JobKind,
     file_id: int,
     payload: Mapping[str, Any],
+    priority: int | None = None,
 ) -> int:
     """Queue a job for `file_id`, due now, in the caller's transaction; return its ID.
 
-    The job gets its kind's priority. `payload` holds volume paths and page ranges
+    The job gets its kind's priority unless `priority` is given. `payload` holds volume paths and page ranges
     only, never credentials.
     """
     job_id: int = connection.execute(
         insert(jobs)
         .values(
             kind=kind,
-            priority=JOB_PRIORITY[kind],
+            priority=JOB_PRIORITY[kind] if priority is None else priority,
             file_id=file_id,
             payload=dict(payload),
         )

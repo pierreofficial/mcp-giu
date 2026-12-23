@@ -72,6 +72,7 @@ class StoredPage:
     text: str
     ocr: bool
     has_images: bool
+    has_formula: bool = False
 
 
 @dataclass(frozen=True)
@@ -302,6 +303,7 @@ class FileReader:
                     file_pages.c.text,
                     file_pages.c.ocr,
                     file_pages.c.has_images,
+                    file_pages.c.has_formula,
                 )
                 .where(
                     file_pages.c.file_id == file_id,

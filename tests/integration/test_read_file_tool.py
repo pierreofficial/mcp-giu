@@ -98,7 +98,7 @@ def test_a_pdf_returns_its_pages_with_markers_and_notes(
         "_2 pages, about 100 tokens: 1 call to read it all._\n\n"
         "### Page 1\n\nFake lecture one\n\n"
         "### Page 2\n\nDiagram below\n\n"
-        f"_(this page has images: use `{view}` to see them)_\n\n"
+        f"_(this page has images or drawings: use `{view}` to see them)_\n\n"
         "---\nRead pages 1\N{EN DASH}2 of 2. End of file: all 2 pages read."
     )
 

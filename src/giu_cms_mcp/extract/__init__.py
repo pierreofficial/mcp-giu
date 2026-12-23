@@ -16,6 +16,7 @@ from giu_cms_mcp.extract.xlsx import extract_xlsx
 from giu_cms_mcp.extract.zip import extract_zip
 
 __all__ = [
+    "EXTRACTION_VERSION",
     "EXTRACTORS",
     "ExtractError",
     "Extractor",
@@ -25,6 +26,11 @@ __all__ = [
     "extractor_for",
     "is_image",
 ]
+
+# Stored with each file it read. Raise it when an extractor's output changes, and set
+# `worker.reextract.CHANGED_TYPES` to the types whose output changed: the worker then
+# reads those stored files again (T144).
+EXTRACTION_VERSION = 1
 
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
 EXTRACTORS: dict[str, Extractor] = {

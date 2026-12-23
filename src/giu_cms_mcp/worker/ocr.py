@@ -144,11 +144,12 @@ def handle_ocr(
 
 def fail_file(engine: Engine, file_id: int, error: str) -> None:
     """Mark the file `failed` with `error`, and its OCR batches still queued too, so
-    that they don't run or show as pending."""
+    that they don't run or show as pending. A `ready` file, read again in the
+    background (`worker.reextract`), keeps its text and stays `ready`."""
     with engine.begin() as connection:
         connection.execute(
             update(files)
-            .where(files.c.id == file_id)
+            .where(files.c.id == file_id, files.c.status != "ready")
             .values(status="failed", error=error)
         )
         connection.execute(
@@ -495,12 +496,14 @@ def save_ocr_text(
     seconds_used: float = 0.0,
 ) -> None:
     """Store each OCR'd page of the batch `job`, keyed by `(inner_path, page_no)`
-    (`None` is stored as `PAGE_NOT_READ`), and add the text of the pages' large images with `compose`, in one transaction.
+    (`None` is stored as `PAGE_NOT_READ`), and add the text of the pages' large images
+    with `compose`, in one transaction.
 
     The same transaction marks `job` done, takes `seconds_used` off the file's
-    batches still queued, and marks the file `ready` when no other batch of it is
-    queued or running. The file's row lock makes two batches finishing at once see
-    each other's outcome, so exactly one of them marks the file `ready`.
+    batches still queued, and marks the file `ready`, with its fingerprint, when no
+    other batch of it is queued or running. The file's row lock makes two batches
+    finishing at once see each other's outcome, so exactly one of them marks the file
+    `ready`.
     """
     file_id = job.file_id
     with engine.begin() as connection:
@@ -545,7 +548,7 @@ def save_ocr_text(
             .select_from(jobs)
             .where(*others, jobs.c.status.in_(("queued", "running")))
         ).scalar_one()
-        if pending == 0 and status == "processing":
+        if pending == 0 and status in ("processing", "ready"):
             connection.execute(
                 update(files)
                 .where(files.c.id == file_id)

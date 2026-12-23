@@ -224,6 +224,13 @@ def test_broken_math_gets_a_view_page_pointer_and_keeps_its_text() -> None:
     assert output.count("Formula") == 1
 
 
+def test_a_page_stored_with_a_formula_gets_the_pointer_in_any_kind_of_file() -> None:
+    page = StoredPage(1, "E = mc2", ocr=False, has_images=False, has_formula=True)
+    pointer = "_Formula \N{EM DASH} use `view_page(contentId=1, page=1)`"
+    for kind in ("pdf", "plain"):
+        assert pointer in read([page], kind)
+
+
 def test_whitespace_collapses_inside_lines_and_keeps_indentation() -> None:
     text = "Title  \n\n\n\n    indented   words\t here\n"
     assert tidy(text, "pdf") == "Title\n\n    indented words here"

@@ -1071,7 +1071,15 @@ def _archive_view_label(
 
 def _page(row: StoredPage, slides: bool, view_call: Callable[[int], str]) -> str:
     """One page as stored: a read of a single page is never compacted (T084)."""
-    return page_block(row.page_no, row.text, row.ocr, row.has_images, view_call, slides)
+    return page_block(
+        row.page_no,
+        row.text,
+        row.ocr,
+        row.has_images,
+        view_call,
+        slides,
+        formula=row.has_formula,
+    )
 
 
 def format_video(target: Target) -> str:
