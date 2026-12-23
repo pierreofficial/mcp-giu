@@ -1,7 +1,8 @@
 """Runs the owner dashboard's queries (T142, infra/modules/dashboard/*.kql) against
 sample log lines on the Kusto emulator, as test_notifier_alert_queries.py does for the
 alert rules (how to start it is there). Skipped without KUSTO_EMULATOR_URL, except the
-check that no query reads a field that could identify a student.
+check that no query reads a field that could identify a student. That one skips only in
+the Docker image, which has no infra/; the CI tests job runs it on the checkout.
 """
 
 import json
@@ -18,7 +19,8 @@ import pytest
 
 from giu_cms_mcp.logs import JsonFormatter
 
-QUERIES = Path(__file__).parents[2] / "infra" / "modules" / "dashboard"
+INFRA = Path(__file__).parents[2] / "infra"
+QUERIES = INFRA / "modules" / "dashboard"
 
 needs_kusto = pytest.mark.skipif(
     not os.environ.get("KUSTO_EMULATOR_URL"), reason="KUSTO_EMULATOR_URL is not set"
@@ -100,6 +102,7 @@ def statuses(logs: Iterable[Row], failed_checks: Iterable[float] = ()) -> list[s
     return [row["Status"] for row in run("status", logs, failed_checks)]
 
 
+@pytest.mark.skipif(not INFRA.exists(), reason="infra/ is not in the Docker image")
 def test_queries_read_only_fields_that_identify_nobody() -> None:
     files = sorted(QUERIES.glob("*.kql"))
     assert files
