@@ -1,7 +1,7 @@
 ---
 id: T138
 title: Log refused /mcp requests
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P07]
 related_decisions: [D02, D15]

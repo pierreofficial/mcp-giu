@@ -1,7 +1,7 @@
 ---
 id: T143
 title: Wait for the rate limit instead of refusing
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P05, P11]
 related_decisions: [D08, D16]
