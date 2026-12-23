@@ -107,7 +107,31 @@ def bar_chart(page: pymupdf.Page) -> None:
         page.draw_rect((left, 300 - height, left + 25, 300), fill=(0, 0, 1))
 
 
-@pytest.mark.parametrize("draw", [pipeline, curve, scatter, bar_chart])
+def loop(page: pymupdf.Page) -> None:
+    """The wires of a small circuit with a gap in the middle of each upright side."""
+    for x in (100, 170):
+        page.draw_line((x, 100), (x, 115))
+        page.draw_line((x, 138), (x, 153))
+    page.draw_line((100, 100), (170, 100))
+    page.draw_line((100, 153), (170, 153))
+
+
+def zigzag_resistors(page: pymupdf.Page) -> None:
+    loop(page)
+    for x in (100, 170):
+        turns = [(x + (4 if i % 2 else -4), 117 + i * 3.8) for i in range(6)]
+        page.draw_polyline([(x, 115), *turns, (x, 138)])
+
+
+def box_resistors(page: pymupdf.Page) -> None:
+    loop(page)
+    for x in (100, 170):
+        page.draw_rect((x - 5, 115, x + 5, 138))
+
+
+@pytest.mark.parametrize(
+    "draw", [pipeline, curve, scatter, bar_chart, zigzag_resistors, box_resistors]
+)
 def test_pages_with_a_vector_drawing_are_flagged(draw: Draw) -> None:
     (page,) = extract_pdf(drawn_pdf(draw))
     assert page.has_images
@@ -133,7 +157,39 @@ def bullets(page: pymupdf.Page) -> None:
         page.insert_text((82, 93 + 18 * number), "Fake point")
 
 
-@pytest.mark.parametrize("draw", [coloured_table, rounded_boxes, bullets])
+def lined_table(page: pymupdf.Page) -> None:
+    for column in range(5):
+        for row in range(5):
+            cell = pymupdf.Rect(0, 0, 40, 20) + (100 + column * 40, 100 + row * 20) * 2
+            page.draw_rect(cell, color=None, fill=(0.8, 0.9, 1))
+            page.draw_line(cell.tl, cell.tr)
+            page.draw_line(cell.tl, cell.bl)
+
+
+def cut_corner_boxes(page: pymupdf.Page) -> None:
+    """Boxes over their shadow, drawn as several layers."""
+    for top in (100, 300):
+        for layer in range(5):
+            x0, y0, x1, y1 = 90 + layer, top + layer, 400 - layer, top + 120 - layer
+            page.draw_polyline(
+                [
+                    (x0 + 3, y0),
+                    (x1 - 3, y0),
+                    (x1, y0 + 3),
+                    (x1, y1 - 3),
+                    (x1 - 3, y1),
+                    (x0 + 3, y1),
+                    (x0, y1 - 3),
+                    (x0, y0 + 3),
+                ],
+                closePath=True,
+                fill=(0.8, 0.8, 0.8),
+            )
+
+
+@pytest.mark.parametrize(
+    "draw", [coloured_table, lined_table, rounded_boxes, cut_corner_boxes, bullets]
+)
 def test_tables_boxes_and_bullets_are_not_drawings(draw: Draw) -> None:
     (page,) = extract_pdf(drawn_pdf(draw))
     assert not page.has_images

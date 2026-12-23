@@ -5,12 +5,14 @@ diagrams and plots, so `drawing_pages` looks for what only a drawing has:
 
 - arrowheads at the end of lines;
 - several slanted or curved strokes over a real area (plots, trees, diamonds);
+- small symbols with a wire on two opposite sides (circuits, block diagrams);
 - many small marks spread over an area (scatter plots, text drawn as outlines);
 - bars of one width standing on one line with different heights.
 
-Straight lines and boxes (rounded ones too), page backgrounds, bullets, and shapes at
-the same place on many pages (a template's corner or logo) don't count. A diagram made
-only of boxes and straight lines looks like a table, so it isn't found.
+Straight lines and boxes (with rounded or cut corners too), page backgrounds, bullets,
+and shapes at the same place on many pages (a template's corner or logo) don't count. A
+diagram made only of large boxes and straight lines looks like a table, so it isn't
+found.
 """
 
 from collections import Counter
@@ -32,7 +34,14 @@ BACKGROUND_SHARE = 0.8
 # Eight corner curves and the sides between them, some drawn in two parts.
 MAX_BOX_ITEMS = 16
 
+# The size of a circuit symbol, and how far from its corners a wire meets its side.
+MIN_SYMBOL = 6.0
+MAX_SYMBOL = 60.0
+CORNER_GAP = 3.0
+MIN_WIRE = 5.0
+
 MIN_ARROWS = 2
+MIN_SYMBOLS = 2
 MIN_SLANTED = 8
 MIN_MARKS = 30
 MIN_MARK_PLACES = 10
@@ -59,6 +68,8 @@ class PageShapes:
     shapes: tuple[Shape, ...]
     # The boxes of strokes that can be the shaft of an arrow.
     shafts: tuple[Box, ...]
+    # How many small symbols have a wire on two opposite sides.
+    symbols: int = 0
 
 
 def page_shapes(area: float, drawings: Iterable[dict[str, Any]]) -> PageShapes:
@@ -66,12 +77,17 @@ def page_shapes(area: float, drawings: Iterable[dict[str, Any]]) -> PageShapes:
     `Page.get_cdrawings()`."""
     shapes: list[Shape] = []
     shafts: list[Box] = []
+    symbols: set[Box] = set()
     for drawing in drawings:
         items = drawing["items"]
         x0, y0, x1, y1 = drawing["rect"]
         box = (x0, y0, x1, y1)
         filled = "f" in drawing["type"]
         slanted = 0 if is_box(items, box) else sum(map(is_slanted, items))
+        if (slanted or is_closed(items)) and MIN_SYMBOL <= min(x1 - x0, y1 - y0) <= max(
+            x1 - x0, y1 - y0
+        ) <= MAX_SYMBOL:
+            symbols.add((round(x0), round(y0), round(x1), round(y1)))
         if slanted:
             shapes.append(Shape(box, slanted))
             if not filled:
@@ -82,7 +98,7 @@ def page_shapes(area: float, drawings: Iterable[dict[str, Any]]) -> PageShapes:
                 shafts.append(box)
         else:
             shafts += [segment_box(*item[1:3]) for item in items if item[0] == "l"]
-    return PageShapes(area, tuple(shapes), tuple(shafts))
+    return PageShapes(area, tuple(shapes), tuple(shafts), count_wired(symbols, shafts))
 
 
 def drawing_pages(pages: Sequence[PageShapes]) -> list[bool]:
@@ -121,6 +137,7 @@ def has_drawing(page: PageShapes, shapes: Iterable[Shape]) -> bool:
             and covers_area([shape.box for shape in strokes], page.area)
         )
         or count_arrows(marks, page.shafts) >= MIN_ARROWS
+        or page.symbols >= MIN_SYMBOLS
         or are_scattered(marks, page.area)
         or are_bars(bars)
     )
@@ -152,22 +169,34 @@ def is_slanted(item: Sequence[Any]) -> bool:
     return bool(abs(x1 - x0) > STRAIGHT and abs(y1 - y0) > STRAIGHT)
 
 
+def is_closed(items: Sequence[Sequence[Any]]) -> bool:
+    """Whether a path without slanted parts is an outline, not a line."""
+    return items[0][0] == "re" or len(items) >= 4
+
+
 def is_box(items: Sequence[Sequence[Any]], box: Box) -> bool:
-    """A box with rounded corners: straight sides and at most two curves a corner."""
+    """A box with rounded or cut corners, at most two pieces a corner. A circle, or the
+    half circle of a logic gate, isn't one."""
     # Plots have thousands of short strokes: most are ruled out by their length.
     if not 2 <= len(items) <= MAX_BOX_ITEMS:
         return False
-    curves = [item for item in items if item[0] == "c"]
-    if not curves or len(curves) > 8 or len(curves) == len(items):
+    corners = [item for item in items if is_slanted(item)]
+    if not corners or len(corners) > 8 or len(corners) == len(items):
         return False
-    if any(is_slanted(item) for item in items if item[0] != "c"):
-        return False
-    corner = min(box[2] - box[0], box[3] - box[1]) / 2 + STRAIGHT
-    return all(
-        abs(item[4][0] - item[1][0]) <= corner
-        and abs(item[4][1] - item[1][1]) <= corner
-        for item in curves
-    )
+    x0, y0, x1, y1 = box
+    short, long = sorted((x1 - x0, y1 - y0))
+    largest = 0.0
+    for item in corners:
+        start, end = item[1], item[4] if item[0] == "c" else item[2]
+        size = max(abs(end[0] - start[0]), abs(end[1] - start[1]))
+        reach = short / (2 if item[0] == "c" else 4) + STRAIGHT
+        if size > reach or any(
+            min(x - x0, x1 - x) > reach or min(y - y0, y1 - y) > reach
+            for x, y in (start, end)
+        ):
+            return False
+        largest = max(largest, size)
+    return largest < 0.45 * short or (len(corners) >= 4 and long >= 1.5 * short)
 
 
 def covers_area(boxes: Sequence[Box], page_area: float) -> bool:
@@ -196,6 +225,46 @@ def count_arrows(heads: Iterable[Box], shafts: Iterable[Box]) -> int:
             for row in range(top - 1, bottom + 2)
         )
     return count
+
+
+def count_wired(symbols: Iterable[Box], lines: Iterable[Box]) -> int:
+    """How many of `symbols` have a line ending at two opposite sides, away from the
+    corners, where a table's lines meet its cells."""
+    ends: dict[tuple[str, int, int], list[tuple[float, float]]] = {}
+
+    def add(end: str, x: float, y: float) -> None:
+        ends.setdefault((end, *cell(x, y)), []).append((x, y))
+
+    for x0, y0, x1, y1 in lines:
+        if y1 - y0 <= STRAIGHT and x1 - x0 >= MIN_WIRE:
+            add("left", x0, y0)
+            add("right", x1, y0)
+        elif x1 - x0 <= STRAIGHT and y1 - y0 >= MIN_WIRE:
+            add("top", x0, y0)
+            add("bottom", x0, y1)
+
+    def meets(end: str, x0: float, y0: float, x1: float, y1: float) -> bool:
+        left, top = cell(x0, y0)
+        right, bottom = cell(x1, y1)
+        return any(
+            x0 <= x <= x1 and y0 <= y <= y1
+            for column in range(left, right + 1)
+            for row in range(top, bottom + 1)
+            for x, y in ends.get((end, column, row), ())
+        )
+
+    near, gap = TOUCH / 2, CORNER_GAP
+    return sum(
+        (
+            meets("right", x0 - near, y0 + gap, x0 + near, y1 - gap)
+            and meets("left", x1 - near, y0 + gap, x1 + near, y1 - gap)
+        )
+        or (
+            meets("bottom", x0 + gap, y0 - near, x1 - gap, y0 + near)
+            and meets("top", x0 + gap, y1 - near, x1 - gap, y1 + near)
+        )
+        for x0, y0, x1, y1 in symbols
+    )
 
 
 def cell(x: float, y: float) -> tuple[int, int]:
