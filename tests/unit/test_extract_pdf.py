@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from math import sin
+from time import perf_counter
 
 import pymupdf
 import pytest
@@ -14,7 +15,13 @@ from giu_cms_mcp.extract import (
     extract_file,
     extractor_for,
 )
-from giu_cms_mcp.extract.pdf import extract_pdf
+from giu_cms_mcp.extract.formulas import has_matrix
+from giu_cms_mcp.extract.pdf import (
+    MAX_ITEMS,
+    MAX_STREAM_BYTES,
+    SAFE_CONTENT_BYTES,
+    extract_pdf,
+)
 
 
 def test_text_pdf_yields_one_page_per_page_with_its_text() -> None:
@@ -255,6 +262,42 @@ def test_rules_and_scripts_are_not_broken_formulas(draw: Draw) -> None:
 def test_a_fraction_bar_without_a_maths_font_is_not_a_formula() -> None:
     (page,) = extract_pdf(drawn_pdf(fraction))
     assert not page.has_formula
+
+
+def add_content(page: pymupdf.Page, content: bytes) -> None:
+    xref = page.get_contents()[-1]
+    page.parent.update_stream(xref, page.parent.xref_stream(xref) + content)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"0 0 m 9 0 l S\n" * (MAX_ITEMS + 1),
+        b"0 0 m\n" + b"9 0 l\n" * (MAX_STREAM_BYTES // 6) + b"S\n",
+    ],
+    ids=["many paths", "one long path"],
+)
+def test_a_page_that_draws_too_much_gets_the_hint_without_being_kept(
+    content: bytes,
+) -> None:
+    (page,) = extract_pdf(drawn_pdf(lambda page: add_content(page, content)))
+    assert (page.text, page.has_images) == ("Fake heading", True)
+
+
+def test_large_content_is_read_as_usual() -> None:
+    def outlined_boxes(page: pymupdf.Page) -> None:
+        coloured_table(page)
+        add_content(page, b"% padding\n" * (SAFE_CONTENT_BYTES // 10))
+
+    page_with = extract_pdf(drawn_pdf(outlined_boxes))
+    assert page_with == extract_pdf(drawn_pdf(coloured_table))
+
+
+def test_looking_for_a_matrix_stays_quick_on_a_long_formula_page() -> None:
+    line = {"spans": [{"text": "(x", "font": "CambriaMath"}]}
+    started = perf_counter()
+    assert not has_matrix([line] * 4000)
+    assert perf_counter() - started < 3
 
 
 def crowded(page: pymupdf.Page, content: bytes = b"") -> None:

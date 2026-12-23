@@ -37,6 +37,11 @@ BRACKET_PIECES = re.compile(
 )
 OPEN, CLOSE = "([{", ")]}"
 
+# Bounds for crafted pages, far above what real ones hold.
+MAX_MATRIX_LINES = 200
+MAX_COMPARISONS = 2_000_000
+MAX_FONT_SIZE = 100.0
+
 # Lengths in points. A longer bar is a table or page rule.
 MIN_BAR = 3.0
 MAX_BAR = 300.0
@@ -68,21 +73,27 @@ def has_large_symbols(lines: Sequence[dict[str, Any]]) -> bool:
 def has_matrix(lines: Sequence[dict[str, Any]]) -> bool:
     """A Word matrix: a bracket that closes three or more lines further down, with only
     short formula lines in between."""
-    for index in range(len(lines)):
+    depths = [formula_depth(line["spans"]) for line in lines]
+    for index in range(len(depths)):
         opened = 0
-        for further, later in enumerate(lines[index:]):
-            text = "".join(span["text"] for span in later["spans"])
-            if not later["spans"] or not all(
-                "math" in span["font"].lower() or not span["text"].strip()
-                for span in later["spans"]
-            ):
+        for further, change in enumerate(depths[index : index + MAX_MATRIX_LINES]):
+            if change is None:
                 break
-            opened += depth(text)
+            opened += change
             if opened <= 0:
                 if further >= 3:
                     return True
                 break
     return False
+
+
+def formula_depth(spans: Sequence[dict[str, Any]]) -> int | None:
+    """How many brackets a formula line leaves open; `None` for any other line."""
+    if not spans or not all(
+        "math" in span["font"].lower() or not span["text"].strip() for span in spans
+    ):
+        return None
+    return sum(depth(span["text"]) for span in spans)
 
 
 def depth(text: str) -> int:
@@ -102,9 +113,9 @@ def has_fraction(
         (span["bbox"][0], span["bbox"][2], span["origin"][1], span["size"])
         for line in lines
         for span in line["spans"]
-        if span["text"].strip()
+        if span["text"].strip() and span["size"] <= MAX_FONT_SIZE
     ]
-    for left, right, y in bars:
+    for left, right, y in bars[: MAX_COMPARISONS // max(len(spans), 1)]:
         above = [span for span in spans if 0 < y - span[2] < 0.9 * span[3]]
         below = [span for span in spans if 0 < span[2] - y < 1.7 * span[3]]
         if fits(above, left, right) and fits(below, left, right):

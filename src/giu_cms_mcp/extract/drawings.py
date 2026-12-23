@@ -39,6 +39,8 @@ MIN_SYMBOL = 6.0
 MAX_SYMBOL = 60.0
 CORNER_GAP = 3.0
 MIN_WIRE = 5.0
+# In one grid cell. A bound for crafted pages.
+MAX_WIRE_ENDS = 100
 
 MIN_ARROWS = 2
 MIN_SYMBOLS = 2
@@ -233,7 +235,9 @@ def count_wired(symbols: Iterable[Box], lines: Iterable[Box]) -> int:
     ends: dict[tuple[str, int, int], list[tuple[float, float]]] = {}
 
     def add(end: str, x: float, y: float) -> None:
-        ends.setdefault((end, *cell(x, y)), []).append((x, y))
+        places = ends.setdefault((end, *cell(x, y)), [])
+        if len(places) < MAX_WIRE_ENDS:
+            places.append((x, y))
 
     for x0, y0, x1, y1 in lines:
         if y1 - y0 <= STRAIGHT and x1 - x0 >= MIN_WIRE:

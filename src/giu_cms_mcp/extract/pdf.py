@@ -34,6 +34,15 @@ CROWDED_IMAGES = 300
 # Just under `is_large`'s share, so that rounding can't hide a large image.
 TINY_SHARE = 0.24
 # The size of an inline image, which `get_images` doesn't list.
+# `get_cdrawings` keeps every line and curve in memory, and a small file can draw
+# millions. A page with more than `MAX_ITEMS` isn't read for drawings and formulas: it
+# gets the hint. One path is built whole, so a stream's size is limited too.
+MAX_ITEMS = 250_000
+MAX_STREAM_BYTES = 8_000_000
+# Less page content than this, without forms, can't reach `MAX_ITEMS`.
+SAFE_CONTENT_BYTES = 1_000_000
+# How many paths of a file are kept to find the shapes its pages repeat.
+MAX_KEPT_PATHS = 1_000_000
 LARGE_INLINE_IMAGE = re.compile(rb"/(?:W|H|Width|Height)\s+(?:[3-9]\d\d|\d{4,})")
 
 
@@ -52,6 +61,7 @@ def extract_pdf(data: bytes) -> list[Page]:
         crowded = False
         # Pages with no picture, whose drawings decide whether they get the hint.
         drawn: dict[int, PageShapes] = {}
+        kept_paths = 0
         for index in range(document.page_count):
             page = document[index]
             # One text page serves both reads, so the page is interpreted once.
@@ -64,11 +74,18 @@ def extract_pdf(data: bytes) -> list[Page]:
                 images = page.get_image_info()
                 has_images, large = bool(images), len(only_large(page, images))
                 crowded = crowded or len(images) > CROWDED_IMAGES
-            drawings = None
-            if not has_images:
-                drawings = page.get_cdrawings()
-                area = page.rect.width * page.rect.height
-                drawn[index] = page_shapes(area, drawings)
+            math = has_math_font(font[3] for font in page.get_fonts())
+            has_formula = False
+            if not has_images or math:
+                drawings = read_drawings(page)
+                if drawings is None:
+                    has_images = True
+                else:
+                    if not has_images:
+                        area = page.rect.width * page.rect.height
+                        drawn[index] = page_shapes(area, drawings)
+                        kept_paths += len(drawings)
+                    has_formula = math and has_broken_formula(page, textpage, drawings)
             pages.append(
                 Page(
                     page_no=index + 1,
@@ -77,13 +94,54 @@ def extract_pdf(data: bytes) -> list[Page]:
                     needs_ocr=not text,
                     # A page with no text layer is OCR'd whole instead (T031).
                     large_images=large if text else 0,
-                    has_formula=has_broken_formula(page, textpage, drawings),
+                    has_formula=has_formula,
                 )
             )
+            if kept_paths > MAX_KEPT_PATHS:
+                flag_drawings(pages, drawn)
+                drawn, kept_paths = {}, 0
+    flag_drawings(pages, drawn)
+    return pages
+
+
+def flag_drawings(pages: list[Page], drawn: dict[int, PageShapes]) -> None:
     for index, found in zip(drawn, drawing_pages(list(drawn.values())), strict=True):
         if found:
             pages[index] = replace(pages[index], has_images=True)
-    return pages
+
+
+def read_drawings(page: pymupdf.Page) -> list[dict[str, Any]] | None:
+    """The page's `get_cdrawings()`, or `None` when it draws too much to keep."""
+    content = len(page.read_contents())
+    forms = [
+        len(page.parent.xref_stream(xref) or b"") for xref, *_ in page.get_xobjects()
+    ]
+    if max(content, *forms, 0) > MAX_STREAM_BYTES:
+        return None
+    if not forms and content < SAFE_CONTENT_BYTES:
+        drawings: list[dict[str, Any]] = page.get_cdrawings()
+        return drawings
+    kept: list[dict[str, Any]] = []
+    items = 0
+
+    def keep(path: dict[str, Any]) -> bool:
+        nonlocal items
+        items += len(path["items"])
+        if items > MAX_ITEMS:
+            kept.clear()
+        # As `get_cdrawings` does without a callback: a fill and its outline are one.
+        elif (
+            kept
+            and (kept[-1]["type"], path["type"]) == ("f", "s")
+            and kept[-1]["items"] == path["items"]
+        ):
+            kept[-1] = path | kept[-1] | {"type": "fs"}
+        else:
+            kept.append(path)
+        return True
+
+    page.get_cdrawings(callback=keep)
+    return None if items > MAX_ITEMS else kept
 
 
 def has_only_tiny_images(page: pymupdf.Page) -> bool:
@@ -106,21 +164,15 @@ def has_only_tiny_images(page: pymupdf.Page) -> bool:
 
 
 def has_broken_formula(
-    page: pymupdf.Page,
-    textpage: pymupdf.TextPage,
-    drawings: list[dict[str, Any]] | None,
+    page: pymupdf.Page, textpage: pymupdf.TextPage, drawings: list[dict[str, Any]]
 ) -> bool:
-    """`drawings` is the page's `get_cdrawings()` when it was already read."""
-    if not has_math_font(font[3] for font in page.get_fonts()):
-        return False
+    """`drawings` is the page's `get_cdrawings()`."""
     lines = [
         line
         for block in page.get_text("dict", textpage=textpage)["blocks"]
         for line in block.get("lines", ())
     ]
-    return has_large_symbols(lines) or has_fraction(
-        lines, page.get_cdrawings() if drawings is None else drawings
-    )
+    return has_large_symbols(lines) or has_fraction(lines, drawings)
 
 
 def large_images(page: pymupdf.Page, xrefs: bool = False) -> list[dict[str, Any]]:

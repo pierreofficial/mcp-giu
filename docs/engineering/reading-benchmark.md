@@ -570,6 +570,7 @@ Best of 3 (PDFs) or 12 (the rest) runs on files already in memory.
 - PDFs take longer because each page's drawings and fonts are now checked: about 4 ms more a page, 7 ms on drawing-heavy manuals. The slowest file went from 15 to 52 ms a page (27 pages, 0.4 → 1.4 s), and the largest increase was 7.4 s, for a 574-page manual. This happens once per file, not on each read.
 - Decks with a picture on every page got faster (81 pages, 419 → 302 ms), because each page's pictures are looked at once, not twice.
 - 12 generated pages of 7,000 small pictures each: 9.62 s with one look at each page's pictures, 7.55 s when crowded pages skip decoding them. The marks are the same.
+- A limit on what is kept from pages that draw a lot was added after these runs. It adds 3% in a run of the same 25 files (30.4 → 31.3 s), with the same text and marks on every page.
 - The extracted text and the number of large pictures are the same on all 2,871 pages.
 
 ### Cached reads
