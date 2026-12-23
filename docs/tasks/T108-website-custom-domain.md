@@ -1,7 +1,7 @@
 ---
 id: T108
 title: Website custom domain
-status: In Progress
+status: Done
 milestone: M13
 related_prds: [P12]
 related_decisions: [D17]
@@ -39,7 +39,7 @@ The domain layout is the owner's (T068 Q1, 2026-12-22). Each stage is a pull req
 ## Acceptance criteria
 
 - [x] `https://giu.unimcp.online/` serves the site with a valid certificate (2026-12-23), and so does `https://unimcp.online/` (custom domain `Ready` 2026-12-23; `/favicon.ico` 200).
-- [ ] `https://unimcp.online/` redirects to `https://giu.unimcp.online/`: after the owner's step 5.
+- [x] `https://unimcp.online/` redirects to `https://giu.unimcp.online/`: the owner set the default domain (step 5) on 2026-12-23. `https://unimcp.online/` and the free address `https://lemon-glacier-0495f190f.4.azurestaticapps.net/` answer `301` to `https://giu.unimcp.online/` (`/favicon.ico` to `https://giu.unimcp.online/favicon.ico`), and the PR preview addresses still serve their previews (`200`).
 - [x] The DNS records and the `giu` custom domain are in Bicep, and a second deploy changes nothing: the `apex` run's what-if ([51216303216](https://github.com/pierreofficial/mcp-giu/actions/runs/51216303216)) left the zone, the `giu` and `connect.giu` records and the `giu` custom domain as they were (its `Modify` lines are what-if noise: values it can't resolve before deploying, and read-only properties) and only created `A @`, `TXT @` and `TXT _dnsauth`. The bare domain's custom domain and the default-domain setting are the documented manual steps (3 and 5).
 - [x] The site shows `https://connect.giu.unimcp.online/mcp` everywhere it shows the server address ([#312](https://github.com/pierreofficial/mcp-giu/pull/312), deployed 2026-12-22).
 - [x] The server's links and redirects go to `https://giu.unimcp.online` (`siteUrl` in `infra/production.bicepparam`; on 2026-12-23 `https://connect.giu.unimcp.online/` and `/privacy` answer `302` to `https://giu.unimcp.online/` and `/privacy/`).
@@ -47,7 +47,7 @@ The domain layout is the owner's (T068 Q1, 2026-12-22). Each stage is a pull req
 
 ## Blockers
 
-The owner's step 5: in the portal, `swa-unimcp-prod` → Custom domains → `giu.unimcp.online` → Set default, then the checks in [infra/README.md "Website domain"](../../infra/README.md#website-domain) step 5. Everything else is done: the server is live on its domain since 2026-12-22 ([T068](T068-domain-and-https.md)); `giu.unimcp.online` is `Ready` (stage `subdomain`, [#314](https://github.com/pierreofficial/mcp-giu/pull/314)), and so is the bare domain, added by hand on 2026-12-23 (step 3) with its records in stage `apex` ([#328](https://github.com/pierreofficial/mcp-giu/pull/328), applied 2026-12-23).
+None. The server is live on its domain since 2026-12-22 ([T068](T068-domain-and-https.md)); `giu.unimcp.online` is `Ready` (stage `subdomain`, [#314](https://github.com/pierreofficial/mcp-giu/pull/314)), and so is the bare domain, added by hand on 2026-12-23 (step 3) with its records in stage `apex` ([#328](https://github.com/pierreofficial/mcp-giu/pull/328), applied 2026-12-23); the owner set `giu.unimcp.online` as the default domain on 2026-12-23 (step 5).
 
 ## Open questions
 
