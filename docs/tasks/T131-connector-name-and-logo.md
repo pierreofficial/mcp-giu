@@ -40,7 +40,7 @@ The owner asked that the name and logo show correctly when a student adds the co
 
 ## Blockers
 
-None.
+None for the server. The owner's next step, for Claude's icon: verify `unimcp.online` in Google Search Console as a Domain property, then request indexing of `https://unimcp.online/`. Its verification value is a `TXT` at `@`; Bicep owns that whole record set ([infra/README.md "Website domain"](../../infra/README.md#website-domain)), so the value goes into `infra/main.bicep` next to the Static Web Apps token with a pull request and an Infra apply, or the next apply removes it. Once `https://www.google.com/s2/favicons?domain=unimcp.online&sz=64` shows the logo, remove and add the connector in Claude.
 
 ## Open questions
 
