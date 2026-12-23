@@ -57,7 +57,7 @@ Done with it? [Disconnect](https://giu.unimcp.online/get-started/disconnect/) an
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/images/guide-claude.png" alt="The Claude setup guide with an animated illustration of each step"><br><sub>Setup guide for each app</sub></td>
-    <td width="50%" valign="top"><img src="docs/images/notifications.png" alt="The Telegram notifications page"><br><sub>Telegram notifications (opt-in)</sub></td>
+    <td width="50%" valign="top"><img src="docs/images/notifications.png" alt="The Telegram notifications page"><br><sub>Telegram notifications from GIU Alerts</sub></td>
   </tr>
 </table>
 
@@ -75,7 +75,7 @@ Done with it? [Disconnect](https://giu.unimcp.online/get-started/disconnect/) an
 | Grades | Midterm results, course grades, transcript and previous semesters, only if you leave **Let my assistant read my grades** ticked at sign-in |
 | Study prompts | Ready-made actions in apps like Claude: summarize a course, explain a file, exam prep, quiz me, flashcards, cheat sheet, catch up, study plan, assignment hints (never full solutions) and connecting topics, in English or Arabic |
 
-Telegram notifications are opt-in: **GIU Alerts** ([@mcpuni_bot](https://t.me/mcpuni_bot)) messages you when new slides or announcements are posted, an attendance warning or exam seat appears, or a grade is out (never the grade itself). The [notifications page](https://giu.unimcp.online/notifications/) says whether they're switched on yet and explains the trade-off before you decide.
+**Telegram notifications are live.** **GIU Alerts** ([@mcpuni_bot](https://t.me/mcpuni_bot)) messages you when new slides or announcements are posted, an announcement is edited, an attendance warning or exam seat appears, or a grade is out (never the grade itself). The **Notify me on Telegram** box on the sign-in page is ticked by default, but nothing is sent until you open GIU Alerts in Telegram and tap **Start**. Don't want them? Untick the box or just don't tap Start; once they're on, send `/stop` to the bot any time. The [notifications page](https://giu.unimcp.online/notifications/) explains what is checked and the trade-off.
 
 The full list of 26 tools, with their parameters, is on the [tools reference](https://giu.unimcp.online/tools/). It is generated from the server's own tool definitions, so it can't drift from the code.
 
