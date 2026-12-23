@@ -132,8 +132,9 @@ class _MeteredServer(MCPServer[ServerState]):
 
     The event has the tool, the duration and the outcome: `ok`, the error code of
     an expected tool error (`auth_invalid`, `layout_changed`, ...), `error` for
-    one without a code (an unknown tool, invalid arguments), or `crash` with
-    `error_type`. Never the arguments or the result, which are the student's data.
+    one without a code (an unknown tool, invalid arguments), `cancelled` when the
+    client disconnected before the reply (T137), or `crash` with `error_type`.
+    Never the arguments or the result, which are the student's data.
     """
 
     async def call_tool(
@@ -156,6 +157,9 @@ class _MeteredServer(MCPServer[ServerState]):
         except ToolError as error:
             match = _ERROR_CODE.search(str(error))
             fields = {"outcome": match.group(1) if match else "error"}
+            raise
+        except asyncio.CancelledError:
+            fields = {"outcome": "cancelled"}
             raise
         except BaseException as error:
             fields = {"outcome": "crash", "error_type": type(error).__name__}
