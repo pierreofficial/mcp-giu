@@ -13,17 +13,22 @@ short (R17). The checks (T118-T121) add their templates here. The one exception
 is an edited announcement (T119, R10): it carries a short excerpt of what the
 course's announcements now say, which the owner chose (P13 decisions, 2026-12-22).
 
+Layout (T141): the first line says what happened, then one line per fact, each
+with its own emoji (📚 the course as "Name (CODE)", `course_title`). Several items
+in one message are a list per course (`_course_list`).
+
 Grade values (T136): a student who sends `/grades on` gets their new midterm and
 course grades in the message. The value never goes through a template slot, so
-the slot guard still holds for every template: `with_grade_value` adds it after
-the rendered message as a Telegram spoiler, only for `GRADE_VALUE_CATEGORIES`.
-With the setting off (the default), those messages end with `GRADE_VALUES_HINT`.
+the slot guard still holds for every template: `with_grade_value` (one grade) and
+`grades_summary` (a list) add it after the rendered text as a Telegram spoiler,
+only for `GRADE_VALUE_CATEGORIES`. With the setting off (the default), those
+messages end with `GRADE_VALUES_HINT`.
 """
 
 import re
 import string
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
@@ -271,8 +276,6 @@ MAX_SLOT_CHARS = 80
 MAX_MESSAGE_CHARS = 1000
 SUMMARY_THRESHOLD = 5
 """P13 R19: more than this many new items from one check go as one summary."""
-SUMMARY_NAMES = 3
-"""How many course names a summary lists before "and N more"."""
 
 FORBIDDEN_SLOT_WORDS = (
     "grade",
@@ -315,37 +318,48 @@ def _templates(*templates: Template) -> Mapping[str, Template]:
 
 TEMPLATES = _templates(
     Template("new_item", "📢 New in {course}: {item}"),
-    Template("summary", "📢 {count} new items in {courses}: {names}"),
+    # P13 R19, R20: the first line of a list with one line per item.
+    Template("summary", "📢 {count} new items"),
+    Template("rearm_summary", "📢 While notifications were stopped: {count} updates"),
     # T121 (P13 R13-R16): grades say only that something is out, never a value.
-    Template("midterm_out", "📝 {course}: midterm grade is out"),
-    Template("course_grade_new", "📝 {course}: new grade: {item}"),
-    Template("course_grade_out", "📝 {course}: a new grade is out"),
+    Template("grades_summary", "📝 {count} new grades"),
+    Template("midterm_out", "📝 Midterm grade is out\n📚 {course}"),
+    Template("course_grade_new", "📝 New grade\n📚 {course}\n✏️ {item}"),
+    Template("course_grade_out", "📝 New grade\n📚 {course}"),
+    Template("course_grade_line", "New grade: {item}"),
     Template("transcript_updated", "🎓 Your transcript was updated."),
     Template(
         "transcript_locked",
         "🔒 Your transcript is locked until you finish {evaluations}",
     ),
+    Template(
+        "transcript_locked_line",
+        "Your transcript is locked until you finish {evaluations}",
+    ),
     # T120 (P13 R11, R12)
     Template(
         "attendance_warning",
-        "⚠️ {course}: new attendance warning (level {level}). Level 3 means the "
-        "course is dropped; check with your faculty.",
+        "⚠️ Attendance warning: level {level}\n📚 {course}\n\n"
+        "At level 3 the course is dropped. Check with your faculty.",
     ),
     Template(
         "attendance_dropped",
-        "⚠️ {course}: attendance warning level 3, so the course is dropped. Check "
-        "with your faculty.",
+        "⛔ Attendance warning: level 3\n📚 {course}\n\n"
+        "This means the course is dropped. Check with your faculty.",
     ),
-    Template("exam_seat", "{course} {exam}, {date}, {time}, {hall}, seat {seat}"),
-    # T118, P13 R9: one CMS feed row, e.g. "📢 CSEN 401: new content: Lab 6".
-    Template("cms_feed_row", "📢 {course}: {kind}: {item}"),
-    # T119, P13 R10: the first line; `announcement_changed` adds the excerpt.
-    Template("announcement_changed", "✏️ {course}: announcement changed"),
-    # T123, P13 R20: what changed while a 401 had stopped notifications.
+    Template("attendance_line", "Attendance warning: level {level}"),
+    # One exam; `exam_seats` adds the first line.
     Template(
-        "rearm_summary",
-        "📢 While notifications were stopped: {count} updates in {courses}: {names}",
+        "exam_seat",
+        "📚 {course}\n📝 {exam}\n📅 {date}, {time}\n📍 {hall}, seat {seat}",
     ),
+    Template("exam_seat_line", "Exam seat: {exam}"),
+    # T118, P13 R9: one CMS feed row, and its line in a list.
+    Template("cms_feed_row", "📢 New {kind}\n📚 {course}\n📄 {item}"),
+    Template("cms_feed_week", "📢 New week\n📚 {course}\n📅 Week of {date}"),
+    Template("cms_feed_line", "New {kind}: {item}"),
+    # T119, P13 R10: `announcement_changed` adds the excerpt.
+    Template("announcement_changed", "✏️ Announcement changed\n📚 {course}"),
 )
 
 
@@ -361,36 +375,84 @@ def render(name: str, **values: str | int) -> str:
     return text
 
 
-def summary(courses: Sequence[str]) -> str:
-    """One message for more than `SUMMARY_THRESHOLD` new items (P13 R19).
+def course_title(name: str, code: str) -> str:
+    """The course as every message shows it: "Machine Learning (ICS504)"; only the
+    name or only the code when that is all there is. A long name is cut so the
+    code still fits in a slot."""
+    name, code = " ".join(name.split()), " ".join(code.split())
+    if not name or not code or name == code:
+        return _clean(name or code or "a course")
+    room = MAX_SLOT_CHARS - len(code) - 3
+    if room > 1 and len(name) > room:
+        name = name[: room - 1].rstrip() + "…"
+    return _clean(f"{name} ({code})")
 
-    `courses` has one entry per item; e.g. "📢 6 new items in 3 courses: Math,
-    Physics and Databases".
-    """
-    return _summary("summary", courses)
+
+@dataclass(frozen=True)
+class Line:
+    """One item of a list message."""
+
+    course: str
+    """The course it is listed under; "" for an item without one."""
+    text: str
+    value: str | None = field(default=None, repr=False)
+    """A grade to show after `text` as a spoiler (T136)."""
 
 
-def rearm_summary(courses: Sequence[str]) -> str:
+def summary(lines: Sequence[Line]) -> str:
+    """One message for more than `SUMMARY_THRESHOLD` new items (P13 R19): "📢 6 new
+    items", then the items under their courses."""
+    text, _ = _course_list(render("summary", count=len(lines)), lines, _more_items)
+    return text
+
+
+def rearm_summary(lines: Sequence[Line]) -> str:
     """One message for what changed while notifications were stopped (P13 R20,
-    T123), e.g. "📢 While notifications were stopped: 4 updates in 2 courses:
-    Math and Physics". Course names only, like `summary`."""
-    return _summary("rearm_summary", courses)
+    T123), listed like `summary`. Never a grade value."""
+    head = render("rearm_summary", count=len(lines))
+    text, _ = _course_list(
+        head, [replace(line, value=None) for line in lines], _more_items
+    )
+    return text
 
 
-def _summary(template: str, courses: Sequence[str]) -> str:
-    distinct = list(dict.fromkeys(course for course in courses if course))
-    shown = distinct[:SUMMARY_NAMES]
-    count = len(distinct)
-    where = f"{count} course{'s' if count != 1 else ''}"
-    if not shown:
-        where, names = "your courses", "open GIU to see them"
-    elif len(distinct) > SUMMARY_NAMES:
-        names = f"{', '.join(shown)} and {len(distinct) - SUMMARY_NAMES} more"
-    elif len(shown) == 1:
-        names = shown[0]
-    else:
-        names = f"{', '.join(shown[:-1])} and {shown[-1]}"
-    return render(template, count=len(courses), courses=where, names=names)
+def _more_items(count: int) -> str:
+    return f"\n…and {count} more. Ask your AI app for the rest."
+
+
+def _course_list(
+    head: str, lines: Sequence[Line], more: Callable[[int], str], end: str = ""
+) -> tuple[str, Entities]:
+    """`head`, then a "📚 course" block per course (in the order they first come)
+    with a "• " line per item, then `end`. Items without a course come first,
+    with no 📚 line. Items that don't fit `MAX_MESSAGE_CHARS` are counted in a
+    `more` line, so no line (or spoiler) is ever cut."""
+    courses: dict[str, list[Line]] = {"": []}
+    for line in lines:
+        courses.setdefault(_clean(line.course), []).append(line)
+    text = head
+    entities: list[TextEntity] = []
+    left = len(lines)
+    for course, listed in courses.items():
+        start = f"\n\n📚 {course}\n• " if course else "\n\n• "
+        for line in listed:
+            before = f"{text}{start}{_clean(line.text)}"
+            shown = _clean_value(line.value)
+            longer = f"{before}: {shown}" if shown else before
+            rest = more(left - 1) if left > 1 else ""
+            if len(longer) + len(rest) + len(end) > MAX_MESSAGE_CHARS:
+                return text + more(left) + end, tuple(entities)
+            if shown:
+                entities.append(_spoiler(f"{before}: ", shown))
+            text = longer
+            left -= 1
+            start = "\n• "
+    return text + end, tuple(entities)
+
+
+def _spoiler(before: str, value: str) -> TextEntity:
+    """`value` hidden until tapped, when it comes right after `before`."""
+    return TextEntity(SPOILER, utf16_len(before), utf16_len(value))
 
 
 def _clean(value: str | int) -> str:
@@ -402,29 +464,32 @@ def _clean(value: str | int) -> str:
 
 # Attendance warnings and exam seats (T120, P13 R11 and R12)
 
-EXAM_SEATS_HEADER = "🪑 Exam seats:"
+CHANGED_MARK = " (changed)"
+"""After the course of an exam whose date, time, hall or seat changed (R12)."""
 DROPPED_LEVEL = 3
 """`AbsenceLevel` 3: dropped from the course (T091)."""
 
 
 def attendance_warning(course: str, level: int) -> str:
-    """R11: "⚠️ MATH 203: new attendance warning (level 2). ..." for a new
-    warning or a higher level."""
+    """R11: a new warning or a higher level, and what level 3 means."""
     if level == DROPPED_LEVEL:
         return render("attendance_dropped", course=course)
     return render("attendance_warning", course=course, level=level)
 
 
-def exam_seats(lines: Sequence[str]) -> str:
-    """R12: one message, one line per new or changed exam (`exam_seat`, changed
-    ones marked "(changed)"). Lines that don't fit `MAX_MESSAGE_CHARS` are counted
-    in an "and N more" line."""
-    if len(lines) == 1:
-        return f"{EXAM_SEATS_HEADER} {lines[0]}"
-    text = EXAM_SEATS_HEADER
-    for shown, line in enumerate(lines):
-        longer = f"{text}\n• {line}"
-        left = len(lines) - shown - 1
+def exam_seats(exams: Sequence[tuple[str, bool]]) -> str:
+    """R12: one message with a block per new or changed exam. `exams` are
+    (`exam_seat` text, changed) pairs. Exams that don't fit `MAX_MESSAGE_CHARS`
+    are counted in an "and N more" line."""
+    if len(exams) == 1:
+        [(block, changed)] = exams
+        return f"🪑 Exam seat{' changed' if changed else ''}\n{block}"
+    text = "🪑 Exam seats"
+    for shown, (block, changed) in enumerate(exams):
+        course, facts = block.split("\n", 1)
+        mark = CHANGED_MARK if changed else ""
+        longer = f"{text}\n\n{course}{mark}\n{facts}"
+        left = len(exams) - shown - 1
         if len(longer) + (len(_more_seats(left)) if left else 0) > MAX_MESSAGE_CHARS:
             return text + _more_seats(left + 1)
         text = longer
@@ -432,7 +497,7 @@ def exam_seats(lines: Sequence[str]) -> str:
 
 
 def _more_seats(count: int) -> str:
-    return f"\n…and {count} more. Ask your AI app for all your exam seats."
+    return f"\n\n…and {count} more. Ask your AI app for all your exam seats."
 
 
 # Edited announcements (T119, P13 R10)
@@ -448,12 +513,12 @@ _ESCAPE = re.compile(r"\\(.)")
 
 
 def announcement_changed(course: str, diff: str | None) -> str:
-    """R10: "✏️ MATH 203: announcement changed", then an excerpt of `diff` (the
-    `announcement_diff` Markdown list) and `FULL_ANNOUNCEMENT`. With no diff (no
-    earlier version to compare with), the first line only."""
+    """R10: the course, then an excerpt of `diff` (the `announcement_diff` Markdown
+    list) and `FULL_ANNOUNCEMENT`. With no diff (no earlier version to compare
+    with), only that the course's announcement changed."""
     head = render("announcement_changed", course=course)
     excerpt = announcement_excerpt(diff or "")
-    return f"{head}\n{excerpt}\n{FULL_ANNOUNCEMENT}" if excerpt else head
+    return f"{head}\n\n{excerpt}\n\n{FULL_ANNOUNCEMENT}" if excerpt else head
 
 
 def announcement_excerpt(diff: str) -> str:
@@ -490,45 +555,39 @@ SPOILER = "spoiler"
 
 
 def with_grade_hint(message: str) -> str:
-    """A grade message (or summary) with `GRADE_VALUES_HINT` on its own line."""
-    return f"{message}\n{GRADE_VALUES_HINT}"
+    """A grade message with `GRADE_VALUES_HINT` after a blank line."""
+    return f"{message}\n\n{GRADE_VALUES_HINT}"
 
 
-def with_grade_value(message: str, value: str | None) -> tuple[str, Entities]:
-    """`message` (a grade template's text) with `value` after it as a spoiler, e.g.
-    "📝 CSEN 401: new grade: Quiz 2: 8/10" with "8/10" hidden until tapped. No
-    value, the message alone."""
+def with_grade_value(
+    message: str, name: str, value: str | None
+) -> tuple[str, Entities]:
+    """`message` (a grade template's text) with the line "✏️ {name}: {value}", the
+    value a spoiler, e.g. "✏️ Quiz 3: 8/10" with "8/10" hidden until tapped. A
+    message that already ends with the name's line gets the value there. No value,
+    the message alone."""
     shown = _clean_value(value)
     if not shown:
         return message, ()
-    head = f"{message}: "
-    text = head + shown
-    return text, (TextEntity(SPOILER, utf16_len(head), utf16_len(shown)),)
+    line = f"\n✏️ {_clean(name)}"
+    before = f"{message.removesuffix(line)}{line}: "
+    return before + shown, (_spoiler(before, shown),)
 
 
-def grade_values_summary(
-    grades: Sequence[tuple[str, str | None]],
-) -> tuple[str, Entities]:
-    """More than `SUMMARY_THRESHOLD` new grades for a student who sent /grades on
-    (P13 R19, T136): one message with a line per grade, its value a spoiler.
-    `grades` are (message, value) pairs. Lines that don't fit `MAX_MESSAGE_CHARS`
-    are counted in an "and N more" line."""
-    text = f"📝 {len(grades)} new grades:"
-    entities: list[TextEntity] = []
-    for shown, (message, value) in enumerate(grades):
-        line, line_entities = with_grade_value(message.removeprefix("📝 "), value)
-        head = f"{text}\n• "
-        left = len(grades) - shown - 1
-        more = len(_more_grades(left)) if left else 0
-        if len(head) + len(line) + more > MAX_MESSAGE_CHARS:
-            return text + _more_grades(left + 1), tuple(entities)
-        offset = utf16_len(head)
-        entities += [
-            TextEntity(entity.type, entity.offset + offset, entity.length)
-            for entity in line_entities
-        ]
-        text = head + line
-    return text, tuple(entities)
+def grades_summary(lines: Sequence[Line], *, show_values: bool) -> tuple[str, Entities]:
+    """More than `SUMMARY_THRESHOLD` new grades (P13 R19, T136): "📝 6 new grades",
+    then the graded items under their courses. With `show_values` (the student
+    sent /grades on) each value is a spoiler; without, no value and
+    `GRADE_VALUES_HINT` at the end."""
+    head = render("grades_summary", count=len(lines))
+    if show_values:
+        return _course_list(head, lines, _more_grades)
+    return _course_list(
+        head,
+        [replace(line, value=None) for line in lines],
+        _more_grades,
+        with_grade_hint(""),
+    )
 
 
 def _more_grades(count: int) -> str:

@@ -50,27 +50,33 @@ def row(**changes: object) -> Notification:
 def test_content_and_week_rows_read_as_in_p13() -> None:
     rows = {r.notification_id: r for r in parse_notifications(feed("normal"))}
 
-    assert feed_message(rows[50125]) == "📢 CSEN 401: new content: Lab 25 manual"
-    assert feed_message(rows[50124]) == "📢 MATH 000: new week: 13 Dec 2026"
-    assert feed_message(rows[50117]) == "📢 ENGL 000: new week: 6 Dec 2026"
+    assert feed_message(rows[50125]) == (
+        "📢 New content\n📚 Example Programming Lab (CSEN 401)\n📄 Lab 25 manual"
+    )
+    assert feed_message(rows[50124]) == (
+        "📢 New week\n📚 Example Mathematics (MATH 000)\n📅 Week of 13 Dec 2026"
+    )
+    assert feed_message(rows[50117]) == (
+        "📢 New week\n📚 Example Writing (ENGL 000)\n📅 Week of 6 Dec 2026"
+    )
 
 
 def test_a_new_announcement_reads_with_its_title() -> None:
     assert feed_message(row()) == (
-        "📢 ENGL 000: new announcement: Midterm moved to Sunday"
+        "📢 New announcement\n📚 Example Writing (ENGL 000)\n📄 Midterm moved to Sunday"
     )
 
 
 def test_odd_rows_still_read() -> None:
     # A week row without a date, another type, no course code, Arabic text.
     assert feed_message(row(type="Week", title="New week", details="Week added")) == (
-        "📢 ENGL 000: new week: New week"
+        "📢 New week\n📚 Example Writing (ENGL 000)\n📄 New week"
     )
     assert feed_message(row(type="Quiz", title="Quiz 2")) == (
-        "📢 ENGL 000: new quiz: Quiz 2"
+        "📢 New quiz\n📚 Example Writing (ENGL 000)\n📄 Quiz 2"
     )
     assert feed_message(row(course_code="", title="محاضرة ٣")) == (
-        "📢 Example Writing: new announcement: محاضرة ٣"
+        "📢 New announcement\n📚 Example Writing\n📄 محاضرة ٣"
     )
     long = feed_message(row(title="x" * 500))
     assert len(long) < 200
@@ -134,8 +140,10 @@ def test_a_check_reads_only_the_feed_page() -> None:
     first = items[0]
     assert first.key == ("50125",)
     assert first.seen == ()
-    assert first.course == "CSEN 401"
-    assert first.message == "📢 CSEN 401: new content: Lab 25 manual"
+    assert first.course == "Example Programming Lab (CSEN 401)"
+    assert first.label == "New content: Lab 25 manual"
+    assert items[1].label == "New week: 13 Dec 2026"
+    assert first.message == feed_message(normal[0])
     # The notifier's allow-list passes the feed and refuses the detail page,
     # which would mark the notification as seen (D18 decision 3.3).
     check_notifier_request("GET", f"https://{CMS_HOST}{NOTIFICATIONS_PATH}")

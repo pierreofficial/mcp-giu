@@ -42,6 +42,7 @@ from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
 from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.messages import (
     FULL_ANNOUNCEMENT,
+    Line,
     announcement_changed,
     summary,
 )
@@ -923,6 +924,7 @@ _FEED_COURSES = {
     "CSEN 401": "(|CSEN 401|) Example Programming Lab (2617)",
     "MATH 000": "(|MATH 000|) Example Mathematics (2618)",
 }
+LAB = "Example Programming Lab (CSEN 401)"
 
 
 def feed_row(
@@ -992,7 +994,7 @@ def test_a_new_feed_row_is_sent_once_and_the_first_check_sends_nothing(
 
     serve_feed(notifier.cms, new_content(103, "Lab 6 manual"), *OLD_FEED)
     assert notifier.round(user_id, FEED).results == {FEED: RunResult.OK}
-    assert notifier.sent == [(CHAT, "📢 CSEN 401: new content: Lab 6 manual")]
+    assert notifier.sent == [(CHAT, f"📢 New content\n📚 {LAB}\n📄 Lab 6 manual")]
 
     # The same row never sends twice: its fingerprint, then the stored ID, which
     # the next check moves past it (only the baseline mark stays).
@@ -1058,8 +1060,8 @@ def test_a_feed_row_whose_send_failed_is_sent_by_the_next_check(
     )
     notifier.round(user_id, FEED)
     assert sorted(notifier.sent) == [
-        (CHAT, "📢 CSEN 401: new content: Lab 6 manual"),
-        (CHAT, "📢 CSEN 401: new content: Lab 7 manual"),
+        (CHAT, f"📢 New content\n📚 {LAB}\n📄 Lab 6 manual"),
+        (CHAT, f"📢 New content\n📚 {LAB}\n📄 Lab 7 manual"),
     ]
     notifier.round(user_id, FEED)
     assert len(notifier.sent) == 2
@@ -1077,7 +1079,12 @@ def test_many_new_feed_rows_send_one_summary(feed_notifier: Notifier) -> None:
     rows = [new_content(110 - i, f"Lab {i}", code) for i, code in enumerate(codes)]
     serve_feed(notifier.cms, *rows, *OLD_FEED)
     notifier.round(user_id, FEED)
-    assert notifier.sent == [(CHAT, summary(codes))]
+    maths = "Example Mathematics (MATH 000)"
+    lines = [
+        Line(LAB if code == "CSEN 401" else maths, f"New content: Lab {i}")
+        for i, code in enumerate(codes)
+    ]
+    assert notifier.sent == [(CHAT, summary(lines))]
 
     notifier.round(user_id, FEED)
     assert len(notifier.sent) == 1
@@ -1160,9 +1167,9 @@ def test_an_edited_announcement_is_sent_once_with_what_changed(
         history_markdown(announcements_html("normal")),
         history_markdown(announcements_html("edited")),
     )
-    message = announcement_changed("CSEN 401", diff)
+    message = announcement_changed(LAB, diff)
     assert notifier.sent == [(CHAT, message)]
-    assert message.startswith("✏️ CSEN 401: announcement changed\nChanged: Quiz 1")
+    assert message.startswith(f"✏️ Announcement changed\n📚 {LAB}\n\nChanged: Quiz 1")
     assert message.endswith(FULL_ANNOUNCEMENT)
     assert course_page_reads(notifier) == 1
 
@@ -1206,7 +1213,7 @@ def test_an_edit_with_no_earlier_version_names_only_the_course(
         *OLD_FEED,
     )
     notifier.round(user_id, CHANGES)
-    assert notifier.sent == [(CHAT, "✏️ CSEN 401: announcement changed")]
+    assert notifier.sent == [(CHAT, f"✏️ Announcement changed\n📚 {LAB}")]
     assert course_page_reads(notifier) == 1
     latest = history(notifier).latest(str(user_id), CSEN, SEASON)
     assert latest is not None
@@ -1255,4 +1262,4 @@ def test_a_course_page_that_fails_leaves_the_edit_for_the_next_check(
 
     serve_course_page(notifier.cms, "normal")
     assert notifier.round(user_id, CHANGES).results == {CHANGES: RunResult.OK}
-    assert notifier.sent == [(CHAT, "✏️ CSEN 401: announcement changed")]
+    assert notifier.sent == [(CHAT, f"✏️ Announcement changed\n📚 {LAB}")]

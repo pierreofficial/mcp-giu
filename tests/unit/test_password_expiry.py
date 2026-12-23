@@ -21,9 +21,7 @@ from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, PasswordCycle, load_password_cycle
 from giu_cms_mcp.notify.messages import (
-    FORBIDDEN_SLOT_WORDS,
     password_expiry_warning,
-    rearm_summary,
 )
 from giu_cms_mcp.notify.password_expiry import warning_stage
 from giu_cms_mcp.server import create_server
@@ -105,13 +103,6 @@ def test_the_warning_text_has_the_days_and_the_cairo_date() -> None:
         "Change it from a university PC before then."
     )
     assert "in about 1 day (" in password_expiry_warning(1, expires_at)
-
-
-def test_the_rearm_summary_has_course_names_only() -> None:
-    assert rearm_summary(["Math", "Physics", "Math", ""]) == (
-        "📢 While notifications were stopped: 4 updates in 2 courses: Math and Physics"
-    )
-    assert not any(word in rearm_summary(["Math"]) for word in FORBIDDEN_SLOT_WORDS)
 
 
 def test_the_cycle_is_configurable() -> None:

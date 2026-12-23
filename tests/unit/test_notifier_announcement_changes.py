@@ -27,6 +27,9 @@ from giu_cms_mcp.parsers.notifications import (
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms"
 
 
+COURSE = "Example Mathematics (MATH 000)"
+
+
 def announcements(name: str) -> str:
     html = (FIXTURES / "announcements" / f"{name}.html").read_text(encoding="utf-8")
     return history_markdown(html)
@@ -55,10 +58,11 @@ def update(**changes: object) -> Notification:
 def test_an_edit_reads_as_a_short_plain_excerpt() -> None:
     diff = diff_announcements(announcements("normal"), announcements("edited"))
 
-    message = announcement_changed("MATH 000", diff)
+    message = announcement_changed(COURSE, diff)
 
-    head, *excerpt, tail = message.split("\n")
-    assert head == "✏️ MATH 000: announcement changed"
+    head, course, blank, *excerpt, gap, tail = message.split("\n")
+    assert (head, course) == ("✏️ Announcement changed", f"📚 {COURSE}")
+    assert blank == gap == ""
     assert tail == FULL_ANNOUNCEMENT
     assert excerpt[0] == (
         "Changed: Quiz 1 is on Sunday 2026-12-27 at 10:00 in the lecture hall. → "
@@ -80,15 +84,15 @@ def test_a_long_change_is_cut_at_about_300_characters() -> None:
         assert len(excerpt) == ANNOUNCEMENT_EXCERPT_CHARS
         assert excerpt.endswith("…")
         assert "https://" not in excerpt
-        message = announcement_changed("MATH 000", diff)
-        assert message.endswith(f"{excerpt}\n{FULL_ANNOUNCEMENT}")
+        message = announcement_changed(COURSE, diff)
+        assert message.endswith(f"\n\n{excerpt}\n\n{FULL_ANNOUNCEMENT}")
 
 
 def test_with_no_known_change_only_the_course_is_named() -> None:
-    assert announcement_changed("MATH 000", None) == (
-        "✏️ MATH 000: announcement changed"
+    assert announcement_changed(COURSE, None) == (
+        f"✏️ Announcement changed\n📚 {COURSE}"
     )
-    assert announcement_changed("MATH 000", "") == "✏️ MATH 000: announcement changed"
+    assert announcement_changed(COURSE, "") == f"✏️ Announcement changed\n📚 {COURSE}"
 
 
 def test_each_course_with_edits_is_one_item_with_its_newest_row() -> None:
@@ -108,8 +112,9 @@ def test_each_course_with_edits_is_one_item_with_its_newest_row() -> None:
     ]
     engl = items[1]
     assert engl.seen == ("9", "2026-12-21T08:30:00")
-    assert engl.course == "ENGL 000"
-    assert engl.message == "✏️ ENGL 000: announcement changed"
+    assert engl.course == "Example Writing (ENGL 000)"
+    assert engl.label == "Announcement changed"
+    assert engl.message == ("✏️ Announcement changed\n📚 Example Writing (ENGL 000)")
     assert engl.event == ("update", "9")
     assert engl.feed_id is None
 

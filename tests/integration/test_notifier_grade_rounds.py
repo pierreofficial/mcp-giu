@@ -37,6 +37,7 @@ from giu_cms_mcp.cms.nt_hash import md4
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.notify.allow_list import check_notifier_request
+from giu_cms_mcp.notify.checks import Item, Sessions
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper
 from giu_cms_mcp.notify.grade_checks import grade_checks
 from giu_cms_mcp.notify.keys import NotifyHasher
@@ -53,6 +54,7 @@ from giu_cms_mcp.store.notifications import (
     NotificationSettings,
     NotifyState,
     RunResult,
+    Upstream,
     get_fingerprints,
     get_notification_settings,
     link_chat,
@@ -80,6 +82,16 @@ PUBLIC = NotifierPublicKey("v1", KEY.public_key())
 
 MATH = "4001"
 CSEN = "4002"
+# The shape of the portal's course labels (T141): the faculty, the program, then
+# the course.
+MATH_LABEL = "GIU-Cairo.Engineering - Mechatronics 3rd - MATH 203 Mathematics III"
+CSEN_LABEL = (
+    "GIU-Cairo.Informatics and Computer Science - Data Science 5th - "
+    "ICS501 Software Project I"
+)
+MATH_NAME = "Mathematics III (MATH 203)"
+CSEN_NAME = "Software Project I (ICS501)"
+MIDTERM_OUT = f"📝 Midterm grade is out\n📚 {CSEN_NAME}"
 LOCKED_BY = (
     "You have not evaluated the following staff members, to evaluate these Staff "
     "kindly access the 'Evaluate Staff' item from the Home Page or click here: "
@@ -92,7 +104,7 @@ HINT = GRADE_VALUES_HINT
 
 
 def hinted(message: str) -> str:
-    return f"{message}\n{HINT}"
+    return f"{message}\n\n{HINT}"
 
 
 def spoilers(text: str, entities: Entities) -> list[str]:
@@ -118,11 +130,11 @@ def grade_data() -> FakeDetailData:
         grade_courses=[
             FakeGradeCourse(
                 MATH,
-                "MAT-20300.Mathematics III",
+                MATH_LABEL,
                 "17.2500",
                 [FakeGradeRow("Quiz", "Quiz 1", "17.25 / 20", "Fake Lecturer One")],
             ),
-            FakeGradeCourse(CSEN, "CSE-40100.Computer Programming Lab", None, []),
+            FakeGradeCourse(CSEN, CSEN_LABEL, None, []),
         ],
         study_years=[
             FakeStudyYear("11", "2024-2025", [("MATH 103 Math I", "A", "6")]),
@@ -271,18 +283,14 @@ def test_a_new_midterm_is_one_message_without_its_value(grades: Harness) -> None
 
     grades.course(CSEN).percentage = "93.0000"
     assert grades.round(user_id, MIDTERMS).results == {MIDTERMS: RunResult.OK}
-    assert grades.take() == [
-        hinted("📝 CSE-40100.Computer Programming Lab: midterm grade is out")
-    ]
+    assert grades.take() == [hinted(MIDTERM_OUT)]
 
     # Seen: nothing again. A corrected percentage is news again, still valueless.
     grades.round(user_id, MIDTERMS)
     assert grades.take() == []
     grades.course(CSEN).percentage = "93.5000"
     grades.round(user_id, MIDTERMS)
-    assert grades.take() == [
-        hinted("📝 CSE-40100.Computer Programming Lab: midterm grade is out")
-    ]
+    assert grades.take() == [hinted(MIDTERM_OUT)]
     allowed_for_the_notifier(grades.portal)
 
 
@@ -297,7 +305,7 @@ def test_a_new_course_grade_is_one_message_all_courses_in_one_session(
         FakeGradeRow("Quiz", "Quiz 3", "17.25 / 20", "Fake TA One")
     )
     grades.course(MATH).rows.append(
-        FakeGradeRow("Assignment", "Assignment 2 (93%)", "", "Fake TA One")
+        FakeGradeRow("Assignment", "Assignment 2 (93%)", "/ 20", "Fake TA One")
     )
     before = len(grades.portal.methods())
     outcome = grades.round(user_id, COURSE_GRADES)
@@ -308,16 +316,12 @@ def test_a_new_course_grade_is_one_message_all_courses_in_one_session(
     posts = [path for method, path in methods if method == "POST"]
     assert len(posts) == 2
     # An element without a grade yet is not news.
-    assert grades.take() == [
-        hinted("📝 CSE-40100.Computer Programming Lab: new grade: Quiz 3")
-    ]
+    assert grades.take() == [hinted(f"📝 New grade\n📚 {CSEN_NAME}\n✏️ Quiz 3")]
 
     grades.course(MATH).rows[-1].grade = "18 / 20"
     grades.round(user_id, COURSE_GRADES)
     # A value-like element name is cut (T121 step 8).
-    assert grades.take() == [
-        hinted("📝 MAT-20300.Mathematics III: new grade: Assignment 2")
-    ]
+    assert grades.take() == [hinted(f"📝 New grade\n📚 {MATH_NAME}\n✏️ Assignment 2")]
     allowed_for_the_notifier(grades.portal)
 
 
@@ -378,6 +382,98 @@ def test_a_locked_transcript_is_one_message_per_lock(
         "🔒 Your transcript is locked until you finish 1 evaluation"
     ]
     allowed_for_the_notifier(grades.portal)
+
+
+# Ungraded rows, quiz names and the switch to T141's rules
+
+
+def quiz_rows(last: str) -> list[FakeGradeRow]:
+    """A group as the portal shows it: the quiz is named on its first row only,
+    and an item that isn't graded yet shows the maximum alone."""
+    return [
+        FakeGradeRow("Quiz 3", "Question1", "4 / 10", "Fake TA One"),
+        FakeGradeRow("", "Question2", "/ 10", "Fake TA One"),
+        FakeGradeRow("Milestone 1", "Total Grade", last, "Fake TA One"),
+    ]
+
+
+def test_an_ungraded_row_sends_nothing_until_it_is_graded(grades: Harness) -> None:
+    user_id = add_student(grades.engine, COURSE_GRADES, show_grade_values=True)
+    grades.round(user_id, COURSE_GRADES)
+
+    grades.course(CSEN).rows.extend(quiz_rows("/ 40"))
+    grades.round(user_id, COURSE_GRADES)
+    head = f"📝 New grade\n📚 {CSEN_NAME}\n✏️ "
+    [(text, entities)] = grades.take_with_entities()
+    assert text == f"{head}Quiz 3, Question 1: 4 / 10"
+    assert spoilers(text, entities) == ["4 / 10"]
+
+    # Zero is a grade. A continuation row is named by its group's first row.
+    grades.course(CSEN).rows[1].grade = "0 / 10"
+    grades.course(CSEN).rows[2].grade = "35 / 40"
+    grades.round(user_id, COURSE_GRADES)
+    assert grades.take() == [
+        f"{head}Quiz 3, Question 2: 0 / 10",
+        f"{head}Milestone 1: 35 / 40",
+    ]
+    grades.round(user_id, COURSE_GRADES)
+    assert grades.take() == []
+
+
+@dataclass
+class StoredBefore:
+    """What the grade checks recorded before T141, "/ 40" rows included: the raw
+    label and cells. Written out here so a changed key or fingerprint fails."""
+
+    category: str
+    items: list[Item]
+    upstream: Upstream = Upstream.PORTAL
+
+    async def fetch(self, sessions: Sessions) -> list[Item]:
+        return self.items
+
+
+def test_what_was_stored_before_t141_is_not_sent_again(grades: Harness) -> None:
+    def item(*key: str, seen: str) -> Item:
+        return Item(key=key, seen=(seen,), message="", course="")
+
+    grades.course(CSEN).rows.extend(quiz_rows("/ 40"))
+    grades.course(CSEN).percentage = "93.0000"
+    t141 = grades.ctx.checks
+    grades.ctx.checks = {
+        COURSE_GRADES: StoredBefore(
+            COURSE_GRADES,
+            [
+                item(MATH_LABEL, "Quiz", "Quiz 1", "0", seen="17.25 / 20"),
+                item(CSEN_LABEL, "Quiz 3", "Question1", "0", seen="4 / 10"),
+                item(CSEN_LABEL, "", "Question2", "0", seen="/ 10"),
+                item(CSEN_LABEL, "Milestone 1", "Total Grade", "0", seen="/ 40"),
+            ],
+        ),
+        MIDTERMS: StoredBefore(
+            MIDTERMS,
+            [
+                item(f"{MATH_LABEL} - Fake Faculty", seen="17.25"),
+                item(f"{CSEN_LABEL} - Fake Faculty", seen="93"),
+            ],
+        ),
+    }
+    user_id = add_student(grades.engine, COURSE_GRADES, MIDTERMS)
+    outcome = grades.round(user_id, COURSE_GRADES, MIDTERMS)
+    assert set(outcome.results.values()) == {RunResult.BASELINE}
+
+    grades.ctx.checks = t141
+    for _ in range(2):
+        outcome = grades.round(user_id, COURSE_GRADES, MIDTERMS)
+        assert set(outcome.results.values()) == {RunResult.OK}
+        assert grades.take() == []
+
+    # The row stored as "/ 40" is graded: one message, once.
+    grades.course(CSEN).rows[-1].grade = "35 / 40"
+    grades.round(user_id, COURSE_GRADES, MIDTERMS)
+    assert grades.take() == [hinted(f"📝 New grade\n📚 {CSEN_NAME}\n✏️ Milestone 1")]
+    grades.round(user_id, COURSE_GRADES, MIDTERMS)
+    assert grades.take() == []
 
 
 # No grade category runs without grade access (AC 3)
@@ -453,10 +549,9 @@ def test_distinctive_values_reach_no_log_and_only_an_opted_in_message(
     sent = grades.take_with_entities()
     texts = sorted(text for text, _ in sent)
     if show_values:
-        midterm = "📝 CSE-40100.Computer Programming Lab: midterm grade is out: 93%"
-        summary = "📝 6 new grades:" + "".join(
-            f"\n• CSE-40100.Computer Programming Lab: new grade: Quiz {n}: 17.25 / 20"
-            for n in range(3, 9)
+        midterm = f"{MIDTERM_OUT}\n✏️ Midterm: 93%"
+        summary = f"📝 6 new grades\n\n📚 {CSEN_NAME}" + "".join(
+            f"\n• Quiz {n}: 17.25 / 20" for n in range(3, 9)
         )
         assert texts == sorted([midterm, "🎓 Your transcript was updated.", summary])
         hidden = {text: spoilers(text, entities) for text, entities in sent}
@@ -466,17 +561,18 @@ def test_distinctive_values_reach_no_log_and_only_an_opted_in_message(
     else:
         assert texts == sorted(
             [
-                hinted("📝 CSE-40100.Computer Programming Lab: midterm grade is out"),
+                hinted(MIDTERM_OUT),
                 "🎓 Your transcript was updated.",
                 hinted(
-                    "📢 6 new items in 1 course: CSE-40100.Computer Programming Lab"
+                    f"📝 6 new grades\n\n📚 {CSEN_NAME}"
+                    + "".join(f"\n• Quiz {n}" for n in range(3, 9))
                 ),
             ]
         )
         assert all(entities == () for _, entities in sent)
 
     # A 401 stopped notifications and the student turned them back on (T123):
-    # the news found while they were stopped is one summary, course names only.
+    # the news found while they were stopped is one summary without values.
     with grades.engine.begin() as connection:
         connection.execute(
             update(users)
@@ -492,7 +588,11 @@ def test_distinctive_values_reach_no_log_and_only_an_opted_in_message(
     rearmed = grades.take_with_entities()
     assert rearmed[0] == (BACK_ON, ())
     [(catch_up, catch_up_entities)] = rearmed[1:]
-    assert catch_up.startswith("📢 While notifications were stopped: 3 updates")
+    assert catch_up == (
+        "📢 While notifications were stopped: 3 updates\n\n"
+        "• Your transcript was updated\n\n"
+        f"📚 {CSEN_NAME}\n• Midterm grade is out\n• New grade: Quiz 10"
+    )
     assert catch_up_entities == ()
     sent += rearmed
 
@@ -508,7 +608,7 @@ def test_distinctive_values_reach_no_log_and_only_an_opted_in_message(
     last = grades.take_with_entities()
     sent += last
 
-    quiz_9 = "📝 MAT-20300.Mathematics III: new grade: Quiz 9"
+    quiz_9 = f"📝 New grade\n📚 {MATH_NAME}\n✏️ Quiz 9"
     if show_values:
         assert (f"{quiz_9}: 93%", spoiler_at(f"{quiz_9}: ", "93%")) in last
     else:
@@ -574,6 +674,4 @@ def test_grade_values_wait_for_grade_access_and_stop_with_it(
     grades.round(user_id, MIDTERMS)
     grades.course(CSEN).percentage = "95.0000"
     grades.round(user_id, MIDTERMS)
-    assert grades.take_with_entities() == [
-        (hinted("📝 CSE-40100.Computer Programming Lab: midterm grade is out"), ())
-    ]
+    assert grades.take_with_entities() == [(hinted(MIDTERM_OUT), ())]

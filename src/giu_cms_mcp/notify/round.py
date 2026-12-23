@@ -770,7 +770,7 @@ def _queue_back_on(ctx: RoundContext, message: DueWarning) -> None:
 
 def _queue_catch_up(ctx: RoundContext, user_id: UUID, plan: _Plan) -> None:
     """What changed while notifications were stopped, as one message (P13 R20):
-    one item's own message, or `rearm_summary` with course names only."""
+    one item's own message, or `rearm_summary` with a line per item and no grade."""
     held = [
         (category, item)
         for category, item in plan.held
@@ -788,7 +788,7 @@ def _queue_catch_up(ctx: RoundContext, user_id: UUID, plan: _Plan) -> None:
         outgoing = grouping([item])[0]
         text, entities = outgoing.text, outgoing.entities
     else:
-        text = rearm_summary([item.course for _, item in held])
+        text = rearm_summary([item.line for _, item in held])
     by_category: dict[str, list[News]] = {}
     for category, item in held:
         by_category.setdefault(category, []).append(item)

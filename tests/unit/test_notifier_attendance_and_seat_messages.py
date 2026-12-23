@@ -8,8 +8,8 @@ from pathlib import Path
 from giu_cms_mcp.notify.attendance_and_seats import (
     ExamSeatsCheck,
     course_name,
+    seat_block,
     seat_items,
-    seat_line,
     warning_item,
 )
 from giu_cms_mcp.notify.checks import News
@@ -58,20 +58,21 @@ def test_each_warning_is_keyed_by_season_course_and_level() -> None:
         ("Winter 2026 FAK-UG-Settings", "FAKE 202", "2"),
         ("Winter 2026 FAK-UG-Settings", "FAKE 303", "3"),
     ]
-    warning = "Level 3 means the course is dropped; check with your faculty."
+    level_3 = "At level 3 the course is dropped. Check with your faculty."
     assert [item.message for item in items] == [
-        f"⚠️ FAKE 101: new attendance warning (level 1). {warning}",
-        f"⚠️ FAKE 202: new attendance warning (level 2). {warning}",
-        "⚠️ FAKE 303: attendance warning level 3, so the course is dropped. "
-        + "Check with your faculty.",
+        f"⚠️ Attendance warning: level 1\n📚 Fake Course One (FAKE 101)\n\n{level_3}",
+        f"⚠️ Attendance warning: level 2\n📚 Fake Lab & Studio (FAKE 202)\n\n{level_3}",
+        "⛔ Attendance warning: level 3\n📚 Fake Course Three (FAKE 303)\n\n"
+        + "This means the course is dropped. Check with your faculty.",
     ]
     assert all(item.seen == () for item in items)
+    assert items[1].label == "Attendance warning: level 2"
 
 
 def test_a_warning_without_a_code_is_named_by_its_course() -> None:
     item = warning_item(AttendanceWarning("Winter 2026", "", "Fake Course", 1))
     assert item.course == "Fake Course"
-    assert item.message.startswith("⚠️ Fake Course: new attendance warning (level 1)")
+    assert item.message.startswith("⚠️ Attendance warning: level 1\n📚 Fake Course\n")
 
 
 def test_no_warnings_is_no_items() -> None:
@@ -81,26 +82,30 @@ def test_no_warnings_is_no_items() -> None:
 # Exam seats (R12)
 
 
-def test_each_exam_is_one_line_with_date_time_hall_and_seat() -> None:
+def test_each_exam_is_a_block_with_date_time_hall_and_seat() -> None:
     items = seat_items(parse_exam_seats(fixture("exam_seats/several.html")))
 
     assert [item.message for item in items] == [
-        "Example Mathematics final, Mon 21 Dec, 09:00, Exam Hall 1, seat 108",
-        "Example Programming midterm, Mon 21 Dec, 15:00, Exam Hall 3, seat 42",
-        "Example Networks final, Wed 23 Dec, 12:30, Hall B1, seat 17",
-        "Example German & Writing makeup, Tue 5 Jan, 11:15, Lab C7.02, seat 5",
+        f"📚 Example Mathematics\n{MATHS_FACTS}",
+        "📚 Example Programming\n📝 Midterm\n📅 Mon 21 Dec, 15:00\n"
+        + "📍 Exam Hall 3, seat 42",
+        "📚 Example Networks\n📝 Final\n📅 Wed 23 Dec, 12:30\n📍 Hall B1, seat 17",
+        "📚 Example German & Writing\n📝 Makeup\n📅 Tue 5 Jan, 11:15\n"
+        + "📍 Lab C7.02, seat 5",
     ]
+    assert items[2].label == "Exam seat: Final"
     assert items[2].key == ("Example Networks - Winter 2026", "Final", "0")
     assert items[2].seen == ("23/12/2026", "12:30 PM", "Hall B1", "17")
     assert items[2].course == "Example Networks"
 
 
-def test_a_line_shows_what_the_page_gave_when_it_cannot_be_read() -> None:
+def test_a_block_shows_what_the_page_gave_when_it_cannot_be_read() -> None:
     unread = replace(
         NETWORKS, date_text="TBA", iso_date=None, start="soon", hall="B3", seat=""
     )
-    line = seat_line(unread)
-    assert line == "Example Networks final, TBA, soon, hall B3, seat not given"
+    assert seat_block(unread) == (
+        "📚 Example Networks\n📝 Final\n📅 TBA, soon\n📍 hall B3, seat not given"
+    )
 
 
 def test_a_second_exam_of_the_same_course_and_type_has_its_own_key() -> None:
@@ -114,35 +119,45 @@ def test_the_season_is_cut_from_the_course_cell() -> None:
     assert course_name("Example Networks") == "Example Networks"
 
 
+NETWORKS_FACTS = "📝 Final\n📅 Wed 23 Dec, 12:30\n📍 Hall B1, seat 17"
+MATHS_FACTS = "📝 Final\n📅 Mon 21 Dec, 09:00\n📍 Exam Hall 1, seat 108"
+
+
 def test_new_and_changed_exams_go_as_one_message() -> None:
-    lines = [
-        "Example Networks final, Wed 23 Dec, 12:30, Hall B1, seat 17",
-        "Example Mathematics final, Mon 21 Dec, 09:00, Exam Hall 1, seat 108",
+    found = [
+        news(f"📚 Example Networks\n{NETWORKS_FACTS}"),
+        news(f"📚 Example Mathematics\n{MATHS_FACTS}", changed=True),
     ]
-    found = [news(lines[0]), news(lines[1], changed=True)]
 
     [outgoing] = ExamSeatsCheck().group(found)
 
-    assert outgoing.text == (f"🪑 Exam seats:\n• {lines[0]}\n• {lines[1]} (changed)")
+    assert outgoing.text == (
+        f"🪑 Exam seats\n\n📚 Example Networks\n{NETWORKS_FACTS}\n\n"
+        f"📚 Example Mathematics (changed)\n{MATHS_FACTS}"
+    )
     assert outgoing.news == tuple(found)
     assert ExamSeatsCheck().group([]) == []
 
 
-def test_one_exam_is_one_line() -> None:
-    [outgoing] = ExamSeatsCheck().group([news("Networks final, seat 17")])
-    assert outgoing.text == "🪑 Exam seats: Networks final, seat 17"
+def test_one_exam_says_in_its_first_line_whether_it_changed() -> None:
+    block = seat_block(NETWORKS)
+    [new] = ExamSeatsCheck().group([news(block)])
+    assert new.text == f"🪑 Exam seat\n📚 Example Networks\n{NETWORKS_FACTS}"
+    [changed] = ExamSeatsCheck().group([news(block, changed=True)])
+    assert changed.text == (
+        f"🪑 Exam seat changed\n📚 Example Networks\n{NETWORKS_FACTS}"
+    )
 
 
 def test_too_many_exams_for_one_message_end_with_how_many_more() -> None:
-    lines = [
-        f"Course {n} final, Mon 21 Dec, 09:00, Exam Hall 1, seat {n}" for n in range(40)
-    ]
+    blocks = [(f"📚 Course {n}\n{MATHS_FACTS}", False) for n in range(40)]
 
-    text = exam_seats(lines)
+    text = exam_seats(blocks)
 
     assert len(text) <= MAX_MESSAGE_CHARS
-    shown = text.count("\n• ")
-    assert 0 < shown < 40
+    shown = text.count("📚 ")
+    assert 5 < shown < 40
     assert text.endswith(
-        f"\n…and {40 - shown} more. Ask your AI app for all your exam seats."
+        f"{MATHS_FACTS}\n\n…and {40 - shown} more. "
+        "Ask your AI app for all your exam seats."
     )
