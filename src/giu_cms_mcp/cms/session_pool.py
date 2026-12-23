@@ -358,7 +358,9 @@ class SessionPool:
         not touched. Raises like `PortalClient.get` otherwise.
         """
         return await self._portal_call(
-            user_id, 1, lambda client, count: client.get(path, on_request=count)
+            user_id,
+            lambda client: 1,
+            lambda client, count: client.get(path, on_request=count),
         )
 
     async def portal_select(
@@ -366,17 +368,20 @@ class SessionPool:
     ) -> requests.Response:
         """Choose dropdown values on a portal page, in order (`PortalClient.select_steps`).
 
-        Each step is `(target, value or chooser)`; the first step GETs the page.
-        Every GET hop and POST takes one request from the user's rate limit, then
-        a slot of the portal's global cap, like `portal_get` (T096 Q4: a
-        postback costs at least two). Raises, and stops the user's portal
+        Each step is `(target, value or chooser)`; the first step GETs the page,
+        unless this session read it less than a minute ago and the page may be
+        reused (T143, `REUSABLE_PAGES`). Every GET hop and POST takes one request
+        from the user's rate limit, then a slot of the portal's global cap, like
+        `portal_get` (T096 Q4). Raises, and stops the user's portal
         requests on a 401, like `portal_get`; raises `PortalSelectionError` or
         `PortalSelectionLocked` before posting a choice the page doesn't offer.
         """
         return await self._portal_call(
             user_id,
-            1 + len(steps),
-            lambda client, count: client.select_steps(path, steps, on_request=count),
+            lambda client: client.least_requests(path, steps),
+            lambda client, count: client.select_steps(
+                path, steps, on_request=count, reuse=True
+            ),
         )
 
     async def _cms_client(self, user_id: str, allowance: Allowance | None) -> CmsClient:
@@ -396,7 +401,7 @@ class SessionPool:
     async def _portal_call(
         self,
         user_id: str,
-        least: int,
+        least: Callable[[PortalClient], int],
         call: Callable[[PortalClient, Callable[[], None]], requests.Response],
     ) -> requests.Response:
         """Run `call` with the user's portal client in a worker thread, after the
@@ -408,10 +413,10 @@ class SessionPool:
         await self._enter_gate(user_id, gate, budget)
         running: Future[requests.Response] | None = None
         try:
-            if budget is not None:
-                self._rate_limiter.check(user_id, budget, least)
             while True:
                 client = await self.portal_session(user_id)
+                if budget is not None:
+                    self._rate_limiter.check(user_id, budget, least(client))
                 gate.stop = stop = threading.Event()
                 if self._portal_gates.get(user_id) is not gate:
                     # The pool was closed: the server is stopping.

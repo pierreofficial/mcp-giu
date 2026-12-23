@@ -424,8 +424,9 @@ class UserContext:
 
         Each step is `(target, value or chooser)`, for example
         `("DDL_Courses", "123456")`; chained dropdowns are passed in order. GETs
-        the page, then posts back each choice (`PortalClient.select_steps`);
-        returns the last answer. Raises like `portal_get`, plus
+        the page (or, on some pages, uses the one read less than a minute ago),
+        then posts back each choice (`PortalClient.select_steps`); returns the
+        last answer. Raises like `portal_get`, plus
         `PortalSelectionError` (the value isn't offered; `.options` lists what
         is) and `PortalSelectionLocked` (the dropdown is disabled), before
         anything is posted.
