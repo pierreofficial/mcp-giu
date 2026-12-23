@@ -17,7 +17,7 @@ import { MESSAGES } from '../data/notifications';
 
 const title = 'GIU MCP: ask your AI about your actual GIU courses';
 const description =
-	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you. Free, never changes anything in your CMS or portal account, an independent student project.';
+	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you, and can text you on Telegram when something changes. Free, never changes anything in your CMS or portal account, an independent student project.';
 
 // Made-up demo content: the course DEMO 204 and every file name are invented.
 const course = 'DEMO 204';
@@ -34,7 +34,7 @@ const files = [
 	{ kind: 'DOC', name: 'Sheet 4.docx', meta: '3 pages' },
 ];
 
-type Doodle = 'files' | 'news' | 'exam' | 'new' | 'private' | 'phone';
+type Doodle = 'files' | 'news' | 'exam' | 'new' | 'private' | 'phone' | 'alerts';
 const features: { id: Doodle; title: string; body: string; ask: string; tone: string }[] = [
 	{
 		id: 'files',
@@ -78,6 +78,13 @@ const features: { id: Doodle; title: string; body: string; ask: string; tone: st
 		ask: 'Set it up on the bus.',
 		tone: 'sky',
 	},
+	{
+		id: 'alerts',
+		title: 'Texts you when something changes',
+		body: `${TELEGRAM_BOT_NAME} messages you on Telegram when new slides or announcements land, you get an attendance warning, your exam seat is out, or a new grade is posted (never the grade itself). Free. Tap Start to turn it on, send /stop to turn it off.`,
+		ask: 'Text me when the slides are up.',
+		tone: 'postit',
+	},
 ];
 
 const doodles: Record<Doodle, string[]> = {
@@ -87,6 +94,7 @@ const doodles: Record<Doodle, string[]> = {
 	new: ['M15 33V22a9 9 0 0 1 18 0v11l3 3H12z', 'M21 40a3 3 0 0 0 6 0', 'M40 6v7', 'M36.5 9.5h7'],
 	private: ['M13 22h22v18H13z', 'M18 22v-6a6 6 0 0 1 12 0v6', 'M24 29v5'],
 	phone: ['M17 5h14a3 3 0 0 1 3 3v32a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 'M21 38h6', 'M39 15c2 2 2 7 0 9', 'M42 12c3.5 3.5 3.5 11.5 0 15'],
+	alerts: ['M5 22L42 7l-7 33-11-10z', 'M42 7L24 30', 'M24 30v10l5-6'],
 };
 
 const prompts = [
@@ -97,15 +105,29 @@ const prompts = [
 ];
 
 // Telegram notifications (T130): real GIU Alerts messages with made-up courses
-// (data/notifications.ts), and the kinds, as on the notifications page.
-const alertBubbles = [MESSAGES.content, MESSAGES.attendance, MESSAGES.seat, MESSAGES.courseGrade];
+// (data/notifications.ts), and the kinds, as on the notifications page. The chat opens with the
+// student tapping Start and the bot's reply, then the messages arrive one by one.
+const alertBubbles: { text: string; me?: boolean }[] = [
+	{ text: '/start', me: true },
+	{ text: MESSAGES.linked },
+	{ text: MESSAGES.content },
+	{ text: MESSAGES.attendance },
+	{ text: MESSAGES.seat },
+	{ text: MESSAGES.courseGrade },
+];
 const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 	{ icon: 'slides', label: 'New slides & announcements', tone: 'postit' },
 	{ icon: 'edit', label: 'Edited announcements', tone: 'sky' },
 	{ icon: 'warning', label: 'Attendance warnings', tone: 'pink' },
 	{ icon: 'seat', label: 'Exam seats', tone: 'apricot' },
 	{ icon: 'grade', label: 'A grade is out', tone: 'sky' },
+	{ icon: 'key-off', label: 'Password stopped working', tone: 'pink' },
 	{ icon: 'hourglass', label: 'Password expiring', tone: 'postit' },
+];
+const alertSteps = [
+	'Sign in to GIU MCP. The “Notify me on Telegram” box is already ticked.',
+	`Open ${TELEGRAM_BOT_NAME} in Telegram and tap Start. Nothing is sent before that.`,
+	'Want it off? Send /stop, any time.',
 ];
 ---
 
@@ -341,6 +363,17 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 									</ul>
 								)}
 								<p class="ask">“{f.ask}”</p>
+								{f.id === 'alerts' && (
+									<>
+										<p class="pg-tg" aria-hidden="true">
+											<span class="tg-av">G</span>
+											<span>{MESSAGES.content}</span>
+										</p>
+										<a class="pg-more" href="#alerts">
+											See what it sends
+										</a>
+									</>
+								)}
 							</li>
 						))
 					}
@@ -361,7 +394,13 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 						<div class="screen screen-tg">
 							<p class="top"><span class="tg-av">G</span><span>{TELEGRAM_BOT_NAME}<small>bot</small></span></p>
 							<ul class="tg-list">
-								{alertBubbles.map((b) => <li class="tg-b">{b}</li>)}
+								{
+									alertBubbles.map((b, i) => (
+										<li class={b.me ? 'tg-b tg-me' : 'tg-b'} style={`--i: ${i}`}>
+											{b.text}
+										</li>
+									))
+								}
 							</ul>
 							<p class="typing"><i></i><i></i><i></i></p>
 						</div>
@@ -370,18 +409,19 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 				</figure>
 
 				<div class="alerts-copy">
-					{!NOTIFICATIONS_LIVE && <p class="soon">coming soon</p>}
+					<p class="soon">{NOTIFICATIONS_LIVE ? 'new · free' : 'coming soon'}</p>
 					<h2 id="alerts-title">
 						Get a text when your courses change. <span class="hand-inline">even with your AI app closed</span>
 					</h2>
 					<p class="alerts-lead">
-						Turn on Telegram notifications and {TELEGRAM_BOT_NAME} messages you when something new shows up for you
-						at GIU. With grade access, it tells you a grade is out (never the grade itself).
+						{TELEGRAM_BOT_NAME} messages you on Telegram when something new shows up for you at GIU: new slides,
+						an attendance warning, your exam seat. If you let GIU MCP see your grades, it also tells you when a
+						grade is out (never the grade itself).
 					</p>
 					<ul class="kinds">
 						{
-							alertKinds.map((k) => (
-								<li class={`k k-${k.tone}`}>
+							alertKinds.map((k, i) => (
+								<li class={`k k-${k.tone}`} style={`--n: ${i}`}>
 									<svg
 										viewBox="0 0 24 24"
 										fill="none"
@@ -397,9 +437,19 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 							))
 						}
 					</ul>
-					<p class="fine">
-						Nothing is sent until you tap Start in Telegram, and <b>/stop</b> turns it off.{' '}
-						<a href="/notifications/">Every message, and the risk</a>
+					<ol class="tg-steps">
+						{
+							alertSteps.map((s, i) => (
+								<li>
+									<span class="step-n">{i + 1}</span>
+									<p>{s}</p>
+								</li>
+							))
+						}
+					</ol>
+					<p class="alerts-actions">
+						<a class="cta cta-sm" href="/notifications/#how-to-turn-it-on">Turn on notifications</a>
+						<a class="alerts-more" href="/notifications/">Every message, and the risk</a>
 					</p>
 				</div>
 			</section>
@@ -1363,6 +1413,61 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 		color: var(--ink);
 		stroke: var(--ink);
 	}
+	/* Telegram notifications: a full-width post-it with one GIU Alerts message stuck on it */
+	.pg-alerts {
+		grid-column: span 6;
+		background: var(--postit);
+		transform: rotate(-0.4deg);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+		column-gap: 3rem;
+		align-items: start;
+	}
+	.pg-alerts > :not(.num, .doodle) {
+		grid-column: 1;
+	}
+	.pg-alerts > p:not(.ask) {
+		max-width: 44rem;
+	}
+	.pg-alerts .ask,
+	.pg-alerts .doodle {
+		color: var(--ink);
+		stroke: var(--ink);
+	}
+	.pg-alerts .pg-tg {
+		grid-column: 2;
+		grid-row: 1 / span 4;
+		align-self: center;
+		display: flex;
+		gap: 0.6rem;
+		align-items: flex-end;
+		margin: 3rem 0 0;
+		font-size: 0.95rem;
+		line-height: 1.4;
+		transform: rotate(2deg);
+	}
+	.pg-tg > span:last-child {
+		background: var(--white);
+		border: 2px solid var(--ink);
+		border-radius: 1rem 1rem 1rem 0.3rem;
+		padding: 0.6rem 0.8rem;
+		box-shadow: var(--shadow-sticker);
+	}
+	.pg-tg .tg-av {
+		flex: none;
+	}
+	.pg-more {
+		justify-self: start;
+		margin-top: 1rem;
+		font-weight: 700;
+		color: var(--pen);
+	}
+	.pg-more::after {
+		content: ' ↓';
+	}
+	.tone-postit {
+		background: var(--postit);
+	}
 	.filechips {
 		list-style: none;
 		padding: 0;
@@ -1520,7 +1625,46 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 		font-family: var(--font-mono);
 		color: var(--ink);
 	}
-	.alerts .fine a::after {
+	.tg-steps {
+		list-style: none;
+		margin: 0 0 1.75rem;
+		padding: 0;
+		display: grid;
+		gap: 0.9rem;
+		max-width: 36rem;
+	}
+	.tg-steps li {
+		display: grid;
+		grid-template-columns: 2.6rem minmax(0, 1fr);
+		gap: 0.9rem;
+		align-items: center;
+	}
+	.tg-steps p {
+		margin: 0;
+		font-size: 1.05rem;
+	}
+	.tg-steps li:nth-child(2) .step-n {
+		background: var(--sky);
+	}
+	.tg-steps li:nth-child(3) .step-n {
+		background: var(--pink);
+	}
+	.alerts-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1rem 1.5rem;
+		margin: 0;
+	}
+	.cta-sm {
+		font-size: 1rem;
+		padding: 0.8rem 1.3rem;
+	}
+	.alerts-more {
+		font-weight: 700;
+		color: var(--pen);
+	}
+	.alerts-more::after {
 		content: ' →';
 	}
 	.alerts-art {
@@ -1580,6 +1724,14 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 		white-space: pre-line;
 		margin-right: 1rem;
 		box-shadow: 0 1px 0 rgb(22 21 26 / 0.12);
+	}
+	.tg-me {
+		justify-self: end;
+		margin: 0 0 0 2rem;
+		background: var(--postit);
+		border-radius: 1rem 1rem 0.3rem 1rem;
+		font-family: var(--font-mono);
+		font-weight: 600;
 	}
 	.h3n {
 		right: -2%;
@@ -1843,7 +1995,8 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 	.pre.in .app-card:nth-child(3) {
 		transition-delay: 0.24s;
 	}
-	/* GIU Alerts: each message arrives in turn, then the next one is typing. */
+	/* GIU Alerts: you tap Start, the bot replies, then each message arrives in turn while the next
+	   one is typing; the dots go once the last one is in. */
 	.pre .tg-b,
 	.pre .kinds li,
 	.pre .soon,
@@ -1853,38 +2006,16 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 	.pre.in .tg-b {
 		opacity: 1;
 		animation: pop 0.5s both var(--ease-out-expo);
+		animation-delay: calc(0.5s + var(--i, 0) * 0.9s);
 	}
-	.pre.in .tg-b:nth-child(1) {
-		animation-delay: 0.5s;
-	}
-	.pre.in .tg-b:nth-child(2) {
-		animation-delay: 1.4s;
-	}
-	.pre.in .tg-b:nth-child(3) {
-		animation-delay: 2.3s;
-	}
-	.pre.in .tg-b:nth-child(4) {
-		animation-delay: 3.2s;
+	.pre.in .screen-tg .typing {
+		animation: fade 0.3s reverse both;
+		animation-delay: 5.4s;
 	}
 	.pre.in .kinds li {
 		opacity: 1;
 		animation: slap 0.45s both var(--ease-out-expo);
 		animation-delay: calc(0.4s + var(--n, 0) * 0.08s);
-	}
-	.pre.in .kinds li:nth-child(2) {
-		--n: 1;
-	}
-	.pre.in .kinds li:nth-child(3) {
-		--n: 2;
-	}
-	.pre.in .kinds li:nth-child(4) {
-		--n: 3;
-	}
-	.pre.in .kinds li:nth-child(5) {
-		--n: 4;
-	}
-	.pre.in .kinds li:nth-child(6) {
-		--n: 5;
 	}
 	.pre.in .soon {
 		opacity: 1;
@@ -1892,7 +2023,7 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 	}
 	.pre.in .h3n {
 		opacity: 1;
-		transition: opacity 0.4s 3.8s;
+		transition: opacity 0.4s 5.2s;
 	}
 
 	@keyframes strike {
@@ -1997,6 +2128,16 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 			grid-column: auto;
 			grid-row: auto;
 		}
+		.pg-alerts {
+			display: block;
+		}
+		.pg-alerts .pg-tg {
+			margin: 1.5rem 0 0;
+			max-width: 22rem;
+		}
+		.pg-more {
+			display: inline-block;
+		}
 		.nav-more {
 			display: none;
 		}
@@ -2098,6 +2239,9 @@ const alertKinds: { icon: IconName; label: string; tone: string }[] = [
 		.scribble path,
 		.a1 path {
 			stroke-dashoffset: 0;
+		}
+		.screen-tg .typing {
+			display: none;
 		}
 	}
 </style>
