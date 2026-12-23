@@ -24,13 +24,22 @@ from sqlalchemy import (
     ScalarSelect,
     Table,
     Text,
+    case,
     func,
     literal_column,
+    null,
     select,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR, aggregate_order_by
 
 metadata = MetaData()
+
+PAGE_NOT_READ = (
+    "[Page not read: OCR reached the 5-minute limit for this file. "
+    "view_page can still show it.]"
+)
+"""The whole text of a page with no text layer that OCR didn't reach in time (T144). It
+is found by equality, so it needs no column and an older image still shows it."""
 
 # Mirrors migrations 0003, 0008, 0013 and 0014; Core only, no ORM. `source` has only a
 # server default, so inserts that leave it out get `cms`.
@@ -84,7 +93,8 @@ file_pages = Table(
 
 def page_text_sha256(file_id: int | ColumnElement[int]) -> ScalarSelect[str | None]:
     """The SHA-256 (hex) of the file's text after normalising whitespace and case, as a
-    scalar subquery for `files.text_sha256`; null when the text is empty (T080).
+    scalar subquery for `files.text_sha256`; null when the text is empty (T080) or a
+    page wasn't read (T144): two files unread in the same places aren't duplicates.
 
     The pages are joined with a space in `(inner_path, page_no)` order, every run of
     whitespace becomes one space and the text is lowercased, so page breaks, spacing
@@ -100,8 +110,10 @@ def page_text_sha256(file_id: int | ColumnElement[int]) -> ScalarSelect[str | No
     normalised = func.nullif(
         func.btrim(func.lower(func.regexp_replace(joined, r"\s+", " ", "g"))), ""
     )
+    fingerprint = func.encode(func.sha256(func.convert_to(normalised, "UTF8")), "hex")
+    unread = func.bool_or(file_pages.c.text == PAGE_NOT_READ)
     return (
-        select(func.encode(func.sha256(func.convert_to(normalised, "UTF8")), "hex"))
+        select(case((unread, null()), else_=fingerprint))
         .where(file_pages.c.file_id == file_id)
         .scalar_subquery()
     )

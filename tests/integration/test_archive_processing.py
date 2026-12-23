@@ -36,7 +36,7 @@ from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
-from giu_cms_mcp.worker.ocr import TIMEOUT_ERROR, handle_ocr
+from giu_cms_mcp.worker.ocr import handle_ocr
 
 LIMIT = 10 * 10**9
 
@@ -246,6 +246,6 @@ def test_archive_ocr_past_the_time_limit_is_stopped(
 
     with engine.connect() as connection:
         file = connection.execute(select(files.c.status, files.c.error)).one()
-    assert tuple(file) == ("failed", TIMEOUT_ERROR)
+    assert tuple(file) == ("ready", None)
     assert search(engine, sample.word) == []
     assert no_cms == []

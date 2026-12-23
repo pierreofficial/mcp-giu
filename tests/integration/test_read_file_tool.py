@@ -3,6 +3,7 @@ jobs, run while `read_file` waits on a fake clock."""
 
 import re
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from zipfile import ZIP_STORED
 
@@ -40,6 +41,8 @@ from giu_cms_mcp.store.download import FileDownloader
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
+from giu_cms_mcp.worker.loop import run_one
+from giu_cms_mcp.worker.ocr import handle_ocr
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -287,6 +290,46 @@ def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
     assert output.endswith(
         "Read pages 1\N{EN DASH}4 of 4. End of file: all 4 pages read."
     )
+
+
+def test_pages_ocr_did_not_reach_are_named_and_never_counted_as_read(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pdf = make_pdf(
+        [
+            FakePage("Typed page"),
+            *(FakePage(f"Fake scan {n}", scanned=True) for n in range(2, 6)),
+            FakePage("Typed answer"),
+        ]
+    )
+    serve(fake_cms, {PDF_URL: pdf})
+    read(fake_cms, engine, store, contentId=5001, **COURSE)
+    handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
+    assert run_one(engine, "worker-a", handlers)
+
+    whole, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    unread_page, _ = read(fake_cms, engine, store, contentId=5001, pages=3, **COURSE)
+    last_page, _ = read(fake_cms, engine, store, contentId=5001, pages=6, **COURSE)
+
+    view = "view_page(course=2617, season=70, contentId=5001, page={})"
+    end = (
+        "End of file, but pages 2\N{EN DASH}5 were not read, OCR reached the "
+        f"5-minute limit for this file: see them with `{view.format(2)}`, or tell "
+        "the student they are missing."
+    )
+    assert ok(whole).endswith(
+        "### Page 1\n\nTyped page\n\n### Page 6\n\nTyped answer\n\n"
+        "_Pages 2\N{EN DASH}5: **not read**, OCR reached the 5-minute limit for "
+        f"this file. Use `{view.format(2)}` to see them, one page per call._\n\n"
+        f"---\nRead pages 1\N{EN DASH}6 of 6. {end}"
+    )
+    assert "### Page 3" not in ok(unread_page)
+    assert (
+        "_Page 3: **not read**, OCR reached the 5-minute limit for this file. Use "
+        f"`{view.format(3)}` to see it._"
+    ) in ok(unread_page)
+    # Only page 6 is loaded, and its footer still doesn't call the file complete.
+    assert ok(last_page).endswith(f"Read page 6 of 6. {end}")
 
 
 def test_a_pending_embedded_image_is_named_by_its_page(

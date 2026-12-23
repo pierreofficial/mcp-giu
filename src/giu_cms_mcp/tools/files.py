@@ -47,6 +47,7 @@ from giu_cms_mcp.archive.mapping import SEMESTER_UNKNOWN
 from giu_cms_mcp.cms.client import CMS_BASE_URL
 from giu_cms_mcp.extract.base import ExtractError
 from giu_cms_mcp.extract.docx import EmbeddedImage
+from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.image import JPEG_SIGNATURE
 from giu_cms_mcp.extract.zip import is_zip
 from giu_cms_mcp.parsers.announcements import link_url
@@ -63,6 +64,7 @@ from giu_cms_mcp.store.download import (
     item_file_url,
     upload_ids,
 )
+from giu_cms_mcp.store.files import PAGE_NOT_READ
 from giu_cms_mcp.store.reader import FileReader, PendingOcr, StoredPage
 from giu_cms_mcp.store.render import render_type
 from giu_cms_mcp.tools.annotations import READ_ONLY
@@ -540,7 +542,8 @@ class FileText:
 
     While OCR batches still run (T101), `pending_ocr` holds the file's pages still
     waiting, by inner path. Pending pages without text are left out of `compacted`
-    (they aren't "no text" pages) and listed on their own line instead."""
+    (they aren't "no text" pages) and listed on their own line instead. So are the
+    pages OCR didn't reach in time, `unread` (T144)."""
 
     target: AnyTarget
     stored: StoredFile
@@ -549,6 +552,7 @@ class FileText:
     rows: list[StoredPage]
     compacted: CompactFile
     pending_ocr: Mapping[str, PendingOcr] = field(default_factory=dict)
+    unread: frozenset[int] = frozenset()
 
     @classmethod
     async def load(
@@ -566,15 +570,24 @@ class FileText:
         inner = inner_path or ""
         if only is not None and only > 1:
             rows = await reader.pages(stored.id, inner, only, only)
+            unread = (await reader.unread_pages(stored.id)).get(inner, frozenset())
         else:
             # Compaction needs the whole file: headers repeat across it (T084).
             rows = await reader.pages(stored.id, inner, 1, total)
+            unread = frozenset(r.page_no for r in rows if r.text == PAGE_NOT_READ)
         pending_ocr = await reader.pending_ocr(stored.id)
         waiting = _waiting(rows, pending_ocr.get(inner, PendingOcr()))
         kind = kind_of(text_extension(stored, inner_path))
-        shown = [row for row in rows if row.page_no not in waiting]
+        shown = [row for row in rows if row.page_no not in waiting | unread]
         return cls(
-            target, stored, inner_path, total, rows, compact(shown, kind), pending_ocr
+            target,
+            stored,
+            inner_path,
+            total,
+            rows,
+            compact(shown, kind),
+            pending_ocr,
+            unread,
         )
 
     @cached_property
@@ -624,12 +637,13 @@ class FileText:
             row = self.by_number.get(start)
             blocks = (
                 []
-                if row is None or start in self.waiting
+                if row is None or start in self.waiting | self.unread
                 else [_page(row, slides, self.view_call)]
             )
         else:
             blocks = render_chunk(self.compacted, start, end, self.view_call, slides)
         blocks.extend(_pending_lines(self.pending, start, end, slides))
+        blocks.append(self.unread_line(start, end))
         footer = _read_footer(
             self.target,
             self.inner_path,
@@ -638,7 +652,7 @@ class FileText:
             end,
             until,
             self.total,
-            self.pending_end(),
+            self.pending_end() or self.unread_end(),
         )
         return compose(
             self.title,
@@ -705,6 +719,35 @@ class FileText:
         return (
             f"End of file, but {listed} {verb} still being read: read {them} again "
             f"later with {code(again)}."
+        )
+
+    def unread_line(self, first: int, last: int) -> str:
+        """The line naming this chunk's pages OCR didn't reach in time (T144)."""
+        shown = sorted(number for number in self.unread if first <= number <= last)
+        if not shown:
+            return ""
+        noun = "Slide" if self.slides else "Page"
+        them = "it" if len(shown) == 1 else "them, one page per call"
+        return Markdown(
+            f"_{numbers_text(noun, shown)}: **not read**, {LIMIT_REACHED}. Use "
+            f"{code(self.view_call(shown[0]))} to see {them}._"
+        )
+
+    def unread_end(self) -> str | None:
+        """The last chunk's end when OCR didn't reach every page in time (T144)."""
+        if not self.unread:
+            return None
+        numbers = sorted(self.unread)
+        listed = numbers_text("slides" if self.slides else "pages", numbers)
+        verb, them, missing = (
+            ("was", "it", "it is")
+            if len(numbers) == 1
+            else ("were", "them", "they are")
+        )
+        return (
+            f"End of file, but {listed} {verb} not read, {LIMIT_REACHED}: see "
+            f"{them} with {code(self.view_call(numbers[0]))}, or tell the "
+            f"student {missing} missing."
         )
 
 

@@ -31,14 +31,13 @@ from sqlalchemy import Engine, insert, select, text
 from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.pptx import extract_pptx
 from giu_cms_mcp.extract.zip import format_size, read_member
-from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
 from giu_cms_mcp.store.jobs import claim_job, jobs, queue_job
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.extract import SUPERSEDED_ERROR
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.ocr import (
     OCR_TIMEOUT_SECONDS,
-    TIMEOUT_ERROR,
     OcrProcess,
     OcrTimeout,
     handle_ocr,
@@ -418,7 +417,9 @@ def test_ocr_job_fills_in_the_scanned_pages(engine: Engine, store: FileStore) ->
     assert store.read(ORIGINAL) == data
 
 
-def test_ocr_past_the_time_limit_is_stopped(engine: Engine, store: FileStore) -> None:
+def test_ocr_past_the_time_limit_is_stopped_and_the_typed_pages_are_kept(
+    engine: Engine, store: FileStore
+) -> None:
     file_id = queue_extract(engine, store, make_pdf(SCANNED_PDF))
     run_next_job(engine, store)
     # Far less than the time needed to start the child process and load the models.
@@ -428,15 +429,36 @@ def test_ocr_past_the_time_limit_is_stopped(engine: Engine, store: FileStore) ->
 
     assert [(row[0], row[1], row[3]) for row in job_rows(engine)] == [
         ("extract", "done", None),
-        ("ocr", "failed", TIMEOUT_ERROR),
+        ("ocr", "done", None),
     ]
     file = file_row(engine, file_id)
-    assert (file.status, file.error) == ("failed", TIMEOUT_ERROR)
+    assert (file.status, file.error) == ("ready", None)
+    # No fingerprint: a file read in part must not hide another as its duplicate.
+    assert file.text_sha256 is None
     assert [row[2:4] for row in page_rows(engine, file_id)] == [
         ("Typed page", False),
-        ("", False),
-        ("", False),
+        (PAGE_NOT_READ, False),
+        (PAGE_NOT_READ, False),
     ]
+
+
+def test_ocr_keeps_the_pages_read_before_the_time_limit(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = queue_extract(engine, store, make_pdf(SCANNED_PDF))
+    run_next_job(engine, store)
+    calls: list[tuple[str, tuple[Any, ...]]] = []
+    monkeypatch.setattr("giu_cms_mcp.worker.ocr.OcrChild", in_process_child(1, calls))
+
+    run_next_job(engine, store)
+
+    assert calls == [("ocr_document_pages", ("", [2]))]
+    assert [row[2:4] for row in page_rows(engine, file_id)] == [
+        ("Typed page", False),
+        ("Fake scanned exam question one", True),
+        (PAGE_NOT_READ, False),
+    ]
+    assert file_row(engine, file_id).status == "ready"
 
 
 def test_ocr_without_the_original_fails(engine: Engine, store: FileStore) -> None:
@@ -1106,7 +1128,7 @@ def test_an_extract_job_runs_before_the_remaining_ocr_batches(
     assert [row[1] for row in ocr_jobs(engine)] == ["done", "queued"]
 
 
-def test_a_batch_with_no_time_left_fails_its_pages_and_the_file(
+def test_a_batch_with_no_time_left_leaves_its_pages_unread_and_the_file_is_ready(
     engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     file_id = queue_extract(engine, store, scanned_pdf(7))
@@ -1122,14 +1144,14 @@ def test_a_batch_with_no_time_left_fails_its_pages_and_the_file(
     assert timeouts == [300, 0]
     assert [(row[1], row[3]) for row in ocr_jobs(engine)] == [
         ("done", None),
-        ("failed", TIMEOUT_ERROR),
+        ("done", None),
     ]
     file = file_row(engine, file_id)
-    assert (file.status, file.error) == ("failed", TIMEOUT_ERROR)
+    assert (file.status, file.error, file.text_sha256) == ("ready", None, None)
     assert [row[2] for row in page_rows(engine, file_id)][4:] == [
         "Fake OCR page 5",
-        "",
-        "",
+        PAGE_NOT_READ,
+        PAGE_NOT_READ,
     ]
 
 

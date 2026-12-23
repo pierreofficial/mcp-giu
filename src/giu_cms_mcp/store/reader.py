@@ -28,7 +28,7 @@ from giu_cms_mcp.extract.docx import EmbeddedImage, docx_page_images
 from giu_cms_mcp.extract.zip import read_member
 from giu_cms_mcp.store.archive import ArchiveEntry, get_visible_archive_entry
 from giu_cms_mcp.store.download import FileDownloader, StoredFile
-from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.volume import FileStore
@@ -176,6 +176,10 @@ class FileReader:
         """Pages `first` to `last` of the file or inner file, in order."""
         return await asyncio.to_thread(self._pages, file_id, inner_path, first, last)
 
+    async def unread_pages(self, file_id: int) -> dict[str, frozenset[int]]:
+        """The file's pages OCR didn't reach in time, by inner path (T144)."""
+        return await asyncio.to_thread(self._unread_pages, file_id)
+
     async def wait_until_rendered(
         self, file_id: int, inner_path: str, page_no: int
     ) -> RenderRequest:
@@ -274,6 +278,19 @@ class FileReader:
                 )
             ).scalar_one()
         return int(count)
+
+    def _unread_pages(self, file_id: int) -> dict[str, frozenset[int]]:
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(file_pages.c.inner_path, file_pages.c.page_no).where(
+                    file_pages.c.file_id == file_id,
+                    file_pages.c.text == PAGE_NOT_READ,
+                )
+            ).all()
+        pages: dict[str, set[int]] = {}
+        for row in rows:
+            pages.setdefault(row.inner_path, set()).add(row.page_no)
+        return {path: frozenset(numbers) for path, numbers in pages.items()}
 
     def _pages(
         self, file_id: int, inner_path: str, first: int, last: int

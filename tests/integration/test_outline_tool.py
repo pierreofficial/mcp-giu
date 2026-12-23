@@ -4,7 +4,9 @@ and the file store. Nothing is downloaded or queued by `outline` itself."""
 
 import re
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
+from zipfile import ZIP_STORED
 
 import pytest
 from archive_rows import add_archive_file
@@ -39,6 +41,8 @@ from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.archive_search import ArchiveSearch
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker.loop import run_one
+from giu_cms_mcp.worker.ocr import handle_ocr
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -354,6 +358,34 @@ def test_a_file_with_ocr_pending_is_outlined_in_part(
     file = ok(call(tools, "outline", contentId=5001, **COURSE))
     assert "pending" not in file and "Still being read" not in file
     assert "- Page 2: Fake scanned exam question _(images, OCR)_\n" in file
+
+
+def test_outlines_name_the_pages_ocr_did_not_reach(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pdf = make_pdf(
+        [
+            FakePage("Fake typed heading"),
+            FakePage("Fake scanned exam question", scanned=True),
+        ]
+    )
+    # Stored: the generated scans are raw pixels, which compress too well to be read.
+    archive = make_zip([("lab5/scan.pdf", pdf)], ZIP_STORED)
+    serve(fake_cms, {PDF_URL: pdf, ZIP_URL: archive})
+    tools = server(fake_cms, engine, store)
+    handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
+    for content_id in (5001, 5002):
+        ok(call(tools, "read_file", contentId=content_id, **COURSE))
+        assert run_one(engine, "worker-a", handlers)
+
+    course = ok(call(tools, "outline", **COURSE))
+    file = ok(call(tools, "outline", contentId=5001, **COURSE))
+    listing = ok(call(tools, "outline", contentId=5002, **COURSE))
+
+    limit = "OCR reached the 5-minute limit for this file"
+    assert item_line(course, 5001).endswith(f"; page 2 not read ({limit})")
+    assert f"- Page 1: Fake typed heading\n- Page 2: _(not read, {limit})_" in file
+    assert f": 2 pages; page 2 not read ({limit})\n" in listing + "\n"
 
 
 def test_a_zip_outline_lists_its_files_and_an_inner_file_has_its_pages(
