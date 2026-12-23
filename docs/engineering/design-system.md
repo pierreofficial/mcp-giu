@@ -64,15 +64,17 @@ The pages are in English only, like the website ([T132](../tasks/T132-sign-in-pa
 
 ### Name and icons in AI apps
 
-The MCP `initialize` answer names the server `giu-mcp` with the title **GIU MCP**, a short description, the package version, the website's home page and three icons: `icon-192.png`, `icon-512.png` and `favicon.svg` at the root of `PUBLIC_URL` ([T131](../tasks/T131-connector-name-and-logo.md)). The server serves the website's icon set at its root (`favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`; copies of `site/public/` in `web/assets/icons/`, [brand guidelines §7](../brand/brand-guidelines.md#7-connector-and-app-icons)), and every page links them in its `<head>`. When the website's icons change, copy them again.
+The MCP `initialize` answer names the server `giu-mcp` with the title **GIU MCP**, a short description, the package version, the website's home page and four icons: `icon-128.png` inlined as a `data:image/png;base64` URI (in every mode, about 3 KB), then `icon-192.png`, `icon-512.png` and `favicon.svg` at the root of `PUBLIC_URL` ([T131](../tasks/T131-connector-name-and-logo.md)). The server serves the website's icon set and web app manifest at its root (`favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, `icon-128.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`, `site.webmanifest`; copies of `site/public/` in `web/assets/icons/`, `icon-128.png` resized from `icon-512.png`, [brand guidelines §7](../brand/brand-guidelines.md#7-connector-and-app-icons)), and every page links them in its `<head>`. When the website's icons change, copy them again. OAuth metadata has no server logo field (RFC 8414, RFC 9728; `logo_uri` in RFC 7591 is the client's), and no app reads one from it.
 
-Which name and icon an app shows is up to the app:
+Which name and icon an app shows is up to the app (checked 2026-12-23):
 
 | App | Name | Icon |
 |---|---|---|
-| Claude (web, desktop, mobile) custom connector | What the student types when adding it | Google's favicon service for the domain's registrable name (`unimcp.online`, which redirects to the website once [T108](../tasks/T108-website-custom-domain.md) is done), fetched when the connector is added; `serverInfo` is not used |
+| Claude (web, desktop, mobile) custom connector | What the student types when adding it | Google's favicon service (`https://www.google.com/s2/favicons?domain=unimcp.online&sz=64`) for the domain's registrable name, stored when the connector is added; `serverInfo.icons` (URL or `data:`), `serverInfo.title`, the server's favicon and OAuth metadata are not used ([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152), open). Google answers from its index, so a new domain shows a globe until Google has crawled `https://unimcp.online/` (served since [T108](../tasks/T108-website-custom-domain.md)); verifying the domain in Google Search Console and requesting indexing speeds it up. Then remove and add the connector again |
+| ChatGPT custom MCP connector (web only; Business, Enterprise and Edu, or developer mode) | What the user types | The icon uploaded when creating the connector, or later in the app's Manage menu; for local servers, `serverInfo.icons` ([OpenAI help: apps in ChatGPT](https://help.openai.com/en/articles/12584461), [openai/mcp-extensions spec](https://github.com/openai/mcp-extensions)). Custom connectors can't be added on mobile |
+| Gemini custom app (Settings → Connected Apps; US, personal accounts, 18+, English) | What the user types | No documented icon for custom apps; published apps upload a 512×512 icon in Google's console ([Gemini help](https://support.google.com/gemini/answer/17209137)) |
 | VS Code | The server ID in `mcp.json`; `serverInfo.title` in some views | `serverInfo.icons` |
-| ChatGPT, Cursor, Gemini | The name typed or the config key | Up to the app |
+| Cursor | The config key | Up to the app |
 
 ### Login and consent page
 

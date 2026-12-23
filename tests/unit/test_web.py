@@ -5,6 +5,7 @@ SDK's HTTP client talks to it.
 """
 
 import asyncio
+import base64
 import ipaddress
 import os
 import socket
@@ -32,6 +33,7 @@ from giu_cms_mcp.server import (
     SERVER_NAME,
     GiuServer,
     ServerState,
+    server_icons,
     server_version,
     user_context,
 )
@@ -407,11 +409,21 @@ def test_initialize_names_the_server_with_its_website_and_icons(
     assert (info.name, info.title) == (SERVER_NAME, "GIU MCP")
     assert info.version == server_version() != ""
     assert info.website_url == "https://giu-mcp.example.com/"
-    assert [(i.src, i.mime_type, i.sizes) for i in info.icons or []] == [
+    icons = info.icons or []
+    inline = icons[0]
+    assert (inline.mime_type, inline.sizes) == ("image/png", ["128x128"])
+    assert inline.src.startswith("data:image/png;base64,")
+    png = base64.b64decode(inline.src.removeprefix("data:image/png;base64,"))
+    assert png.startswith(b"\x89PNG") and len(png) < 10_000
+    assert [(i.src, i.mime_type, i.sizes) for i in icons[1:]] == [
         (f"{DEFAULT_PUBLIC_URL}/icon-192.png", "image/png", ["192x192"]),
         (f"{DEFAULT_PUBLIC_URL}/icon-512.png", "image/png", ["512x512"]),
         (f"{DEFAULT_PUBLIC_URL}/favicon.svg", "image/svg+xml", ["any"]),
     ]
+
+
+def test_without_a_public_url_the_server_still_has_the_inline_icon() -> None:
+    assert [i.src[:22] for i in server_icons(None)] == ["data:image/png;base64,"]
 
 
 def test_serves_the_brand_icons_without_a_token(fake_cms: FakeCms) -> None:
@@ -430,6 +442,9 @@ def test_serves_the_brand_icons_without_a_token(fake_cms: FakeCms) -> None:
         assert response.headers["content-security-policy"] == "default-src 'none'"
     assert icons["icon-512.png"].content.startswith(b"\x89PNG")
     assert icons["favicon.svg"].content.startswith(b"<svg")
+    manifest = icons["site.webmanifest"].json()
+    assert manifest["name"] == "GIU MCP"
+    assert {i["src"] for i in manifest["icons"]} <= {f"/{name}" for name in ICONS}
     assert missing.status_code == 404
     assert fake_cms.requests == []
 
