@@ -9,8 +9,12 @@ together:
 - a sliding 60-second window of 30 requests, because the bucket alone would
   allow 10 + 30 = 40 requests in the first minute.
 
-A request over the limit is not sent: `acquire` raises `RateLimitedError` and
-uses up nothing. One `SessionPool.get` counts as one request, including the
+A request over the limit waits for its allowance inside a tool call (T143), in the
+order the student's requests arrived. The waits of one tool call may add up to
+`CALL_MAX_WAIT_SECONDS`, its `WaitBudget`; a request that would need longer is not
+sent and raises `RateLimitedError`. Without a budget (`sync`, the portal status tool
+and code outside a tool call) `RateLimitedError` comes at once. A refused or
+abandoned request uses up nothing. One `SessionPool.get` counts as one request, including the
 NTLM handshake legs and redirect hops it needs. Student portal requests
 (`SessionPool.portal_get`, T088) share the same allowance but count one
 request per hop, the session bootstrap included, because the portal redirects
@@ -31,7 +35,9 @@ import math
 import threading
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -41,18 +47,100 @@ REQUESTS_PER_MINUTE = 30
 BURST = 10
 WINDOW_SECONDS = 60.0
 
+CALL_MAX_WAIT_SECONDS = 15.0
+"""How long the requests of one tool call may wait for the allowance, in total."""
+POLL_SECONDS = 0.25
+"""A waiting request looks again at least this often, so it moves up soon after one
+ahead of it gives up."""
+_MIN_PAUSE_SECONDS = 0.01
+
 GLOBAL_REQUESTS_PER_SECOND = 5.0
 GLOBAL_MAX_WAIT_SECONDS = 2.0
 GLOBAL_WINDOW_SECONDS = 1.0
 
 
 class RateLimitedError(Exception):
-    """The user hit the per-user CMS rate limit; the request was not sent."""
+    """The user hit the per-user rate limit, or the server its global cap.
+
+    The request was not sent. `retry_after` is how many seconds until the allowance
+    is enough, when that is known; `server_wide` is True for the global cap, which
+    other students' requests can fill.
+    """
 
     code = "rate_limited"
 
-    def __init__(self) -> None:
+    def __init__(
+        self, retry_after: float | None = None, *, server_wide: bool = False
+    ) -> None:
         super().__init__("Too many CMS requests in a short time. Try again shortly.")
+        self.retry_after = retry_after
+        self.server_wide = server_wide
+
+
+class WaitStopped(Exception):
+    """A wait in a worker thread was stopped from outside; nothing was used up."""
+
+
+class WaitBudget:
+    """How much longer the requests of one tool call may wait for the allowance.
+
+    Only `RateLimiter` counts in it, with its lock held. The time is measured on the
+    time the student had a request waiting (`RateLimiter._blocked`), so requests of the call
+    that wait side by side count once.
+    """
+
+    def __init__(self, seconds: float | None = None) -> None:
+        self._seconds = CALL_MAX_WAIT_SECONDS if seconds is None else seconds
+        self._waiting = 0
+        self._since = 0.0
+
+    def start(self, at: float) -> None:
+        if not self._waiting:
+            self._since = at
+        self._waiting += 1
+
+    def end(self, at: float) -> None:
+        self._waiting -= 1
+        if not self._waiting:
+            self._seconds -= at - self._since
+
+    def left(self, at: float) -> float:
+        waited = at - self._since if self._waiting else 0.0
+        return max(0.0, self._seconds - waited)
+
+    def close(self) -> None:
+        """The call is over: nothing it left behind may wait any more."""
+        self._seconds = 0.0
+
+
+_budget: ContextVar[WaitBudget | None] = ContextVar("rate_limit_budget", default=None)
+
+
+@contextmanager
+def waiting_allowed(budget: WaitBudget | None = None) -> Iterator[WaitBudget]:
+    """Let requests sent inside the block wait for the allowance, up to `budget`.
+
+    One block per tool call, so parallel calls each have their own budget.
+    """
+    budget = budget or WaitBudget()
+    token = _budget.set(budget)
+    try:
+        yield budget
+    finally:
+        _budget.reset(token)
+        budget.close()
+
+
+def current_wait_budget() -> WaitBudget | None:
+    """The budget of the running tool call; None when requests must not wait."""
+    return _budget.get()
+
+
+@dataclass(eq=False)
+class _Ticket:
+    """One request in its user's queue."""
+
+    waited: bool = False
 
 
 @dataclass
@@ -60,10 +148,19 @@ class _UserState:
     tokens: float
     updated: float
     sent: deque[float] = field(default_factory=deque)
+    waiting: list[_Ticket] = field(default_factory=list)
+    """The requests waiting for the allowance, first come first."""
+    blocked: float = 0.0
+    """How long there was a request waiting, up to `blocked_since`."""
+    blocked_since: float | None = None
 
 
 class RateLimiter:
-    """Allows each user `per_minute` CMS requests per minute, `burst` at once."""
+    """Allows each user `per_minute` CMS requests per minute, `burst` at once.
+
+    Safe to use from the event loop (`wait`) and from worker threads
+    (`wait_in_thread`) at the same time: both stand in the same queue per user.
+    """
 
     def __init__(
         self,
@@ -71,42 +168,211 @@ class RateLimiter:
         per_minute: int = REQUESTS_PER_MINUTE,
         burst: int = BURST,
         clock: Callable[[], float] = time.monotonic,
+        async_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        thread_sleep: Callable[[threading.Event, float], bool] = threading.Event.wait,
     ) -> None:
         self._per_minute = per_minute
         self._burst = burst
         self._refill_per_second = per_minute / WINDOW_SECONDS
         self._clock = clock
+        self._async_sleep = async_sleep
+        self._thread_sleep = thread_sleep
         self._lock = threading.Lock()
         self._users: dict[str, _UserState] = {}
 
     def acquire(self, user_id: str) -> None:
-        """Take one request from `user_id`'s allowance.
+        """Take one request from `user_id`'s allowance now, without waiting.
 
         Raises `RateLimitedError`, without using anything up, when the user
-        is over the limit.
+        is over the limit or has requests waiting, which come first.
         """
         with self._lock:
             now = self._clock()
-            state = self._users.get(user_id)
-            if state is None:
-                state = _UserState(tokens=float(self._burst), updated=now)
-                self._users[user_id] = state
-            else:
-                elapsed = now - state.updated
-                state.tokens = min(
-                    float(self._burst),
-                    state.tokens + elapsed * self._refill_per_second,
-                )
-                state.updated = now
-            while state.sent and state.sent[0] <= now - WINDOW_SECONDS:
+            state = self._state(user_id, now)
+            wait = self._seconds_until(state, now, len(state.waiting) + 1)
+            if state.waiting or wait > 0:
+                raise RateLimitedError(wait)
+            self._take(state, now)
+
+    async def wait(self, user_id: str, budget: WaitBudget | None) -> bool:
+        """`acquire`, waiting on the event loop for up to what `budget` has left.
+
+        Raises `RateLimitedError` as soon as the wait can't fit in the budget, and
+        at once when there is none. A cancelled wait leaves the queue and uses up
+        nothing. Returns whether the request had to wait.
+        """
+        if budget is None:
+            self.acquire(user_id)
+            return False
+        ticket = self._join(user_id, budget)
+        try:
+            while (pause := self._try_take(user_id, ticket, budget)) > 0:
+                await self._async_sleep(pause)
+        finally:
+            self._leave(user_id, ticket, budget)
+        return ticket.waited
+
+    def wait_in_thread(
+        self, user_id: str, budget: WaitBudget | None, stop: threading.Event
+    ) -> bool:
+        """`wait` for a worker thread, which cancelling a task doesn't reach.
+
+        Raises `WaitStopped` as soon as `stop` is set, using up nothing.
+        """
+        if stop.is_set():
+            raise WaitStopped()
+        if budget is None:
+            self.acquire(user_id)
+            return False
+        ticket = self._join(user_id, budget)
+        try:
+            while (pause := self._try_take(user_id, ticket, budget)) > 0:
+                if self._thread_sleep(stop, pause):
+                    raise WaitStopped()
+        finally:
+            self._leave(user_id, ticket, budget)
+        return ticket.waited
+
+    def give_back(self, user_id: str) -> None:
+        """Return a request that was taken but not sent."""
+        with self._lock:
+            state = self._state(user_id, self._clock())
+            state.tokens = min(float(self._burst), state.tokens + 1)
+            if state.sent:
+                # Which one it was doesn't matter; the oldest is the strict choice.
                 state.sent.popleft()
-            if state.tokens < 1 or len(state.sent) >= self._per_minute:
-                raise RateLimitedError()
-            state.tokens -= 1
-            state.sent.append(now)
+
+    def seconds_until(self, user_id: str, count: int = 1) -> float:
+        """How long until `count` more requests may go, after those waiting now."""
+        with self._lock:
+            now = self._clock()
+            state = self._state(user_id, now)
+            return self._seconds_until(state, now, len(state.waiting) + count)
+
+    def check(self, user_id: str, budget: WaitBudget | None, count: int = 1) -> None:
+        """Raise `RateLimitedError` if `count` more requests can't go in time.
+
+        Without a budget, only if a request of the user is waiting: one that may not
+        wait must not queue behind it. Uses up nothing.
+        """
+        with self._lock:
+            now = self._clock()
+            state = self._state(user_id, now)
+            wait = self._seconds_until(state, now, len(state.waiting) + count)
+            if budget is None:
+                if state.waiting:
+                    raise RateLimitedError(wait)
+            elif wait > budget.left(self._blocked(state, now)):
+                raise RateLimitedError(wait)
+
+    def out_of_time(self, user_id: str, budget: WaitBudget | None) -> bool:
+        """Whether a request queued in `queued` has no time left to wait."""
+        with self._lock:
+            now = self._clock()
+            state = self._state(user_id, now)
+            if not state.waiting:
+                return False
+            return budget is None or budget.left(self._blocked(state, now)) <= 0
+
+    @contextmanager
+    def queued(self, user_id: str, budget: WaitBudget | None) -> Iterator[None]:
+        """Count the time in the block against `budget`, as far as the user had a
+        request waiting for the allowance during it."""
+        if budget is None:
+            yield
+            return
+        with self._lock:
+            now = self._clock()
+            budget.start(self._blocked(self._state(user_id, now), now))
+        try:
+            yield
+        finally:
+            with self._lock:
+                now = self._clock()
+                budget.end(self._blocked(self._state(user_id, now), now))
+
+    @staticmethod
+    def _blocked(state: _UserState, now: float) -> float:
+        """How long, in total so far, the user had a request waiting."""
+        since = now if state.blocked_since is None else state.blocked_since
+        return state.blocked + now - since
+
+    def _state(self, user_id: str, now: float) -> _UserState:
+        """The user's state at `now`. The lock is held, as in the helpers below."""
+        state = self._users.get(user_id)
+        if state is None:
+            state = _UserState(tokens=float(self._burst), updated=now)
+            self._users[user_id] = state
+            return state
+        state.tokens = min(
+            float(self._burst),
+            state.tokens + (now - state.updated) * self._refill_per_second,
+        )
+        state.updated = now
+        while state.sent and state.sent[0] <= now - WINDOW_SECONDS:
+            state.sent.popleft()
+        return state
+
+    def _seconds_until(self, state: _UserState, now: float, count: int) -> float:
+        """How long until `count` more requests may go, one after the other."""
+        if self._burst < 1 or self._per_minute < 1:
+            return math.inf
+        wait = 0.0
+        missing = count - state.tokens
+        if missing > 1e-9:
+            wait = missing / self._refill_per_second
+        over = len(state.sent) + count - self._per_minute
+        if over > len(state.sent):
+            wait = max(wait, WINDOW_SECONDS)
+        elif over > 0:
+            wait = max(wait, state.sent[over - 1] + WINDOW_SECONDS - now)
+        return wait
+
+    def _take(self, state: _UserState, now: float) -> None:
+        state.tokens -= 1
+        state.sent.append(now)
+
+    def _join(self, user_id: str, budget: WaitBudget) -> _Ticket:
+        with self._lock:
+            now = self._clock()
+            state = self._state(user_id, now)
+            ticket = _Ticket()
+            budget.start(self._blocked(state, now))
+            if not state.waiting:
+                state.blocked_since = now
+            state.waiting.append(ticket)
+            return ticket
+
+    def _try_take(self, user_id: str, ticket: _Ticket, budget: WaitBudget) -> float:
+        """Take the allowance if it is `ticket`'s turn (0), or how long to pause."""
+        with self._lock:
+            now = self._clock()
+            state = self._state(user_id, now)
+            position = state.waiting.index(ticket)
+            wait = self._seconds_until(state, now, position + 1)
+            if position == 0 and wait <= 0:
+                self._take(state, now)
+                return 0.0
+            if wait > budget.left(self._blocked(state, now)):
+                raise RateLimitedError(wait)
+            ticket.waited = True
+            return max(_MIN_PAUSE_SECONDS, min(wait, POLL_SECONDS))
+
+    def _leave(self, user_id: str, ticket: _Ticket, budget: WaitBudget) -> None:
+        with self._lock:
+            now = self._clock()
+            state = self._users[user_id]
+            budget.end(self._blocked(state, now))
+            state.waiting.remove(ticket)
+            if not state.waiting:
+                state.blocked = self._blocked(state, now)
+                state.blocked_since = None
 
     def available(self, user_id: str) -> int:
-        """How many requests `user_id` could send now, without using any up."""
+        """How many requests `user_id` could send now, without using any up.
+
+        Requests already waiting are counted as sent, so `sync` leaves them theirs.
+        """
         with self._lock:
             state = self._users.get(user_id)
             if state is None:
@@ -117,7 +383,8 @@ class RateLimiter:
                 state.tokens + (now - state.updated) * self._refill_per_second,
             )
             recent = sum(1 for sent in state.sent if sent > now - WINDOW_SECONDS)
-            return max(0, min(int(tokens), self._per_minute - recent))
+            free = min(int(tokens), self._per_minute - recent)
+            return max(0, free - len(state.waiting))
 
     def __repr__(self) -> str:
         return (
@@ -252,7 +519,7 @@ class GlobalRateLimiter:
                     "global_rate_limited",
                     extra={"upstream": self._upstream, "refused_total": self._refused},
                 )
-                raise RateLimitedError()
+                raise RateLimitedError(server_wide=True)
             self._state = take_slot(self._state, ready, self._per_second)
             return max(0.0, wait)
 

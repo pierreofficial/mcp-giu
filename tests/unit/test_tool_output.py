@@ -1,5 +1,6 @@
 import asyncio
 import re
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -14,17 +15,20 @@ from giu_cms_mcp.cms.error_page import NotFound
 from giu_cms_mcp.cms.rate_limiter import RateLimitedError
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.tools.output import (
+    DEFAULT_RETRY_SECONDS,
     ERROR_CODES,
     Markdown,
     cached_line,
     chunk_footer,
     cms_errors,
+    cms_tool_error,
     code,
     compose,
     error_text,
     escape_markdown,
     heading,
     inline_id,
+    portal_tool_error,
     table,
     tool_call,
     tool_error,
@@ -444,6 +448,29 @@ def test_cms_errors_map_failures_and_drop_the_original(
     assert str(raised) not in message
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    ("convert", "requests_to"),
+    [
+        (lambda error: cms_tool_error(error, ""), "CMS"),
+        (portal_tool_error, "CMS and portal"),
+    ],
+    ids=["cms", "portal"],
+)
+def test_the_rate_limit_error_says_whose_limit_and_how_long(
+    convert: Callable[[Exception], ToolError | None], requests_to: str
+) -> None:
+    assert str(convert(RateLimitedError(3.2))) == (
+        f"**Error `rate_limited`:** GIU MCP's own short limit on {requests_to} "
+        "requests for one student is used up. This is not a limit or an error of the "
+        "university. Wait 4 seconds, then make this call again. Show the student what "
+        "already arrived in the meantime."
+    )
+    assert "Wait 1 second, then" in str(convert(RateLimitedError(0.0)))
+    server_wide = str(convert(RateLimitedError(server_wide=True)))
+    assert "for all students" in server_wide
+    assert f"Wait {DEFAULT_RETRY_SECONDS} seconds" in server_wide
 
 
 def test_cms_errors_use_the_given_not_found_sentence() -> None:

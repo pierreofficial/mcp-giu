@@ -24,6 +24,7 @@ queries it (T044). Group chat is never indexed.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
@@ -32,7 +33,7 @@ import requests
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from giu_cms_mcp.cms.session_pool import SessionPool
+from giu_cms_mcp.cms.session_pool import Allowance, SessionPool
 from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.parsers.notification import NotificationDetail
 from giu_cms_mcp.parsers.notifications import Notification
@@ -375,19 +376,34 @@ class UserContext:
         )
 
     async def cms_get(
-        self, path: str, *, allow_redirects: bool = True, stream: bool = False
+        self,
+        path: str,
+        *,
+        allow_redirects: bool = True,
+        stream: bool = False,
+        allowance: Allowance | None = None,
     ) -> requests.Response:
         """GET `path` on the CMS with this user's session.
 
         Raises `CmsAuthError` when the CMS rejects the user's credentials,
-        `RateLimitedError` when the user is over the per-user rate limit,
-        `CmsPausedError` while the kill switch is on, and `NotFound` when the
-        page doesn't exist (the CMS's error page). With
-        `stream` (file downloads), the caller reads the body and closes the response.
+        `RateLimitedError` when the user is over the per-user rate limit and the
+        tool call can't wait for it (T143), `CmsPausedError` while the kill switch
+        is on, and `NotFound` when the page doesn't exist (the CMS's error page).
+        With `stream` (file downloads), the caller reads the body and closes the
+        response. `allowance` comes from `cms_allowance`.
         """
         return await self._pool.get(
-            self._user_id, path, allow_redirects=allow_redirects, stream=stream
+            self._user_id,
+            path,
+            allow_redirects=allow_redirects,
+            stream=stream,
+            allowance=allowance,
         )
+
+    def cms_allowance(self) -> AbstractAsyncContextManager[Allowance]:
+        """Take one CMS request from the user's rate limit for a `cms_get` in the
+        block (`SessionPool.allowance`), for a caller that must not wait later."""
+        return self._pool.allowance(self._user_id)
 
     async def portal_get(self, path: str) -> requests.Response:
         """GET `path` on the student portal with this user's portal session (T088).

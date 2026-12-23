@@ -220,9 +220,9 @@ def format_statuses(statuses: Sequence[ServiceStatus], *, all_services: bool) ->
     note = ""
     if unchecked:
         note = (
-            "Some services weren't checked: too many CMS and portal requests in the "
-            "last minute. Ask again in a minute; the services already checked are "
-            "cached, so only the rest are read."
+            "Some services weren't checked: GIU MCP's own short limit on CMS and "
+            "portal requests for one student is used up. Ask again in a minute; the "
+            "services already checked are cached, so only the rest are read."
         )
     return compose(
         heading(title),

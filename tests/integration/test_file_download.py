@@ -6,14 +6,16 @@ import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
 from sqlalchemy import Engine, select, text
+from sqlalchemy.pool import QueuePool
 from tool_harness import fake_user, fixture, page_requests
 
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.rate_limiter import RateLimiter, waiting_allowed
 from giu_cms_mcp.config import DownloadLimits, Secret
 from giu_cms_mcp.parsers.course_page import parse_course_page
 from giu_cms_mcp.store.download import (
@@ -166,6 +168,63 @@ def test_concurrent_requests_for_a_new_file_download_it_once(
     file_rows, job_rows = rows(engine)
     assert (len(file_rows), len(job_rows)) == (1, 1)
     assert len(files_in(store)) == 1
+
+
+def test_several_files_at_once_wait_without_holding_a_connection(
+    engine: Engine, store: FileStore, cms: FakeCms
+) -> None:
+    urls = [URL.replace("20261130120000", f"2026113012000{n}") for n in range(6)]
+    for url in urls:
+        cms.pages[url] = Page(body=BODY + url.encode())
+    now = 1000.0
+    waiting_with: list[int] = []
+    pool = cast(QueuePool, engine.pool)
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        # Long enough for a download that has its allowance to finish meanwhile.
+        await asyncio.sleep(0.05)
+        waiting_with.append(pool.checkedout())
+
+    limiter = RateLimiter(clock=lambda: now, async_sleep=sleep)
+    for _ in range(10):
+        limiter.acquire("user-1")
+    downloader = FileDownloader(engine, store)
+    user = fake_user(cms, rate_limiter=limiter)
+
+    async def one(url: str) -> StoredFile:
+        with waiting_allowed():
+            return await downloader.ensure_file(user, url)
+
+    async def run() -> list[StoredFile]:
+        return await asyncio.gather(*(one(url) for url in urls))
+
+    stored = asyncio.run(run())
+
+    assert [file.url for file in stored] == urls
+    assert len(downloads(cms)) == 6
+    # Up to 6 files waited at a time; one downloading holds one connection.
+    assert min(waiting_with) == 0
+    assert max(waiting_with) <= 1
+
+
+def test_a_file_that_was_stored_meanwhile_costs_no_allowance(
+    engine: Engine, store: FileStore, cms: FakeCms
+) -> None:
+    limiter = RateLimiter(clock=lambda: 1000.0)
+    user = fake_user(cms, rate_limiter=limiter)
+    downloader = FileDownloader(engine, store)
+
+    async def run() -> None:
+        await asyncio.gather(
+            downloader.ensure_file(user, URL), downloader.ensure_file(user, URL)
+        )
+
+    asyncio.run(run())
+
+    assert downloads(cms) == [CMS_URL]
+    assert limiter.available("user-1") == 9
 
 
 @pytest.mark.parametrize("content_length", [True, False])
