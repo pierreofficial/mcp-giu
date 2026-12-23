@@ -18,7 +18,7 @@ from giu_cms_mcp.notify.expiry import DueWarning
 from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.messages import PASSWORD_STOPPED
 from giu_cms_mcp.notify.service import PasswordAlerts
-from giu_cms_mcp.notify.telegram import SendQueue, TelegramRejected
+from giu_cms_mcp.notify.telegram import Entities, SendQueue, TelegramRejected
 from giu_cms_mcp.store.notifications import (
     NotificationSettings,
     NotifyState,
@@ -159,7 +159,7 @@ def test_the_service_queues_the_alert_and_records_it_only_when_sent(
     sent: list[tuple[int, str]] = []
     error: list[Exception] = [TelegramRejected(400)]
 
-    async def telegram(chat_id: int, message: str) -> None:
+    async def telegram(chat_id: int, message: str, entities: Entities) -> None:
         if error:
             raise error.pop()
         sent.append((chat_id, message))

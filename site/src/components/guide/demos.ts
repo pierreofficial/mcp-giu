@@ -82,8 +82,9 @@ const signin = (client: string): Frame => ({
 
 /**
  * GIU Alerts in Telegram: its first message, then one of each kind, as the bot writes them
- * (data/notifications.ts). The first message is the bot's own, without its last two lines (how to
- * change it, and that GIU Alerts never asks for a password), so it fits the phone.
+ * (data/notifications.ts). The first message is the bot's own, without its last three paragraphs
+ * (grades in the messages, how to change it, and that GIU Alerts never asks for a password), so it
+ * fits the phone.
  */
 const welcome = [
 	'✅ GIU Alerts is linked to this Telegram account (Mariam).',
@@ -98,7 +99,7 @@ const alerts: [message: string, say: string][] = [
 	[MESSAGES.edited, 'An announcement was edited? You see the start of the new text.'],
 	[MESSAGES.attendance, 'A new attendance warning, before it’s too late.'],
 	[MESSAGES.seat, 'Your exam seat, as soon as it’s out.'],
-	[MESSAGES.courseGrade, 'With grade access, it says a grade is out. Never the grade itself.'],
+	[MESSAGES.courseGrade, 'With grade access, it says a grade is out. Send /grades on to see the grade too.'],
 	[MESSAGES.expiry, 'And a heads-up before your GIU password expires.'],
 ];
 

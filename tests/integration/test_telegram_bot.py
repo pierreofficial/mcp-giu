@@ -1,6 +1,7 @@
 """GIU Alerts' bot commands (T115) against the Postgres named by DATABASE_URL, run
 as a fresh notifier role so they also prove its grants are enough."""
 
+import logging
 import secrets
 import uuid
 from collections.abc import Iterator
@@ -14,6 +15,7 @@ from sqlalchemy import Engine, create_engine, insert, select, text
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.notify import messages
 from giu_cms_mcp.notify.bot import BotCommands, BotUpdate, Outgoing
+from giu_cms_mcp.store.grade_access import set_grade_access
 from giu_cms_mcp.store.notifications import (
     LINK_CODE_LIFETIME,
     Category,
@@ -333,3 +335,99 @@ def test_start_alone_help_and_unknown_messages(admin: Engine, bot: BotCommands) 
     bot.handle(start(new_code(admin, user_id)), T0)
     [linked] = bot.handle(command("/start"), T0)
     assert "Notifications are on." in linked.text
+
+
+# /grades on and /grades off (T136)
+
+
+def shows_grade_values(admin: Engine, user_id: UUID) -> bool:
+    with admin.connect() as connection:
+        settings = get_notification_settings(connection, user_id)
+    assert settings is not None
+    return settings.show_grade_values
+
+
+def test_grades_on_and_off_switch_grade_values_in_the_messages(
+    admin: Engine, bot: BotCommands, caplog: pytest.LogCaptureFixture
+) -> None:
+    user_id = add_student(admin, grade_access=True)
+    [welcome] = bot.handle(start(new_code(admin, user_id)), T0)
+    assert "Send /grades on to see your grades right here." in welcome.text
+    assert not shows_grade_values(admin, user_id)
+    [status] = bot.handle(command("/status"), T0)
+    assert "Grades: the messages say only that a grade is out." in status.text
+
+    with caplog.at_level(logging.INFO):
+        assert bot.handle(command("/grades ON"), T0) == [
+            Outgoing(MY_CHAT, messages.GRADES_ON)
+        ]
+    assert shows_grade_values(admin, user_id)
+    assert [(r.getMessage(), getattr(r, "on", None)) for r in caplog.records] == [
+        ("telegram_grade_values_changed", True)
+    ]
+    [status] = bot.handle(command("/status"), T0)
+    assert "Grades: shown in the messages, hidden until you tap them." in status.text
+    # Again: still on, same answer.
+    assert bot.handle(command("/grades on"), T0) == [
+        Outgoing(MY_CHAT, messages.GRADES_ON)
+    ]
+    assert shows_grade_values(admin, user_id)
+
+    assert bot.handle(command("/grades@mcpuni_bot off"), T0) == [
+        Outgoing(MY_CHAT, messages.GRADES_OFF)
+    ]
+    assert not shows_grade_values(admin, user_id)
+    # The categories and schedule are untouched.
+    assert scheduled(admin, user_id) == set(Category)
+
+
+def test_grades_without_on_or_off_explains_it(admin: Engine, bot: BotCommands) -> None:
+    user_id = add_student(admin, grade_access=True)
+    bot.handle(start(new_code(admin, user_id)), T0)
+    for typed in ("/grades", "/grades maybe"):
+        assert bot.handle(command(typed), T0) == [
+            Outgoing(MY_CHAT, messages.GRADES_USAGE)
+        ]
+    assert not shows_grade_values(admin, user_id)
+
+
+def test_grades_on_needs_grade_access_and_a_linked_chat(
+    admin: Engine, bot: BotCommands
+) -> None:
+    assert bot.handle(command("/grades on"), T0) == [
+        Outgoing(MY_CHAT, messages.NOT_LINKED)
+    ]
+    user_id = add_student(admin)
+    [welcome] = bot.handle(start(new_code(admin, user_id)), T0)
+    assert "/grades" not in welcome.text
+    assert bot.handle(command("/grades on"), T0) == [
+        Outgoing(MY_CHAT, messages.GRADES_NEED_ACCESS)
+    ]
+    assert not shows_grade_values(admin, user_id)
+    [status] = bot.handle(command("/status"), T0)
+    assert "Grades:" not in status.text
+    # Off needs nothing.
+    assert bot.handle(command("/grades off"), T0) == [
+        Outgoing(MY_CHAT, messages.GRADES_OFF)
+    ]
+
+
+def test_turning_grade_access_off_turns_grade_values_off(
+    admin: Engine, bot: BotCommands
+) -> None:
+    user_id = add_student(admin, grade_access=True)
+    bot.handle(start(new_code(admin, user_id)), T0)
+    bot.handle(command("/grades on"), T0)
+    with admin.begin() as connection:
+        set_grade_access(connection, user_id, on=False, now=T0)
+    assert not shows_grade_values(admin, user_id)
+    with admin.begin() as connection:
+        set_grade_access(connection, user_id, on=True, now=T0)
+    assert not shows_grade_values(admin, user_id)
+
+
+def test_help_lists_grades(bot: BotCommands) -> None:
+    [help_reply] = bot.handle(command("/help"), T0)
+    assert "/grades on: see your grades in the messages" in help_reply.text
+    assert "/grades off: get only a message that a grade is out" in help_reply.text
+    assert "/grades" in messages.UNKNOWN_COMMAND

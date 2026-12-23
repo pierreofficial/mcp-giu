@@ -35,8 +35,9 @@ export const MESSAGES = {
 	attendance:
 		'⚠️ DEMO 230: new attendance warning (level 2). Level 3 means the course is dropped; check with your faculty.',
 	seat: '🪑 Exam seats: Data Structures final, Sun 10 Jan, 09:00, Hall B1, seat 42',
-	courseGrade: '📝 DEMO 214: new grade: Quiz 3',
-	midterm: '📝 DEMO 214: midterm grade is out',
+	/** With /grades off (the default), grade messages end with the hint line (messages.GRADE_VALUES_HINT). */
+	courseGrade: '📝 DEMO 214: new grade: Quiz 3\n💡 Send /grades on to see your grades right here.',
+	midterm: '📝 DEMO 214: midterm grade is out\n💡 Send /grades on to see your grades right here.',
 	transcript: '🎓 Your transcript was updated.',
 	locked: '🔒 Your transcript is locked until you finish 2 evaluations',
 	stopped:
@@ -92,7 +93,8 @@ export const NOTIFY_GROUPS: NotifyGroup[] = [
 	{
 		id: 'grades',
 		title: 'Your grades',
-		intro: 'Only if you also connected your grades. The message says a grade is out, never what it is.',
+		intro:
+			'Only if you also connected your grades. The message says a grade is out. Want to see the grade itself? Send /grades on to the bot: new midterm, quiz and assignment grades then show in the message, hidden until you tap them.',
 		kinds: [
 			{
 				icon: 'grade',

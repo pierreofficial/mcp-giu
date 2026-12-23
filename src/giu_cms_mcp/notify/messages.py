@@ -12,6 +12,12 @@ hash, token or username, so no template may have a slot for one
 short (R17). The checks (T118-T121) add their templates here. The one exception
 is an edited announcement (T119, R10): it carries a short excerpt of what the
 course's announcements now say, which the owner chose (P13 decisions, 2026-12-22).
+
+Grade values (T136): a student who sends `/grades on` gets their new midterm and
+course grades in the message. The value never goes through a template slot, so
+the slot guard still holds for every template: `with_grade_value` adds it after
+the rendered message as a Telegram spoiler, only for `GRADE_VALUE_CATEGORIES`.
+With the setting off (the default), those messages end with `GRADE_VALUES_HINT`.
 """
 
 import re
@@ -21,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
+from giu_cms_mcp.notify.telegram import Entities, TextEntity, utf16_len
 from giu_cms_mcp.store.notifications import (
     CATEGORY_LABELS,
     QUIET_HOURS_TIME_ZONE,
@@ -75,7 +82,28 @@ UNLINKED = (
     "Telegram is unlinked and the encrypted copy of your password was deleted. "
     "GIU Alerts won't message this chat again."
 )
-UNKNOWN_COMMAND = "Send /status, /stop, /unlink or /help. Ask your AI app about GIU."
+UNKNOWN_COMMAND = (
+    "Send /status, /grades, /stop, /unlink or /help. Ask your AI app about GIU."
+)
+
+# /grades (T136)
+
+GRADES_ON = (
+    "✅ Your new midterm and course grades will now show in these messages, "
+    "hidden until you tap them. Send /grades off to stop."
+)
+GRADES_OFF = (
+    "Done. Grade messages will now say only that a grade is out. Send /grades on "
+    "to see your grades here again."
+)
+GRADES_NEED_ACCESS = (
+    "GIU Alerts can only show your grades if GIU MCP may read them. Sign in to GIU "
+    'MCP again and tick "Let my assistant read my grades", then send /grades on.'
+)
+GRADES_USAGE = (
+    "Send /grades on to see your new midterm and course grades right here, or "
+    "/grades off to get only a message that a grade is out."
+)
 
 
 def _clock(value: time) -> str:
@@ -97,6 +125,24 @@ def categories_text(categories: tuple[str, ...]) -> str:
     if not known:
         return "No categories are on."
     return "You'll get:\n" + "\n".join(f"• {label}" for label in known)
+
+
+def grades_text(settings: NotificationSettings, *, grade_access: bool) -> str:
+    """The `/status` line about grades in the messages (T136)."""
+    if settings.show_grade_values and grade_access:
+        return (
+            "Grades: shown in the messages, hidden until you tap them. Send "
+            "/grades off to stop."
+        )
+    return (
+        "Grades: the messages say only that a grade is out. Send /grades on to see "
+        "your grades right here."
+    )
+
+
+def _grade_values_on(settings: NotificationSettings) -> bool:
+    """Whether a category that can show grade values is on."""
+    return any(c in settings.categories for c in GRADE_VALUE_CATEGORIES)
 
 
 def _state_line(state: NotifyState | None) -> str:
@@ -126,6 +172,9 @@ def welcome(
     ]
     if state is NotifyState.ON:
         parts += [categories_text(settings.categories), quiet_hours_text(settings)]
+        if _grade_values_on(settings):
+            # Grade categories are only on with grade access (P13 R6).
+            parts.append(grades_text(settings, grade_access=True))
     parts += [
         (
             "Change this any time by asking your AI app. /stop turns notifications "
@@ -140,11 +189,15 @@ def status(
     display_name: str | None,
     state: NotifyState | None,
     settings: NotificationSettings | None,
+    *,
+    grade_access: bool = False,
 ) -> str:
     who = f" ({display_name})" if display_name else ""
     parts = [f"This chat is linked to GIU MCP{who}.", _state_line(state)]
     if state is NotifyState.ON and settings is not None:
         parts += [categories_text(settings.categories), quiet_hours_text(settings)]
+        if grade_access and _grade_values_on(settings):
+            parts.append(grades_text(settings, grade_access=True))
     return "\n\n".join(parts)
 
 
@@ -155,8 +208,9 @@ def help_text(site_url: str | None) -> str:
             "the student portal."
         ),
         (
-            "/status: what is on\n/stop: turn notifications off\n/unlink: forget this "
-            "chat\n/help: this message"
+            "/status: what is on\n/grades on: see your grades in the messages\n"
+            "/grades off: get only a message that a grade is out\n/stop: turn "
+            "notifications off\n/unlink: forget this chat\n/help: this message"
         ),
         "Change categories or quiet hours by asking your AI app.",
         NEVER_ASKS,
@@ -419,3 +473,70 @@ def _plain(line: str) -> str:
     text = _EMPHASIS.sub("", text)
     text = _ESCAPE.sub(r"\1", text)
     return " ".join(text.split())
+
+
+# Grade values (T136): only for a student who sent /grades on.
+
+GRADE_VALUE_CATEGORIES: frozenset[Category] = frozenset(
+    {Category.MIDTERMS, Category.COURSE_GRADES}
+)
+"""The only categories whose messages may carry a grade value. The transcript
+still says only that it was updated."""
+GRADE_VALUES_HINT = "💡 Send /grades on to see your grades right here."
+"""Ends a grade message when the student hasn't turned on /grades."""
+MAX_GRADE_VALUE_CHARS = 40
+"""A value longer than this is cut, like a slot value."""
+SPOILER = "spoiler"
+
+
+def with_grade_hint(message: str) -> str:
+    """A grade message (or summary) with `GRADE_VALUES_HINT` on its own line."""
+    return f"{message}\n{GRADE_VALUES_HINT}"
+
+
+def with_grade_value(message: str, value: str | None) -> tuple[str, Entities]:
+    """`message` (a grade template's text) with `value` after it as a spoiler, e.g.
+    "📝 CSEN 401: new grade: Quiz 2: 8/10" with "8/10" hidden until tapped. No
+    value, the message alone."""
+    shown = _clean_value(value)
+    if not shown:
+        return message, ()
+    head = f"{message}: "
+    text = head + shown
+    return text, (TextEntity(SPOILER, utf16_len(head), utf16_len(shown)),)
+
+
+def grade_values_summary(
+    grades: Sequence[tuple[str, str | None]],
+) -> tuple[str, Entities]:
+    """More than `SUMMARY_THRESHOLD` new grades for a student who sent /grades on
+    (P13 R19, T136): one message with a line per grade, its value a spoiler.
+    `grades` are (message, value) pairs. Lines that don't fit `MAX_MESSAGE_CHARS`
+    are counted in an "and N more" line."""
+    text = f"📝 {len(grades)} new grades:"
+    entities: list[TextEntity] = []
+    for shown, (message, value) in enumerate(grades):
+        line, line_entities = with_grade_value(message.removeprefix("📝 "), value)
+        head = f"{text}\n• "
+        left = len(grades) - shown - 1
+        more = len(_more_grades(left)) if left else 0
+        if len(head) + len(line) + more > MAX_MESSAGE_CHARS:
+            return text + _more_grades(left + 1), tuple(entities)
+        offset = utf16_len(head)
+        entities += [
+            TextEntity(entity.type, entity.offset + offset, entity.length)
+            for entity in line_entities
+        ]
+        text = head + line
+    return text, tuple(entities)
+
+
+def _more_grades(count: int) -> str:
+    return f"\n…and {count} more. Ask your AI app for all your grades."
+
+
+def _clean_value(value: str | None) -> str:
+    text = " ".join((value or "").split())
+    if len(text) > MAX_GRADE_VALUE_CHARS:
+        text = text[: MAX_GRADE_VALUE_CHARS - 1] + "…"
+    return text

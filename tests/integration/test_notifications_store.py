@@ -182,12 +182,16 @@ def test_settings_default_to_no_categories_and_quiet_hours_at_night(
             ),
             {"u": user_id, "t": T0},
         )
-        assert get_notification_settings(connection, user_id) == NotificationSettings(
-            (), time(0, 0), time(7, 0)
-        )
+        stored = get_notification_settings(connection, user_id)
+        assert stored == NotificationSettings((), time(0, 0), time(7, 0))
+        # Grades say only that they're out until the student sends /grades on.
+        assert stored is not None and stored.show_grade_values is False
         chosen = NotificationSettings(("grades", "exam_seats"), None, None)
         save_notification_settings(connection, user_id, chosen, T0)
         assert get_notification_settings(connection, user_id) == chosen
+        shown = NotificationSettings(("midterms",), show_grade_values=True)
+        save_notification_settings(connection, user_id, shown, T0)
+        assert get_notification_settings(connection, user_id) == shown
     with pytest.raises(ValueError, match="both a start and an end"):
         NotificationSettings((), time(1, 0), None)
 
@@ -289,12 +293,16 @@ def test_no_column_holds_a_grade_or_a_plain_username(engine: Engine) -> None:
     with engine.connect() as connection:
         columns = connection.execute(
             text(
-                "SELECT table_name, column_name FROM information_schema.columns"
+                "SELECT table_name, column_name, data_type"
+                " FROM information_schema.columns"
                 " WHERE table_schema = 'public' AND (table_name LIKE 'notif%'"
                 " OR table_name LIKE 'telegram%' OR table_name = 'rate_budget')"
             )
         ).all()
-    names = {column for _, column in columns}
+    # The one exception: the student's /grades on choice (T136), a yes or no.
+    choice = ("notification_settings", "show_grade_values", "boolean")
+    assert choice in [tuple(column) for column in columns]
+    names = {column for _, column, _ in columns} - {choice[1]}
     assert names, "the notification tables exist"
     assert not {n for n in names if "grade" in n or "username" in n or n == "value"}
 

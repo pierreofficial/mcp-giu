@@ -21,6 +21,7 @@ from giu_cms_mcp.notify.service import (
     command_handler,
 )
 from giu_cms_mcp.notify.telegram import (
+    Entities,
     OutgoingMessage,
     SendQueue,
     TelegramBlocked,
@@ -66,7 +67,7 @@ class Telegram:
         self.sent: list[tuple[int, str]] = []
         self.error: Exception | None = None
 
-    async def __call__(self, chat_id: int, message: str) -> None:
+    async def __call__(self, chat_id: int, message: str, entities: Entities) -> None:
         if self.error is not None:
             raise self.error
         self.sent.append((chat_id, message))

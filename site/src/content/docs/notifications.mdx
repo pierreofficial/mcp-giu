@@ -54,10 +54,24 @@ Good to know:
 - **Pick what you want.** Everything you can get is on at first. Ask your AI app to turn one off,
   for example "Stop new-content notifications", or send **/status** to the bot to see what's on.
 
+## <GuideIcon name="grade" />See your grades right in Telegram
+
+At first, a grade message only says that a grade is out, and ends with a tip:
+"💡 Send /grades on to see your grades right here."
+
+Want the grade itself? Send **/grades on** to {TELEGRAM_BOT_NAME}. From then on, new midterm
+results and new quiz and assignment grades show in the message, like "📝 DEMO 214: new grade:
+Quiz 3: 8/10". The grade is hidden until you tap it, so nobody next to you sees it by chance.
+
+- It needs [grade access](/faq/#grade-access). If you turn grade access off, grades stop showing.
+- Your transcript still only says that it was updated.
+- Only grades that come out after you turn it on are sent.
+- Send **/grades off** to go back to "a grade is out". **/status** shows which one is on.
+
 ## <GuideIcon name="shield" />What a message never contains
 
-- **A grade itself.** No mark, percentage, GPA or rank: a grade message only says that something is
-  out. Ask your AI app for the grade.
+- **A grade itself, unless you send /grades on.** Without it, a grade message only says that
+  something is out: ask your AI app for the grade. Your GPA, rank and transcript are never sent.
 - **Your password, a code or your username.**
 - **Links.** Messages tell you what changed; ask your AI app for the details. The only link the bot
   ever sends is in **/help**, back to this page.

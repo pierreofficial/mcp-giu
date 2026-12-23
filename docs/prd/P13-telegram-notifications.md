@@ -102,7 +102,7 @@ sequenceDiagram
 
 | # | Requirement |
 |---|---|
-| R16 | **No grade value, percentage, GPA or rank ever appears in a Telegram message**, nor any password, hash, token or username. Messages name the course and the item only |
+| R16 | **No grade value, percentage, GPA or rank ever appears in a Telegram message**, nor any password, hash, token or username. Messages name the course and the item only. **Amended 2026-12-23 (owner decision, [T136](../tasks/T136-grade-values-in-telegram.md)):** this stays the default. A student with grade access can send `/grades on` in the bot to see their new midterm and course grades in the message, hidden as a Telegram spoiler until tapped (`/grades off` goes back). The transcript still says only that it was updated. With it off, grade messages end with a short line suggesting `/grades on`. Values are still never stored or logged (only keyed fingerprints), there is no "from X to Y", and grades that came out before turning it on are not sent |
 | R17 | Messages are in English, short, and end with what to do when there is something to do. They link to nothing but GIU MCP's own pages and the CMS or portal home page |
 | R18 | The first check of each category after turning on is a **silent baseline**: nothing that already existed is sent |
 | R19 | The same event is never sent twice. More than 5 new items from one check go as one summary message ("📢 6 new items in 3 courses: ...") |
@@ -169,13 +169,13 @@ New stored items, all per user and deleted with the user ([P08](P08-privacy-and-
 - A log of sent messages (event fingerprints and times, no message text), kept 90 days.
 - For every student: last successful university login, first 401, estimated password change time.
 
-Telegram receives the message texts and learns the chat's link to GIU MCP. Messages never contain grades or credentials (R16).
+Telegram receives the message texts and learns the chat's link to GIU MCP. Messages never contain credentials, nor grades unless the student sent `/grades on` (R16, [T136](../tasks/T136-grade-values-in-telegram.md)).
 
 ## Non-goals
 
 - **Per-session attendance** ("you were marked absent in CSEN 401 lab on Monday"): phase 2, [T127](../tasks/T127-per-session-attendance-notifications.md).
 - Other channels (e-mail, WhatsApp, web push, the AI app itself). Telegram only.
-- Sending grade values, even on request.
+- Sending grade values, even on request. _Changed 2026-12-23 ([T136](../tasks/T136-grade-values-in-telegram.md)): a student can turn them on with `/grades on`, for midterms and course grades (R16)._
 - Notifications from the student archive or group chats.
 - Changing the password for the student, or warning before the first observed change.
 - Any write to the CMS or the portal (marking notifications as seen included).
@@ -212,6 +212,7 @@ The first draft's open questions, decided by the owner and the coordinator. Also
 | The bot | Display name "GIU Alerts", username `@mcpuni_bot` (generic, so the same bot can serve other universities later); created by the owner in BotFather on 2026-12-22. Description: "Notifications for your GIU grades, attendance, exam seats, and new course content." | Owner |
 | Key Vault tier and data-key cache | Standard (software-protected RSA 2048 key); no cache of unwrapped data keys | Coordinator |
 | GitHub issues for T111–T127 | Created after D18 is accepted | Coordinator |
+| Grades in Telegram (2026-12-23) | Off by default; `/grades on` in the bot shows new midterm and course grades as spoilers, for students with grade access. No warning when turning it on; grade messages suggest it while it is off (R16, [T136](../tasks/T136-grade-values-in-telegram.md)) | Owner |
 
 ## Open questions
 

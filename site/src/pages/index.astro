@@ -83,7 +83,7 @@ const features: { id: Doodle; title: string; body: string; ask: string; tone: st
 	{
 		id: 'alerts',
 		title: 'Texts you when something changes',
-		body: `${TELEGRAM_BOT_NAME} messages you on Telegram when new slides or announcements land, you get an attendance warning, your exam seat is out, or a new grade is posted (never the grade itself). Free. Tap Start to turn it on, send /stop to turn it off.`,
+		body: `${TELEGRAM_BOT_NAME} messages you on Telegram when new slides or announcements land, you get an attendance warning, your exam seat is out, or a new grade is posted (and the grade itself, if you send /grades on). Free. Tap Start to turn it on, send /stop to turn it off.`,
 		ask: 'Text me when the slides are up.',
 		tone: 'postit',
 	},
@@ -432,7 +432,7 @@ const alertSteps = [
 					<p class="alerts-lead">
 						{TELEGRAM_BOT_NAME} messages you on Telegram when something new shows up for you at GIU: new slides,
 						an attendance warning, your exam seat. If you let GIU MCP see your grades, it also tells you when a
-						grade is out (never the grade itself).
+						grade is out. Send /grades on to the bot to see the grade itself.
 					</p>
 					<ul class="kinds">
 						{

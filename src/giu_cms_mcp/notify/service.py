@@ -79,6 +79,7 @@ from giu_cms_mcp.notify.round import RoundContext, utc_now
 from giu_cms_mcp.notify.scheduler import Scheduler
 from giu_cms_mcp.notify.settings import NotifierSettings, load_notifier_settings
 from giu_cms_mcp.notify.telegram import (
+    Entities,
     OutgoingMessage,
     SendQueue,
     TelegramApi,
@@ -452,8 +453,8 @@ async def serve(
     cms_paused = CachedFlag(switches.cms.paused)
     portal_paused = CachedFlag(switches.portal.paused)
 
-    async def telegram_send(chat_id: int, text: str) -> None:
-        await asyncio.to_thread(api.send_message, chat_id, text)
+    async def telegram_send(chat_id: int, text: str, entities: Entities) -> None:
+        await asyncio.to_thread(api.send_message, chat_id, text, entities)
 
     bot = BotCommands(engine, site_url=settings.site_url)
     queue = SendQueue(

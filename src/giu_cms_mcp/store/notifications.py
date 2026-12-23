@@ -39,6 +39,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     Connection,
@@ -222,6 +223,7 @@ notification_settings = Table(
     Column("quiet_start", Time, nullable=True, server_default=text("'00:00'")),
     Column("quiet_end", Time, nullable=True, server_default=text("'07:00'")),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("show_grade_values", Boolean, nullable=False, server_default=text("false")),
     PrimaryKeyConstraint("user_id", name="notification_settings_pkey"),
     CheckConstraint(
         "(quiet_start IS NULL) = (quiet_end IS NULL)",
@@ -622,11 +624,15 @@ class NotificationSettings:
     """What the student is notified about, and their quiet hours (Africa/Cairo).
 
     `quiet_start` and `quiet_end` are both set or both `None` (turned off).
+    `show_grade_values` is the student's `/grades on` (T136): new midterm and
+    course grades show in the message itself; off (the default), the message says
+    only that a grade is out. It only counts while they have grade access.
     """
 
     categories: tuple[str, ...] = ()
     quiet_start: time | None = DEFAULT_QUIET_START
     quiet_end: time | None = DEFAULT_QUIET_END
+    show_grade_values: bool = False
 
     def __post_init__(self) -> None:
         if (self.quiet_start is None) != (self.quiet_end is None):
@@ -642,11 +648,14 @@ def get_notification_settings(
             notification_settings.c.categories,
             notification_settings.c.quiet_start,
             notification_settings.c.quiet_end,
+            notification_settings.c.show_grade_values,
         ).where(notification_settings.c.user_id == user_id)
     ).first()
     if row is None:
         return None
-    return NotificationSettings(tuple(row.categories), row.quiet_start, row.quiet_end)
+    return NotificationSettings(
+        tuple(row.categories), row.quiet_start, row.quiet_end, row.show_grade_values
+    )
 
 
 def save_notification_settings(
@@ -659,6 +668,7 @@ def save_notification_settings(
         "categories": list(settings.categories),
         "quiet_start": settings.quiet_start,
         "quiet_end": settings.quiet_end,
+        "show_grade_values": settings.show_grade_values,
         "updated_at": now,
     }
     statement = insert(notification_settings).values(user_id=user_id, **values)
@@ -683,10 +693,14 @@ def ensure_notification_settings(
 
 def drop_grade_categories(connection: Connection, user_id: UUID, now: datetime) -> None:
     """Grade access was turned off: remove the grade categories from the student's
-    settings and stop their checks (P13 R6). Signing in with grade access again
-    doesn't add them back; the student turns them on again."""
+    settings and stop their checks (P13 R6), and turn off showing grades in the
+    messages (T136). Signing in with grade access again doesn't add them back; the
+    student turns them on again."""
     settings = get_notification_settings(connection, user_id)
-    if settings is not None and any(c in GRADE_CATEGORIES for c in settings.categories):
+    if settings is not None and (
+        settings.show_grade_values
+        or any(c in GRADE_CATEGORIES for c in settings.categories)
+    ):
         kept = tuple(c for c in settings.categories if c not in GRADE_CATEGORIES)
         save_notification_settings(
             connection,
