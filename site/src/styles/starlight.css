@@ -98,7 +98,7 @@ h1#_top {
 	margin: 0.4rem 0 0 0.35rem;
 	font: 600 1.15rem / 1.3 var(--hand-font-late);
 	color: var(--hand-ink);
-	white-space: nowrap;
+	text-wrap: balance;
 	rotate: -1.5deg;
 	transform-origin: left center;
 }

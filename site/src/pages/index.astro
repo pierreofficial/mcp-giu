@@ -16,6 +16,7 @@ import { NAV_LINKS, NOTIFICATIONS_LIVE, TELEGRAM_BOT_NAME } from '../config';
 import { MESSAGES } from '../data/notifications';
 
 const title = 'GIU MCP: ask your AI about your actual GIU courses';
+const socialImageAlt = 'GIU MCP: Stop downloading PDFs. Ask your AI about your actual GIU courses.';
 const description =
 	'Connect Claude, ChatGPT or Gemini to your GIU courses once, from your phone. Then ask: it reads your course files and announcements for you, and can text you on Telegram when something changes. Free, never changes anything in your CMS or portal account, an independent student project.';
 
@@ -45,7 +46,8 @@ const features: { id: Doodle; title: string; body: string; ask: string; tone: st
 	},
 	{
 		id: 'news',
-		title: 'Announcements, per course',
+		// Soft hyphen: on a 320px phone the word is wider than the space beside the doodle.
+		title: 'Announce\u00ADments, per course',
 		body: 'Each course’s announcements, and exactly what changed since you last looked.',
 		ask: 'Did anything change about the quiz?',
 		tone: 'sky',
@@ -140,6 +142,20 @@ const alertSteps = [
 		<title>{title}</title>
 		<meta name="description" content={description} />
 		<link rel="canonical" href={new URL('/', Astro.site)} />
+		<!-- Link previews; the docs pages get the same image from astro.config.mjs. -->
+		<meta property="og:title" content={title} />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content={new URL('/', Astro.site)} />
+		<meta property="og:locale" content="en" />
+		<meta property="og:description" content={description} />
+		<meta property="og:site_name" content="GIU MCP" />
+		<meta property="og:image" content={new URL('/og.png', Astro.site)} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content={socialImageAlt} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:image" content={new URL('/og.png', Astro.site)} />
+		<meta name="twitter:image:alt" content={socialImageAlt} />
 		<link rel="icon" href="/favicon.ico" sizes="48x48" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -540,6 +556,10 @@ const alertSteps = [
 	}
 	body {
 		margin: 0;
+	}
+	/* Clip the stickers that hang off the edge here, not on body: body's overflow moves to the
+	   viewport, which still lets the page scroll sideways and phones widen the page to fit. */
+	main {
 		overflow-x: clip;
 	}
 	a {
@@ -584,9 +604,14 @@ const alertSteps = [
 		margin: 0 auto;
 		padding: 1.25rem clamp(1.25rem, 4vw, 3.5rem);
 	}
+	/* On a 320px phone the logo shrinks so the Get started button stays on screen. */
+	.brand {
+		min-width: 0;
+	}
 	.brand svg {
 		height: 2.1rem;
 		width: auto;
+		max-width: 100%;
 		display: block;
 	}
 	.bar ul {
@@ -2144,7 +2169,8 @@ const alertSteps = [
 	}
 	@media (max-width: 30rem) {
 		h1 {
-			font-size: 3.3rem;
+			/* "downloading" can't wrap, so it shrinks to fit a 320px phone. */
+			font-size: min(3.3rem, 13vw);
 		}
 		.brand svg {
 			height: 1.55rem;
