@@ -195,19 +195,20 @@ The owner runs each step; each stage change is a one-line PR to `production.bice
 
 ## Website domain
 
-The website's hostnames ([T108](../docs/tasks/T108-website-custom-domain.md)): `giu.unimcp.online`, and the bare `unimcp.online` redirecting to it. In the same zone as the server's, with three parameters:
+The website's hostnames ([T108](../docs/tasks/T108-website-custom-domain.md)): `giu.unimcp.online`, and the bare `unimcp.online` redirecting to it. In the same zone as the server's, with these parameters:
 
 | Parameter | Value | Meaning |
 |---|---|---|
 | `siteHostLabel` | `giu` | The site's host inside `dnsZoneName`. Empty: no website domain |
 | `siteDomainStage` | `off`, `subdomain` or `apex` | How far the rollout has gone, below |
 | `siteApexValidationToken` | The bare domain's token | Public in DNS, not a secret. Empty: no `TXT` record |
+| `apexTxtValues` | Other `TXT @` values: Google Search Console's `google-site-verification=…` ([T131](../docs/tasks/T131-connector-name-and-logo.md)) | Public in DNS, not secrets. Bicep owns the whole `TXT @` record set, so a value added by hand and not listed here is removed by the next apply |
 
 | Stage | Adds |
 |---|---|
 | `off` | Nothing |
 | `subdomain` | `CNAME giu` → `swa-unimcp-prod`'s default address, then the custom domain `giu.unimcp.online` (`cname-delegation`). Static Web Apps validates the `CNAME` when the domain is added, then issues the certificate within minutes |
-| `apex` | An alias `A` record at `@` pointing at `swa-unimcp-prod`, and `TXT @` and `TXT _dnsauth` holding `siteApexValidationToken` |
+| `apex` | An alias `A` record at `@` pointing at `swa-unimcp-prod`, and `TXT @` and `TXT _dnsauth` holding `siteApexValidationToken` (`TXT @` also holds `apexTxtValues`, in any stage) |
 
 The bare domain's custom domain itself isn't in Bicep: with `dns-txt-token` the deployment would wait for a validation that needs the token the new resource hasn't returned yet ([static-web-apps#608](https://github.com/Azure/static-web-apps/issues/608)). It is added by hand once, before the `apex` stage; an incremental deployment leaves it alone. Nor is the redirect: "Set default" on a custom domain is a portal action, with no ARM or `az` setting.
 

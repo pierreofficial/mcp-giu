@@ -155,6 +155,9 @@ param siteDomainStage string = 'off'
 @description('The token Static Web Apps generated for the bare domain (az staticwebapp hostname show --hostname <zone> --query validationToken). It is published in public DNS, so it is not a secret. Empty: no TXT record.')
 param siteApexValidationToken string = ''
 
+@description('More values for the bare domain\'s TXT @ record set, besides siteApexValidationToken: domain verifications such as Google Search Console\'s (T131). Bicep owns the whole record set, so a value added by hand and not listed here is removed by the next deployment. Public in DNS, not secrets.')
+param apexTxtValues array = []
+
 @description('GitHub repository whose site workflow deploys the website, as owner/name.')
 param githubRepository string = 'pierreofficial/mcp-giu'
 
@@ -205,6 +208,11 @@ var siteDomainSet = !empty(dnsZoneName) && !empty(siteHostLabel)
 var siteHost = siteDomainSet ? '${siteHostLabel}.${dnsZoneName}' : ''
 var siteSubdomainOn = siteDomainSet && siteDomainStage != 'off'
 var siteApexOn = siteDomainSet && siteDomainStage == 'apex'
+var siteApexTokenOn = siteApexOn && !empty(siteApexValidationToken)
+// TXT @: the Static Web Apps token first, then the other verifications (T131).
+var apexTxtValueList = empty(dnsZoneName)
+  ? []
+  : concat(siteApexTokenOn ? [siteApexValidationToken] : [], apexTxtValues)
 // The unimcp_notifier role's password, which migrate reads as NOTIFIER_DB_PASSWORD
 // (store/notifier_role.py, T113). Same name in scripts/azure-bootstrap.sh.
 var notifierDbPasswordSecretName = 'notifier-db-password'
@@ -436,20 +444,18 @@ resource siteApexAlias 'Microsoft.Network/dnsZones/A@2018-05-01' = if (siteApexO
 }
 
 // The docs put the token at @, while Static Web Apps also reads _dnsauth.<domain>; both
-// hold it so validation finds it either way.
+// hold it so validation finds it either way. @ also holds apexTxtValues (T131).
 resource siteApexTxt 'Microsoft.Network/dnsZones/TXT@2018-05-01' = [
-  for name in ['@', '_dnsauth']: if (siteApexOn && !empty(siteApexValidationToken)) {
+  for name in ['@', '_dnsauth']: if (name == '@' ? !empty(apexTxtValueList) : siteApexTokenOn) {
     parent: dnsZone
     name: name
     properties: {
       TTL: 3600
-      TXTRecords: [
-        {
-          value: [
-            siteApexValidationToken
-          ]
-        }
-      ]
+      TXTRecords: map(name == '@' ? apexTxtValueList : [siteApexValidationToken], value => {
+        value: [
+          value
+        ]
+      })
     }
   }
 ]

@@ -45,6 +45,11 @@ param siteDomainStage = 'apex'
 // From az staticwebapp hostname show --hostname unimcp.online (added by hand on
 // 2026-12-23). Public in DNS, not a secret.
 param siteApexValidationToken = '_a4o2wo4vfjyk49laj40lbljngohc8pz'
+// The bare domain's other TXT @ values (T131), next to the token above. Google Search
+// Console's Domain verification for unimcp.online (owner, 2026-12-23). Public in DNS.
+param apexTxtValues = [
+  'google-site-verification=371rZZiIt1x2VjAJTFDrPcGfYIqMyfztBrJLdMhbT7A'
+]
 
 // The website the sign-in pages link to and / and /privacy redirect to (T107), on its
 // domain since T108 (the Static Web App's default address before).
