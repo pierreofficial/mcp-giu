@@ -332,3 +332,50 @@ def display_output(**data: str) -> dict[str, object]:
     """An output stored in several forms: `text_plain="1"`, `image_png="iVBOR..."`."""
     forms = {kind.replace("_", "/", 1): value for kind, value in data.items()}
     return {"output_type": "display_data", "metadata": {}, "data": forms}
+
+
+# Office equations ----------------------------------------------------------------
+
+MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+
+
+def math(name: str, *children: str, **properties: str) -> str:
+    """One OMML element, such as `math("f", math("num", ...), math("den", ...))`, with
+    its `m:<name>Pr` properties."""
+    settings = "".join(f'<m:{key} m:val="{val}"/>' for key, val in properties.items())
+    settings = f"<m:{name}Pr>{settings}</m:{name}Pr>" if settings else ""
+    return f"<m:{name}>{settings}{''.join(children)}</m:{name}>"
+
+
+def math_text(text: str) -> str:
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def equation(*parts: str) -> str:
+    return f'<m:oMath xmlns:m="{MATH_NS}">{"".join(parts)}</m:oMath>'
+
+
+QUADRATIC = equation(
+    math_text("x="),
+    math(
+        "f",
+        math(
+            "num",
+            math_text("-b\N{PLUS-MINUS SIGN}"),
+            math(
+                "rad",
+                math("deg"),
+                math(
+                    "e",
+                    math(
+                        "sSup", math("e", math_text("b")), math("sup", math_text("2"))
+                    ),
+                    math_text("-4ac"),
+                ),
+                degHide="1",
+            ),
+        ),
+        math("den", math_text("2a")),
+    ),
+)
+QUADRATIC_TEXT = "x=(-b\N{PLUS-MINUS SIGN}\N{SQUARE ROOT}(b^2-4ac))/2a"

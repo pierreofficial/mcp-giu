@@ -2,8 +2,11 @@
 
 The body's headings, paragraphs and tables are read in document order: headings as
 Markdown headings (`#` for the title and Heading 1, `##` for Heading 2, ...), tables
-as Markdown tables, and empty paragraphs dropped. Headers, footers, text boxes and
-comments are not read.
+as Markdown tables, and empty paragraphs dropped. Text boxes follow the paragraph they
+are attached to, equations are written as one line of text (`equations.py`), content
+controls and tracked insertions are read as normal text, and a table inside a table
+cell as lines of that cell (T144). Headers, footers, comments and deleted text are not
+read.
 
 A Word file has no fixed pages (they depend on the printer and fonts), so its text is
 split into pages of about `PAGE_CHARS` characters between blocks: a paragraph or a
@@ -23,11 +26,13 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
+from typing import Any
 from zipfile import BadZipFile
 
 import docx
 from docx.document import Document
 from docx.opc.exceptions import PackageNotFoundError
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.xmlchemy import BaseOxmlElement
 from docx.parts.image import ImagePart
@@ -41,11 +46,19 @@ from giu_cms_mcp.extract.embedded import (
     is_large,
     picture_pixels,
 )
+from giu_cms_mcp.extract.equations import MATH, equation_text
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
 
 UNREADABLE = "The file is not a readable Word file."
 
 HEADING_STYLE = re.compile(r"Heading ([1-9])")
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+# Elements around normal content that python-docx skips together with that content:
+# content controls, tracked insertions and moves, and older tags and fields.
+WRAPPERS = tuple(
+    qn(f"w:{name}")
+    for name in ("sdt", "sdtContent", "ins", "moveTo", "smartTag", "fldSimple")
+)
 VML_IMAGEDATA = "{urn:schemas-microsoft-com:vml}imagedata"
 
 
@@ -130,6 +143,7 @@ def read_pages(data: bytes) -> list[list[Block]]:
     """The body's blocks split into pages; always at least one page."""
     try:
         document = docx.Document(BytesIO(data))
+        simplify(document.element.body)
         blocks = list(read_blocks(document))
     except (BadZipFile, PackageNotFoundError, KeyError, ValueError, SyntaxError):
         # Not a ZIP, a ZIP without a Word document (python-docx raises ValueError for
@@ -137,6 +151,25 @@ def read_pages(data: bytes) -> list[list[Block]]:
         # Password-protected and old binary .doc files are not ZIPs either.
         raise ExtractError(UNREADABLE) from None
     return split_pages(blocks)
+
+
+def simplify(body: Any) -> None:
+    """Change the parsed body, in memory, so that python-docx sees all its text."""
+    for choice in list(body.iter(MC + "Choice")):
+        # `Fallback` repeats the text box for older programs.
+        if next(choice.iter(qn("w:txbxContent")), None) is not None:
+            for fallback in choice.itersiblings(MC + "Fallback"):
+                fallback.getparent().remove(fallback)
+    for tag in (MATH + "oMathPara", MATH + "oMath"):
+        for equation in list(body.iter(tag)):
+            run: Any = OxmlElement("w:r")
+            run.text = equation_text(equation)
+            equation.addprevious(run)
+            equation.getparent().remove(equation)
+    for wrapper in list(body.iter(*WRAPPERS)):
+        for child in list(wrapper):
+            wrapper.addprevious(child)
+        wrapper.getparent().remove(wrapper)
 
 
 def read_blocks(document: Document) -> Iterator[Block]:
@@ -148,6 +181,8 @@ def read_blocks(document: Document) -> Iterator[Block]:
             text, heading = table_text(item), False
         if text or images:
             yield Block(text, heading, images)
+        if isinstance(item, Paragraph) and (boxes := text_boxes(item._p)):
+            yield Block(boxes, False, ())
 
 
 def paragraph_text(paragraph: Paragraph) -> tuple[str, bool]:
@@ -171,7 +206,28 @@ def heading_level(paragraph: Paragraph) -> int:
 def table_text(table: Table) -> str:
     # A merged cell is repeated in each row and column it spans, which keeps the
     # Markdown columns aligned.
-    return markdown_table([[cell.text for cell in row.cells] for row in table.rows])
+    return markdown_table(
+        [[story_text(cell._tc) for cell in row.cells] for row in table.rows]
+    )
+
+
+def story_text(container: Any) -> str:
+    """The paragraphs and tables of a table cell or text box, as lines."""
+    lines = []
+    for child in container.iterchildren(qn("w:p"), qn("w:tbl")):
+        if child.tag == qn("w:p"):
+            lines += [child.text, text_boxes(child)]
+        else:
+            lines += [
+                ", ".join(filter(None, map(story_text, row.iterchildren(qn("w:tc")))))
+                for row in child.iterchildren(qn("w:tr"))
+            ]
+    return text_lines("\n".join(lines))
+
+
+def text_boxes(paragraph: Any) -> str:
+    boxes = paragraph.iter(qn("w:txbxContent"))
+    return "\n".join(filter(None, map(story_text, boxes)))
 
 
 def embedded_images(
