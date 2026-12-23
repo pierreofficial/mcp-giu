@@ -7,6 +7,7 @@ text and hints that version stored."""
 import hashlib
 import zipfile
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,12 @@ from sqlalchemy import Engine, func, insert, select, text, update
 from giu_cms_mcp.extract import EXTRACTION_VERSION
 from giu_cms_mcp.store.archive import is_hidden_duplicate
 from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
-from giu_cms_mcp.store.jobs import BACKGROUND_PRIORITY, jobs, queue_job
+from giu_cms_mcp.store.jobs import (
+    BACKGROUND_PRIORITY,
+    jobs,
+    queue_job,
+    reclaim_stale_jobs,
+)
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.reextract import RECHECK_SECONDS, Reextraction
@@ -279,19 +285,66 @@ def test_a_changed_page_with_a_large_image_is_readable_while_its_ocr_waits(
     assert len(file.text_sha256) == 64
 
 
-def test_a_failed_background_ocr_batch_leaves_the_file_readable(
-    engine: Engine, store: FileStore, tmp_path: Path
+def test_a_picture_the_old_version_missed_is_read(
+    engine: Engine, store: FileStore
 ) -> None:
-    deck = make_pptx([FakeSlide("Routing", ["gannetword"], picture=PICTURE_TEXT)])
-    file_id = stored_before(engine, store, deck, "pptx", {1: {"text": "Routing"}})
-    Reextraction(engine, store).run_next()
-    (tmp_path / file_row(engine, file_id).original_path).unlink()
+    deck = make_pptx([FakeSlide("Routing", picture=PICTURE_TEXT)])
+    file_id = stored_before(
+        engine, store, deck, "pptx", {1: {"text": "Routing", "has_images": False}}
+    )
 
+    Reextraction(engine, store).run_next()
     run_all_jobs(engine, store)
 
-    assert [row[1] for row in job_rows(engine)] == ["failed"]
-    assert file_row(engine, file_id).status == "ready"
-    assert "gannetword" in page_texts(engine, file_id)[0]
+    assert PICTURE_TEXT in page_texts(engine, file_id)[0]
+
+
+@pytest.mark.parametrize("ending", ["failed", "abandoned", "timed out", "done"])
+def test_image_text_is_kept_until_new_ocr_replaces_it(
+    engine: Engine,
+    store: FileStore,
+    tmp_path: Path,
+    ending: str,
+) -> None:
+    deck = make_pptx([FakeSlide("Routing", ["gannetword"], picture=PICTURE_TEXT)])
+    old = "Routing\n\n[Image text, slide 1]\nOld image text"
+    file_id = stored_before(engine, store, deck, "pptx", {1: {"text": old}})
+    Reextraction(engine, store).run_next()
+    kept = "Routing\n\ngannetword\n\n[Image text, slide 1]\nOld image text"
+    assert page_texts(engine, file_id)[0].split() == kept.split()
+
+    if ending == "failed":
+        (tmp_path / file_row(engine, file_id).original_path).unlink()
+    elif ending == "timed out":
+        with engine.begin() as connection:
+            connection.execute(
+                update(jobs).values(
+                    payload=jobs.c.payload.op("||")(
+                        func.jsonb_build_object("ocr_seconds_left", 0)
+                    )
+                )
+            )
+    if ending == "abandoned":
+        with engine.begin() as connection:
+            connection.execute(
+                update(jobs).values(
+                    status="running",
+                    attempts=3,
+                    heartbeat_at=func.now() - timedelta(hours=1),
+                )
+            )
+        assert len(reclaim_stale_jobs(engine, 60, 3).failed) == 1
+    else:
+        run_all_jobs(engine, store)
+
+    (page,) = page_texts(engine, file_id)
+    if ending == "done":
+        assert page.split() == kept.replace("Old image text", PICTURE_TEXT).split()
+    else:
+        assert page.split() == kept.split()
+    file = file_row(engine, file_id)
+    assert file.status == "ready"
+    assert len(file.text_sha256) == 64
 
 
 def test_failed_files_are_queued_behind_new_ones(

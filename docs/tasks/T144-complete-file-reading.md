@@ -34,7 +34,7 @@ Owner request: check what content could get lost when a student asks for it, wit
 
 1. **Notebooks** (`extract/notebook.py`): cells and their text outputs in order, pictures and embedded data named and never copied, an output over 6,000 characters cut in the middle with a visible note. Used alone and inside a ZIP, within the existing size and ZIP limits. `.text` is read as `.txt`.
 2. **PowerPoint and Word:** one branch of wrapped content is read (`mc:Choice` if it has a shape, otherwise `mc:Fallback`). Equations become one line of text (`extract/equations.py`). Chart data becomes a table and SmartArt lines. Word text boxes, tracked insertions, form fields and nested tables are read.
-3. **`view_page` notes:** `has_images` covers drawings. In PDFs a drawing needs arrowheads, a curve of many slanted segments, scattered marks, bars, or two small symbols with wires on opposite sides (circuits); boxes, table cells, backgrounds and shapes repeated on most pages don't count. Each page's pictures are looked at once, and crowded pages (over 300 small pictures) aren't decoded. A PDF page with a fraction, large operator, root or matrix gets `has_formula` (Q3).
+3. **`view_page` notes:** `has_images` covers drawings. In PDFs a drawing needs arrowheads, a curve of many slanted segments, scattered marks, bars, or two small symbols with wires on opposite sides (circuits); boxes, table cells, backgrounds and shapes repeated on most pages don't count. Each page's pictures are looked at once, and crowded pages (over 300 small pictures) aren't decoded. A page that draws over 250,000 lines and shapes gets the note without being checked, to protect the worker's memory. A PDF page with a fraction, large operator, root or matrix gets `has_formula` (Q3).
 4. **OCR limit:** pages are read one at a time. At the limit, the pages left are stored as not read (`PAGE_NOT_READ`), the file becomes `ready`, and `read_file` and `outline` name those pages.
 5. **Stored files:** migration `0024` adds `files.extraction_version` and `file_pages.has_formula`. The idle worker reads older files again (`worker/reextract.py`) as [D14](../tdr/D14-compact-complete-file-reading.md) decision 4 describes.
 6. **Measure** with [T083](T083-reading-benchmark.md), [T102](T102-concurrency-load-test.md), generated samples of each gap and public PDFs.
@@ -64,6 +64,7 @@ Numbers and tables: [reading-benchmark](../engineering/reading-benchmark.md#comp
 - **Word charts and SmartArt**, headers, footers and comments. `view_page` shows only a Word file's embedded pictures, so a note wouldn't help.
 - **Newer PowerPoint chart types** (waterfall, treemap and similar) are flagged, but their data isn't read.
 - **PDF drawings the rule misses:** diagrams made only of boxes and straight lines (their labels are in the text), horizontal bar charts, a plot with one simple line or few points, a circuit symbol on its own, separate transistors, and chips drawn as boxes with pins.
+- **A new picture on a stored slide that already had one** (inside a wrapped box, with the slide's text unchanged) gets only the `view_page` note, not OCR, when the file is read again.
 - **Nested ZIPs** stay unopened, as before; the listing says so.
 
 ## Blockers

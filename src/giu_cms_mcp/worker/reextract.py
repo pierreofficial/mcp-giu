@@ -27,7 +27,7 @@ from sqlalchemy import Connection, Engine, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from giu_cms_mcp.extract import EXTRACTION_VERSION, Page
-from giu_cms_mcp.extract.embedded import IMAGE_TEXT
+from giu_cms_mcp.extract.embedded import IMAGE_TEXT, stored_image_text, with_section
 from giu_cms_mcp.store.files import (
     PAGE_NOT_READ,
     file_pages,
@@ -159,10 +159,18 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
         for page in pages:
             key = (page.inner_path, page.page_no)
             old = stored.pop(key, None)
-            kept = old is not None and same_text(page, old.text, old.ocr)
+            # Large images on a page that had none were missed before: OCR reads them.
+            kept = (
+                old is not None
+                and same_text(page, old.text, old.ocr)
+                and (old.has_images or not page.large_images)
+            )
             if old is None or not kept:
                 changed.append(page)
                 text, ocr = page.text, False
+                if old is not None and page.large_images:
+                    # Until OCR replaces it, and for good if OCR fails.
+                    text = with_section(text, stored_image_text(old.text))
             else:
                 text, ocr = old.text, old.ocr
             if (

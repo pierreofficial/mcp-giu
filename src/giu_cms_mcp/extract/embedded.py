@@ -111,5 +111,19 @@ def inline_image_text(text: str | None) -> str:
     return f"{IMAGE_TEXT}]\n{text}" if text else ""
 
 
+def stored_image_text(text: str) -> str:
+    """The images' text in a page's stored text: everything from the header
+    `image_section` writes, or each paragraph `inline_image_text` writes."""
+    paragraphs = text.split("\n\n")
+    found = []
+    for index, paragraph in enumerate(paragraphs):
+        if paragraph.startswith(f"{IMAGE_TEXT},"):
+            found += paragraphs[index:]
+            break
+        if paragraph.startswith(IMAGE_TEXT):
+            found.append(paragraph)
+    return "\n\n".join(found)
+
+
 def with_section(text: str, section: str) -> str:
     return clean_text("\n\n".join(part for part in (text, section) if part))

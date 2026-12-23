@@ -34,7 +34,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
-from giu_cms_mcp.store.files import files
+from giu_cms_mcp.store.files import files, page_text_sha256
 
 metadata = MetaData()
 
@@ -270,6 +270,13 @@ def reclaim_stale_jobs(
                     files.c.status.in_(("queued", "processing")),
                 )
                 .values(status="failed", error=error)
+            )
+            # A file read again in the background stays `ready`; its last OCR batch
+            # would have set the fingerprint.
+            connection.execute(
+                update(files)
+                .where(files.c.id.in_(file_ids), files.c.status == "ready")
+                .values(text_sha256=page_text_sha256(files.c.id))
             )
             connection.execute(
                 update(jobs)

@@ -237,7 +237,7 @@ When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-fi
 
 - It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
 - Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
-- OCR is repeated only for pages whose own text changed, and for files that had failed. Those jobs have priority 3, behind every other job.
+- OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
 - Expect the worker's CPU to be busy until the older files are done. How many are left:
 
 ```sql

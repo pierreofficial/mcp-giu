@@ -40,7 +40,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.extract import ExtractError
 from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
-from giu_cms_mcp.extract.embedded import EmbeddedPicture, image_section, with_section
+from giu_cms_mcp.extract.embedded import (
+    EmbeddedPicture,
+    image_section,
+    stored_image_text,
+    with_section,
+)
 from giu_cms_mcp.extract.image import (
     IMAGE_EXTENSIONS,
     image_file_pictures,
@@ -145,12 +150,18 @@ def handle_ocr(
 def fail_file(engine: Engine, file_id: int, error: str) -> None:
     """Mark the file `failed` with `error`, and its OCR batches still queued too, so
     that they don't run or show as pending. A `ready` file, read again in the
-    background (`worker.reextract`), keeps its text and stays `ready`."""
+    background (`worker.reextract`), keeps its text and stays `ready`, and gets the
+    fingerprint its last batch would have set."""
     with engine.begin() as connection:
         connection.execute(
             update(files)
             .where(files.c.id == file_id, files.c.status != "ready")
             .values(status="failed", error=error)
+        )
+        connection.execute(
+            update(files)
+            .where(files.c.id == file_id, files.c.status == "ready")
+            .values(text_sha256=page_text_sha256(file_id))
         )
         connection.execute(
             update(jobs)
@@ -255,7 +266,13 @@ def text_with_images(
 ) -> str:
     """The page's `text` with its images' text: at the end of a PDF page or a slide,
     after the paragraph or table holding each image in a Word file, and as the whole
-    text of a PNG or JPG file."""
+    text of a PNG or JPG file.
+
+    A page read again in the background already has the text its images gave before
+    (`worker.reextract`). The new text replaces it, unless time ran out."""
+    before = stored_image_text(text)
+    if before and None in image_texts:
+        return text
     kind, data = documents[inner_path]
     if kind in IMAGE_EXTENSIONS:
         return image_file_text(image_texts)
@@ -268,7 +285,8 @@ def text_with_images(
             return text
         return page_text(pages[page_no - 1], image_texts)
     label = f"slide {page_no}" if kind == "pptx" else f"page {page_no}"
-    return with_section(text, image_section(label, image_texts))
+    own = text.removesuffix(before).rstrip()
+    return with_section(own, image_section(label, image_texts))
 
 
 class OcrChild:
