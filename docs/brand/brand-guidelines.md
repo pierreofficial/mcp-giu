@@ -105,7 +105,7 @@ In section 8, read "Lapis" as Pen and "Lapis-light" as Sky.
 
 ## 7. Connector and app icons
 - **Default:** the Pink tile with an Ink m. It works as a full-bleed square, and the directories apply their own corner radius. The symbol is at 60% of the tile, nudged up 1% for optical centring.
-- The site's `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and `maskable-512.png` (m inside the safe zone) use it.
+- The site's `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and `maskable-512.png` (m inside the safe zone) use it; the server also has `icon-128.png`, inlined in its MCP `initialize` answer.
 - **Alternatives:** the Ink tile with a Sky m, where the directory background is light and pink would clash; the Paper tile with a Pen m, where the directory background is dark.
 - **Don't** add the wordmark inside the icon; the directory already shows the name.
 

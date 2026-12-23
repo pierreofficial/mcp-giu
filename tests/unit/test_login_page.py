@@ -1131,9 +1131,10 @@ def test_the_page_links_the_brand_icons(fake_cms: FakeCms) -> None:
     with site(fake_cms) as s, s.browser() as browser:
         page = browser.get(LOGIN_PATH, params={"request": REQUEST_ID}).text
 
-    assert '<link rel="icon" href="/favicon.ico" sizes="32x32">' in page
+    assert '<link rel="icon" href="/favicon.ico" sizes="48x48">' in page
     assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
     assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
+    assert '<link rel="manifest" href="/site.webmanifest">' in page
 
 
 class _Structure(HTMLParser):
@@ -1238,10 +1239,11 @@ def test_the_page_links_to_the_website(fake_cms: FakeCms) -> None:
         TEXT["privacy"]: privacy,
         TEXT["about_site"]: f"{WEBSITE}/",
     }
-    # Plain links need no new CSP source; the website's font is served from here.
+    # Plain links need no new CSP source; the website's font and the icons'
+    # manifest are served from here.
     assert form.headers["content-security-policy"] == (
         "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
-        "font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+        "font-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     )
 
 

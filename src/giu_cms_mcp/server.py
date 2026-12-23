@@ -17,13 +17,14 @@ added to the caller's full-text index (T043) in the server's `SearchStore`.
 """
 
 import asyncio
+import base64
 import logging
 import re
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from importlib import metadata
+from importlib import metadata, resources
 from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -64,6 +65,11 @@ ICON_FILES = (
 )
 """The brand icons in `serverInfo.icons`, served by `giu_cms_mcp.web.icons` at the
 root of `PUBLIC_URL` (T131)."""
+INLINE_ICON = ("icon-128.png", "image/png", "128x128")
+"""The icon inlined first in `serverInfo.icons` as a `data:` URI, in every mode:
+Claude's app icon guidance asks for an inline PNG of 64-128 px under 10 KB, and a
+client that doesn't fetch icon URLs (or a local server without `PUBLIC_URL`) still
+gets the logo (T131)."""
 READING_GUIDANCE = (
     "To read course files: call `outline` first, read each file with `read_file` "
     'until its footer says "End of file", cite page or slide numbers, and call '
@@ -233,9 +239,23 @@ def server_version() -> str:
         return "0"
 
 
-def server_icons(public_url: str) -> list[Icon]:
-    """`ICON_FILES` as absolute URLs at the root of `public_url`."""
-    return [
+def server_icons(public_url: str | None) -> list[Icon]:
+    """`INLINE_ICON` as a `data:` URI, then, with `public_url`, `ICON_FILES` as
+    absolute URLs at its root."""
+    name, media_type, size = INLINE_ICON
+    data = (
+        resources.files("giu_cms_mcp.web")
+        .joinpath("assets", "icons", name)
+        .read_bytes()
+    )
+    inline = Icon(
+        src=f"data:{media_type};base64,{base64.b64encode(data).decode('ascii')}",
+        mime_type=media_type,
+        sizes=[size],
+    )
+    if public_url is None:
+        return [inline]
+    return [inline] + [
         Icon(src=f"{public_url}/{name}", mime_type=media_type, sizes=[size])
         for name, media_type, size in ICON_FILES
     ]
@@ -268,9 +288,9 @@ def create_server(
     when it stops. No CMS request is sent until a tool needs one.
 
     The `initialize` answer names the server `SERVER_TITLE` with the package
-    version (T131). With `public_url` (hosted mode) it also lists the brand
-    icons served at that address; `website_url` is the public website, or the
-    server's own address without one.
+    version (T131) and the inline brand icon; with `public_url` (hosted mode) it
+    also lists the brand icons served at that address. `website_url` is the
+    public website, or the server's own address without one.
 
     `auth` with either `token_verifier` or `auth_server_provider` is for hosted
     mode: over Streamable HTTP every request to `/mcp` must carry a bearer token
@@ -346,7 +366,7 @@ def create_server(
         title=SERVER_TITLE,
         description=SERVER_DESCRIPTION,
         website_url=website_url or public_url,
-        icons=server_icons(public_url) if public_url else None,
+        icons=server_icons(public_url),
         version=server_version(),
         instructions=INSTRUCTIONS,
         lifespan=lifespan,

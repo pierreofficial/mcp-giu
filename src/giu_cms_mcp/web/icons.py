@@ -3,9 +3,10 @@
 AI apps and browsers look for a connector's icon on its own domain: the icons in
 the MCP `initialize` answer (`serverInfo.icons`, `giu_cms_mcp.server.ICON_FILES`)
 point here, browsers ask for `/favicon.ico`, and the login and disconnect pages
-link `HEAD_LINKS`. The files are copies of the website's icons (`site/public/`,
-docs/brand/brand-guidelines.md#7-connector-and-app-icons), packaged under
-`assets/icons/` so the image holds them.
+link `HEAD_LINKS`, including the web app manifest. The files are copies of the
+website's icons and manifest (`site/public/`, plus `icon-128.png`, the inline
+`serverInfo` icon, docs/brand/brand-guidelines.md#7-connector-and-app-icons),
+packaged under `assets/icons/` so the image holds them.
 
 The routes need no authentication and read nothing per user. Responses are
 cached for a day and carry `X-Content-Type-Options: nosniff` and a CSP that
@@ -23,16 +24,20 @@ ICONS = {
     "favicon.ico": "image/x-icon",
     "favicon.svg": "image/svg+xml",
     "apple-touch-icon.png": "image/png",
+    "icon-128.png": "image/png",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
     "maskable-512.png": "image/png",
+    "site.webmanifest": "application/manifest+json",
 }
-"""Each icon served at `/<name>`, with its media type."""
+"""Each icon (and the web app manifest that lists them) served at `/<name>`,
+with its media type."""
 
 HEAD_LINKS = (
-    '<link rel="icon" href="/favicon.ico" sizes="32x32">'
+    '<link rel="icon" href="/favicon.ico" sizes="48x48">'
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+    '<link rel="manifest" href="/site.webmanifest">'
 )
 """The `<head>` links of the server's pages, as on the website."""
 
