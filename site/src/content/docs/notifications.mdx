@@ -38,7 +38,7 @@ any time.
 
 ## <GuideIcon name="bell" />What you'll get
 
-Every message is one or two short lines. Here is each kind, with an example (made-up courses) and
+Every message is short: what happened, which course, and the details. Here is each kind, with an example (made-up courses) and
 how often GIU MCP checks for it.
 
 <NotifyGrid />
@@ -47,8 +47,8 @@ Good to know:
 
 - **Only what's new.** The first check after you tap Start just looks; nothing that was already
   there is sent. The same thing is never sent twice.
-- **No flood.** More than 5 new things at once come as one message, like "📢 6 new items in 3
-  courses: DEMO 201, DEMO 214 and DEMO 230".
+- **No flood.** More than 5 new things at once come as one message that starts with "📢 6 new
+  items" and lists them under each course.
 - **Quiet hours.** Nothing arrives between **00:00 and 07:00** (Cairo time). What changed at night
   comes in the morning. You can change the hours or turn them off.
 - **Pick what you want.** Everything you can get is on at first. Ask your AI app to turn one off,
@@ -60,8 +60,8 @@ At first, a grade message only says that a grade is out, and ends with a tip:
 "💡 Send /grades on to see your grades right here."
 
 Want the grade itself? Send **/grades on** to {TELEGRAM_BOT_NAME}. From then on, new midterm
-results and new quiz and assignment grades show in the message, like "📝 DEMO 214: new grade:
-Quiz 3: 8/10". The grade is hidden until you tap it, so nobody next to you sees it by chance.
+results and new quiz and assignment grades show in the message, like "✏️ Quiz 3: 8 / 10".
+The grade is hidden until you tap it, so nobody next to you sees it by chance.
 
 - It needs [grade access](/faq/#grade-access). If you turn grade access off, grades stop showing.
 - Your transcript still only says that it was updated.
@@ -166,8 +166,8 @@ the bot warns you: ask your AI app anything about GIU to stay connected.
   GIU MCP in your AI app.
 - **Back on by themselves.** When you sign in again, notifications turn back on without relinking:
   the sign-in page shows a ticked **Keep my Telegram notifications on** box you can untick. The bot
-  then says "✅ Notifications are back on." and sums up what you missed, like "📢 While
-  notifications were stopped: 4 updates in 2 courses: DEMO 201 and DEMO 230".
+  then says "✅ Notifications are back on." and sums up what you missed: "📢 While
+  notifications were stopped: 4 updates", with a list under each course.
 - **Before it expires.** Once GIU MCP has seen you change your password, it can guess when the next
   one is due. The bot then warns you about 7, 3 and 1 days before, like "⏳ Your GIU password
   probably expires in about 7 days (around 21 Jan)". It's an estimate, so change it early.
