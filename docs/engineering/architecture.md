@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **planned** (no code yet). This describes the target system agreed in the [PRDs](../prd/) and [TDRs](../tdr/). Update it whenever the code diverges.
+This describes the system agreed in the [PRDs](../prd/) and [TDRs](../tdr/) and built task by task ([roadmap](roadmap.md)). Update it whenever the code diverges.
 
 ## Summary
 

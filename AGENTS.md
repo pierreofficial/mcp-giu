@@ -6,7 +6,7 @@ Rules for AI coding agents (and humans) working in this repository. Read this fi
 
 `mcp-giu` is a hosted MCP server that gives a GIU student's AI assistant **read-only** access to the GIU CMS (`https://cms.giu-uni.de`). Production is a remote MCP server (Streamable HTTP + OAuth 2.1) used by many students. A local stdio mode exists only for development.
 
-Current status: **M1 in progress**. Docs exist and the Python project skeleton is in place (`uv`, `pytest`); application code is added task by task ([roadmap](docs/engineering/roadmap.md)).
+Current status: the service is live for students; work continues task by task. Each milestone's status is in the [roadmap](docs/engineering/roadmap.md).
 
 ## Read before you work
 

@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest something GIU MCP should be able to do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GIU MCP only ever **reads** your CMS and portal, so it can't submit, post or change anything there. Please don't paste personal data: this issue is public.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The question you'd like to ask your AI, or the problem you have today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: How you imagine it working, if you have an idea.
