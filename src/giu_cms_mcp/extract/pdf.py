@@ -7,12 +7,15 @@ images are rendered on demand from the kept original (D12).
 
 A page holding a vector drawing (`drawings.py`) counts as having images, and one whose
 formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the reader
-to `view_page` (T144).
+to `view_page` (T144). These hints are best effort: an error in them never loses the
+page's text.
 """
 
+import logging
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
+from itertools import compress
 from typing import Any
 
 import pymupdf
@@ -34,6 +37,7 @@ CROWDED_IMAGES = 300
 # Just under `is_large`'s share, so that rounding can't hide a large image.
 TINY_SHARE = 0.24
 # The size of an inline image, which `get_images` doesn't list.
+LARGE_INLINE_IMAGE = re.compile(rb"/(?:W|H|Width|Height)\s+(?:[3-9]\d\d|\d{4,})")
 # `get_cdrawings` keeps every line and curve in memory, and a small file can draw
 # millions. A page with more than `MAX_ITEMS` isn't read for drawings and formulas: it
 # gets the hint. One path is built whole, so a stream's size is limited too.
@@ -43,7 +47,20 @@ MAX_STREAM_BYTES = 8_000_000
 SAFE_CONTENT_BYTES = 1_000_000
 # How many paths of a file are kept to find the shapes its pages repeat.
 MAX_KEPT_PATHS = 1_000_000
-LARGE_INLINE_IMAGE = re.compile(rb"/(?:W|H|Width|Height)\s+(?:[3-9]\d\d|\d{4,})")
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Hints:
+    """What a page's drawings and formulas say about it."""
+
+    # It draws too much to be read, so it gets the hint.
+    draws_too_much: bool = False
+    has_formula: bool = False
+    # Of a page with no picture, whose drawings decide whether it gets the hint.
+    shapes: PageShapes | None = None
+    paths: int = 0
 
 
 def extract_pdf(data: bytes) -> list[Page]:
@@ -59,55 +76,94 @@ def extract_pdf(data: bytes) -> list[Page]:
             raise ExtractError("The PDF has no pages.")
         pages = []
         crowded = False
-        # Pages with no picture, whose drawings decide whether they get the hint.
         drawn: dict[int, PageShapes] = {}
         kept_paths = 0
+        # The pages whose hints failed, with the error's type.
+        failed: dict[int, str] = {}
         for index in range(document.page_count):
             page = document[index]
             # One text page serves both reads, so the page is interpreted once.
             textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
             text = clean_text(page.get_text(textpage=textpage))
             # Image XObjects and inline images both count.
-            if crowded and has_only_tiny_images(page):
+            only_tiny = False
+            if crowded:
+                try:
+                    only_tiny = has_only_tiny_images(page)
+                except Exception as exc:  # noqa: BLE001
+                    failed[index] = type(exc).__name__
+            if only_tiny:
                 has_images, large = True, 0
             else:
                 images = page.get_image_info()
                 has_images, large = bool(images), len(only_large(page, images))
                 crowded = crowded or len(images) > CROWDED_IMAGES
-            math = has_math_font(font[3] for font in page.get_fonts())
-            has_formula = False
-            if not has_images or math:
-                drawings = read_drawings(page)
-                if drawings is None:
-                    has_images = True
-                else:
-                    if not has_images:
-                        area = page.rect.width * page.rect.height
-                        drawn[index] = page_shapes(area, drawings)
-                        kept_paths += len(drawings)
-                    has_formula = math and has_broken_formula(page, textpage, drawings)
+            try:
+                hints = page_hints(page, textpage, has_images)
+            except Exception as exc:  # noqa: BLE001
+                failed[index] = type(exc).__name__
+                hints = Hints()
+            if hints.shapes is not None:
+                drawn[index] = hints.shapes
+                kept_paths += hints.paths
             pages.append(
                 Page(
                     page_no=index + 1,
                     text=text,
-                    has_images=has_images,
+                    has_images=has_images or hints.draws_too_much,
                     needs_ocr=not text,
                     # A page with no text layer is OCR'd whole instead (T031).
                     large_images=large if text else 0,
-                    has_formula=has_formula,
+                    has_formula=hints.has_formula,
                 )
             )
             if kept_paths > MAX_KEPT_PATHS:
-                flag_drawings(pages, drawn)
+                flag_drawings(pages, drawn, failed)
                 drawn, kept_paths = {}, 0
-    flag_drawings(pages, drawn)
+    flag_drawings(pages, drawn, failed)
+    if failed:
+        # Once per file, without the message: it could quote the file.
+        logger.warning(
+            "pdf_hints_failed",
+            extra={
+                "pages": len(failed),
+                "error": ", ".join(sorted(set(failed.values()))),
+            },
+        )
     return pages
 
 
-def flag_drawings(pages: list[Page], drawn: dict[int, PageShapes]) -> None:
-    for index, found in zip(drawn, drawing_pages(list(drawn.values())), strict=True):
-        if found:
-            pages[index] = replace(pages[index], has_images=True)
+def page_hints(
+    page: pymupdf.Page, textpage: pymupdf.TextPage, has_images: bool
+) -> Hints:
+    math = has_math_font(font[3] for font in page.get_fonts())
+    if has_images and not math:
+        return Hints()
+    drawings = read_drawings(page)
+    if drawings is None:
+        return Hints(draws_too_much=True)
+    shapes = None
+    if not has_images:
+        shapes = page_shapes(page.rect.width * page.rect.height, drawings)
+    return Hints(
+        has_formula=math and has_broken_formula(page, textpage, drawings),
+        shapes=shapes,
+        paths=len(drawings),
+    )
+
+
+def flag_drawings(
+    pages: list[Page], drawn: dict[int, PageShapes], failed: dict[int, str]
+) -> None:
+    """Set `has_images` on the pages of `drawn` that hold a drawing. An error is noted
+    in `failed` for all of them."""
+    try:
+        found = drawing_pages(list(drawn.values()))
+    except Exception as exc:  # noqa: BLE001
+        failed |= dict.fromkeys(drawn, type(exc).__name__)
+        return
+    for index in compress(drawn, found):
+        pages[index] = replace(pages[index], has_images=True)
 
 
 def read_drawings(page: pymupdf.Page) -> list[dict[str, Any]] | None:

@@ -230,6 +230,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | A running job's lease | `job_lease_lost` (warning: the job was reclaimed while its handler still ran; its result is dropped), `job_lease_renewal_failed` (warning: retried at the next renewal) | `job_id`, `kind`; `error` (only the exception type) for a failed renewal. `job_lease_lost` means a worker was stalled longer than `JOB_LEASE_SECONDS` |
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 | Older files read again in the background ([Files read again](#files-read-again-after-an-extraction-change)) | `reextraction_failed` (warning: the file keeps its old text) | `error` (only the exception type) |
+| PDF pages whose drawing and formula hints failed ([T144](../tasks/T144-complete-file-reading.md)) | `pdf_hints_failed` (warning, once per file: the text is kept, those pages may lack a `view_page` hint) | `pages` (how many), `error` (only the exception types) |
 
 ### Files read again after an extraction change
 

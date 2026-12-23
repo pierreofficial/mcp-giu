@@ -185,6 +185,9 @@ def is_box(items: Sequence[Sequence[Any]], box: Box) -> bool:
     corners = [item for item in items if is_slanted(item)]
     if not corners or len(corners) > 8 or len(corners) == len(items):
         return False
+    # A slanted `qu` is four sides, such as a diamond, not a corner.
+    if any(item[0] == "qu" for item in corners):
+        return False
     x0, y0, x1, y1 = box
     short, long = sorted((x1 - x0, y1 - y0))
     largest = 0.0

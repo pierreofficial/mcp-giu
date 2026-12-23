@@ -14,6 +14,7 @@ from giu_cms_mcp.extract import (
     UnsupportedFileType,
     extract_file,
     extractor_for,
+    pdf,
 )
 from giu_cms_mcp.extract.formulas import has_matrix
 from giu_cms_mcp.extract.pdf import (
@@ -74,6 +75,10 @@ def test_unsupported_extension_raises_without_quoting_it() -> None:
         extractor_for("fake-ext")
     assert "fake-ext" not in str(excinfo.value)
 
+
+# The hint steps that run on every page with a maths font; the others need a page
+# without pictures.
+BOTH_PAGES = ("read_drawings", "has_broken_formula")
 
 type Draw = Callable[[pymupdf.Page], None]
 
@@ -291,6 +296,59 @@ def test_large_content_is_read_as_usual() -> None:
 
     page_with = extract_pdf(drawn_pdf(outlined_boxes))
     assert page_with == extract_pdf(drawn_pdf(coloured_table))
+
+
+def test_a_slanted_quad_beside_a_line_is_read() -> None:
+    """PyMuPDF returns four lines that close as one `qu` item."""
+    content = b"100 600 m 160 640 l 220 600 l 160 560 l 100 600 l 300 600 l S\n"
+    data = drawn_pdf(lambda page: add_content(page, content))
+    with pymupdf.open(stream=data) as document:
+        (path,) = document[0].get_cdrawings()
+    assert [item[0] for item in path["items"]] == ["qu", "l"]
+    (page,) = extract_pdf(data)
+    assert (page.text, page.has_images) == ("Fake heading", False)
+
+
+@pytest.mark.parametrize(
+    "name", ["read_drawings", "page_shapes", "has_broken_formula", "drawing_pages"]
+)
+def test_an_error_in_the_hints_keeps_the_text(
+    name: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*args: object) -> None:
+        raise IndexError("Fake text of the page")
+
+    data = make_pdf([FakePage("Fake one"), FakePage("Fake two", image=True)])
+    with pymupdf.open(stream=data) as document:
+        for page in document:
+            document.xref_set_key(page.get_fonts()[0][0], "BaseFont", "/CMMI10")
+        data = document.tobytes()
+    monkeypatch.setattr(pdf, name, broken)
+    with caplog.at_level("WARNING", logger=pdf.__name__):
+        pages = extract_pdf(data)
+    assert [(page.text, page.has_images, page.has_formula) for page in pages] == [
+        ("Fake one", False, False),
+        ("Fake two", True, False),
+    ]
+    (record,) = caplog.records
+    assert record.getMessage() == "pdf_hints_failed"
+    assert record.__dict__["error"] == "IndexError"
+    assert record.__dict__["pages"] == (2 if name in BOTH_PAGES else 1)
+    assert record.exc_info is None
+
+
+def test_an_error_in_the_check_for_tiny_pictures_reads_them_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(page: pymupdf.Page) -> bool:
+        raise IndexError
+
+    monkeypatch.setattr(pdf, "has_only_tiny_images", broken)
+    pages = extract_pdf(drawn_pdf(crowded, small_picture_of_many_pixels))
+    assert [(page.has_images, page.large_images) for page in pages] == [
+        (True, 0),
+        (True, 1),
+    ]
 
 
 def test_looking_for_a_matrix_stays_quick_on_a_long_formula_page() -> None:
