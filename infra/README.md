@@ -40,7 +40,7 @@ Only the owner does these; an agent must not. Run them in [Azure Cloud Shell](ht
 
    ```sh
    git clone https://github.com/pierreofficial/mcp-giu.git && cd mcp-giu
-   export ALERT_EMAIL=you@example.com   # gets the service alerts and the budget emails
+   export ALERT_EMAIL=you@example.com   # gets the service alerts and the budget emails; with alertPush, also the Azure account for app push
    ```
 
 4. **Resource providers, region check and resource group** (`rg-unimcp-prod`, Switzerland North). It stops before creating anything if `list-skus` shows the subscription can't create PostgreSQL 18 on Standard_B1ms in the region ([Region](#region)):

@@ -29,7 +29,7 @@ There is no separate staging environment (owner, 2026-12-21). The Bicep takes th
   - **Certificate:** ACA's free managed certificate `unimcp-web-connect-giu`, bound with SNI. ACA renews it on its own **as long as the `CNAME` keeps pointing at `unimcp-web`** and the hostname stays on the app; removing either stops renewal and the site fails when it expires. HTTP redirects to HTTPS, and `web` sends HSTS ([security](security.md#infrastructure)).
   - **Rollout:** `serverDomainStage` goes `dns` → `hostname` → `live`, one Infra run each ([infra/README.md "Custom domain"](../../infra/README.md#custom-domain)); production has been at `live` since 2026-12-22. At `live`, `PUBLIC_URL` becomes `https://connect.giu.unimcp.online`, so every connector must be added again with the new address.
 - **Scale:** one `web` and one `worker` replica, both always on (the worker's minimum is a Bicep parameter). OCR and rendering run only in the worker, so they never slow down tool calls. `web` must stay at one replica while the CMS limits are in-process ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)).
-- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. The notifier adds about 7–9 USD once it runs ([Notifier](#notifier)). A 60 USD monthly subscription budget alert warns the owner; it doesn't cap spending. Students' AI usage is on their own AI accounts.
+- **Cost:** about 55–80 USD a month for the one environment (approximate list prices, [D15 cost estimate](../tdr/D15-azure-container-apps-hosting.md#monthly-cost-estimate-approximate)), above the 5–20 USD first targeted in D11. The notifier adds about 7–9 USD once it runs ([Notifier](#notifier)). A monthly subscription budget alert (`unimcp`, 70 USD on 2026-12-23) emails the owner at 50, 80 and 100 % spent and at 100 % forecast; it doesn't cap spending. Students' AI usage is on their own AI accounts.
 
 ## Deployment
 
@@ -62,13 +62,13 @@ Once, after the T066 follow-up PR ([security review: owner decisions](security-r
 2. **Deploy:** approve the `production` run of `deploy.yml` for that SHA. It runs `migrate` (still `alembic upgrade head` as the admin), then updates `web` (checks `/healthz`) and `worker`, all with the old identity and secret. Wait for it to succeed.
 3. **Infra:** run `infra.yml` without `apply`, approve, and read the what-if. Expect `unimcp-web`, `unimcp-worker` and `unimcp-migrate` to change identity and secrets (`database-url` now points at `database-url-app`, or `database-url-admin` for `migrate`), and `unimcp-migrate` to get the command `mcp-giu migrate` and `APP_DB_PASSWORD`. It must not delete anything. Then run it again with `apply` and approve. `web` and `worker` get new revisions; the old `web` revision serves until the new one is ready, so there is no downtime.
 4. **Check:** `https://<web address>/healthz` answers 200; `az containerapp logs show -n unimcp-worker -g rg-unimcp-prod --tail 50` shows no database error; `az containerapp job start -n unimcp-migrate -g rg-unimcp-prod` succeeds (its log ends with `app_role_ready`); `az containerapp show -n unimcp-web -g rg-unimcp-prod --query identity` names `id-unimcp-web-prod` only.
-5. **Clean up** (owner, a week later, deletions): the vault-wide *Key Vault Secrets User* assignment of `id-unimcp-apps-prod`, then the identity `id-unimcp-apps-prod`, then the secret `database-url` (`az keyvault secret delete`; purge protection keeps it recoverable for 90 days).
+5. **Clean up** (deletions): the vault-wide *Key Vault Secrets User* assignment of `id-unimcp-apps-prod`, then the identity `id-unimcp-apps-prod`, then the secret `database-url` (`az keyvault secret delete`; purge protection keeps it recoverable for 90 days). **Done on 2026-12-23 at 01:08 UTC**, after checking that nothing on `main` (infra, workflows, scripts) and no app or job used them. Afterwards `web`, `worker` and `notifier` were running and `/healthz` answered 200. `database-url` stays recoverable until 2027-03-23 (`az keyvault secret recover`).
 
 Rollback:
 
 - **Before step 3** nothing has switched; roll back the image as usual.
 - **After step 3**, `deploy.yml` can roll back only to images from this merge onward: an older image has no `mcp-giu migrate` and no CA bundle, so the run fails at `migrate` and leaves `web` and `worker` as they are. Don't set an older image on `web` or `worker` by hand either; it can't open the database.
-- **To undo the switch** (until step 5): revert the PR's `infra/` changes on `main`, run Infra with `apply`, then roll back the image. The old identity, its vault-wide role and `database-url` are still there.
+- **To undo the switch** (only until step 5, so no longer possible since 2026-12-23): revert the PR's `infra/` changes on `main`, run Infra with `apply`, then roll back the image. The old identity, its vault-wide role and `database-url` are still there.
 
 Rotating the app role's password: put the new password in `app-db-password` and the matching URL in `database-url-app` (same password), run `az containerapp job start -n unimcp-migrate -g rg-unimcp-prod`, then restart `web` and `worker` (`az containerapp revision restart -n <app> -g rg-unimcp-prod --revision <active revision>`). New connections fail with the old password between the job and the restart, so do it in a quiet hour. The notifier role's password rotates the same way, with `notifier-db-password` and `database-url-notifier`, then a restart of `notifier`.
 
@@ -82,12 +82,26 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Apps and job | `unimcp-web` (external ingress, port 8000), `unimcp-worker` (no ingress), job `unimcp-migrate` |
 | Postgres Flexible Server (B1ms, PostgreSQL 18, private access) | `psql-unimcp-prod-<sfx>-r3`, database `unimcp` |
 | Storage account and share | `stunimcpprod<sfx>`, share `files` |
-| Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url-app`, `database-url-admin`, `app-db-password`, `hmac-key`, `postgres-admin-password`; `database-url` until the [T066 switch](#switching-to-per-app-identities-and-the-app-role-t066) is cleaned up). Access is logged to Log Analytics (`AuditEvent`) |
-| Identities | `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` (each reads only its own secrets, [Secrets](../tdr/D15-azure-container-apps-hosting.md#secrets)); `id-unimcp-apps-prod` (the shared identity before T066, until it is deleted); `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject) |
+| Key Vault | `kv-unimcp-prod-<sfx>` (secrets `database-url-app`, `database-url-admin`, `app-db-password`, `hmac-key`, `postgres-admin-password`; the old `database-url` was deleted in the [T066 switch](#switching-to-per-app-identities-and-the-app-role-t066) cleanup on 2026-12-23 and is recoverable until 2027-03-23). Access is logged to Log Analytics (`AuditEvent`) |
+| Identities | `id-unimcp-web-prod`, `id-unimcp-worker-prod` and `id-unimcp-migrate-prod` (each reads only its own secrets, [Secrets](../tdr/D15-azure-container-apps-hosting.md#secrets)); `id-unimcp-deploy-prod` (GitHub Actions, federated with `environment:production` under both the name-based and the immutable-ID subject; *Contributor* on the resource group, plus the custom role below). The shared identity `id-unimcp-apps-prod` was deleted on 2026-12-23 ([T066 switch](#switching-to-per-app-identities-and-the-app-role-t066), step 5) |
+| Custom role (owner-created, outside Bicep) | `unimcp SWA operation status reader`: only `Microsoft.Web/locations/*/read`, assignable at the subscription. The owner created it with the CLI and assigned it at subscription scope to `id-unimcp-deploy-prod` (principal `54c95483-bc20-43a3-8bb4-c09b59ab757d`), so the Infra workflow can poll the status of Static Web App operations, which Azure keeps under the subscription's `Microsoft.Web/locations`, outside the resource group. Neither Bicep nor the bootstrap script creates it: recreate it by hand for a new subscription or deploy identity (below) |
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Notifier (M14, [T124](../tasks/T124-notifier-infrastructure.md), [Notifier](#notifier)) | Identity `id-unimcp-notifier-prod`, Key Vault key `notifier-vault-key` (RSA 2048, not exportable) and secrets `telegram-bot-token` (stored by hand), `notifier-hmac-key`, `notifier-db-password` and `database-url-notifier` (role `unimcp_notifier`) ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). App `unimcp-notifier` (no ingress, 1 replica) only once `deployNotifier` is on |
-| Logs and alerts | `log-unimcp-prod-<sfx>`, action group `ag-unimcp-prod`, log alert `alert-unimcp-prod-alert-line`, file share size alert |
+| Logs and alerts | `log-unimcp-prod-<sfx>` (30 days), action group `ag-unimcp-prod` (email receiver `owner`; Azure mobile app push `owner-app` when `alertPush` is on), log alert `alert-unimcp-prod-alert-line`, the four notifier log alerts ([Notifier alerts](#notifier-alerts)), file share size alert |
 | Website ([Website](#website)) | Static Web App `swa-unimcp-prod` (Free, East US 2: West Europe refused new Static Web Apps on 2026-12-21; the site is static and holds no personal data); identity `id-unimcp-site-deploy` (Switzerland North; GitHub Actions, federated with `environment:website` under both the name-based and the immutable-ID subject, Contributor on the Static Web App only) |
+
+Recreating the custom role (owner, only for a new subscription or deploy identity; `<sub>` is the subscription ID, `<principal>` the deploy identity's object ID):
+
+```bash
+az role definition create --role-definition '{
+  "Name": "unimcp SWA operation status reader",
+  "Description": "Read Static Web App operation status for the deploy identity.",
+  "Actions": ["Microsoft.Web/locations/*/read"],
+  "AssignableScopes": ["/subscriptions/<sub>"]
+}'
+az role assignment create --assignee-object-id <principal> --assignee-principal-type ServicePrincipal \
+  --role "unimcp SWA operation status reader" --scope /subscriptions/<sub>
+```
 
 ### Commands
 
@@ -274,7 +288,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 | `cms_auth_rejected_spike` | 10 or more CMS 401s (`cms_auth_rejected`) within 5 minutes | `threshold`, `window_seconds` | [Incident basics](#incident-basics): 401 spike |
 | `cms_errors_spike` | 10 or more CMS server errors (status 500 or more) or failed requests (`cms_request_failed`) within 5 minutes | `threshold`, `window_seconds` | Check whether the CMS is down; consider the kill switch if it is struggling |
 | `notify_webhook_set` | The notifier found a webhook set on the bot, which only someone holding the token can do ([F4](security-review-T111.md#f4-medium-planned-a-leaked-bot-token-is-worse-than-allows-only-messaging)) | none | [Leaked bot token](#leaked-bot-token) |
-| `notify_poll_conflict` | Telegram's `getUpdates` answered 409 Conflict: another process polls with the same token, or a webhook is set (F4) | none | Check that only one notifier replica runs; if it does, [leaked bot token](#leaked-bot-token) |
+| `notify_poll_conflict` | Telegram's `getUpdates` answered 409 Conflict: another process polls with the same token, or a webhook is set (F4) | none | Check that only one notifier replica runs; if it does, [leaked bot token](#leaked-bot-token). Expected for a few minutes after a deploy or Infra run that makes a new notifier revision: the old and new revisions poll at once until the old one stops (8 alerts on 2026-12-22, each right after a deploy). Act if it continues 15 minutes after the last revision change |
 | `notify_unwrap_failed` | A notifications copy didn't open. One alert per `reason` | `reason` (`unavailable`, `refused`, `corrupt`) | `unavailable`: Key Vault's status, nothing lost. `refused` or `corrupt`: see [The notifications key](#the-notifications-key); several at once, [suspected notifier compromise](#suspected-notifier-compromise) |
 | `notify_auth_stopped_spike` | 5 or more `notify_auth_stopped` (a student's password was rejected and their notifications stopped) within 1 hour | `threshold`, `window_seconds` | Check whether the CMS or portal changed its login ([incident basics](#incident-basics)); if not, many students changing passwords at once may mean they were told to |
 | `notify_send_throttled_spike` | 5 or more Telegram 429s (`notify_send_throttled`) within 10 minutes | `threshold`, `window_seconds` | The send queue backs off by itself; if it keeps firing, lower `GLOBAL_PER_SECOND` in `src/giu_cms_mcp/notify/telegram.py` |
@@ -287,7 +301,7 @@ Decided in [T062](../tasks/T062-metrics-and-alerts.md): structured logs plus the
 
 #### Wiring the channels at deploy time
 
-Bicep creates the log alert and an action group with the email receiver ([D15](../tdr/D15-azure-container-apps-hosting.md#logs-and-monitoring), [T064](../tasks/T064-staging-deployment.md)); the other channels are not done yet. The app side is done; the platform needs:
+Bicep creates the log alert and an action group with the email receiver ([D15](../tdr/D15-azure-container-apps-hosting.md#logs-and-monitoring), [T064](../tasks/T064-staging-deployment.md)) and, with `alertPush` (on in production since [T069](../tasks/T069-production-deployment.md)), an Azure mobile app push receiver; Telegram, SMS, phone and WhatsApp are not done yet. The app side is done; the platform needs:
 
 1. **Logs collected.** The platform keeps the containers' stderr in a searchable log store (on Azure Container Apps, a Log Analytics workspace).
 2. **One log alert rule:** "any log line whose `event` is `alert`", checked every 5 minutes, firing on one result or more, with the lines' `rule`, `count`, `process` and extra fields in the notification. For example, in Azure Monitor (Log Analytics):
@@ -301,8 +315,9 @@ Bicep creates the log alert and an action group with the email receiver ([D15](.
    ```
 
 3. **The channels**, all on that one rule (in Azure, one action group):
-   - **Email:** the platform's email notification (action group email receiver).
-   - **SMS and phone:** the platform's SMS and voice notifications, if they support the maintainers' country; otherwise a webhook to an SMS and voice provider (for example Twilio).
+   - **Email:** the platform's email notification (action group email receiver). Done.
+   - **Azure mobile app push:** free. `alertPush` in `infra/production.bicepparam` adds a push receiver for the Azure account `ALERT_EMAIL` (the owner's Azure sign-in). The owner installs the Azure app on the phone, signs in with that account and allows notifications. Active after the next Infra run.
+   - **SMS and phone:** the platform's SMS and voice notifications, if they support the maintainers' country; otherwise a webhook to an SMS and voice provider (for example Twilio). Both cost money per message or call, so they wait for the owner.
    - **Telegram:** a webhook to a small relay (for example a Logic App or function) that calls the Telegram Bot API `sendMessage` with the alert's fields. Create the bot with BotFather; the bot token and chat ID are secrets. Planned in [T128](../tasks/T128-ops-alerts-to-telegram.md).
    - **WhatsApp:** the same relay, calling the WhatsApp Business Cloud API (or Twilio's WhatsApp API). Business-initiated messages need an approved message template.
    - Keep every token (bot, WhatsApp, SMS provider) in Key Vault, never in the repo or the image.
@@ -825,15 +840,15 @@ From the plan. Only the beta will tell.
 
 ## Launch checklist
 
-Before making the repo public and opening production (M8):
+Before making the repo public and opening production (M8). Checked against production on 2026-12-23; the evidence and the owner's actions are in the [T069 launch record](../tasks/T069-production-deployment.md#launch-record-2026-12-23).
 
-- [x] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)): [T066 report](security-review-T066.md).
+- [x] Security review of the vault, OAuth, login limiter, allow-list and logging code ([security](security.md)): [T066 report](security-review-T066.md), closed with the cleanup on 2026-12-23.
 - [x] Full git history scanned for secrets and personal data; fixtures confirmed synthetic ([T066 report](security-review-T066.md#verified-as-expected)).
-- [ ] Repository made public only after the two items above.
+- [x] Repository made public only after the two items above ([T067](../tasks/T067-make-repo-public.md)).
 - [x] Hosting provider chosen (Azure, [D15](../tdr/D15-azure-container-apps-hosting.md)); domain bought (`unimcp.online`); HTTPS working, with the server on `connect.giu.unimcp.online` (`serverDomainStage = 'live'`, 2026-12-22, [T068](../tasks/T068-domain-and-https.md)) before any student connects ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#2-domains)).
-- [ ] Production deployed ([T064](../tasks/T064-staging-deployment.md)); backups running; a restore tested.
-- [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on production with only the owner's account.
-- [ ] Public website live on the domain ([Website](#website), M13), with the privacy and terms pages ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)) and the support contact set.
-- [ ] Get-started guides published on the website ([T071](../tasks/T071-student-guide.md)).
-- [ ] Works end to end from the Claude mobile app; Claude web and desktop, ChatGPT, VS Code, Cursor and Claude Code checked ([T072](../tasks/T072-client-compatibility-check.md)).
+- [x] Production deployed ([T064](../tasks/T064-staging-deployment.md), [Deployment](#deployment)); backups running; a restore tested ([T065](../tasks/T065-daily-backups.md)).
+- [ ] Monitoring, alerts (every channel, [wiring](#wiring-the-channels-at-deploy-time)) and the kill switch tested on production with only the owner's account. Alerts fire and reach the action group; email is the only live channel; the kill switch was never flipped on production.
+- [x] Public website live on the domain ([Website](#website), M13), with the privacy and terms pages ([design-system](design-system.md#privacy-page), [P08](../prd/P08-privacy-and-trust.md)) and the support contact set. The bare domain `unimcp.online` is not live yet: its stage is merged and waits for an Infra run ([T108](../tasks/T108-website-custom-domain.md)).
+- [x] Get-started guides published on the website ([T071](../tasks/T071-student-guide.md)).
+- [ ] Works end to end from the Claude mobile app; Claude web and desktop, ChatGPT, VS Code, Cursor and Claude Code checked ([T072](../tasks/T072-client-compatibility-check.md)). Checked by the owner before the server moved to `connect.giu.unimcp.online`; one full flow on the new address is left.
 - [ ] Beta group chosen and onboarded before opening to all.

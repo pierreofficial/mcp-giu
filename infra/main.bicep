@@ -43,6 +43,9 @@ param siteUrl string = ''
 @description('Email address of the alert action group and the owner.')
 param alertEmail string
 
+@description('Also push alerts to the Azure mobile app signed in as alertEmail, which must then be an Azure account (operations.md "Wiring the channels at deploy time").')
+param alertPush bool = false
+
 @description('Object ID of the owner (az ad signed-in-user show --query id). Gets Key Vault Secrets Officer, and Key Vault Reader on notifier-vault-key, when deployRoleAssignments is true.')
 param ownerPrincipalId string = ''
 
@@ -310,6 +313,7 @@ module alerts 'modules/alerts.bicep' = {
     actionGroupName: 'ag-${prefix}-${environmentName}'
     alertRuleName: 'alert-${prefix}-${environmentName}-alert-line'
     alertEmail: alertEmail
+    alertPush: alertPush
     fileServicesId: storage.outputs.fileServicesId
     fileShareAlertGiB: fileShareAlertGiB
     // The notifier's rules (T126) exist only while it runs, so nothing changes or

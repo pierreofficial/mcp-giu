@@ -1,6 +1,7 @@
 // The one log alert and its action group (operations.md "Wiring the channels at
 // deploy time"): any console line whose event is "alert", every 5 minutes, firing on
-// one result or more, by email. Telegram, SMS and WhatsApp relays are added later.
+// one result or more, by email and, with alertPush, by Azure mobile app push to the
+// same account (free). Telegram (T128), SMS and WhatsApp relays are added later.
 // Also a metric alert on the size of the shared file cache, which is never evicted.
 //
 // While the notifier runs (notifierAlerts, main.bicep's notificationsLive) four more
@@ -17,6 +18,10 @@ param workspaceId string
 param actionGroupName string
 param alertRuleName string
 param alertEmail string
+
+@description('Also push alerts to the Azure mobile app signed in as alertEmail (must be an Azure account).')
+param alertPush bool = false
+
 param fileServicesId string
 param fileShareAlertGiB int
 param tags object
@@ -47,6 +52,14 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
         useCommonAlertSchema: true
       }
     ]
+    azureAppPushReceivers: alertPush
+      ? [
+          {
+            name: 'owner-app'
+            emailAddress: alertEmail
+          }
+        ]
+      : []
   }
 }
 

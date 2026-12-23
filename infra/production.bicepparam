@@ -51,6 +51,9 @@ param siteApexValidationToken = '_a4o2wo4vfjyk49laj40lbljngohc8pz'
 param siteUrl = 'https://giu.unimcp.online'
 
 param alertEmail = readEnvironmentVariable('ALERT_EMAIL', '')
+// Alerts also go to the Azure mobile app as a push (free; T069). ALERT_EMAIL is the
+// owner's Azure sign-in, checked 2026-12-23. The owner installs the app and signs in.
+param alertPush = true
 param ownerPrincipalId = readEnvironmentVariable('OWNER_PRINCIPAL_ID', '')
 
 // Only when the server is created (scripts/azure-bootstrap.sh); never committed.
