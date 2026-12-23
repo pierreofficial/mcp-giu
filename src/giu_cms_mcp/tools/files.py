@@ -128,8 +128,8 @@ def register(server: GiuServer) -> None:
         inner_path: str | None = None,
         refresh: bool = False,
     ) -> str:
-        """Read a course file's text: PDF, PowerPoint, Word, Excel, text, code,
-        images (by OCR) and ZIP archives.
+        """Read a course file's text: PDF, PowerPoint, Word, Excel, Jupyter
+        notebooks, text, code, images (by OCR) and ZIP archives.
 
         Name the file by `contentId` (from get_course) together with its
         `course` (courseId, code or name, as in get_course) and, if needed,
@@ -147,7 +147,9 @@ def register(server: GiuServer) -> None:
         picks a range such as "21-40" or a single page such as 7; a range
         larger than the budget is cut, and the next call continues it. With
         neither, reading starts at page 1.
-        A page with images says so: call view_page to see it.
+        A page with images or drawings says so: call view_page to see it. Pages
+        that OCR didn't reach are named as not read: see them with view_page,
+        or tell the student they are missing.
         Nothing is left out, but lines repeated at the top or bottom of most
         pages are shown once at the start, animation build steps are folded
         into their fullest page, and empty pages share one line; read a single
@@ -204,7 +206,7 @@ def register(server: GiuServer) -> None:
         of a search_archive hit alone; add `inner_path` for a file inside a ZIP.
         An archive page comes after the label "student archive, may be
         outdated" and its year or semester. Use it for the pages read_file
-        marks as having images, when a diagram, chart or picture matters. A page
+        marks as having images, drawings or formulas, when they matter. A page
         that takes more than about 20 seconds to draw returns still_processing:
         call again a few seconds later. refresh: true reads the course page
         again instead of its cached copy.

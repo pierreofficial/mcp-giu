@@ -78,7 +78,8 @@ def unused_engine(settings: Settings) -> Engine:
 @pytest.mark.parametrize(
     "name",
     ["a.pdf", "b.pptx", "c.docx", "d.xlsx", "e.txt", "f.csv", "g.py", "h.java",
-     "i.c", "j.png", "k.JPG", "l.jpeg", "m.zip", "n.md"],
+     "i.c", "j.png", "k.JPG", "l.jpeg", "m.zip", "n.md",
+     "o.ipynb", "p.text"],
 )  # fmt: skip
 def test_scan_accepts_the_p04_types(tmp_path: Path, name: str) -> None:
     folder = make_folder(tmp_path, {f"Exams/{name}": b"synthetic"})
