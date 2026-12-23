@@ -231,6 +231,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T132](T132-sign-in-page-redesign.md) | [#320](https://github.com/pierreofficial/mcp-giu/issues/320) | Sign-in page redesign | In Review | The server's pages get the website's look and logo, become English only, and the Telegram box is ticked by default. |
 | [T133](T133-turn-notifications-pages-on.md) | [#322](https://github.com/pierreofficial/mcp-giu/issues/322) | Turn the notifications pages on | In Review | `NOTIFICATIONS_LIVE` is `true`: the website says Telegram notifications are available. Merged after the owner has checked the bot. |
 | [T134](T134-connector-name-giu-mcp.md) | [#326](https://github.com/pierreofficial/mcp-giu/issues/326) | Connector name GIU MCP in the guides | In Review | Students name the connector "GIU MCP" in the chat apps, and `giu-mcp` is the key in config files and commands. |
+| [T135](T135-launch-qa.md) | [#333](https://github.com/pierreofficial/mcp-giu/issues/333) | Website launch QA fixes | Done | Before the public launch: no page is wider than a phone screen, every page has a link-preview card, and the site has a `robots.txt`. Fixed in #335. |
 
 ## M10 order
 
