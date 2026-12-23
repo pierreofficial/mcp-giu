@@ -4,6 +4,7 @@ Text is fake; nothing here comes from the CMS.
 """
 
 import datetime
+import json
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -300,3 +301,34 @@ def make_zip(
         for name, data in entries:
             archive.writestr(name, data)
     return buffer.getvalue()
+
+
+def make_ipynb(cells: Sequence[Mapping[str, object]]) -> bytes:
+    """A notebook (format 4) with `cells` as they are stored in the file."""
+    return json.dumps(
+        {"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
+    ).encode()
+
+
+def code_cell(source: str, *outputs: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "cell_type": "code",
+        "execution_count": 1,
+        "metadata": {},
+        "source": source.splitlines(keepends=True),
+        "outputs": outputs,
+    }
+
+
+def markdown_cell(source: str) -> dict[str, object]:
+    return {"cell_type": "markdown", "metadata": {}, "source": source}
+
+
+def printed_output(text: str) -> dict[str, object]:
+    return {"output_type": "stream", "name": "stdout", "text": text}
+
+
+def display_output(**data: str) -> dict[str, object]:
+    """An output stored in several forms: `text_plain="1"`, `image_png="iVBOR..."`."""
+    forms = {kind.replace("_", "/", 1): value for kind, value in data.items()}
+    return {"output_type": "display_data", "metadata": {}, "data": forms}

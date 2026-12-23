@@ -16,7 +16,7 @@ Only true noise is removed, per file type (`kind_of`):
 - Word: empty pages and whitespace. Word headers and footers aren't extracted.
 - Excel: consecutive pages of one sheet are joined, with the sheet heading and header
   row once per chunk, and trailing empty cells of a row are dropped.
-- Text and code: trailing spaces and runs of blank lines only; indentation is kept.
+- Text, code and notebooks: trailing spaces and runs of blank lines only; indentation is kept.
 - Images and ZIP listings: unchanged.
 
 Every stored line still reaches the reader, as the T083 lossless check
@@ -85,7 +85,7 @@ def kind_of(ext: str) -> Kind:
         return "word"
     if ext == "xlsx":
         return "sheet"
-    if ext in TEXT_EXTENSIONS:
+    if ext == "ipynb" or ext in TEXT_EXTENSIONS:
         return "text"
     return "plain"
 
