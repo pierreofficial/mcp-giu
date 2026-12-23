@@ -229,6 +229,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T130](T130-notifications-pages-match-the-bot.md) | [#318](https://github.com/pierreofficial/mcp-giu/issues/318) | Notifications pages match the real messages | In Review | The notifications pages show the real GIU Alerts messages, with an animated chat, icon cards and a ticked-by-default sign-in box. |
 | [T131](T131-connector-name-and-logo.md) | [#319](https://github.com/pierreofficial/mcp-giu/issues/319) | Connector name and logo in AI apps | In Review | The MCP server introduces itself as "GIU MCP" with its icons, and serves the brand icons at its root. |
 | [T132](T132-sign-in-page-redesign.md) | [#320](https://github.com/pierreofficial/mcp-giu/issues/320) | Sign-in page redesign | In Review | The server's pages get the website's look and logo, become English only, and the Telegram box is ticked by default. |
+| [T133](T133-turn-notifications-pages-on.md) | [#322](https://github.com/pierreofficial/mcp-giu/issues/322) | Turn the notifications pages on | In Review | `NOTIFICATIONS_LIVE` is `true`: the website says Telegram notifications are available. Merged after the owner has checked the bot. |
 | [T134](T134-connector-name-giu-mcp.md) | [#326](https://github.com/pierreofficial/mcp-giu/issues/326) | Connector name GIU MCP in the guides | In Review | Students name the connector "GIU MCP" in the chat apps, and `giu-mcp` is the key in config files and commands. |
 
 ## M10 order
@@ -265,4 +266,4 @@ M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifi
 4. The checks after T117, in any order: [T118](T118-cms-feed-notifications.md) → [T119](T119-announcement-change-notifications.md), [T120](T120-attendance-and-exam-seat-notifications.md), [T121](T121-grade-notifications.md); and [T122](T122-password-stopped-alert.md) → [T123](T123-password-expiry-estimate.md) (also after T115).
 5. [T126](T126-notifications-monitoring-and-alerts.md) after T117 and T124. Students are offered the feature only when T125 is live and after the beta launch ([T073](T073-beta-launch.md)).
 6. Phase 2: [T127](T127-per-session-attendance-notifications.md), after phase 1 runs in production.
-7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up T131 turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.
+7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up [T133](T133-turn-notifications-pages-on.md) turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.

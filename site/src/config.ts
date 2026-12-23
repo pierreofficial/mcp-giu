@@ -65,7 +65,7 @@ export const TELEGRAM_BOT_NAME = 'GIU Alerts';
  * Whether students can turn Telegram notifications on yet (T125). While false, the site says
  * "coming soon" and never links to the bot. The launch sets it to true.
  */
-export const NOTIFICATIONS_LIVE = false;
+export const NOTIFICATIONS_LIVE = true;
 
 /** Where bugs are reported (T070 Q2). */
 export const ISSUES_URL = 'https://github.com/pierreofficial/mcp-giu/issues';

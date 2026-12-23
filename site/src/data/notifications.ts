@@ -27,6 +27,8 @@ export interface NotifyGroup {
 }
 
 export const MESSAGES = {
+	/** The first two paragraphs of the bot's reply to Start (messages.welcome). */
+	linked: '✅ GIU Alerts is linked to this Telegram account.\nNotifications are on.',
 	content: '📢 DEMO 201: new content: Lecture 7 slides',
 	edited:
 		'✏️ DEMO 201: announcement changed\nThe quiz moved to Thursday, same time and room.\nAsk your AI app for the full announcement.',
