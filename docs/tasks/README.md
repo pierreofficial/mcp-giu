@@ -234,6 +234,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T135](T135-launch-qa.md) | [#333](https://github.com/pierreofficial/mcp-giu/issues/333) | Website launch QA fixes | Done | Before the public launch: no page is wider than a phone screen, every page has a link-preview card, and the site has a `robots.txt`. Fixed in #335. |
 | [T136](T136-grade-values-in-telegram.md) | [#339](https://github.com/pierreofficial/mcp-giu/issues/339) | Show grades in Telegram with /grades on | Done | Owner request: a student who sends `/grades on` gets new midterm and course grades in the message, hidden until tapped. Off by default; grade messages then suggest it. |
 | [T141](T141-clearer-telegram-messages.md) | [#341](https://github.com/pierreofficial/mcp-giu/issues/341) | Clearer Telegram messages | In Review | Rows not graded yet are no longer announced, every message shows the course as "Name (CODE)", and the messages get a clearer layout. |
+| [T144](T144-complete-file-reading.md) | [#346](https://github.com/pierreofficial/mcp-giu/issues/346) | Course files reach the AI complete | In Progress | Notebooks, equations, wrapped text and charts are read, drawings and broken formulas point to `view_page`, and a file cut off by the OCR limit keeps its pages. |
 
 ## M10 order
 
@@ -245,6 +246,7 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
    - [T101](T101-worker-priority-chunked-ocr.md) is independent of the stack and can land first;
    - [T084](T084-compact-page-text.md) → [T085](T085-token-budgeted-chunks.md) → [T086](T086-outline-tool.md) → [T087](T087-mcp-prompts.md) run as a dependent PR stack. T087 also waits for T101.
 4. **Final summary:** T087's PR compares the full baseline with the end result.
+5. **Completeness:** [T144](T144-complete-file-reading.md) after M10's other tasks: content that was lost or not pointed to, with the same benchmarks before and after (owner request).
 
 ## M13 order
 

@@ -24,7 +24,7 @@ Bicep for the stack in [D15](../docs/tdr/D15-azure-container-apps-hosting.md), b
 The workflows that use it:
 
 - `.github/workflows/ci.yml` (job `publish`): on each push to `main`, after every check has passed, pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>`.
-- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then checks that only the notifier can unwrap with `notifier-vault-key` (`scripts/check_notifier_key_access.py`), runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker` and, once it exists, `unimcp-notifier`. Run it by hand with an older SHA to roll back.
+- `.github/workflows/deploy.yml`: after that, waits for the owner's approval in the `production` environment, then checks that only the notifier can unwrap with `notifier-vault-key` (`scripts/check_notifier_key_access.py`), runs `unimcp-migrate`, updates `unimcp-web`, checks `/healthz` and updates `unimcp-worker` and, once it exists, `unimcp-notifier`. Run it by hand with an older SHA to roll back; if a migration was added since, use the `az containerapp update` commands in [operations](../docs/engineering/operations.md#commands) instead.
 - `.github/workflows/infra.yml` (manual): what-if of this folder against production, then deploys it if `apply` is ticked, then runs the same key check.
 - `.github/workflows/site.yml`: builds `site/` and deploys it to `swa-unimcp-prod` as `id-unimcp-site-deploy` in the `website` environment ([operations: website](../docs/engineering/operations.md#website)). Skipped until the repository variable `SITE_AZURE_CLIENT_ID` is set ([Website](#website)).
 

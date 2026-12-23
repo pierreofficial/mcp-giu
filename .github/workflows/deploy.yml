@@ -10,7 +10,8 @@
 # revision mode), or is restored.
 #
 # Run it by hand with an older commit SHA to roll back to that image (migrations are
-# not undone).
+# not undone). That only works if no migration was added since: an older image's migrate
+# fails on a newer database. Then use `az containerapp update` (operations.md, Commands).
 #
 # Until the owner has done the Azure setup (infra/README.md), the AZURE_CLIENT_ID
 # repository variable is unset and the job is skipped, not failed.

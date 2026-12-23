@@ -27,11 +27,12 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 | File type | Text | Images |
 |---|---|---|
 | PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
-| PowerPoint | `python-pptx` per slide: title, text boxes, tables, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
-| Word | `python-docx`: headings, paragraphs and tables in order; OCR of large embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
+| PowerPoint | `python-pptx` per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
+| Word | `python-docx`: headings, paragraphs, text boxes, equations and tables in order; OCR of large embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
 | Excel | `openpyxl`: each sheet as a Markdown table | None |
 | ZIP | `zipfile`: listing; each inner file read by its own type through `inner_path` | Through `inner_path` |
 | Code, txt, csv | As-is | None |
+| Jupyter notebook | Code, markdown and text outputs in cell order; pictures and embedded data are named, not shown (amended 2026-12-23, below) | None |
 | PNG/JPG | OCR of the whole image, with the same limits as embedded images (amended 2026-12-20, below) | Returned as an image |
 | Video | None: MP4, MKV or WMV files under `/Uploads/`, returned as links only and never downloaded | None |
 
@@ -42,6 +43,12 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 - **Amended 2026-12-20 (owner decision): standalone images.** Standalone PNG and JPG files are OCR'd too, so their text is readable in `read_file` and searchable. The same limits as embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md)) apply: an image over 50 megapixels is not decoded or read (no text and no note, as for embedded images), OCR shares the 5-minute per-file budget, and it is English only. The text is stored as the page's text under `[Image text]`, and `ocr` stays false; if the budget runs out first, the page says the image was not read. `view_page` still returns the file itself.
 - **Amended 2026-12-20 (owner decision): videos.** CMS videos are not Dacast links. They are MP4, MKV or WMV files under `/Uploads/` ([cms-reference](../engineering/cms-reference.md)). They are returned as links only and never downloaded, extracted or transcribed.
 - **Amended 2026-12-20 (owner decision): Word pictures in `view_page`.** A Word page returns every picture on it as a separate image. EMF and WMF pictures, which PyMuPDF can't decode, are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)).
+- **Amended 2026-12-23: what text extraction covers, and what it points to `view_page` for** ([T144](../tasks/T144-complete-file-reading.md)).
+  - Jupyter notebooks (`.ipynb`) and `.text` files are read, alone and inside a ZIP.
+  - PowerPoint and Word equations are read as one line of text, for example `x=(-b±√(b^2-4ac))/2a`, and text in the boxes PowerPoint wraps around them (`mc:AlternateContent`) is read once, from one branch.
+  - `has_images` now also means a drawing worth looking at: in a PDF, a vector drawing with arrows, a plotted curve, scattered points, bars or a circuit (not boxes, table cells, backgrounds or shapes repeated on most pages); on a slide, a chart, SmartArt, an embedded object, a picture fill or a diagram made of arrows and connectors.
+  - PDF equations: superscripts and subscripts keep their order but lose their position (`E = mc2`). Fractions, sums, integrals and matrices are split over several lines with the fraction bar lost, in PDFs from LaTeX and from Word alike. There is no maths OCR; such pages are marked when they are extracted (`has_formula`) and `read_file` points to `view_page`.
+  - When OCR reaches the 5-minute limit, the file is readable and names the pages not read, instead of failing as a whole.
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered

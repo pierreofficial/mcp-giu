@@ -56,7 +56,7 @@ flowchart LR
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
 | `portal/` | M11: the student portal client (`PortalClient`, [T088](../tasks/T088-portal-client.md)), its deny-by-default GET-only allow-list ([T089](../tasks/T089-portal-allow-list.md)) and its own kill switch (`PORTAL_PAUSED`). Uses the student's vault credentials; the portal session lives in the `cms/` session pool |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
-| `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) and of PNG and JPG files, with the same limits |
+| `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, Jupyter notebooks, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) and of PNG and JPG files, with the same limits |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
@@ -245,11 +245,11 @@ src/giu_cms_mcp/
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection
   portal/       student portal (M11): allow-list (T089), client (PortalClient: NTLM, bootstrap, User-Agent, closed-service detection; T088), kill switch (PORTAL_PAUSED)
   parsers/      home, all_courses, course_page, notifications, notification, chat; portal: portal_schedule, attendance_warnings, exam_seats, midterm_results, portal_evaluations, portal_service
-  extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, xlsx, zip, text
+  extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, equations (PowerPoint and Word), xlsx, zip, notebook, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
   store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings
-  worker/       job loop and handlers (extract, ocr), errors, settings (DATABASE_URL only, refuses GIU_* variables)
+  worker/       job loop and handlers (extract, ocr), reextract (older files, when idle), errors, settings (DATABASE_URL only, refuses GIU_* variables)
   config.py     settings (env vars, including the CMS_PAUSED and PORTAL_PAUSED kill switch overrides and PORTAL_USER_AGENT)
   logs.py       JSON log lines (configure_logging), secrets scrubbed
   user_context.py  UserContext: the calling user and their CMS and portal sessions (cms_get, portal_get)

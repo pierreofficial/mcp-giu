@@ -22,7 +22,7 @@ You don't need to know what "MCP" is. It's the plug that lets an AI app open you
 - *"Make me flashcards from lectures 5 to 8 of Data Structures."*
 - *"Do I have any attendance warnings? Where's my exam seat?"*
 
-It opens your course files (PDF, slides, Word, Excel, ZIP, even scanned pages), reads the announcements and tells you which lecture and slide the answer came from. It works on your phone too, and it's free (the free plans of Claude, ChatGPT and Gemini work).
+It opens your course files (PDF, slides, Word, Excel, ZIP, Jupyter notebooks, even scanned pages), reads the announcements and tells you which lecture and slide the answer came from. It works on your phone too, and it's free (the free plans of Claude, ChatGPT and Gemini work).
 
 ### Connect in about 2 minutes
 
