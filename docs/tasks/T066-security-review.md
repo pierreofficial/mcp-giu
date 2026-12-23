@@ -1,7 +1,7 @@
 ---
 id: T066
 title: Security review before production
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P08]
 related_decisions: [D04, D08, D09, D15]
@@ -68,6 +68,7 @@ Every finding is fixed or recorded.
 - [x] The AI review covered the code, the full git history and the production infrastructure, and its report is in the repository or the PR: [security review T066](../engineering/security-review-T066.md).
 - [x] No secret or personal data is in the history, or any found was rotated and recorded: gitleaks and trufflehog found only public Azure role IDs and fake test values; the owner's own e-mail in early commit authors is recorded as accepted (report F12).
 - [x] Every finding is fixed or recorded as accepted with a reason, before [T069](T069-production-deployment.md): F1, F4 and F5 are fixed; the owner answered Q2 to Q5 on 2026-12-21, and F2, F3, F6 (in part), F7 (Key Vault), F9 and F10 are fixed, F8 and the rest of F7 accepted ([report: owner decisions](../engineering/security-review-T066.md#owner-decisions-2026-12-21)). The apps switch to the new identities and role when the owner runs Infra after the merge.
+- [x] The apps run on their own identities and the app role, and the old shared access is removed: on 2026-12-23 each app had only its own identity. At 01:08 UTC the coordinator deleted the vault-wide *Key Vault Secrets User* assignment of `id-unimcp-apps-prod`, then the identity, and soft-deleted the secret `database-url` (recoverable until 2027-03-23), after checking that nothing on `main` and no app or job used them. Afterwards `web`, `worker` and `notifier` were running and `/healthz` answered 200 ([operations](../engineering/operations.md#switching-to-per-app-identities-and-the-app-role-t066), step 5).
 - [x] Every item of [security: before the repository goes public](../engineering/security.md#before-the-repository-goes-public) is done and recorded: history scanned, fixtures confirmed synthetic, allow-list and vault code reviewed (report, "Verified as expected").
 
 ## Blockers
