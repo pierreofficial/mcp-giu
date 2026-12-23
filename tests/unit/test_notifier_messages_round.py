@@ -6,18 +6,24 @@ from typing import Any, cast
 
 import pytest
 
-from giu_cms_mcp.notify.checks import News, group_messages
+from giu_cms_mcp.notify.checks import News, group_grades, group_messages
 from giu_cms_mcp.notify.messages import (
+    GRADE_VALUES_HINT,
+    MAX_GRADE_VALUE_CHARS,
+    MAX_MESSAGE_CHARS,
     MAX_SLOT_CHARS,
     Template,
     _templates,
+    grade_values_summary,
     render,
     summary,
+    with_grade_value,
 )
 from giu_cms_mcp.notify.round import QUIET_TZ, RoundContext, next_due, quiet_until
 from giu_cms_mcp.notify.settings import (
     DEFAULT_CADENCES,
 )
+from giu_cms_mcp.notify.telegram import Entities, TextEntity, utf16_len
 from giu_cms_mcp.store.notifications import Category, RunResult
 
 CMS_CONTENT = Category.CMS_CONTENT
@@ -38,6 +44,88 @@ def test_render_fills_every_slot_and_cuts_long_values() -> None:
 def test_a_template_slot_that_could_carry_a_grade_is_refused() -> None:
     with pytest.raises(ValueError):
         _templates(Template("bad", "Your {final_grade} is out"))
+    # The opt-in values (T136) don't go through a template slot either.
+    with pytest.raises(ValueError):
+        render("course_grade_new", course="Math", item="Quiz", value="8/10")
+
+
+def spoilers(text: str, entities: Entities) -> list[str]:
+    units = text.encode("utf-16-le")
+    return [
+        units[2 * e.offset : 2 * (e.offset + e.length)].decode("utf-16-le")
+        for e in entities
+    ]
+
+
+def test_a_grade_value_is_a_spoiler_after_the_message() -> None:
+    message = "📝 CSEN 401: new grade: Quiz 2"
+    text, entities = with_grade_value(message, " 8 /\n 10 ")
+    assert text == "📝 CSEN 401: new grade: Quiz 2: 8 / 10"
+    # The emoji is two UTF-16 code units: Telegram counts offsets in those.
+    assert entities == (TextEntity("spoiler", len(message) + 3, 6),)
+    assert spoilers(text, entities) == ["8 / 10"]
+    assert with_grade_value(message, None) == (message, ())
+    assert with_grade_value(message, "  ") == (message, ())
+    _, [cut] = with_grade_value(message, "9" * 100)
+    assert cut.length == MAX_GRADE_VALUE_CHARS
+
+
+def test_a_grade_values_summary_hides_each_value() -> None:
+    grades = [(f"📝 Math 😀: new grade: Quiz {n}", f"{n}/10") for n in range(6)]
+    text, entities = grade_values_summary(grades)
+    assert text.splitlines() == ["📝 6 new grades:"] + [
+        f"• Math 😀: new grade: Quiz {n}: {n}/10" for n in range(6)
+    ]
+    assert spoilers(text, entities) == [f"{n}/10" for n in range(6)]
+    assert all(e.offset + e.length <= utf16_len(text) for e in entities)
+
+
+def test_a_long_grade_values_summary_counts_what_does_not_fit() -> None:
+    grades = [(f"📝 {'M' * 60}: new grade: Quiz {n}", "8/10") for n in range(200)]
+    text, entities = grade_values_summary(grades)
+    assert len(text) <= MAX_MESSAGE_CHARS
+    shown = text.count("\n• ")
+    assert 6 < shown < 200 and len(entities) == shown
+    assert text.endswith(
+        f"\n…and {200 - shown} more. Ask your AI app for all your grades."
+    )
+    assert spoilers(text, entities) == ["8/10"] * shown
+
+
+def grade_news(n: int) -> list[News]:
+    return [
+        News(
+            bytes([i]),
+            b"f",
+            bytes([i]) * 2,
+            f"📝 Course {i % 2}: new grade: Q{i}",
+            f"Course {i % 2}",
+            value=f"{i}/10",
+        )
+        for i in range(n)
+    ]
+
+
+def test_grade_messages_hint_at_grades_on_unless_values_are_shown() -> None:
+    off = group_grades(grade_news(2), show_values=False)
+    assert [o.text for o in off] == [
+        f"📝 Course {i % 2}: new grade: Q{i}\n{GRADE_VALUES_HINT}" for i in range(2)
+    ]
+    assert all(o.entities == () for o in off)
+    [summary_off] = group_grades(grade_news(6), show_values=False)
+    assert summary_off.text == (
+        f"📢 6 new items in 2 courses: Course 0 and Course 1\n{GRADE_VALUES_HINT}"
+    )
+    assert "/10" not in summary_off.text
+
+    on = group_grades(grade_news(2), show_values=True)
+    assert [spoilers(o.text, o.entities) for o in on] == [["0/10"], ["1/10"]]
+    assert all(GRADE_VALUES_HINT not in o.text for o in on)
+    [summary_on] = group_grades(grade_news(6), show_values=True)
+    assert len(summary_on.news) == 6
+    assert spoilers(summary_on.text, summary_on.entities) == [
+        f"{i}/10" for i in range(6)
+    ]
 
 
 @pytest.mark.parametrize(

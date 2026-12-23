@@ -71,6 +71,28 @@ class TelegramRejected(TelegramError):
         self.status = status
 
 
+def utf16_len(text: str) -> int:
+    """`text`'s length as Telegram counts entity offsets: UTF-16 code units, so an
+    emoji outside the Basic Multilingual Plane counts 2."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+@dataclass(frozen=True, slots=True)
+class TextEntity:
+    """A `MessageEntity` (formatting) on part of a message, sent without
+    `parse_mode`. `offset` and `length` are in UTF-16 code units."""
+
+    type: str
+    offset: int
+    length: int
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": self.type, "offset": self.offset, "length": self.length}
+
+
+Entities = tuple[TextEntity, ...]
+
+
 @dataclass(frozen=True)
 class TelegramUpdate:
     """One incoming message, reduced to what the command handlers need."""
@@ -131,11 +153,15 @@ class TelegramApi:
             raise TelegramRejected(status)
         raise TelegramUnavailable(f"HTTP {status}")
 
-    def send_message(self, chat_id: int, text: str) -> None:
-        self.call(
-            "sendMessage",
-            {"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
-        )
+    def send_message(self, chat_id: int, text: str, entities: Entities = ()) -> None:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": True,
+        }
+        if entities:
+            payload["entities"] = [entity.to_json() for entity in entities]
+        self.call("sendMessage", payload)
 
     def get_updates(
         self, offset: int | None, timeout: int = POLL_TIMEOUT_SECONDS
@@ -194,7 +220,7 @@ def parse_update(raw: dict[str, Any]) -> TelegramUpdate | None:
     )
 
 
-SendText = Callable[[int, str], Awaitable[object]]
+SendText = Callable[[int, str, Entities], Awaitable[object]]
 UpdateHandler = Callable[[TelegramUpdate], Awaitable[None]]
 
 
@@ -250,15 +276,18 @@ async def poll_updates(
 @dataclass
 class OutgoingMessage:
     """One message to send. `event_keys` are the sent-log keys it covers (more than
-    one for a summary); `on_sent` records them once Telegram accepted it."""
+    one for a summary); `on_sent` records them once Telegram accepted it.
+    `entities` format parts of `text` (a grade shown as a spoiler, T136). The text
+    is left out of the repr: it may hold a grade the student asked to see."""
 
     chat_id: int
-    text: str
+    text: str = field(repr=False)
     category: str
     event_keys: tuple[bytes, ...] = ()
     on_sent: Callable[[], Awaitable[None]] | None = None
     first_try: float | None = None
     attempts: int = 0
+    entities: Entities = field(default=(), repr=False)
 
 
 @dataclass(order=True)
@@ -409,7 +438,7 @@ class SendQueue:
         message.attempts += 1
         retry_at: float | None = None
         try:
-            await self._send(chat_id, message.text)
+            await self._send(chat_id, message.text, message.entities)
         except TelegramRetryAfter as exc:
             logger.warning(
                 "notify_send_throttled", extra={"retry_after": exc.retry_after}

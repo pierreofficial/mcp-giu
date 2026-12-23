@@ -64,7 +64,7 @@ from giu_cms_mcp.notify.expiry import DueWarning
 from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.messages import rearm_summary
 from giu_cms_mcp.notify.settings import Cadence
-from giu_cms_mcp.notify.telegram import OutgoingMessage, SendQueue
+from giu_cms_mcp.notify.telegram import Entities, OutgoingMessage, SendQueue
 from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, PortalServiceClosed
 from giu_cms_mcp.portal.kill_switch import PortalPausedError
 from giu_cms_mcp.store.notifications import (
@@ -370,6 +370,8 @@ class _Plan:
     """Categories last checked before the re-arm: their news is held and sent as
     one summary at the end of the round (P13 R20, D18 decision 4)."""
     held: list[tuple[str, News]] = field(default_factory=list)
+    show_grade_values: bool = False
+    """The student sent /grades on and has grade access (T136)."""
 
 
 def _catch_up(
@@ -399,7 +401,8 @@ def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
         health = get_auth_health(connection, user_id)
         wanted = list(categories)
         grades = [category for category in wanted if category in GRADE_CATEGORIES]
-        if grades and not _grade_access(connection, user_id):
+        grade_access = _grade_access(connection, user_id)
+        if grades and not grade_access:
             # T121 step 5: no grade page is read without grade access; the
             # categories are turned off as when the student turns access off.
             drop_grade_categories(connection, user_id, now)
@@ -425,6 +428,9 @@ def _plan(ctx: RoundContext, user_id: UUID, categories: Sequence[str]) -> _Plan:
             fast_since=read_notify_fast(connection),
             back_on=back_on_for(connection, ctx.hasher, user_id, now),
             catch_up=_catch_up(connection, user_id, wanted),
+            show_grade_values=(
+                grade_access and settings is not None and settings.show_grade_values
+            ),
         )
 
 
@@ -623,7 +629,7 @@ async def _run_check(
         if category in plan.catch_up:
             plan.held.extend((category, item) for item in news)
         else:
-            _queue_news(ctx, user_id, category, plan.chat_id, news)
+            _queue_news(ctx, user_id, category, plan, news)
     if result not in (RunResult.OK, RunResult.BASELINE):
         await asyncio.to_thread(
             _record_all, ctx, user_id, [category], result, plan.fast_since
@@ -711,13 +717,15 @@ def _queue_news(
     ctx: RoundContext,
     user_id: UUID,
     category: str,
-    chat_id: int | None,
+    plan: _Plan,
     news: Sequence[News],
 ) -> None:
+    chat_id = plan.chat_id
     if chat_id is None:
         return
     fresh = [item for item in news if not ctx.queue.is_pending(item.event_key)]
-    for outgoing in grouping_for(ctx.checks[category])(fresh):
+    grouping = grouping_for(ctx.checks[category], show_values=plan.show_grade_values)
+    for outgoing in grouping(fresh):
         ctx.queue.put(
             OutgoingMessage(
                 chat_id,
@@ -725,6 +733,7 @@ def _queue_news(
                 category,
                 event_keys=tuple(item.event_key for item in outgoing.news),
                 on_sent=_delivery(ctx, user_id, category, outgoing.news),
+                entities=outgoing.entities,
             )
         )
 
@@ -770,9 +779,14 @@ def _queue_catch_up(ctx: RoundContext, user_id: UUID, plan: _Plan) -> None:
     plan.held.clear()
     if plan.chat_id is None or not held:
         return
+    entities: Entities = ()
     if len(held) == 1:
         category, item = held[0]
-        text = grouping_for(ctx.checks[category])([item])[0].text
+        grouping = grouping_for(
+            ctx.checks[category], show_values=plan.show_grade_values
+        )
+        outgoing = grouping([item])[0]
+        text, entities = outgoing.text, outgoing.entities
     else:
         text = rearm_summary([item.course for _, item in held])
     by_category: dict[str, list[News]] = {}
@@ -792,5 +806,6 @@ def _queue_catch_up(ctx: RoundContext, user_id: UUID, plan: _Plan) -> None:
             REARM_SUMMARY_CATEGORY,
             event_keys=tuple(item.event_key for _, item in held),
             on_sent=on_sent,
+            entities=entities,
         )
     )

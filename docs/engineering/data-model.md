@@ -365,6 +365,7 @@ New `users` columns, for **every** student:
 | `user_id` | uuid PK → users, cascade | |
 | `categories` | text[] | Categories turned on ([P13](../prd/P13-telegram-notifications.md) R9–R15); grade categories also need grade access |
 | `quiet_start`, `quiet_end` | time null | Quiet hours, Africa/Cairo; default 00:00 and 07:00; null means turned off. No check runs for the student then; what changed is sent at the first check after they end (no message is stored) |
+| `show_grade_values` | boolean, default false | The student's `/grades on` ([T136](../tasks/T136-grade-values-in-telegram.md)): new midterm and course grades show in the message, as spoilers. Only counts with grade access; turning grade access off sets it back to false. A yes or no, never a grade |
 | `updated_at` | timestamptz | |
 
 ### `notifier_vault`

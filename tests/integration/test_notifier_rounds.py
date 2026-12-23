@@ -49,7 +49,7 @@ from giu_cms_mcp.notify.round import RoundContext, RoundLock, RoundOutcome, run_
 from giu_cms_mcp.notify.scheduler import Scheduler
 from giu_cms_mcp.notify.service import NotificationsSwitch, NotifierKillSwitch
 from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
-from giu_cms_mcp.notify.telegram import SendQueue, TelegramRejected
+from giu_cms_mcp.notify.telegram import Entities, SendQueue, TelegramRejected
 from giu_cms_mcp.parsers.announcements import history_markdown
 from giu_cms_mcp.parsers.course_page import course_page_path
 from giu_cms_mcp.parsers.notification import NOTIFICATION_PATH
@@ -156,7 +156,7 @@ class Notifier:
             PORTAL_CATEGORY: FakeCheck(PORTAL_CATEGORY, Upstream.PORTAL),
         }
 
-        async def send(chat_id: int, message: str) -> object:
+        async def send(chat_id: int, message: str, entities: Entities) -> object:
             if self.reject_sends:
                 raise TelegramRejected(400)
             self.sent.append((chat_id, message))

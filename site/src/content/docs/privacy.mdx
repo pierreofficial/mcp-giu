@@ -81,7 +81,7 @@ been used for 90 days. Then everything in the first two tables is deleted at onc
 | Your password dates, for every student: when your university login last worked, when the university first refused your password, and roughly when you last changed it | To stop using a refused password at once, so your account can't be locked, and to warn you before your password probably expires | Until your data is deleted. Signing in again clears the "refused" date |
 | Your Telegram chat ID, your Telegram name (as Telegram shows it, at most 64 characters, so you can check which account is linked) and when you linked it | To send your notifications to your chat, and only yours | Until you unlink, block the bot, or your data is deleted |
 | The one-time code in your Telegram link, only as a hash | To link that chat to you, and only you | 30 minutes, or until it's used |
-| Your notification settings: which kinds of updates are on, quiet hours, whether notifications are on, and when each check is next due and how the last one went | To check only what you asked for, when you asked | Until your data is deleted |
+| Your notification settings: which kinds of updates are on, quiet hours, whether grades show in the messages (**/grades on**, a yes or no), whether notifications are on, and when each check is next due and how the last one went | To check only what you asked for, when you asked | Until your data is deleted |
 | A second encrypted form of your password (its NT hash), with your username: the **notifications copy**. [Why, and the risk](#telegram-notifications) | To check the CMS and the portal for you while your AI app is closed | Deleted at once when you turn notifications off, unlink, the university refuses your password, or your data is deleted. If you sign in with the box ticked but never tap Start in Telegram, deleted after 30 minutes |
 | What notifications already saw: a keyed fingerprint of each item (never a grade or other value), and the number of the newest CMS notification | To send only what's new, and never the same thing twice | Until your data is deleted |
 | Which messages were sent and when, as a keyed code. Never the message text | So no message is sent twice | 90 days |
@@ -201,11 +201,14 @@ message. Its own privacy policy applies. A message can contain:
 - your **exam seats**: the exam, date, time, hall and seat;
 - that a grade or your transcript is out, or that your transcript is locked until you fill in
   evaluations (only with grade access);
+- your new midterm, quiz and assignment grades, **only if you send /grades on** to the bot (and
+  have grade access), hidden in the message until you tap them;
 - account warnings: that your password stopped working, roughly when it expires, or that GIU MCP
   is about to disconnect.
 
-Messages **never** contain a grade, percentage, GPA or rank, your password or its hash, a token,
-your username, or a link. Grade messages only say that something new is out.
+Messages **never** contain your GPA, rank or transcript, your password or its hash, a token, your
+username, or a link. Grade messages only say that something new is out, unless you send
+**/grades on**. Send **/grades off** to stop. GIU MCP never stores or logs the grades it sends.
 
 ### GIU Alerts never asks for your password or a code
 

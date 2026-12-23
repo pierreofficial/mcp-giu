@@ -23,11 +23,16 @@ category may use it.
 Fingerprints and sent-log rows of news are written only after Telegram accepted
 the message (`record_delivery`), so a failed or lost send is found again by the
 next check. Messages are never stored (T111 F6).
+
+A grade check's item may carry its `value` (T136): it is only ever put in the
+message, for a student who sent `/grades on` (`group_grades`); it is never hashed
+apart from `seen`, stored, logged or shown in a repr.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import Protocol
 from uuid import UUID
 
@@ -35,7 +40,15 @@ from sqlalchemy import Connection, Engine
 
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.notify.keys import NotifyHasher
-from giu_cms_mcp.notify.messages import SUMMARY_THRESHOLD, summary
+from giu_cms_mcp.notify.messages import (
+    GRADE_VALUE_CATEGORIES,
+    SUMMARY_THRESHOLD,
+    grade_values_summary,
+    summary,
+    with_grade_hint,
+    with_grade_value,
+)
+from giu_cms_mcp.notify.telegram import Entities
 from giu_cms_mcp.portal.client import PortalClient
 from giu_cms_mcp.store.notifications import (
     RunResult,
@@ -69,6 +82,9 @@ class Item:
     transcript unlocking, so its next lock is news again)."""
     feed_id: int | None = None
     """A CMS notificationId, for the feed check only (T118): see `evaluate`."""
+    value: str | None = field(default=None, repr=False)
+    """The grade, e.g. "8/10", for `GRADE_VALUE_CATEGORIES` only (T136): sent
+    only to a student who turned on /grades, never stored or logged."""
 
 
 class Sessions(Protocol):
@@ -113,6 +129,8 @@ class News:
     """True when the item was seen before with something else (not a new item)."""
     key: tuple[str, ...] = ()
     """The item's `Item.key`, so its `details` can be read (T119)."""
+    value: str | None = field(default=None, repr=False)
+    """The item's `Item.value` (T136)."""
 
 
 @dataclass
@@ -191,6 +209,7 @@ def evaluate(
                 item.course,
                 changed=item_key in stored,
                 key=item.key,
+                value=item.value,
             )
         )
     if feed and not baseline:
@@ -235,6 +254,8 @@ class Outgoing:
 
     text: str
     news: tuple[News, ...]
+    entities: Entities = ()
+    """Formatting of parts of `text`: a grade value's spoiler (T136)."""
 
 
 def group_messages(news: Sequence[News]) -> list[Outgoing]:
@@ -244,13 +265,36 @@ def group_messages(news: Sequence[News]) -> list[Outgoing]:
     return [Outgoing(item.message, (item,)) for item in news]
 
 
+def group_grades(news: Sequence[News], *, show_values: bool) -> list[Outgoing]:
+    """Midterm and course grade messages (T121, T136). With `show_values` (the
+    student sent /grades on and has grade access), each value follows its message
+    as a spoiler; above `SUMMARY_THRESHOLD`, one message with a line per grade.
+    Without, `group_messages` with `GRADE_VALUES_HINT` on each message."""
+    if not show_values:
+        return [
+            replace(outgoing, text=with_grade_hint(outgoing.text))
+            for outgoing in group_messages(news)
+        ]
+    if len(news) > SUMMARY_THRESHOLD:
+        text, entities = grade_values_summary([(n.message, n.value) for n in news])
+        return [Outgoing(text, tuple(news), entities)]
+    outgoing = []
+    for item in news:
+        text, entities = with_grade_value(item.message, item.value)
+        outgoing.append(Outgoing(text, (item,), entities))
+    return outgoing
+
+
 Grouping = Callable[[Sequence[News]], list[Outgoing]]
 
 
-def grouping_for(check: Check) -> Grouping:
-    """How `check`'s news becomes messages: its own `group(news)` method if it has
-    one (e.g. the exam seats' one message with a line per exam, T120), else
+def grouping_for(check: Check, *, show_values: bool = False) -> Grouping:
+    """How `check`'s news becomes messages: `group_grades` for the categories that
+    may show a grade (T136); else its own `group(news)` method if it has one (e.g.
+    the exam seats' one message with a line per exam, T120), else
     `group_messages`."""
+    if check.category in GRADE_VALUE_CATEGORIES:
+        return partial(group_grades, show_values=show_values)
     group = getattr(check, "group", None)
     return group if callable(group) else group_messages
 

@@ -36,7 +36,7 @@ from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.round import RoundContext, run_round
 from giu_cms_mcp.notify.service import registered_checks
 from giu_cms_mcp.notify.settings import DEFAULT_CADENCES
-from giu_cms_mcp.notify.telegram import SendQueue
+from giu_cms_mcp.notify.telegram import Entities, SendQueue
 from giu_cms_mcp.parsers.attendance_warnings import ATTENDANCE_WARNINGS_PATH
 from giu_cms_mcp.parsers.exam_seats import EXAM_SEATS_PATH
 from giu_cms_mcp.portal.client import PortalClient
@@ -84,7 +84,7 @@ class Notifier:
     ctx: RoundContext = field(init=False)
 
     def __post_init__(self) -> None:
-        async def send(chat_id: int, message: str) -> object:
+        async def send(chat_id: int, message: str, entities: Entities) -> object:
             assert chat_id == CHAT
             self.sent.append(message)
             return None

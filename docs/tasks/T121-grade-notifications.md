@@ -20,6 +20,8 @@ issue: 277
 
 For students with grade access, the notifier says a midterm result is out (hourly), the transcript changed or is locked (daily; every 2 hours after the first change is found for any student, until 3 quiet days pass), or a course has a new or changed grade (every 6 hours). **The grade itself is never sent** ([P13](../prd/P13-telegram-notifications.md) R13–R16).
 
+> **Amended 2026-12-23 (owner decision, [T136](T136-grade-values-in-telegram.md)):** this stays the default, and those messages now end with "💡 Send /grades on to see your grades right here." A student who sends `/grades on` gets the midterm and course grade values in the message, as spoilers. The transcript is unchanged. Values are still never stored or logged.
+
 ## Why
 
 Grades are the most-asked portal question; the owner wants only "it's out" in Telegram (2026-12-22).
@@ -38,9 +40,9 @@ Grades are the most-asked portal question; the owner wants only "it's out" in Te
 ## Acceptance criteria
 
 - [x] A new midterm, a changed transcript and a new course grade each send one message with no value (tests): `tests/integration/test_notifier_grade_rounds.py` (`test_a_new_midterm_is_one_message_without_its_value`, `test_a_transcript_change_is_one_message`, `test_a_new_course_grade_is_one_message_all_courses_in_one_session`, `test_a_locked_transcript_is_one_message_per_lock`).
-- [x] The message-content test finds no number from the grade fixtures in any message: `test_distinctive_values_reach_no_message_and_no_log`; the template check of [T117](T117-notifier-service-and-scheduler.md) (`test_a_template_slot_that_could_carry_a_grade_is_refused`) refuses a value slot, and the new templates have none.
+- [x] The message-content test finds no number from the grade fixtures in any message: `test_distinctive_values_reach_no_message_and_no_log` (since T136 `test_distinctive_values_reach_no_log_and_only_an_opted_in_message`, with `/grades` off and on); the template check of [T117](T117-notifier-service-and-scheduler.md) (`test_a_template_slot_that_could_carry_a_grade_is_refused`) refuses a value slot, and the new templates have none.
 - [x] No grade category runs without grade access (test): `test_no_grade_category_runs_without_grade_access`.
-- [x] The distinctive-values test passes for every grade category and the summary, in messages and logs: `test_distinctive_values_reach_no_message_and_no_log` (17.25, 93% and a GPA of 1.37 through the midterm, transcript, lock and course-grade checks, a 6-item summary and a failing check's log line; every log record's message and extra fields). **The re-arm summary** is covered since [T123](T123-password-expiry-estimate.md): the test turns notifications back on and checks "✅ Notifications are back on." and the catch-up summary of all three grade categories too.
+- [x] The distinctive-values test passes for every grade category and the summary, in messages and logs: `test_distinctive_values_reach_no_message_and_no_log`, now `test_distinctive_values_reach_no_log_and_only_an_opted_in_message` (17.25, 93% and a GPA of 1.37 through the midterm, transcript, lock and course-grade checks, a 6-item summary and a failing check's log line; every log record's message and extra fields). **The re-arm summary** is covered since [T123](T123-password-expiry-estimate.md): the test turns notifications back on and checks "✅ Notifications are back on." and the catch-up summary of all three grade categories too.
 - [x] Two students with the same grade get different fingerprints (test): `test_two_students_with_the_same_grade_store_different_fingerprints`.
 
 ### How it was built

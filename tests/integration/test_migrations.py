@@ -106,3 +106,28 @@ def test_the_notifications_migration_downgrades_and_upgrades_cleanly(
         upgrade_to_head(migrated_engine)
     assert current_revision(migrated_engine) == head_revision()
     assert notifications_schema(migrated_engine) == at_head
+
+
+def show_grade_values_column(engine: Engine) -> tuple[str, str, str] | None:
+    with engine.connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT data_type, is_nullable, column_default"
+                " FROM information_schema.columns WHERE table_schema = 'public'"
+                " AND table_name = 'notification_settings'"
+                " AND column_name = 'show_grade_values'"
+            )
+        ).one_or_none()
+    return None if row is None else (row[0], row[1], row[2])
+
+
+def test_the_grade_values_migration_downgrades_and_upgrades_cleanly(
+    migrated_engine: Engine,
+) -> None:
+    assert show_grade_values_column(migrated_engine) == ("boolean", "NO", "false")
+    try:
+        downgrade_to(migrated_engine, "0022")
+        assert show_grade_values_column(migrated_engine) is None
+    finally:
+        upgrade_to_head(migrated_engine)
+    assert show_grade_values_column(migrated_engine) == ("boolean", "NO", "false")

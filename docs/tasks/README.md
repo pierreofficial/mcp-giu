@@ -232,6 +232,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T133](T133-turn-notifications-pages-on.md) | [#322](https://github.com/pierreofficial/mcp-giu/issues/322) | Turn the notifications pages on | In Review | `NOTIFICATIONS_LIVE` is `true`: the website says Telegram notifications are available. Merged after the owner has checked the bot. |
 | [T134](T134-connector-name-giu-mcp.md) | [#326](https://github.com/pierreofficial/mcp-giu/issues/326) | Connector name GIU MCP in the guides | In Review | Students name the connector "GIU MCP" in the chat apps, and `giu-mcp` is the key in config files and commands. |
 | [T135](T135-launch-qa.md) | [#333](https://github.com/pierreofficial/mcp-giu/issues/333) | Website launch QA fixes | Done | Before the public launch: no page is wider than a phone screen, every page has a link-preview card, and the site has a `robots.txt`. Fixed in #335. |
+| [T136](T136-grade-values-in-telegram.md) | [#339](https://github.com/pierreofficial/mcp-giu/issues/339) | Show grades in Telegram with /grades on | Done | Owner request: a student who sends `/grades on` gets new midterm and course grades in the message, hidden until tapped. Off by default; grade messages then suggest it. |
 
 ## M10 order
 
@@ -268,3 +269,4 @@ M14 ([P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifi
 5. [T126](T126-notifications-monitoring-and-alerts.md) after T117 and T124. Students are offered the feature only when T125 is live and after the beta launch ([T073](T073-beta-launch.md)).
 6. Phase 2: [T127](T127-per-session-attendance-notifications.md), after phase 1 runs in production.
 7. [T130](T130-notifications-pages-match-the-bot.md) after T125 and the checks: the website shows the real messages. Its follow-up [T133](T133-turn-notifications-pages-on.md) turns `NOTIFICATIONS_LIVE` on when the owner has checked the bot.
+8. [T136](T136-grade-values-in-telegram.md) after T121: `/grades on` shows new grades in the messages (owner request, amends P13 R16 and D18).

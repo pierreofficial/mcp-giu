@@ -3,6 +3,9 @@
 Each check reads the same portal pages as the grade tools (T093, T097, T099)
 through their parsers and read-only postbacks, and says only that something is
 out: a grade, percentage, GPA or rank is never put in a message or a log (R16).
+The one exception (T136): a student who sent `/grades on` gets the new midterm
+or course grade (`Item.value`) after the message, as a spoiler; it is still
+never logged or stored. The transcript always says only that it was updated.
 What was seen is kept only as an HMAC fingerprint (`NotifyHasher`, D18), keyed
 per student and category, so two students with the same grade store different
 values.
@@ -108,12 +111,14 @@ class MidtermsCheck:
             if result.percentage is None:
                 continue
             course = course_name(result.course)
+            percentage = format(result.percentage.normalize(), "f")
             items.append(
                 Item(
                     key=(result.course,),
-                    seen=(format(result.percentage.normalize(), "f"),),
+                    seen=(percentage,),
                     message=render("midterm_out", course=course),
                     course=course,
+                    value=f"{percentage}%",
                 )
             )
         return items
@@ -169,6 +174,7 @@ class CourseGradesCheck:
                     seen=(row.grade,),
                     message=message,
                     course=course,
+                    value=row.grade,
                 )
             )
         return items

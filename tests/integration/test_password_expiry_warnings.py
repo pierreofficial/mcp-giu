@@ -19,7 +19,7 @@ from giu_cms_mcp.notify.keys import NotifyHasher
 from giu_cms_mcp.notify.messages import BACK_ON
 from giu_cms_mcp.notify.password_expiry import due_password_warnings
 from giu_cms_mcp.notify.service import BackOnMessages, PasswordExpiryWarnings
-from giu_cms_mcp.notify.telegram import SendQueue
+from giu_cms_mcp.notify.telegram import Entities, SendQueue
 from giu_cms_mcp.store.notifications import (
     NotificationSettings,
     NotifyState,
@@ -212,7 +212,7 @@ def test_the_services_queue_and_record_once_sent(engine: Engine) -> None:
     rearm(engine, user_id, T0)
     sent: list[tuple[int, str]] = []
 
-    async def telegram(chat_id: int, message: str) -> None:
+    async def telegram(chat_id: int, message: str, entities: Entities) -> None:
         sent.append((chat_id, message))
 
     queue = SendQueue(telegram, per_chat_interval=0.0)

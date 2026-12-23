@@ -12,6 +12,9 @@ them, as plain text, only after it returns. Nothing here talks to Telegram.
   Telegram account.
 - `/start` alone explains how to link; `/stop` turns notifications off and deletes
   the copy; `/unlink` also forgets the chat; `/status` and `/help` answer.
+- `/grades on` shows new midterm and course grades in the messages, as spoilers;
+  `/grades off` (the default) says only that a grade is out (T136). On needs
+  grade access.
 - `chat_blocked`: Telegram said the student blocked the bot (403); that counts as
   `/unlink`.
 """
@@ -19,8 +22,9 @@ them, as plain text, only after it returns. Nothing here talks to Telegram.
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy import Connection, Engine, select
@@ -42,6 +46,7 @@ from giu_cms_mcp.store.notifications import (
     linked_chat,
     load_copy,
     redeem_link_code,
+    save_notification_settings,
     set_notify_state,
     sync_schedule,
 )
@@ -104,6 +109,8 @@ class BotCommands:
             return self._reply(update, self._start_alone)
         if command == "help":
             return [Outgoing(update.chat_id, messages.help_text(self._site_url))]
+        if command == "grades":
+            return self._reply(update, partial(self._grades, choice=argument, now=now))
         handler = self._commands.get(command) if command else None
         if handler is None:
             return [Outgoing(update.chat_id, messages.UNKNOWN_COMMAND)]
@@ -194,11 +201,37 @@ class BotCommands:
         user_id = chat_owner(connection, update.chat_id)
         if user_id is None:
             return [Outgoing(update.chat_id, messages.NOT_LINKED)]
-        state, _ = _lock_user(connection, user_id)
+        state, grade_access = _lock_user(connection, user_id)
         link = get_telegram_link(connection, user_id)
         name = link.display_name if link is not None else None
         settings = get_notification_settings(connection, user_id)
-        return [Outgoing(update.chat_id, messages.status(name, state, settings))]
+        text = messages.status(name, state, settings, grade_access=grade_access)
+        return [Outgoing(update.chat_id, text)]
+
+    def _grades(
+        self, connection: Connection, update: BotUpdate, *, choice: str, now: datetime
+    ) -> list[Outgoing]:
+        """`/grades on` or `/grades off` (T136). The log says only which."""
+        chat_id = update.chat_id
+        user_id = chat_owner(connection, chat_id)
+        if user_id is None:
+            return [Outgoing(chat_id, messages.NOT_LINKED)]
+        choice = choice.lower()
+        if choice not in ("on", "off"):
+            return [Outgoing(chat_id, messages.GRADES_USAGE)]
+        on = choice == "on"
+        _, grade_access = _lock_user(connection, user_id)
+        if on and not grade_access:
+            return [Outgoing(chat_id, messages.GRADES_NEED_ACCESS)]
+        settings = ensure_notification_settings(
+            connection, user_id, grade_access=grade_access, now=now
+        )
+        if settings.show_grade_values != on:
+            save_notification_settings(
+                connection, user_id, replace(settings, show_grade_values=on), now
+            )
+        logger.info("telegram_grade_values_changed", extra={"on": on})
+        return [Outgoing(chat_id, messages.GRADES_ON if on else messages.GRADES_OFF)]
 
     def _stop(self, connection: Connection, update: BotUpdate) -> list[Outgoing]:
         user_id = chat_owner(connection, update.chat_id)

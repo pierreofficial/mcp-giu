@@ -15,6 +15,7 @@ from requests.adapters import BaseAdapter
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.logs import JsonFormatter, scrub
 from giu_cms_mcp.notify.telegram import (
+    Entities,
     OutgoingMessage,
     SendQueue,
     TelegramApi,
@@ -23,9 +24,11 @@ from giu_cms_mcp.notify.telegram import (
     TelegramRetryAfter,
     TelegramUnavailable,
     TelegramUpdate,
+    TextEntity,
     check_webhook,
     parse_update,
     poll_updates,
+    utf16_len,
 )
 
 TOKEN = "987654321:AAH-fake_token_for_tests_only_0123456789"
@@ -127,6 +130,31 @@ def test_errors_map_to_types_without_the_token(
     assert raised.value.__context__ is None or raised.value.__suppress_context__
     if isinstance(raised.value, TelegramRetryAfter):
         assert raised.value.retry_after == 7
+
+
+def test_send_message_adds_entities_only_when_given() -> None:
+    bot, fake = api(
+        (200, {"ok": True, "result": {}}), (200, {"ok": True, "result": {}})
+    )
+    bot.send_message(5, "hi")
+    bot.send_message(5, "📝 Quiz: 8/10", (TextEntity("spoiler", 9, 4),))
+    [(_, plain), (_, hidden)] = fake.calls
+    assert "entities" not in plain and "parse_mode" not in plain
+    assert hidden["entities"] == [{"type": "spoiler", "offset": 9, "length": 4}]
+    assert "parse_mode" not in hidden
+
+
+def test_utf16_len_counts_an_emoji_as_two() -> None:
+    assert utf16_len("📝 ") == 3
+    assert utf16_len("8/10") == 4
+    assert utf16_len("é…") == 2
+
+
+def test_a_text_entity_hides_from_repr() -> None:
+    sent = OutgoingMessage(
+        1, "📝 Quiz: 8/10", "course_grades", (), entities=(TextEntity("spoiler", 9, 4),)
+    )
+    assert "8/10" not in repr(sent) and "spoiler" not in repr(sent)
 
 
 def test_the_token_is_scrubbed_from_log_lines() -> None:
@@ -264,13 +292,15 @@ class Telegram:
         self.clock = clock
         self.failures = list(failures)
         self.sent: list[tuple[float, int, str]] = []
+        self.entities: list[Entities] = []
         self.attempts = 0
 
-    async def send(self, chat_id: int, text: str) -> None:
+    async def send(self, chat_id: int, text: str, entities: Entities) -> None:
         self.attempts += 1
         if self.failures:
             raise self.failures.pop(0)
         self.sent.append((self.clock.now, chat_id, text))
+        self.entities.append(entities)
 
 
 def queue_for(telegram: Telegram, **kwargs: Any) -> SendQueue:
@@ -296,6 +326,18 @@ async def test_one_message_a_second_per_chat_in_order() -> None:
     assert to_chat_1 == [(0.0, "a0"), (1.0, "a1"), (2.0, "a2")]
     assert (0.0, 2, "b0") in telegram.sent
     assert queue.sent == 4 and len(queue) == 0
+
+
+@run_async
+async def test_the_queue_sends_a_message_with_its_entities() -> None:
+    clock = Clock()
+    telegram = Telegram(clock)
+    queue = queue_for(telegram)
+    spoiler = (TextEntity("spoiler", 9, 4),)
+    queue.put(OutgoingMessage(1, "📝 Quiz: 8/10", "course_grades", entities=spoiler))
+    queue.put(message(1, "plain"))
+    await queue.drain()
+    assert telegram.entities == [spoiler, ()]
 
 
 @run_async
