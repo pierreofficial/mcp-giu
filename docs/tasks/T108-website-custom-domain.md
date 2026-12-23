@@ -46,7 +46,7 @@ The domain layout is the owner's (T068 Q1, 2026-12-22). Each stage is a pull req
 
 ## Blockers
 
-None. The server is live on its domain since 2026-12-22 ([T068](T068-domain-and-https.md)).
+None. The server is live on its domain since 2026-12-22 ([T068](T068-domain-and-https.md)). `giu.unimcp.online` is `Ready` (stage `subdomain`, [#314](https://github.com/pierreofficial/mcp-giu/pull/314)); the bare domain was added by hand on 2026-12-23 (step 3) and goes to stage `apex`.
 
 ## Open questions
 

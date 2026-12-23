@@ -41,7 +41,10 @@ param serverDomainStage = 'live'
 // it. off, subdomain, apex: one stage per Infra run (infra/README.md "Website domain").
 // apex needs the bare domain added by hand first and its token below.
 param siteHostLabel = 'giu'
-param siteDomainStage = 'subdomain'
+param siteDomainStage = 'apex'
+// From az staticwebapp hostname show --hostname unimcp.online (added by hand on
+// 2026-12-23). Public in DNS, not a secret.
+param siteApexValidationToken = '_a4o2wo4vfjyk49laj40lbljngohc8pz'
 
 // The website the sign-in pages link to and / and /privacy redirect to (T107), on its
 // domain since T108 (the Static Web App's default address before).
