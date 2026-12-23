@@ -1,44 +1,136 @@
-# mcp-giu
+<a href="https://giu.unimcp.online"><img src="docs/images/social-preview.png" alt="GIU MCP: Stop downloading PDFs. Ask your AI about your actual GIU courses." width="100%"></a>
 
-An MCP server that lets AI assistants read the GIU university CMS (`https://cms.giu-uni.de`). It never changes anything in a student's CMS or portal account.
+# GIU MCP
 
-A student adds one URL to their AI assistant (Claude web, mobile or desktop, or any client that supports remote MCP with OAuth). They log in once with their university account. From then on the assistant can list their courses, read weekly content and course announcements, follow the notification feed, read the lecture files themselves, and connect information across courses. The student does not have to download and upload PDFs, and installs nothing.
+**Ask your AI about your actual GIU courses.** GIU MCP connects Claude, ChatGPT, Gemini and other AI apps to your German International University CMS and student portal, so you can just ask about your lectures, announcements, schedule, attendance and grades instead of downloading PDFs.
 
-> **Status: milestone M1 in progress.** The Python project skeleton exists; no features are implemented yet. This repository holds the product requirements, technical decisions and engineering docs that the build follows. Delivery happens milestone by milestone through pull requests (see the [roadmap](docs/engineering/roadmap.md)).
+[![CI](https://github.com/pierreofficial/mcp-giu/actions/workflows/ci.yml/badge.svg)](https://github.com/pierreofficial/mcp-giu/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2342c9)](LICENSE)
+[![Website](https://img.shields.io/badge/website-giu.unimcp.online-ff6fb5)](https://giu.unimcp.online)
+[![Read-only](https://img.shields.io/badge/CMS%20access-read--only-16151a)](#privacy-and-safety)
 
-## How it works (short version)
+**[Get started](https://giu.unimcp.online/get-started/)** · [Example prompts](https://giu.unimcp.online/prompts/) · [Tools](https://giu.unimcp.online/tools/) · [FAQ](https://giu.unimcp.online/faq/) · [Privacy](https://giu.unimcp.online/privacy/)
 
-- The CMS is an ASP.NET WebForms site with NTLM login and **no API**, so the server reads its HTML pages over HTTPS with NTLM ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
-- **Production is a hosted remote MCP server** (Streamable HTTP + OAuth 2.1) in Europe, for all GIU students ([D02](docs/tdr/D02-hosted-remote-mcp-as-production.md)). A local stdio mode exists only for development and testing.
-- The server never stores a plain password. It keeps an encrypted NT hash whose key lives only in the student's OAuth token ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)).
-- The server can only read the CMS and the portal: it never changes anything in a student's CMS or portal account. Every request to the CMS passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)). Every tool that only reads is marked read-only with MCP tool annotations, so AI apps can offer to "Always allow" them once ([T109](docs/tasks/T109-tool-annotations-grades-default.md)). The three Telegram tools change only the student's own GIU MCP notification settings, so they are not marked read-only ([T115](docs/tasks/T115-telegram-link-flow.md)). The approval stays with the student in their AI app.
+> An independent student project. Not affiliated with or endorsed by the German International University (GIU).
 
-## MCP tools
+## For GIU students
 
-No tool changes anything in the CMS or the portal. Every tool is read-only except the three Telegram notification tools, which change only the student's GIU MCP notification settings. The [tools reference](https://giu.unimcp.online/tools/) on the website lists each one with its description and parameters; it is generated from the server's tool definitions (`site/src/data/tools.json`), so it can't drift from the code.
+You don't need to know what "MCP" is. It's the plug that lets an AI app open your GIU stuff for you. You add one address to your AI app, sign in once with your GIU username and password, and then you just ask, in your own words:
 
-| What it reads | Tools |
+- *"What's new in my courses this week?"*
+- *"Explain open addressing like I'm cramming. Which slides?"*
+- *"Make me flashcards from lectures 5 to 8 of Data Structures."*
+- *"Do I have any attendance warnings? Where's my exam seat?"*
+
+It opens your course files (PDF, slides, Word, Excel, ZIP, even scanned pages), reads the announcements and tells you which lecture and slide the answer came from. It works on your phone too, and it's free (the free plans of Claude, ChatGPT and Gemini work).
+
+### Connect in about 2 minutes
+
+Pick your app and follow the step-by-step guide on the website:
+
+| App | Guide |
 |---|---|
-| Courses and announcements | `overview`, `list_courses`, `get_course`, `get_announcements`, `get_notifications`, `get_notification` |
-| Files | `outline`, `read_file`, `view_page` (PDF with OCR, PPTX, DOCX, XLSX, ZIP, images, text; course or student archive files) |
-| Search and sync | `search`, `sync`, `search_archive` (the shared student archive, mainly past exams and quizzes) |
-| Group chat | `get_group_chat` (read-only, never posts) |
-| Schedule and attendance | `get_my_schedule`, `get_attendance_warnings`, `get_attendance_detail`, `get_exam_seats` |
-| Grades, only with grade access, which the student turns on at sign-in | `get_midterm_results`, `get_course_grades`, `get_transcript`, `get_previous_semester_grades` |
-| Service status | `get_portal_service_status`, `get_pending_evaluations` |
-| Telegram notifications (change only GIU MCP's own settings; coming soon) | `telegram_link`, `get_notification_settings`, `set_notification_settings` |
+| Claude (web, phone, desktop) | [giu.unimcp.online/get-started/claude](https://giu.unimcp.online/get-started/claude/) |
+| ChatGPT | [giu.unimcp.online/get-started/chatgpt](https://giu.unimcp.online/get-started/chatgpt/) |
+| Gemini | [giu.unimcp.online/get-started/gemini](https://giu.unimcp.online/get-started/gemini/) |
+| VS Code | [giu.unimcp.online/get-started/vscode](https://giu.unimcp.online/get-started/vscode/) |
+| Cursor | [giu.unimcp.online/get-started/cursor](https://giu.unimcp.online/get-started/cursor/) |
+| Claude Code | [giu.unimcp.online/get-started/claude-code](https://giu.unimcp.online/get-started/claude-code/) |
 
-For every course file (lectures, labs, assignments, sheets), M10 brings compact lossless text, token-budgeted `read_file` chunks and partial reads while OCR runs ([P10](docs/prd/P10-file-reading-quality.md)).
+Any other app that supports remote MCP servers with sign-in (OAuth) works too. The address to add is:
 
-Details: [P02](docs/prd/P02-courses-and-content.md) to [P06](docs/prd/P06-group-chat.md), [P09](docs/prd/P09-student-archive.md) for the student archive, and [P10](docs/prd/P10-file-reading-quality.md) for file reading quality.
+```text
+https://connect.giu.unimcp.online/mcp
+```
 
-## Study prompts
+Done with it? [Disconnect](https://giu.unimcp.online/get-started/disconnect/) and your saved sign-in is deleted.
 
-The server also offers study prompts, which clients like Claude show as ready-made actions. Each works with any course material and takes an optional `language` (`ar` or `en`): `summarize_course`, `explain_file`, `exam_prep`, `quiz_me`, `whats_new`, `cheat_sheet`, `flashcards`, `catch_up`, `study_plan`, `assignment_guide` (hints only, never a full solution) and `connect_topics`. A prompt that covers several files has the assistant read each one to the end before answering, and ends the answer with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` Details: [design-system: file reading quality](docs/engineering/design-system.md#file-reading-quality-planned-m10) and [T087](docs/tasks/T087-mcp-prompts.md).
+## Screenshots
 
-## Documentation
+<table>
+  <tr>
+    <td colspan="2"><img src="docs/images/landing-desktop.png" alt="The GIU MCP website: Stop downloading PDFs. Ask your AI about your actual GIU courses."></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="docs/images/landing-phone.png" alt="The website on a phone" width="300"><br><sub>The website on a phone</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/images/sign-in.png" alt="The sign-in page: connect your GIU CMS to Claude, with the read-only promise and the grades and Telegram options" width="360"><br><sub>The one-time sign-in page</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/guide-claude.png" alt="The Claude setup guide with an animated illustration of each step"><br><sub>Setup guide for each app</sub></td>
+    <td width="50%" valign="top"><img src="docs/images/notifications.png" alt="The Telegram notifications page"><br><sub>Telegram notifications (opt-in)</sub></td>
+  </tr>
+</table>
 
-Start at the [docs index](docs/README.md).
+<sub>The chats in these images use a made-up demo course. No real student data is shown.</sub>
+
+## What it can do
+
+| Ask about | What GIU MCP reads for your AI |
+|---|---|
+| Courses and announcements | Your course list, each course's weekly content and announcements, the CMS notification feed, and what changed since you last asked |
+| Course files | Lectures, labs, sheets and assignments: PDF (with OCR for scanned pages), PPTX, DOCX, XLSX, ZIP, images and text. It can show the actual page or slide, too |
+| Search | Full-text search across your courses, plus the shared student archive of past exams and quizzes |
+| Group chats | Your course group chats (it reads them, never sends messages) |
+| Schedule and attendance | Your timetable, attendance warnings and details, and exam seats from the student portal |
+| Grades | Midterm results, course grades, transcript and previous semesters, only if you leave **Let my assistant read my grades** ticked at sign-in |
+| Study prompts | Ready-made actions in apps like Claude: summarize a course, explain a file, exam prep, quiz me, flashcards, cheat sheet, catch up, study plan, assignment hints (never full solutions) and connecting topics, in English or Arabic |
+
+Telegram notifications are opt-in: **GIU Alerts** ([@mcpuni_bot](https://t.me/mcpuni_bot)) messages you when new slides or announcements are posted, an attendance warning or exam seat appears, or a grade is out (never the grade itself). The [notifications page](https://giu.unimcp.online/notifications/) says whether they're switched on yet and explains the trade-off before you decide.
+
+The full list of 26 tools, with their parameters, is on the [tools reference](https://giu.unimcp.online/tools/). It is generated from the server's own tool definitions, so it can't drift from the code.
+
+## Privacy and safety
+
+- **Read-only.** GIU MCP can't post, delete, rate or mark anything as seen in your CMS or portal. Every request to the university passes a read-only allow-list ([D08](docs/tdr/D08-read-only-request-allow-list.md)), and every tool that only reads is marked read-only, so AI apps can let you "Always allow" it. The only tools that change anything are the three Telegram ones, and they change only your own GIU MCP notification settings.
+- **Your password isn't stored.** The server keeps only an encrypted form of it (the NT hash), locked with a key that only your AI app's token holds ([D04](docs/tdr/D04-nt-hash-vault-per-connection-key.md)). Disconnecting deletes it; changing your GIU password also cuts access.
+- **Only you see your data.** Each student's data is visible only to that student. Content you ask about is sent to your own AI provider (for example Anthropic or OpenAI), as with anything you paste into a chat.
+- **Hosted in Europe** on Azure (Switzerland North) ([D15](docs/tdr/D15-azure-container-apps-hosting.md)).
+
+Read the plain-language [privacy page](https://giu.unimcp.online/privacy/) for what is stored, for how long, and the risks. Found a security problem? See [SECURITY.md](SECURITY.md).
+
+## For developers
+
+GIU MCP is a Python 3.12 remote MCP server (FastMCP, Streamable HTTP, OAuth 2.1 with dynamic client registration and PKCE). The GIU CMS is an ASP.NET WebForms site with NTLM login and no API, so the server reads its HTML pages over HTTPS ([D01](docs/tdr/D01-http-scraping-with-ntlm.md)).
+
+```mermaid
+flowchart LR
+    student["Student"] --> ai["AI app<br/>Claude, ChatGPT, Gemini, ..."]
+    ai -->|"MCP over HTTPS<br/>OAuth bearer token"| web["web<br/>/mcp, OAuth, sign-in page"]
+    student -.->|"signs in once"| web
+    web -->|"read-only allow-list<br/>NTLM"| cms["GIU CMS"]
+    web -->|"GET only"| portal["GIU student portal"]
+    web --> db[("Postgres<br/>encrypted vault, cache,<br/>search, jobs")]
+    worker["worker<br/>extract, OCR, render<br/>no credentials"] --> db
+    web --> files[("file store")]
+    worker --> files
+```
+
+- **One Docker image, separate processes.** `web` serves MCP, OAuth and the sign-in page, and is the only process that talks to the CMS. `worker` extracts text, runs OCR and renders pages; it never sees credentials ([D09](docs/tdr/D09-web-owns-cms-worker-has-no-credentials.md)). An opt-in `notifier` sends the Telegram notifications ([D18](docs/tdr/D18-opt-in-notifications-key-and-background-checks.md)).
+- **Storage:** Postgres for users, the encrypted vault, OAuth records, caches, full-text search and the job table ([D05](docs/tdr/D05-postgres-storage-and-search.md)).
+- **Safety rails:** per-user isolation, per-user and global rate limits, kill switches, and a 401 from the university is never retried, so a wrong password can't lock a student's account.
+- **Infrastructure** as code in [`infra/`](infra/) (Bicep, Azure Container Apps). The website in [`site/`](site/) is Astro + Starlight on Azure Static Web Apps ([D17](docs/tdr/D17-static-website-on-azure-static-web-apps.md)).
+
+More in [architecture](docs/engineering/architecture.md) and [security](docs/engineering/security.md).
+
+### Run it locally
+
+You need [uv](https://docs.astral.sh/uv/) and Docker. Dev mode runs the same tools over stdio with your own GIU account from a git-ignored `.env`:
+
+```sh
+gh repo clone pierreofficial/mcp-giu
+cd mcp-giu
+uv sync                                   # Python 3.12 and the locked dependencies
+uv run pytest                             # unit and integration tests
+cp .env.example .env                      # then fill in your own values; never commit it
+docker compose up                         # Postgres, migrations, the server and the worker
+uv run --env-file .env mcp-giu stdio      # or: one account over stdio, for an MCP client
+```
+
+The full guide, including hosted mode, the Docker image, migrations and every environment variable, is in [dev setup](docs/engineering/dev-setup.md). Testing is described in [testing](docs/engineering/testing.md).
+
+### Documentation
+
+Everything we know and have decided lives in [`docs/`](docs/README.md):
 
 | Folder | Contents |
 |---|---|
@@ -46,14 +138,17 @@ Start at the [docs index](docs/README.md).
 | [`docs/tdr/`](docs/tdr/) | Technical decision records (D01, D02, ...): how and why we chose it |
 | [`docs/engineering/`](docs/engineering/) | Architecture, CMS reference, data model, security, design system, testing, operations, roadmap, dev setup |
 | [`docs/tasks/`](docs/tasks/) | Tasks (T001, T002, ...): the plan split into focused, testable units of work |
+| [`docs/brand/`](docs/brand/) | Brand guidelines: logo, GIU co-brand, colour and type |
 | [`.github/skills/`](.github/skills/) | Agent skills for recurring tasks in this repo |
 
-AI agents working in this repository must read [AGENTS.md](AGENTS.md) first.
+AI coding agents working in this repository must read [AGENTS.md](AGENTS.md) first.
 
-## Privacy and safety in one paragraph
+## Contributing
 
-The server only reads from the CMS and cannot post, rate, delete or mark anything as seen. Each student's data is visible only to that student. Content the student asks about, including group-chat messages that contain other students' names, is sent to the student's own AI provider. The server stores an encrypted form of the university password (the NT hash) that it can only unlock with a key held in the student's token. Disconnecting deletes it. See [P08](docs/prd/P08-privacy-and-trust.md) and [security](docs/engineering/security.md).
+Bug reports and ideas are welcome in [issues](https://github.com/pierreofficial/mcp-giu/issues). Please never paste your password, student ID, grades or real CMS pages into an issue. To change code, read [CONTRIBUTING.md](CONTRIBUTING.md) first: the CMS must stay read-only, and docs change together with the code.
 
-## Disclaimer
+## License
 
-This is an independent student project. It is not affiliated with or endorsed by the German International University (GIU).
+[GNU Affero General Public License v3.0](LICENSE). If you run a modified version as a network service, you must offer its source to its users.
+
+GIU's name and logo belong to the German International University and appear only to say which university this works with.

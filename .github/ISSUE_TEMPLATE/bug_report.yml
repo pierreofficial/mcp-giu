@@ -1,0 +1,47 @@
+name: Bug report
+description: Something doesn't work in GIU MCP, the sign-in page or the website.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste your password, student ID, grades, tokens or real CMS pages** here: this issue is public. Use made-up names if you need an example.
+        Security problem? Don't open an issue: see [SECURITY.md](https://github.com/pierreofficial/mcp-giu/blob/main/SECURITY.md).
+  - type: dropdown
+    id: app
+    attributes:
+      label: AI app
+      options:
+        - Claude
+        - ChatGPT
+        - Gemini
+        - VS Code
+        - Cursor
+        - Claude Code
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options:
+        - Phone
+        - Computer (web)
+        - Computer (desktop app)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked or did, and what you got instead. The tool name (for example get_course) helps if your app shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: when
+    attributes:
+      label: When did it happen?
+      description: Date and approximate time (Cairo time), so we can find it in the logs.

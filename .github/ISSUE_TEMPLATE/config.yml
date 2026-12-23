@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setup help and FAQ
+    url: https://giu.unimcp.online/faq/
+    about: Connecting an app, signing in, disconnecting and common questions.
+  - name: Privacy or data deletion request
+    url: https://giu.unimcp.online/privacy/#contact
+    about: Contact the operator privately instead of opening a public issue.
+  - name: Report a security vulnerability
+    url: https://github.com/pierreofficial/mcp-giu/security/advisories/new
+    about: Please report security problems privately.

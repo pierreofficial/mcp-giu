@@ -1,6 +1,6 @@
 # Dev setup
 
-> **Status: M1 in progress.** The commands below work now. Commands for later tasks are added here when those tasks land.
+> The commands below work now. Commands for new features are added here when their tasks land.
 
 ## Prerequisites
 
