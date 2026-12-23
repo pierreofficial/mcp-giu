@@ -2,6 +2,7 @@
 
 import base64
 import json
+import tracemalloc
 
 import pytest
 from generated_files import (
@@ -61,6 +62,23 @@ def test_image_data_never_reaches_the_text() -> None:
     assert "Before ![plot]([embedded data, not shown]) after" in text
     assert "[Output of cell 2]\n[Image output, not shown]" in text
     assert "[Output of cell 4]\n[encoded data, not shown]" in text
+
+
+def test_a_large_embedded_picture_takes_little_memory() -> None:
+    data = make_ipynb([markdown_cell(f"![p](data:image/png;base64,{'A' * 2**20})")])
+    tracemalloc.start()
+    try:
+        (page,) = extract_notebook(data)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert "embedded data, not shown" in page.text
+    assert peak < 20 * 2**20
+
+
+def test_half_characters_do_not_reach_the_text() -> None:
+    text = notebook_text(markdown_cell("one \ud83d half, whole \ud83d\ude00"))
+    assert text.endswith("one \ufffd half, whole \U0001f600")
 
 
 @pytest.mark.parametrize(

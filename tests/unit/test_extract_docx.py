@@ -174,6 +174,7 @@ def docx_text(body_xml: str) -> str:
     root = parse_xml(
         "<root "
         'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
         'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
         f"{body_xml}</root>"
     )
@@ -193,6 +194,10 @@ def run(text: str) -> str:
     return f'<w:r><w:t xml:space="preserve">{text}</w:t></w:r>'
 
 
+def math(text: str) -> str:
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
 def table(*cells: str) -> str:
     return (
         "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>"
@@ -201,8 +206,8 @@ def table(*cells: str) -> str:
     )
 
 
-def text_box(text: str) -> str:
-    box = f"<w:txbxContent>{p(run(text))}</w:txbxContent>"
+def text_box(*content: str) -> str:
+    box = f"<w:txbxContent>{p(*content)}</w:txbxContent>"
     return (
         '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
         f"{box}</w:drawing></mc:Choice><mc:Fallback><w:pict>{box}</w:pict>"
@@ -213,7 +218,7 @@ def text_box(text: str) -> str:
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        (p(run("Fake text"), text_box("Fake box")), "Fake text\n\nFake box"),
+        (p(run("Fake text"), text_box(run("Fake box"))), "Fake text\n\nFake box"),
         (
             p(
                 run("Fake "),
@@ -227,11 +232,20 @@ def text_box(text: str) -> str:
             f"<w:sdt><w:sdtContent>{p(run('Fake block'))}</w:sdtContent></w:sdt>",
             "Fake block",
         ),
+        (
+            p(run("Fake text"), text_box(run("outer"), text_box(run("inner")))),
+            "Fake text\n\nouter\ninner",
+        ),
+        (
+            p(run("Fake text"), f"<w:del>{text_box(run('deleted'))}</w:del>"),
+            "Fake text",
+        ),
+        (p(f"<m:oMath><w:del>{math('5')}</w:del>{math('7')}</m:oMath>"), "7"),
         (p(run("Roots: "), QUADRATIC), f"Roots: {QUADRATIC_TEXT}"),
         (
             table(
                 p(run("Fake cell")) + table(p(run("a")), p(run("b"))) + p(),
-                p(text_box("Fake box")),
+                p(text_box(run("Fake box"))),
             ),
             "| Fake cell a, b | Fake box |\n| --- | --- |",
         ),

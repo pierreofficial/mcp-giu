@@ -154,7 +154,10 @@ def read_pages(data: bytes) -> list[list[Block]]:
 
 
 def simplify(body: Any) -> None:
-    """Change the parsed body, in memory, so that python-docx sees all its text."""
+    """Change the parsed body, in memory, so that python-docx sees all its text and
+    nothing deleted."""
+    for deleted in list(body.iter(qn("w:del"), qn("w:moveFrom"))):
+        deleted.getparent().remove(deleted)
     for choice in list(body.iter(MC + "Choice")):
         # `Fallback` repeats the text box for older programs.
         if next(choice.iter(qn("w:txbxContent")), None) is not None:
@@ -226,7 +229,12 @@ def story_text(container: Any) -> str:
 
 
 def text_boxes(paragraph: Any) -> str:
-    boxes = paragraph.iter(qn("w:txbxContent"))
+    # A box inside a box belongs to a paragraph of the outer one, which reads it.
+    boxes = (
+        box
+        for box in paragraph.iter(qn("w:txbxContent"))
+        if next(box.iterancestors(qn("w:p"))) is paragraph
+    )
     return "\n".join(filter(None, map(story_text, boxes)))
 
 

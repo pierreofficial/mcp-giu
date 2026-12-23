@@ -30,10 +30,14 @@ OUTPUT_TAIL_CHARS = 2000
 MAX_HTML_CHARS = 500_000
 
 _BASE64 = "[A-Za-z0-9+/=]"
+# Possessive (`++`, `*+`): otherwise the match remembers every character of a picture,
+# which takes gigabytes of memory.
 DATA_URI = re.compile(
-    rf"data:[\w.+/-]*(?:;[\w=.-]+)*;base64,(?:{_BASE64}|\n(?={_BASE64}{{20}}))*"
+    rf"data:[\w.+/-]*(?:;[\w=.-]+)*;base64,(?:{_BASE64}++|\n(?={_BASE64}{{20}}))*+"
 )
-ENCODED = re.compile(rf"{_BASE64}{{1000,}}")
+ENCODED = re.compile(rf"(?<!{_BASE64}){_BASE64}{{1000,}}+")
+# Half of a character written as two `\u` escapes. Postgres can't store it.
+SURROGATES = re.compile("[\ud800-\udfff]+")
 TERMINAL_CODE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # `<Figure size 640x480 with 1 Axes>`, `<IPython.core.display.HTML object>`.
@@ -156,7 +160,14 @@ def without_images(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = DATA_URI.sub("[embedded data, not shown]", text)
     text = ENCODED.sub("[encoded data, not shown]", text)
+    text = SURROGATES.sub(whole_characters, text)
     return CONTROL.sub("", text)
+
+
+def whole_characters(halves: re.Match[str]) -> str:
+    """An emoji whose halves were in two pieces of the output; `\ufffd` for a half on
+    its own."""
+    return halves[0].encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 def shortened(text: str) -> str:
