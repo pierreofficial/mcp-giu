@@ -199,3 +199,58 @@ def test_rules_and_scripts_are_not_broken_formulas(draw: Draw) -> None:
 def test_a_fraction_bar_without_a_maths_font_is_not_a_formula() -> None:
     (page,) = extract_pdf(drawn_pdf(fraction))
     assert not page.has_formula
+
+
+def crowded(page: pymupdf.Page, content: bytes = b"") -> None:
+    """More tiny pictures than a page needs to count as crowded, then `content`."""
+    page.insert_text((72, 40), "Many small pictures")
+    tiny = b"q 4 0 0 4 %d %d cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q\n"
+    marks = b"".join(tiny % (50 + i % 40 * 6, 300 + i // 40 * 6) for i in range(400))
+    xref = page.get_contents()[-1]
+    page.parent.update_stream(xref, page.parent.xref_stream(xref) + marks + content)
+
+
+def small_picture_of_many_pixels(page: pymupdf.Page) -> None:
+    pixmap = pymupdf.Pixmap(pymupdf.csGRAY, (0, 0, 320, 320))
+    pixmap.clear_with(128)
+    page.insert_image((50, 60, 90, 100), pixmap=pixmap)
+    crowded(page)
+
+
+def small_inline_picture_of_many_pixels(page: pymupdf.Page) -> None:
+    data = b"80" * (320 * 320) + b">"
+    start = b"q 40 0 0 40 50 600 cm BI /W 320 /H 320 /CS /G /BPC 8 /F /AHx ID "
+    crowded(page, start + data + b" EI Q\n")
+
+
+def picture_over_most_of_the_page(page: pymupdf.Page) -> None:
+    start = b"q 400 0 0 400 50 300 cm BI /W 1 /H 1 /CS /G /BPC 8 ID "
+    crowded(page, start + b"\x80 EI Q\n")
+
+
+def test_crowded_pages_are_not_decoded_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = drawn_pdf(crowded, crowded, crowded)
+    calls = []
+    read = pymupdf.Page.get_image_info
+
+    def counted(page: pymupdf.Page, **options: bool) -> list[dict[str, object]]:
+        calls.append(page.number)
+        return read(page, **options)
+
+    monkeypatch.setattr(pymupdf.Page, "get_image_info", counted)
+    pages = extract_pdf(data)
+    assert [(page.has_images, page.large_images) for page in pages] == [(True, 0)] * 3
+    assert calls == [0]
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        small_picture_of_many_pixels,
+        small_inline_picture_of_many_pixels,
+        picture_over_most_of_the_page,
+    ],
+)
+def test_a_large_picture_on_a_crowded_page_still_counts(draw: Draw) -> None:
+    pages = extract_pdf(drawn_pdf(crowded, draw))
+    assert [page.large_images for page in pages] == [0, 1]

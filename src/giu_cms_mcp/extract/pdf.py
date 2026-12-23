@@ -10,6 +10,7 @@ formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the
 to `view_page` (T144).
 """
 
+import re
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -27,6 +28,14 @@ from giu_cms_mcp.extract.embedded import (
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
 
+# `get_image_info` decodes every image, which takes seconds on a page made of thousands
+# of tiny ones. A page with more images than this is crowded.
+CROWDED_IMAGES = 300
+# Just under `is_large`'s share, so that rounding can't hide a large image.
+TINY_SHARE = 0.24
+# The size of an inline image, which `get_images` doesn't list.
+LARGE_INLINE_IMAGE = re.compile(rb"/(?:W|H|Width|Height)\s+(?:[3-9]\d\d|\d{4,})")
+
 
 def extract_pdf(data: bytes) -> list[Page]:
     try:
@@ -40,6 +49,7 @@ def extract_pdf(data: bytes) -> list[Page]:
         if document.page_count == 0:
             raise ExtractError("The PDF has no pages.")
         pages = []
+        crowded = False
         # Pages with no picture, whose drawings decide whether they get the hint.
         drawn: dict[int, PageShapes] = {}
         for index in range(document.page_count):
@@ -48,9 +58,14 @@ def extract_pdf(data: bytes) -> list[Page]:
             textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
             text = clean_text(page.get_text(textpage=textpage))
             # Image XObjects and inline images both count.
-            images = page.get_image_info()
+            if crowded and has_only_tiny_images(page):
+                has_images, large = True, 0
+            else:
+                images = page.get_image_info()
+                has_images, large = bool(images), len(only_large(page, images))
+                crowded = crowded or len(images) > CROWDED_IMAGES
             drawings = None
-            if not images:
+            if not has_images:
                 drawings = page.get_cdrawings()
                 area = page.rect.width * page.rect.height
                 drawn[index] = page_shapes(area, drawings)
@@ -58,10 +73,10 @@ def extract_pdf(data: bytes) -> list[Page]:
                 Page(
                     page_no=index + 1,
                     text=text,
-                    has_images=bool(images),
+                    has_images=has_images,
                     needs_ocr=not text,
                     # A page with no text layer is OCR'd whole instead (T031).
-                    large_images=len(only_large(page, images)) if text else 0,
+                    large_images=large if text else 0,
                     has_formula=has_broken_formula(page, textpage, drawings),
                 )
             )
@@ -69,6 +84,25 @@ def extract_pdf(data: bytes) -> list[Page]:
         if found:
             pages[index] = replace(pages[index], has_images=True)
     return pages
+
+
+def has_only_tiny_images(page: pymupdf.Page) -> bool:
+    """Whether the page is crowded with images and none is large, without decoding
+    them. False when it isn't sure. Only tried once a file has had a crowded page, so
+    that ordinary files don't pay for it."""
+    if any(
+        is_large(width, height)
+        for _, _, width, height, *_ in page.get_images(full=True)
+    ):
+        return False
+    forms = (page.parent.xref_stream(xref) for xref, *_ in page.get_xobjects())
+    if any(LARGE_INLINE_IMAGE.search(part) for part in (page.read_contents(), *forms)):
+        return False
+    boxes = [box for kind, box, *_ in page.get_bboxlog() if kind == "fill-image"]
+    most = TINY_SHARE * page.rect.width * page.rect.height
+    return len(boxes) > CROWDED_IMAGES and all(
+        (x1 - x0) * (y1 - y0) < most for x0, y0, x1, y1 in boxes
+    )
 
 
 def has_broken_formula(
