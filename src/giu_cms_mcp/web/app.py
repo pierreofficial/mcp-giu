@@ -140,6 +140,7 @@ from giu_cms_mcp.web.health import DatabaseCheck, add_health_check
 from giu_cms_mcp.web.icons import add_icons
 from giu_cms_mcp.web.login import LoginPage, add_login_page
 from giu_cms_mcp.web.rate_limit import RegistrationRateLimit
+from giu_cms_mcp.web.refusal_log import McpRefusalLog
 from giu_cms_mcp.web.website import add_website_redirects, home_url
 
 logger = logging.getLogger(__name__)
@@ -405,6 +406,9 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     `/mcp` is stateless (T137): each POST stands on its own with its bearer token,
     and a session ID is neither issued nor read, so a chat keeps working after a
     restart. The CMS session pool still lives as long as the app.
+
+    An error response on `/mcp` is logged as `mcp_request_refused` (`McpRefusalLog`,
+    T138).
     """
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
@@ -421,6 +425,7 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     )
     if urlsplit(settings.public_url).scheme == "https":
         app.add_middleware(StrictTransportSecurity)
+    app.add_middleware(McpRefusalLog, path=MCP_PATH)
     return app
 
 
@@ -580,6 +585,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         },
     )
     # No access log: it would hold client IPs (docs/engineering/security.md#logging-rules).
+    # Only refused `/mcp` requests are logged, without the caller (`McpRefusalLog`).
     # No uvicorn proxy headers: only `ClientIp` reads X-Forwarded-For, and only from
     # GIU_TRUSTED_PROXIES. No uvicorn log config: its lines go through the JSON
     # handler above like every other library's. No `server: uvicorn` header (T066).
