@@ -226,7 +226,7 @@ Nothing here costs money: Static Web Apps custom domains and certificates are fr
    az staticwebapp hostname set -n swa-unimcp-prod -g rg-unimcp-prod --hostname unimcp.online --validation-method dns-txt-token --no-wait
    az staticwebapp hostname show -n swa-unimcp-prod -g rg-unimcp-prod --hostname unimcp.online --query validationToken -o tsv   # repeat until not empty
    ```
-4. **`apex`** (a PR setting `siteDomainStage = 'apex'` and `siteApexValidationToken` to that token). What-if: `A/@`, `TXT/@` and `TXT/_dnsauth` `Create`. Apply, then wait until the `hostname show` above says `Ready` (minutes to 72 hours). `nslookup -type=TXT unimcp.online 8.8.8.8` shows the token.
+4. **`apex`** (a PR setting `siteDomainStage = 'apex'` and `siteApexValidationToken` to that token). What-if: `A/@`, `TXT/@` and `TXT/_dnsauth` `Create`. Apply, then wait until the `hostname show` above says `Ready` (minutes to 72 hours). `nslookup -type=TXT unimcp.online 8.8.8.8` shows the token. Bicep owns the whole `TXT @` record set: any other `TXT` value the bare domain needs later (SPF, another verification) goes into `main.bicep` next to the token, or the next apply removes it. Once `Ready`, `curl.exe -sI https://unimcp.online/favicon.ico` → 200: AI apps show the connector's icon from Google's favicon service for the registrable domain, `unimcp.online`.
 5. **The redirect, in the portal:** `swa-unimcp-prod` → Custom domains → `giu.unimcp.online` → Set default. Then:
    ```powershell
    curl.exe -sI https://unimcp.online/                                          # 301, location: https://giu.unimcp.online/
