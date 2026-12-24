@@ -18,7 +18,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -32,13 +33,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_announcementsArguments",
         "type": "object"
       },
       "annotations": {
@@ -56,16 +60,19 @@
       "inputSchema": {
         "properties": {
           "course": {
+            "title": "Course",
             "type": "string"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
+        "title": "get_attendance_detailArguments",
         "type": "object"
       },
       "annotations": {
@@ -84,9 +91,11 @@
         "properties": {
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_attendance_warningsArguments",
         "type": "object"
       },
       "annotations": {
@@ -111,7 +120,8 @@
               {
                 "type": "integer"
               }
-            ]
+            ],
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -125,16 +135,19 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
+        "title": "get_courseArguments",
         "type": "object"
       },
       "annotations": {
@@ -152,16 +165,19 @@
       "inputSchema": {
         "properties": {
           "course": {
+            "title": "Course",
             "type": "string"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
+        "title": "get_course_gradesArguments",
         "type": "object"
       },
       "annotations": {
@@ -180,9 +196,11 @@
         "properties": {
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_exam_seatsArguments",
         "type": "object"
       },
       "annotations": {
@@ -207,7 +225,8 @@
               {
                 "type": "integer"
               }
-            ]
+            ],
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -221,10 +240,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "limit": {
             "default": 50,
+            "title": "Limit",
             "type": "integer"
           },
           "before": {
@@ -236,16 +257,19 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Before"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
+        "title": "get_group_chatArguments",
         "type": "object"
       },
       "annotations": {
@@ -264,9 +288,11 @@
         "properties": {
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_midterm_resultsArguments",
         "type": "object"
       },
       "annotations": {
@@ -292,13 +318,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Day"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_my_scheduleArguments",
         "type": "object"
       },
       "annotations": {
@@ -316,16 +345,19 @@
       "inputSchema": {
         "properties": {
           "id": {
+            "title": "Id",
             "type": "integer"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "id"
         ],
+        "title": "get_notificationArguments",
         "type": "object"
       },
       "annotations": {
@@ -342,6 +374,7 @@
       "description": "Show the student's Telegram notifications: whether they are on, the\n        linked Telegram account, which categories are on, and the quiet hours\n        (Cairo time). Change them with set_notification_settings; turn them on\n        with telegram_link.",
       "inputSchema": {
         "properties": {},
+        "title": "get_notification_settingsArguments",
         "type": "object"
       },
       "annotations": {
@@ -370,7 +403,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "since": {
             "anyOf": [
@@ -381,7 +415,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Since"
           },
           "type": {
             "anyOf": [
@@ -392,21 +427,26 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Type"
           },
           "limit": {
             "default": 20,
+            "title": "Limit",
             "type": "integer"
           },
           "offset": {
             "default": 0,
+            "title": "Offset",
             "type": "integer"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_notificationsArguments",
         "type": "object"
       },
       "annotations": {
@@ -425,9 +465,11 @@
         "properties": {
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_pending_evaluationsArguments",
         "type": "object"
       },
       "annotations": {
@@ -453,13 +495,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Service"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_portal_service_statusArguments",
         "type": "object"
       },
       "annotations": {
@@ -477,6 +522,7 @@
       "inputSchema": {
         "properties": {
           "season": {
+            "title": "Season",
             "type": "string"
           },
           "course": {
@@ -488,16 +534,19 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "season"
         ],
+        "title": "get_previous_semester_gradesArguments",
         "type": "object"
       },
       "annotations": {
@@ -523,13 +572,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Year"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "get_transcriptArguments",
         "type": "object"
       },
       "annotations": {
@@ -555,13 +607,16 @@
                 "type": "integer"
               }
             ],
-            "default": "current"
+            "default": "current",
+            "title": "Season"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "list_coursesArguments",
         "type": "object"
       },
       "annotations": {
@@ -575,7 +630,7 @@
     {
       "name": "outline",
       "title": null,
-      "description": "Plan before reading: what a course's files are, or what is in one file.\n\n        With only `course` (courseId, code or name, as in get_course) and, if\n        needed, `season`: every file of the course by week, with its contentId,\n        item type (lecture, lab, sheet, …), file type and state. Ready files\n        show their pages, estimated tokens and the read_file calls needed.\n        Files not downloaded yet are listed with the exact sync call that\n        downloads them; nothing is downloaded by outline itself. Start here to\n        summarise or revise a whole course, and read every file it lists with\n        read_file until \"End of file\". Don't write the final answer before\n        then: read the others while one is still being read, then return to\n        it, and end with a coverage line counting the files by kind (\"Read\n        18/18 files: 11 lectures, 5 labs, 2 sheets.\"), naming any file that\n        couldn't be read. Cite page or slide numbers, and call view_page only\n        for diagrams and formulas that matter.\n\n        With a file, named as in read_file (contentId with its course, its CMS\n        file link url, or a search_archive archiveId; inner_path for a file\n        inside a ZIP): one line per page or slide with its title, per sheet\n        part for Excel, or per inner file for a ZIP, with image, OCR and\n        formula markers, and the file's size and read_file calls. refresh: true\n        reads the course page again instead of its cached copy.\n        ",
+      "description": "Plan before reading: what a course's files are, or what is in one file.\n\n        With only `course` (courseId, code or name, as in get_course) and, if\n        needed, `season`: every file of the course by week, with its contentId,\n        item type (lecture, lab, sheet, …), file type and state. Ready files\n        show their pages, estimated tokens and the read_file calls needed.\n        Files not downloaded yet are listed with the exact sync call that\n        downloads them; nothing is downloaded by outline itself. Start here to\n        summarise or revise a whole course, and read every file it lists with\n        read_file until \"End of file\". Don't write the final answer before\n        then: read the others while one is still being read, then return to\n        it, and end with a coverage line counting the files by kind (\"Read\n        18/18 files: 11 lectures, 5 labs, 2 sheets.\"), naming any file that\n        couldn't be read. Use the images read_file attaches, cite page or slide\n        numbers, and call view_page for the pages it names as having drawings\n        or formulas that matter.\n\n        With a file, named as in read_file (contentId with its course, its CMS\n        file link url, or a search_archive archiveId; inner_path for a file\n        inside a ZIP): one line per page or slide with its title, per sheet\n        part for Excel, or per inner file for a ZIP, with image, OCR and\n        formula markers, and the file's size and read_file calls. refresh: true\n        reads the course page again instead of its cached copy.\n        ",
       "inputSchema": {
         "properties": {
           "course": {
@@ -590,7 +645,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -604,7 +660,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "contentId": {
             "anyOf": [
@@ -615,7 +672,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Contentid"
           },
           "url": {
             "anyOf": [
@@ -626,7 +684,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Url"
           },
           "archiveId": {
             "anyOf": [
@@ -637,7 +696,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Archiveid"
           },
           "inner_path": {
             "anyOf": [
@@ -648,13 +708,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Inner Path"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "outlineArguments",
         "type": "object"
       },
       "annotations": {
@@ -673,13 +736,16 @@
         "properties": {
           "days": {
             "default": 7,
+            "title": "Days",
             "type": "integer"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "overviewArguments",
         "type": "object"
       },
       "annotations": {
@@ -693,7 +759,7 @@
     {
       "name": "read_file",
       "title": null,
-      "description": "Read a course file's text: PDF, PowerPoint, Word, Excel, Jupyter\n        notebooks, text, code, images (by OCR) and ZIP archives.\n\n        Name the file by `contentId` (from get_course) together with its\n        `course` (courseId, code or name, as in get_course) and, if needed,\n        `season`; or by its CMS file link `url` (`/Uploads/...`); or, for a\n        student archive file, by the `archiveId` of a search_archive hit alone\n        (exactly one of contentId, url and archiveId). Archive output starts\n        with the label \"student archive, may be outdated\" and its year or\n        semester: tell the student, and prefer the CMS when it has the same\n        material.\n        Returns Markdown with `### Page n` (or `### Slide n` for PowerPoint)\n        before each page, about 10,000 tokens per call. The first call starts\n        with the file's size, and the footer says how much was read and gives\n        the exact call for the next pages: keep calling it until the footer\n        says \"End of file\" to cover the whole file. `pages` (or `slides`)\n        picks a range such as \"21-40\" or a single page such as 7; a range\n        larger than the budget is cut, and the next call continues it. With\n        neither, reading starts at page 1.\n        A page with images or drawings says so: call view_page to see it. Pages\n        that OCR didn't reach are named as not read: see them with view_page,\n        or tell the student they are missing.\n        Nothing is left out, but lines repeated at the top or bottom of most\n        pages are shown once at the start, animation build steps are folded\n        into their fullest page, and empty pages share one line; read a single\n        page to see it exactly as stored.\n        A ZIP returns its listing; read a file inside it with `inner_path`\n        (its path from the listing). A video item returns its link only;\n        videos are never downloaded or transcribed. A file still being read\n        returns still_processing: it has not been read, so read the other\n        files first, then call it again, and never answer as if it had been\n        read. refresh: true reads the course page again instead of its cached\n        copy.\n\n        To read course files: call outline first, read each file until \"End of\n        file\", cite page or slide numbers, and call view_page only for\n        diagrams and formulas that matter. Completeness rule, for an answer\n        that covers several files: don't write the final answer until every\n        file reached \"End of file\"; read the others while one is still being\n        read, then return to it; end with a coverage line counting the files\n        by kind (\"Read 18/18 files: 11 lectures, 5 labs, 2 sheets.\") and name\n        any file that couldn't be read, and why.\n        ",
+      "description": "Read a course file: its text, with images of the pages whose\n        drawings, plots or photos matter. PDF, PowerPoint, Word, Excel, Jupyter\n        notebooks, text, code, images (by OCR) and ZIP archives.\n\n        Name the file by `contentId` (from get_course) together with its\n        `course` (courseId, code or name, as in get_course) and, if needed,\n        `season`; or by its CMS file link `url` (`/Uploads/...`); or, for a\n        student archive file, by the `archiveId` of a search_archive hit alone\n        (exactly one of contentId, url and archiveId). Archive output starts\n        with the label \"student archive, may be outdated\" and its year or\n        semester: tell the student, and prefer the CMS when it has the same\n        material.\n        Returns Markdown with `### Page n` (or `### Slide n` for PowerPoint)\n        before each page, about 10,000 tokens per call. The first call starts\n        with the file's size, and the footer says how much was read and gives\n        the exact call for the next pages: keep calling it until the footer\n        says \"End of file\" to cover the whole file. `pages` (or `slides`)\n        picks a range such as \"21-40\" or a single page such as 7; a range\n        larger than the budget is cut, and the next call continues it. With\n        neither, reading starts at page 1.\n        An attached image is part of the lecture and comes right after its\n        page's text, labelled with the page number: look at it and use it in\n        your answer. Only a few fit in one reply. The other pages with\n        drawings or pictures are named, at the end or under their text, with\n        the view_page call that shows them: call it before explaining such a\n        page. Pages that OCR didn't reach are named as not read: see them with\n        view_page, or tell the student they are missing.\n        Nothing is left out, but lines repeated at the top or bottom of most\n        pages are shown once at the start, animation build steps are folded\n        into their fullest page, and empty pages share one line; read a single\n        page to see it exactly as stored.\n        A ZIP returns its listing; read a file inside it with `inner_path`\n        (its path from the listing). A video item returns its link only;\n        videos are never downloaded or transcribed. A file still being read\n        returns still_processing: it has not been read, so read the other\n        files first, then call it again, and never answer as if it had been\n        read. refresh: true reads the course page again instead of its cached\n        copy.\n\n        To read course files: call outline first, read each file until \"End of\n        file\", use the attached images, cite page or slide numbers, and call\n        view_page for the named pages with drawings or formulas that matter.\n        Completeness rule, for an answer that covers several files: don't write\n        the final answer until every file reached \"End of file\"; read the\n        others while one is still being read, then return to it; end with a\n        coverage line counting the files by kind (\"Read 18/18 files: 11\n        lectures, 5 labs, 2 sheets.\") and name any file that couldn't be read,\n        and why.\n        ",
       "inputSchema": {
         "properties": {
           "contentId": {
@@ -705,7 +771,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Contentid"
           },
           "url": {
             "anyOf": [
@@ -716,7 +783,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Url"
           },
           "archiveId": {
             "anyOf": [
@@ -727,7 +795,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Archiveid"
           },
           "course": {
             "anyOf": [
@@ -741,7 +810,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -755,7 +825,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "pages": {
             "anyOf": [
@@ -769,7 +840,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Pages"
           },
           "slides": {
             "anyOf": [
@@ -783,7 +855,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Slides"
           },
           "inner_path": {
             "anyOf": [
@@ -794,13 +867,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Inner Path"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
+        "title": "read_fileArguments",
         "type": "object"
       },
       "annotations": {
@@ -818,6 +894,7 @@
       "inputSchema": {
         "properties": {
           "query": {
+            "title": "Query",
             "type": "string"
           },
           "course": {
@@ -832,20 +909,24 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "offset": {
             "default": 0,
+            "title": "Offset",
             "type": "integer"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "query"
         ],
+        "title": "searchArguments",
         "type": "object"
       },
       "annotations": {
@@ -863,6 +944,7 @@
       "inputSchema": {
         "properties": {
           "query": {
+            "title": "Query",
             "type": "string"
           },
           "course": {
@@ -877,7 +959,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "kind": {
             "anyOf": [
@@ -888,16 +971,19 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Kind"
           },
           "offset": {
             "default": 0,
+            "title": "Offset",
             "type": "integer"
           }
         },
         "required": [
           "query"
         ],
+        "title": "search_archiveArguments",
         "type": "object"
       },
       "annotations": {
@@ -926,7 +1012,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Categories"
           },
           "quiet_hours": {
             "anyOf": [
@@ -937,13 +1024,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Quiet Hours"
           },
           "turn_off": {
             "default": false,
+            "title": "Turn Off",
             "type": "boolean"
           }
         },
+        "title": "set_notification_settingsArguments",
         "type": "object"
       },
       "annotations": {
@@ -972,7 +1062,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -986,13 +1077,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "include_files": {
             "default": false,
+            "title": "Include Files",
             "type": "boolean"
           }
         },
+        "title": "syncArguments",
         "type": "object"
       },
       "annotations": {
@@ -1009,6 +1103,7 @@
       "description": "Turn on Telegram notifications from GIU Alerts (@mcpuni_bot): short\n        messages when something new appears on the CMS or the student portal,\n        sent even while the AI app is closed. Call it only when the student asks\n        for Telegram notifications.\n\n        The reply explains the risk (GIU MCP keeps a second encrypted copy of the\n        student's password) and gives a link that works once, for 30 minutes:\n        show the student the whole reply, including the risk and the link, and\n        tell them to open it and press Start in Telegram. The link is a secret\n        until used: never repeat it elsewhere. If notifications are already on,\n        the link moves them to another Telegram account.\n\n        This changes only GIU MCP's own notification settings, never anything in\n        the student's CMS or portal account.\n        ",
       "inputSchema": {
         "properties": {},
+        "title": "telegram_linkArguments",
         "type": "object"
       },
       "annotations": {
@@ -1022,10 +1117,11 @@
     {
       "name": "view_page",
       "title": null,
-      "description": "See one page of a course file as an image: a PDF page or a PowerPoint\n        slide (`page` is the slide number), or a PNG or JPG file (page 1).\n        For a Word file, returns every picture on that page as a separate image.\n\n        Name the file as in read_file: by `contentId` with its `course` (and,\n        if needed, `season`), by its CMS file link `url`, or by the `archiveId`\n        of a search_archive hit alone; add `inner_path` for a file inside a ZIP.\n        An archive page comes after the label \"student archive, may be\n        outdated\" and its year or semester. Use it for the pages read_file\n        marks as having images, drawings or formulas, when they matter. A page\n        that takes more than about 20 seconds to draw returns still_processing:\n        call again a few seconds later. refresh: true reads the course page\n        again instead of its cached copy.\n        ",
+      "description": "See one page of a course file as an image: a PDF page or a PowerPoint\n        slide (`page` is the slide number), or a PNG or JPG file (page 1).\n        For a Word file, returns every picture on that page as a separate image.\n\n        Name the file as in read_file: by `contentId` with its `course` (and,\n        if needed, `season`), by its CMS file link `url`, or by the `archiveId`\n        of a search_archive hit alone; add `inner_path` for a file inside a ZIP.\n        An archive page comes after the label \"student archive, may be\n        outdated\" and its year or semester. Use it for the pages read_file\n        names as having drawings, pictures or formulas without attaching their\n        image, when they matter. A page\n        that takes more than about 20 seconds to draw returns still_processing:\n        call again a few seconds later. refresh: true reads the course page\n        again instead of its cached copy.\n        ",
       "inputSchema": {
         "properties": {
           "page": {
+            "title": "Page",
             "type": "integer"
           },
           "contentId": {
@@ -1037,7 +1133,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Contentid"
           },
           "url": {
             "anyOf": [
@@ -1048,7 +1145,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Url"
           },
           "archiveId": {
             "anyOf": [
@@ -1059,7 +1157,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Archiveid"
           },
           "course": {
             "anyOf": [
@@ -1073,7 +1172,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Course"
           },
           "season": {
             "anyOf": [
@@ -1087,7 +1187,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Season"
           },
           "inner_path": {
             "anyOf": [
@@ -1098,16 +1199,19 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Inner Path"
           },
           "refresh": {
             "default": false,
+            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "page"
         ],
+        "title": "view_pageArguments",
         "type": "object"
       },
       "annotations": {

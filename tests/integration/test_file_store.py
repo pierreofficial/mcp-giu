@@ -73,6 +73,7 @@ def test_migration_creates_both_tables(engine: Engine) -> None:
         "source",
         "text_sha256",
         "extraction_version",
+        "visual_attempts",
     }
     assert {c["name"] for c in schema.get_columns("file_pages")} == {
         "file_id",
@@ -83,6 +84,8 @@ def test_migration_creates_both_tables(engine: Engine) -> None:
         "has_images",
         "has_formula",
         "image_path",
+        "visual",
+        "visual_queued",
         "tsv",
     }
     assert schema.get_pk_constraint("file_pages")["constrained_columns"] == [

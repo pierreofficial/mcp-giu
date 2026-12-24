@@ -120,6 +120,9 @@ MAX_ATTACHED_IMAGES = 3
 """Most page images in one `read_file` reply (T145)."""
 MAX_ATTACHED_BYTES = 4_000_000
 """Most bytes of images in one `read_file` reply, before base64."""
+UNCHECKED = (
+    "not checked for drawings yet. If the text refers to a figure you don't have, use"
+)
 LABEL_CHARS = 40
 """Room for one image's label and the blank lines around it."""
 METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
@@ -190,12 +193,12 @@ def register(server: GiuServer) -> None:
         To read course files: call outline first, read each file until "End of
         file", use the attached images, cite page or slide numbers, and call
         view_page for the named pages with drawings or formulas that matter.
-        Completeness rule, for an answer
-        that covers several files: don't write the final answer until every
-        file reached "End of file"; read the others while one is still being
-        read, then return to it; end with a coverage line counting the files
-        by kind ("Read 18/18 files: 11 lectures, 5 labs, 2 sheets.") and name
-        any file that couldn't be read, and why.
+        Completeness rule, for an answer that covers several files: don't write
+        the final answer until every file reached "End of file"; read the
+        others while one is still being read, then return to it; end with a
+        coverage line counting the files by kind ("Read 18/18 files: 11
+        lectures, 5 labs, 2 sheets.") and name any file that couldn't be read,
+        and why.
         """
         reader = ctx.request_context.lifespan_context.file_reader
         if reader is None:
@@ -782,17 +785,19 @@ class FileText:
             ]
         noun = "Slide" if self.slides else "Page"
         lines: list[str] = []
-        for numbers, state, use in (
-            (important, "**image not attached**. Part of the lecture: use", "see"),
-            (maybe, "may hold a drawing or picture. Use", "see"),
-            (unchecked, "not checked for drawings yet. Use", "check"),
+        for numbers, state, them in (
+            (important, "**image not attached**. Part of the lecture: use", ""),
+            (maybe, "may hold a drawing or picture. Use", ""),
+            (unchecked, UNCHECKED, f"its {noun.lower()}"),
         ):
             if numbers:
-                them = "it" if len(numbers) == 1 else "them, one page per call"
+                them = them or (
+                    "it" if len(numbers) == 1 else "them, one page per call"
+                )
                 lines.append(
                     Markdown(
                         f"_{numbers_text(noun, numbers)}: {state} "
-                        f"{code(self.view_call(numbers[0]))} to {use} {them}._"
+                        f"{code(self.view_call(numbers[0]))} to see {them}._"
                     )
                 )
         return lines

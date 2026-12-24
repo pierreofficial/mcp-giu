@@ -41,10 +41,7 @@ LECTURE = [FakePage("Fake intro"), FIGURE, FakePage("Fake end")]
 def engine(migrated_engine: Engine) -> Iterator[Engine]:
     with migrated_engine.begin() as connection:
         connection.execute(
-            text(
-                "TRUNCATE archive_entries, jobs, file_pages, files, settings"
-                " RESTART IDENTITY"
-            )
+            text("TRUNCATE archive_entries, jobs, file_pages, files RESTART IDENTITY")
         )
     yield migrated_engine
 
