@@ -1,7 +1,7 @@
 ---
 id: T144
 title: Course files reach the AI complete
-status: In Review
+status: Done
 milestone: M10
 related_prds: [P04, P10]
 related_decisions: [D07, D14]
