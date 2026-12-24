@@ -206,6 +206,7 @@ def serve_web(config_path: Path) -> int:
         GlobalRateLimiter,
         RateLimitedError,
         RateLimiter,
+        WaitBudget,
     )
     from giu_cms_mcp.cms.session_pool import (
         CmsCredentials,
@@ -286,6 +287,15 @@ def serve_web(config_path: Path) -> int:
                 super().acquire(user_id)
             except RateLimitedError:
                 self.refused += 1
+                raise
+
+        async def wait(self, user_id: str, budget: WaitBudget | None) -> bool:
+            try:
+                return await super().wait(user_id, budget)
+            except RateLimitedError:
+                # Without a budget it is `acquire` that refused, and counted.
+                if budget is not None:
+                    self.refused += 1
                 raise
 
     class Credentials:

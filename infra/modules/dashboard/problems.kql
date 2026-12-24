@@ -1,0 +1,12 @@
+// Warning and error lines by event (T142). Only event names are shown: a line whose
+// text is not a plain event name counts as "other".
+ContainerAppConsoleLogs_CL
+| where Log_s has_any ('"level": "warning"', '"level": "error"', '"level": "critical"')
+| extend entry = parse_json(Log_s)
+| extend level = tostring(entry.level), event = tostring(entry.event), job = tostring(entry.kind)
+| where level in ("warning", "error", "critical") and event != "alert"
+| extend event = iff(event matches regex "^[a-z][a-z0-9_]*$", event, "other")
+| extend event = iff(event in ("job_failed", "job_abandoned"), strcat(event, " (", job, ")"), event)
+| summarize Lines = count(), ['Last time'] = max(TimeGenerated)
+    by Event = event, Level = level, Part = tostring(entry.process)
+| top 50 by Lines desc

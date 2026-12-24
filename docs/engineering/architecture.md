@@ -50,7 +50,7 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP), `/authorize`, `/token`, `/register`, login and consent page, disconnect pages, health check; `/privacy` and `/` redirect to the public website ([T107](../tasks/T107-server-links-to-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
+| `web` | Starlette + Uvicorn app: `/mcp` (Streamable HTTP, stateless: no MCP sessions, [T137](../tasks/T137-stateless-mcp.md)), `/authorize`, `/token`, `/register`, login and consent page, disconnect pages, health check; `/privacy` and `/` redirect to the public website ([T107](../tasks/T107-server-links-to-website.md), [D17](../tdr/D17-static-website-on-azure-static-web-apps.md)) |
 | `auth/` | The OAuth authorization server: clients, codes and tokens, which carry the per-connection vault key. Maps a bearer token to the user and connection; takes the vault key from the token; decrypts the NT hash in memory ([D04](../tdr/D04-nt-hash-vault-per-connection-key.md)) |
 | `tools/` | The 26 MCP tools: 13 CMS tools (`search_archive` from M9, `outline` from M10), 6 student portal tools from M11 (`get_my_schedule`, `get_attendance_warnings`, `get_exam_seats`, `get_midterm_results`, `get_pending_evaluations`, `get_portal_service_status`), `get_course_grades`, `get_transcript`, `get_attendance_detail` and `get_previous_semester_grades` from M12, and the Telegram notification tools `telegram_link`, `get_notification_settings` and `set_notification_settings` from M14 ([T115](../tasks/T115-telegram-link-flow.md)); MCP prompts are planned in M10 ([D14](../tdr/D14-compact-complete-file-reading.md)). Every tool is registered with MCP annotations from `tools/annotations.py`: read-only, except `telegram_link` and `set_notification_settings`, which change only GIU MCP's own notification settings ([T109](../tasks/T109-tool-annotations-grades-default.md), [design-system](design-system.md#annotations)). Each call receives a `UserContext` (user, connection, CMS and portal session handles) and nothing else. Grade tools check the student's grade access first ([T093](../tasks/T093-get-midterm-results.md)) |
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
@@ -239,7 +239,7 @@ src/giu_cms_mcp/
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch
-  web/          app factory, routes (/mcp, OAuth, login, privacy redirect, health at /healthz in health.py, brand icons at the root in icons.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py)
+  web/          app factory, routes (/mcp, OAuth, login, privacy redirect, health at /healthz in health.py, brand icons at the root in icons.py), client IP behind proxies (client_ip.py), /register limit (rate_limit.py), log of refused /mcp requests (refusal_log.py)
   auth/         OAuth provider (oauth.py), NT-hash vault (vault.py), login attempt limiter (login_limiter.py), token → UserContext
   tools/        one module per tool group (courses, announcements, notifications, chat, files, search, archive; portal: schedule, attendance_warnings, exam_seats, grades, evaluations, portal_service_status), plus output (shared Markdown, ID, chunk-footer and error helpers), course_arg (resolves a tool's `course` argument) and notification_links (links notifications to their course week and item)
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection
@@ -248,7 +248,7 @@ src/giu_cms_mcp/
   extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, equations (PowerPoint and Word), xlsx, zip, notebook, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
-  store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings
+  store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings, usage (totals for the owner's dashboard)
   worker/       job loop and handlers (extract, ocr), reextract (older files, when idle), errors, settings (DATABASE_URL only, refuses GIU_* variables)
   config.py     settings (env vars, including the CMS_PAUSED and PORTAL_PAUSED kill switch overrides and PORTAL_USER_AGENT)
   logs.py       JSON log lines (configure_logging), secrets scrubbed

@@ -66,7 +66,7 @@ Per-course grades, per-session attendance, the transcript and previous-semester 
 
 - the `(page path, __EVENTTARGET)` pair is in an explicit list. After the supervised layout check of 2026-12-21 it is, all under `/GIUb/EXTStudent/`: `(CheckGrade_m.aspx, ctl00$ContentPlaceHolder1$smCrsLst)`, `(ClassAttendance_ViewStudentAttendance_b.aspx, DDL_Courses)`, `(Transcript_m.aspx, ctl00$ContentPlaceHolder1$stdYrLst)`, and on `CheckGradePreviousSemester_m.aspx` the season `ctl00$ContentPlaceHolder1$ddl_season`, then the course `ctl00$ContentPlaceHolder1$smCrsLst` only on the page the season postback returned;
 - a disabled dropdown (`disabled` or `aspNetDisabled`, like the transcript's while staff evaluations are pending) is never posted, because a browser wouldn't;
-- the body is built by the portal client only, from the hidden fields of the page it just read with GET (`__VIEWSTATE`, `__VIEWSTATEGENERATOR`, `__EVENTVALIDATION`, an empty `__EVENTARGUMENT`) and the one dropdown field;
+- the body is built by the portal client only, from the hidden fields of the page it read with GET in the same session, just before or, on the course grade and attendance pages, at most a minute earlier ([T143](../tasks/T143-wait-instead-of-refusing.md)) (`__VIEWSTATE`, `__VIEWSTATEGENERATOR`, `__EVENTVALIDATION`, an empty `__EVENTARGUMENT`) and the one dropdown field;
 - the dropdown value is one of the `<option>` values on that page;
 - the body has **no other field**: no button, submit, text box or file field, whatever the page contains;
 - the response is only parsed, never followed by another POST built from it, except the second step of an allowed chained pair.

@@ -7,17 +7,20 @@ SDK's HTTP client talks to it.
 import asyncio
 import base64
 import ipaddress
+import logging
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
 
 import httpx2
 import pytest
-from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
 from hosted_app import NoCredentials, fake_pool_factory, serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
@@ -25,9 +28,11 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import Context
 
 from giu_cms_mcp.auth.oauth import SCOPE
+from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
-from giu_cms_mcp.cms.session_pool import CmsCredentials
+from giu_cms_mcp.cms.rate_limiter import RateLimiter
+from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, Secret
 from giu_cms_mcp.server import (
     SERVER_NAME,
@@ -58,6 +63,8 @@ SETTINGS = WebSettings()
 TOKENS = {"alice-token": "alice", "bob-token": "bob"}
 MCP_HEADERS = {"accept": "application/json, text/event-stream"}
 PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+OLD_SESSION = {"mcp-session-id": "0123456789abcdef0123456789abcdef"}
+"""A session ID this server never issued, as after a restart."""
 
 
 class StaticTokens:
@@ -152,11 +159,12 @@ def test_lists_the_tools_over_http_with_a_valid_token(fake_cms: FakeCms) -> None
     [None, "Bearer wrong-token", "Basic YWxpY2U6eA==", "alice-token"],
     ids=["no-header", "unknown-token", "basic", "no-scheme"],
 )
+@pytest.mark.parametrize("session", [{}, OLD_SESSION], ids=["", "old-session"])
 def test_rejects_requests_without_a_valid_token(
-    fake_cms: FakeCms, authorization: str | None
+    fake_cms: FakeCms, authorization: str | None, session: dict[str, str]
 ) -> None:
     app = create_web_app(SETTINGS, hosted_server(fake_cms))
-    headers = dict(MCP_HEADERS)
+    headers = {**MCP_HEADERS, **session}
     if authorization is not None:
         headers["authorization"] = authorization
 
@@ -262,6 +270,264 @@ def test_tool_calls_run_as_the_token_subject(fake_cms: FakeCms) -> None:
     assert "alice" in users[0] and "bob" not in users[0]
     assert "bob" in users[1] and "alice" not in users[1]
     assert source.asked == ["alice", "bob"]
+
+
+def post_tool_call(
+    url: str, token: str, tool: str, *, session: dict[str, str] = OLD_SESSION
+) -> httpx2.Response:
+    """A `tools/call` POST on its own: no `initialize` before it.
+
+    Sent by hand, because the SDK's client may use the newer protocol, which has no
+    sessions in either mode.
+    """
+    return httpx2.post(
+        f"{url}/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": {}},
+        },
+        headers={
+            **MCP_HEADERS,
+            **session,
+            "authorization": f"Bearer {token}",
+            "mcp-protocol-version": "2025-06-18",
+        },
+    )
+
+
+@pytest.mark.parametrize("session", [{}, OLD_SESSION], ids=["none", "unknown"])
+def test_a_tool_call_needs_no_session(
+    fake_cms: FakeCms, session: dict[str, str]
+) -> None:
+    server = hosted_server(fake_cms)
+
+    @server.tool()
+    async def whoami(ctx: Context[ServerState, Any]) -> str:
+        return token_user_id(ctx)
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        response = post_tool_call(url, "alice-token", "whoami", session=session)
+
+    assert response.status_code == 200, response.text
+    assert "alice" in response.text
+    assert "mcp-session-id" not in response.headers
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_only_post_is_served(fake_cms: FakeCms, method: str) -> None:
+    headers = {**MCP_HEADERS, **OLD_SESSION}
+
+    with serve(create_web_app(SETTINGS, hosted_server(fake_cms))) as url:
+        refused = httpx2.request(method, f"{url}/mcp", headers=headers)
+        response = httpx2.request(
+            method,
+            f"{url}/mcp",
+            headers={**headers, "authorization": "Bearer alice-token"},
+        )
+
+    assert refused.status_code == 401
+    assert response.status_code == 405
+    assert response.headers["allow"] == "POST"
+
+
+def test_concurrent_students_with_one_session_id_stay_apart_and_log_in_once(
+    fake_cms: FakeCms,
+) -> None:
+    bob_cms = FakeCms(fake_cms._nt_hash, username="bob", response_delay=0.05)
+    fake_cms.response_delay = 0.05
+    fake_cms.pages[HOME_PATH] = Page(body="Courses of alice")
+    bob_cms.pages[HOME_PATH] = Page(body="Courses of bob")
+
+    class TwoStudents(RecordingSource):
+        async def credentials(self, user_id: str) -> CmsCredentials:
+            username = {"alice": FAKE_USERNAME, "bob": "bob"}[user_id]
+            return CmsCredentials(
+                Secret(username), nt_hash_from_password(Secret(FAKE_PASSWORD))
+            )
+
+    def pool_factory(source: CredentialSource) -> SessionPool:
+        def client(credentials: CmsCredentials) -> CmsClient:
+            is_bob = credentials.username.get_secret_value() == "bob"
+            return CmsClient(
+                credentials.username,
+                credentials.nt_hash,
+                transport=bob_cms if is_bob else fake_cms,
+            )
+
+        return SessionPool(source, client_factory=client)
+
+    server = create_hosted_server(
+        SETTINGS,
+        token_verifier=StaticTokens(),
+        source=TwoStudents(),
+        pool_factory=pool_factory,
+    )
+
+    @server.tool()
+    async def home(ctx: Context[ServerState, Any]) -> str:
+        return (await user_context(ctx).cms_get(HOME_PATH)).text
+
+    students = ["alice", "bob"] * 4
+    with (
+        serve(create_web_app(SETTINGS, server)) as url,
+        ThreadPoolExecutor(len(students)) as threads,
+    ):
+        replies = list(
+            threads.map(
+                lambda name: post_tool_call(url, f"{name}-token", "home").text, students
+            )
+        )
+        # Later requests still use the pool of the first ones.
+        replies += [post_tool_call(url, f"{n}-token", "home").text for n in students]
+
+    for name, reply in zip(students * 2, replies, strict=True):
+        other = "bob" if name == "alice" else "alice"
+        assert f"Courses of {name}" in reply
+        assert f"Courses of {other}" not in reply
+    assert (fake_cms.logins, bob_cms.logins) == (1, 1)
+
+
+def test_a_password_refused_after_the_client_left_is_never_sent_again(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="giu_cms_mcp")
+    sent, answer = threading.Event(), threading.Event()
+
+    class SlowRefusal(FakeCms):
+        """Refuses the login, but only once `answer` is set."""
+
+        def send(self, *args: Any, **kwargs: Any) -> Any:
+            response = super().send(*args, **kwargs)
+            if self.requests[-1].ntlm_message_type == 3:
+                sent.set()
+                assert answer.wait(10)
+            return response
+
+    class Invalidated(RecordingSource):
+        def __init__(self) -> None:
+            super().__init__()
+            self.invalid: list[str] = []
+
+        async def mark_invalid(self, user_id: str) -> None:
+            self.invalid.append(user_id)
+
+    cms = SlowRefusal(bytes(16))
+    source = Invalidated()
+
+    async def leave_during_the_login(url: str) -> None:
+        call = asyncio.create_task(leaving_client(url))
+        assert await asyncio.to_thread(sent.wait, 10)
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+
+    async def leaving_client(url: str) -> None:
+        async with httpx2.AsyncClient() as client:
+            await client.post(
+                f"{url}/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "list_courses", "arguments": {}},
+                },
+                headers={**MCP_HEADERS, "authorization": "Bearer alice-token"},
+            )
+
+    def outcomes() -> list[str]:
+        return [
+            cast(Any, record).outcome
+            for record in caplog.records
+            if record.getMessage() == "tool_call"
+        ]
+
+    with (
+        serve(create_web_app(SETTINGS, hosted_server(cms, source))) as url,
+        ThreadPoolExecutor(1) as threads,
+    ):
+        asyncio.run(leave_during_the_login(url))
+        deadline = time.monotonic() + 10
+        while not outcomes() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        # The app asks again while the CMS still hasn't answered.
+        again = threads.submit(post_tool_call, url, "alice-token", "list_courses")
+        time.sleep(0.2)
+        answer.set()
+        replies = [again.result().text]
+        replies.append(post_tool_call(url, "alice-token", "list_courses").text)
+
+    assert outcomes() == ["cancelled", "auth_invalid", "auth_invalid"]
+    assert all("auth_invalid" in reply for reply in replies)
+    assert len(cms.authenticate_messages()) == 1
+    assert source.invalid
+
+
+def test_a_client_that_leaves_while_its_call_waits_ends_it_as_cancelled(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="giu_cms_mcp")
+    waiting = threading.Event()
+
+    async def sleep(seconds: float) -> None:
+        waiting.set()
+        await asyncio.sleep(0.01)
+
+    # The clock stands still, so the wait can only end because the client left.
+    limiter = RateLimiter(clock=lambda: 1000.0, async_sleep=sleep)
+    while limiter.available("alice"):
+        limiter.acquire("alice")
+
+    def pool_factory(source: CredentialSource) -> SessionPool:
+        return SessionPool(
+            source,
+            client_factory=lambda c: CmsClient(
+                c.username, c.nt_hash, transport=fake_cms
+            ),
+            rate_limiter=limiter,
+        )
+
+    server = create_hosted_server(
+        SETTINGS,
+        token_verifier=StaticTokens(),
+        source=RecordingSource(),
+        pool_factory=pool_factory,
+    )
+
+    async def leaving_client(url: str) -> None:
+        async with httpx2.AsyncClient() as client:
+            await client.post(
+                f"{url}/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "list_courses", "arguments": {}},
+                },
+                headers={**MCP_HEADERS, "authorization": "Bearer alice-token"},
+            )
+
+    async def leave_while_waiting(url: str) -> None:
+        call = asyncio.create_task(leaving_client(url))
+        assert await asyncio.to_thread(waiting.wait, 10)
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+
+    def outcomes() -> list[str]:
+        return [
+            cast(Any, record).outcome
+            for record in caplog.records
+            if record.getMessage() == "tool_call"
+        ]
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        asyncio.run(leave_while_waiting(url))
+        deadline = time.monotonic() + 10
+        while not outcomes() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    assert outcomes() == ["cancelled"]
+    assert fake_cms.requests == []
 
 
 def test_a_hosted_server_needs_exactly_one_way_to_check_tokens() -> None:

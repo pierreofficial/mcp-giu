@@ -177,6 +177,7 @@ var workerAppName = '${prefix}-worker'
 var migrateJobName = '${prefix}-migrate'
 var notifierAppName = '${prefix}-notifier'
 var containerEnvironmentName = 'cae-${prefix}-${environmentName}'
+var workspaceName = 'log-${prefix}-${environmentName}-${suffix}'
 // The server's custom hostname (T068), for example connect.giu.unimcp.online, in
 // stages: records, then the hostname with its certificate, then the binding and
 // PUBLIC_URL. The certificate can only be created once the hostname is on the app, and
@@ -304,7 +305,7 @@ module environment 'modules/environment.bicep' = {
   name: 'environment'
   params: {
     location: location
-    workspaceName: 'log-${prefix}-${environmentName}-${suffix}'
+    workspaceName: workspaceName
     environmentName: containerEnvironmentName
     acaSubnetId: network.outputs.acaSubnetId
     storageAccountName: storage.outputs.accountName
@@ -332,6 +333,25 @@ module alerts 'modules/alerts.bicep' = {
     notifierPrincipalId: keyVault.outputs.notifierPrincipalId
     tags: tags
   }
+}
+
+// The owner's dashboard (T142). IDs are built from names, not taken from other modules'
+// outputs, so the Infra run's what-if can show the workbook.
+module dashboard 'modules/dashboard.bicep' = {
+  name: 'dashboard'
+  params: {
+    location: location
+    workspaceId: resourceId('Microsoft.OperationalInsights/workspaces', workspaceName)
+    displayName: 'GIU MCP - Overview'
+    containerAppIds: map(
+      concat([webAppName, workerAppName], notificationsLive ? [notifierAppName] : []),
+      name => resourceId('Microsoft.App/containerApps', name)
+    )
+    webAppName: webAppName
+    postgresServerId: resourceId('Microsoft.DBforPostgreSQL/flexibleServers', pgServerName)
+    tags: tags
+  }
+  dependsOn: [environment]
 }
 
 // The public website (D17, T103). Deployed by .github/workflows/site.yml in the GitHub

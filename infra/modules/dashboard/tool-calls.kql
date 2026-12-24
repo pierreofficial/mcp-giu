@@ -1,0 +1,13 @@
+// Tool calls over time, by how they ended (T142).
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "tool_call"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "tool_call"
+| extend outcome = tostring(entry.outcome)
+| summarize
+    ['Worked'] = countif(outcome == "ok"),
+    ['Not completed'] = countif(outcome !in ("ok", "crash", "cancelled")),
+    ['Cancelled'] = countif(outcome == "cancelled"),
+    ['Crashed'] = countif(outcome == "crash")
+    by bin(TimeGenerated, {TimeRange:grain})
+| order by TimeGenerated asc

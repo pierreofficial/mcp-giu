@@ -82,6 +82,18 @@ def read_postback_form(path: str, html: str, *, after: str | None) -> PostbackFo
     return PostbackForm(grant=grant, dropdowns=dropdowns, locked=frozenset(locked))
 
 
+def shows_choice(html: str, target: str, value: str) -> bool:
+    """Whether the page marks `value`, and nothing else, as chosen in `target`."""
+    select = BeautifulSoup(html, "lxml").find("select", attrs={"name": target})
+    if not isinstance(select, Tag):
+        return False
+    return [
+        _option(option).value
+        for option in select.find_all("option")
+        if option.has_attr("selected")
+    ] == [value]
+
+
 def _option(option: Tag) -> Option:
     text = " ".join(option.get_text().split())
     # Without a value attribute a browser posts the option's text.

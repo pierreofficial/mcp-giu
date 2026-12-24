@@ -22,7 +22,7 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import metadata, resources
 from typing import Any
@@ -36,6 +36,7 @@ from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent
 
 from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
+from giu_cms_mcp.cms.rate_limiter import waiting_allowed
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.sync import SyncStore
@@ -126,14 +127,22 @@ type GiuServer = MCPServer[ServerState]
 # The code in an error from `tools.output.error_text`: "**Error `code`:** ...".
 _ERROR_CODE = re.compile(r"\*\*Error `([a-z_]+)`:\*\*")
 
+NO_WAIT_TOOLS = frozenset({"sync", "get_portal_service_status"})
+"""Tools that turn a used-up rate limit into a partial result, so their requests are
+refused at once instead of waiting (T143)."""
+
 
 class _MeteredServer(MCPServer[ServerState]):
     """`MCPServer` that logs a `tool_call` event for every tool call (T062).
 
     The event has the tool, the duration and the outcome: `ok`, the error code of
     an expected tool error (`auth_invalid`, `layout_changed`, ...), `error` for
-    one without a code (an unknown tool, invalid arguments), or `crash` with
-    `error_type`. Never the arguments or the result, which are the student's data.
+    one without a code (an unknown tool, invalid arguments), `cancelled` when the
+    client disconnected before the reply (T137), or `crash` with `error_type`.
+    Never the arguments or the result, which are the student's data.
+
+    It also gives each call its own budget for waiting on the student's rate limit
+    (T143), except for `NO_WAIT_TOOLS`. The sync resumed after a call is outside it.
     """
 
     async def call_tool(
@@ -145,7 +154,8 @@ class _MeteredServer(MCPServer[ServerState]):
         started = time.monotonic()
         fields: dict[str, Any] = {"outcome": "ok"}
         try:
-            result = await super().call_tool(name, arguments, context)
+            with nullcontext() if name in NO_WAIT_TOOLS else waiting_allowed():
+                result = await super().call_tool(name, arguments, context)
         except UnexpectedToolError as error:
             cause = error.__cause__
             fields = {
@@ -156,6 +166,9 @@ class _MeteredServer(MCPServer[ServerState]):
         except ToolError as error:
             match = _ERROR_CODE.search(str(error))
             fields = {"outcome": match.group(1) if match else "error"}
+            raise
+        except asyncio.CancelledError:
+            fields = {"outcome": "cancelled"}
             raise
         except BaseException as error:
             fields = {"outcome": "crash", "error_type": type(error).__name__}

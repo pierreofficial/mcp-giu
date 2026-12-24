@@ -88,6 +88,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Notifier (M14, [T124](../tasks/T124-notifier-infrastructure.md), [Notifier](#notifier)) | Identity `id-unimcp-notifier-prod`, Key Vault key `notifier-vault-key` (RSA 2048, not exportable) and secrets `telegram-bot-token` (stored by hand), `notifier-hmac-key`, `notifier-db-password` and `database-url-notifier` (role `unimcp_notifier`) ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). App `unimcp-notifier` (no ingress, 1 replica) only once `deployNotifier` is on |
 | Logs and alerts | `log-unimcp-prod-<sfx>` (30 days), action group `ag-unimcp-prod` (email receiver `owner`; Azure mobile app push `owner-app` when `alertPush` is on), log alert `alert-unimcp-prod-alert-line`, the four notifier log alerts ([Notifier alerts](#notifier-alerts)), file share size alert |
+| [Owner dashboard](#owner-dashboard) | Shared Azure Monitor Workbook "GIU MCP - Overview" (its resource name is a GUID) |
 | Website ([Website](#website)) | Static Web App `swa-unimcp-prod` (Free, East US 2: West Europe refused new Static Web Apps on 2026-12-21; the site is static and holds no personal data); identity `id-unimcp-site-deploy` (Switzerland North; GitHub Actions, federated with `environment:website` under both the name-based and the immutable-ID subject, Contributor on the Static Web App only) |
 
 Recreating the custom role (owner, only for a new subscription or deploy identity; `<sub>` is the subscription ID, `<principal>` the deploy identity's object ID):
@@ -124,7 +125,7 @@ az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch --notif
 
 ### Caches and state across deploys
 
-- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user rate limiter live in memory (the global caps are in Postgres since [T116](../tasks/T116-shared-rate-budget.md)). After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of per-user limits.
+- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user rate limiter live in memory (the global caps are in Postgres since [T116](../tasks/T116-shared-rate-budget.md)). After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. Open chats keep working: MCP is stateless, so no MCP session is lost ([T137](../tasks/T137-stateless-mcp.md)). `web` runs in single revision mode at one replica, so there is one pool and one set of per-user limits.
 - **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)). A job that was running when the old worker stopped is queued again by the new worker once its lease (`JOB_LEASE_SECONDS`, 3 minutes) has run out, and runs again from the start ([T110](../tasks/T110-worker-crash-reclaim.md)).
 - **Kept for good:** the shared file cache (originals and page images) on the Azure Files share. It only grows; see [file cache size](#file-cache-size).
 
@@ -197,7 +198,7 @@ Roll back by reverting the change on `main`, or by opening an earlier successful
 
 | Signal | How |
 |---|---|
-| Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. Not yet: worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
+| Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. The worker's `usage_snapshot` line every 10 minutes shows that it runs and reaches Postgres ([Owner dashboard](#owner-dashboard)); no alert rule watches it. Proposed: a separate CMS reachability check that doesn't log in |
 | Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
 | Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
 | Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
@@ -209,7 +210,8 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 
 | Metric | Event | Fields |
 |---|---|---|
-| Tool calls, errors and latency per tool | `tool_call` (info) | `tool` (`unknown` for a name that isn't a tool), `duration_ms`, `outcome`: `ok`, the [error code](design-system.md#errors) (`auth_invalid`, `layout_changed`, `rate_limited`, ...), `error` (unknown tool or invalid arguments) or `crash` with `error_type` |
+| Tool calls, errors and latency per tool | `tool_call` (info) | `tool` (`unknown` for a name that isn't a tool), `duration_ms`, `outcome`: `ok`, the [error code](design-system.md#errors) (`auth_invalid`, `layout_changed`, `rate_limited`, ...), `error` (unknown tool or invalid arguments), `cancelled` (the client disconnected before the reply, [T137](../tasks/T137-stateless-mcp.md); not a bug) or `crash` with `error_type`. `duration_ms` includes up to about 15 s of waiting for the student's own [rate limit](#rate-limits) ([T143](../tasks/T143-wait-instead-of-refusing.md)), so a slow call isn't always a slow CMS: compare with the durations of `cms_request` and `portal_request` |
+| Refused `/mcp` requests ([T138](../tasks/T138-log-refused-mcp-requests.md)) | `mcp_request_refused` (info) | `method` (`other` for a non-standard one), `status` (400 or more), `duration_ms`. Nothing about the caller, so it can't be traced to a student. Normal: 401 for a request without a token (how an app discovers the sign-in) or with an expired one, and 405 for GET or DELETE ([T137](../tasks/T137-stateless-mcp.md)). Look into 421 or 403 (wrong `Host` or `Origin`), 5xx, and many 400, 404 or 406 (an app that speaks the protocol differently). A client that leaves before the reply is not counted |
 | CMS requests: count, status and latency | `cms_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`. Each NTLM handshake leg is a request, and its 401 is normal |
 | CMS requests that got no answer | `cms_request_failed` (warning) | `method`, `path`, `error_type` (for example `ConnectTimeout`), `duration_ms` |
 | CMS 401s (credentials rejected) | `cms_auth_rejected` (warning) | `path`. The final 401 of a request, once per session: the client never retries it |
@@ -231,23 +233,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 | Older files read again in the background ([Files read again](#files-read-again-after-an-extraction-change)) | `reextraction_failed` (warning: the file keeps its old text) | `error` (only the exception type) |
 | PDF pages whose drawing and formula hints failed ([T144](../tasks/T144-complete-file-reading.md)) | `pdf_hints_failed` (warning, once per file: the text is kept, those pages may lack a `view_page` hint) | `pages` (how many), `error` (only the exception types) |
-
-### Files read again after an extraction change
-
-When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4, [T144](../tasks/T144-complete-file-reading.md)), the worker reads the older PDF, PowerPoint, Word, notebook, `.text` and ZIP files again from their kept originals:
-
-- It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
-- Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
-- OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
-- Expect the worker's CPU to be busy until the older files are done. How many are left:
-
-```sql
-SELECT ext, status, count(*) FROM files
-WHERE extraction_version < 1 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
-GROUP BY 1, 2 ORDER BY 1, 2;
-```
-
-After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get version 0 and are read again after the next deploy.
+| Totals of students and connections ([Owner dashboard](#owner-dashboard)) | `usage_snapshot` (worker, info: every 10 minutes and when it starts), `usage_snapshot_failed` (warning: tried again 10 minutes later) | `students_connected`, `students_active_24h`, `students_active_7d`, `students_sign_in_needed`, `connections_active`, `telegram_linked`, `notifications_on`, `notifications_stopped`: totals only. `error` (only the exception type) for a failure. Every worker logs its own line, so take the latest or the highest, never a sum |
 
 #### Notifier metrics (T126)
 
@@ -289,6 +275,65 @@ AzureDiagnostics
 | where id_s contains "/keys/notifier-vault-key"
 | summarize unwraps = count() by caller = identity_claim_oid_g, status = httpStatusCode_d, bin(TimeGenerated, 1h)
 ```
+
+### Files read again after an extraction change
+
+When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4, [T144](../tasks/T144-complete-file-reading.md)), the worker reads the older PDF, PowerPoint, Word, notebook, `.text` and ZIP files again from their kept originals:
+
+- It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
+- Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
+- OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
+- Expect the worker's CPU to be busy until the older files are done. How many are left:
+
+```sql
+SELECT ext, status, count(*) FROM files
+WHERE extraction_version < 1 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get version 0 and are read again after the next deploy.
+
+### Owner dashboard
+
+One page in the Azure Portal with the state of the service, for the owner ([T142](../tasks/T142-owner-dashboard.md)). It is an Azure Monitor Workbook, which is free, reads the same logs as above and Azure's own metrics, and shows totals only: no name, ID, hash or row per student.
+
+**Open it:** in the [Azure Portal](https://portal.azure.com), open the resource group `rg-unimcp-prod`, choose the Azure Workbook "GIU MCP - Overview" (filter the list by type if needed) and then **Open Workbook**. It is also under **Workbooks** in the menu of the workspace `log-unimcp-prod-<sfx>`. Bookmark the page to come back faster. It needs a login that can read the resource group. The page doesn't update by itself: use its **Refresh** button, or set **Auto refresh** there.
+
+| Part | Shows | Period |
+|---|---|---|
+| Is everything working? | OK, Problem or No data for the web server, worker, bot and database | Now |
+| Students now | The totals in the next table | The worker's last count, at most an hour old |
+| Last 24 hours | Tool calls, not completed, crashes, sign-ins, notifications sent, alerts | 24 hours |
+| Students over time | Connected, active and notifications on | The time range picker (7 days at first; the logs go back 30) |
+| Tools | Calls over time, how they ended, most used tools with usual (p50) and slow (p95) time, crashes. A `cancelled` call counts as a call, not as "Not completed". The times include waiting for the student's own [rate limit](#rate-limits) | Picker |
+| Sign-ins | Succeeded, wrong password, rate limited, CMS not available | Picker |
+| Telegram notifications | Sent and not delivered over time and by kind, and checks | Picker |
+| Servers and database | Copies running, restarts, CPU, memory; database CPU, storage, connections | Picker |
+| Alerts and errors | The latest [alerts](#alerts), one row per rule and hour, and warnings and errors by event | Picker |
+| Log data per day | MB a day, next to the 150 MB daily limit | 14 days |
+
+What each number means:
+
+| Number | Counts | Good to know |
+|---|---|---|
+| Students connected | Different students with at least one connection that is `active` and was used in the last 90 days | A student who removes the app without disconnecting still counts until the 90 days pass |
+| Active, last 24 hours / 7 days | Connected students whose latest use (`connections.last_used_at`) is in that time | A use is a sign-in, or a question that needed the CMS or the portal. An answer that comes only from saved data isn't seen, and the time is written at most once an hour, so the real number can be a little higher. A student who disconnected since isn't counted |
+| AI app connections | Connections that are `active` and were used in the last 90 days | One student can have several |
+| Telegram linked | Students with a linked Telegram chat | Also with notifications off |
+| Notifications on | Students the bot checks for now | |
+| Must sign in again | Students with no usable connection because the university refused their saved password | Usually a changed password. They leave this number when they sign in again or the old connection is deleted |
+| Notifications stopped | Students whose notifications stopped because their password was refused | |
+
+How the status is decided:
+
+- **Web server:** a problem when Azure's check of `/healthz` failed 3 times or more in the last 10 minutes. One or two are normal while a new version starts.
+- **Worker:** OK when it logged `usage_snapshot` or `usage_snapshot_failed` in the last 30 minutes. A very long OCR job can delay the line.
+- **Bot:** OK when it logged `notify_budget` in the last 10 minutes.
+- **Database:** a problem when the last count failed, or `/healthz` found the database down after the last count. OK when it answered a count in the last 30 minutes.
+
+`notify_poll_conflict` alerts are normal for a few minutes after every update of the notifier.
+
+**Change it:** edit [`infra/modules/dashboard.bicep`](../../infra/modules/dashboard.bicep) and the queries in `infra/modules/dashboard/`, then run Infra with `apply`. Changes saved in the portal are overwritten by the next run. A query may read only fields that identify nobody; `tests/integration/test_dashboard_queries.py` checks this.
 
 ### Alerts
 
@@ -372,7 +417,13 @@ The CMS can change its HTML without notice.
 
 ## Rate limits
 
-- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); a request over the limit returns `rate_limited`. Global: at most 5 requests per second for the whole server (decided 2026-12-20), enforced in the session pool since [T059](../tasks/T059-global-cms-cap.md) and set by `GIU_CMS_GLOBAL_RPS` ([dev-setup](dev-setup.md#environment-variables)). The global cap is checked after the per-user limit, so a request refused per user takes no global slot. A request over the cap waits up to 2 seconds for a slot; one that can't get a slot within 2 seconds returns `rate_limited` at once, without being sent, and logs `global_rate_limited`. Since [T116](../tasks/T116-shared-rate-budget.md) the cap is kept in Postgres, so it stays global across processes and replicas.
+- **Per-user** rate limit and a **global** cap on requests per second toward the CMS. Per user: 30 requests per minute with a burst of 10 (decided 2026-12-19), enforced in the session pool since [T010](../tasks/T010-per-user-rate-limiter.md) ([cms-reference](cms-reference.md#politeness)); what happens to a request over it is in the next item. Global: at most 5 requests per second for the whole server (decided 2026-12-20), enforced in the session pool since [T059](../tasks/T059-global-cms-cap.md) and set by `GIU_CMS_GLOBAL_RPS` ([dev-setup](dev-setup.md#environment-variables)). The global cap is checked after the per-user limit, so a request refused per user takes no global slot. A request over the cap waits up to 2 seconds for a slot; one that can't get a slot within 2 seconds returns `rate_limited` at once, without being sent, and logs `global_rate_limited`. Since [T116](../tasks/T116-shared-rate-budget.md) the cap is kept in Postgres, so it stays global across processes and replicas.
+- **Over the per-user limit, a tool call waits** ([T143](../tasks/T143-wait-instead-of-refusing.md)): its requests wait for the student's allowance in the order they arrived, CMS and portal in one queue, for about 15 seconds in all per tool call (`CALL_MAX_WAIT_SECONDS`). A call that would need longer returns `rate_limited` without waiting for nothing.
+  - The limit itself is unchanged: waiting never sends more than 30 requests in a minute.
+  - The wait blocks neither the event loop nor another student, and holds no database connection. A student's portal requests run one at a time in a worker thread (at most 64 threads for everyone); time spent behind a slow portal doesn't count against the 15 seconds.
+  - A client that disconnects ends its call's wait within about a quarter of a second, and the request it waited for stays in the allowance.
+  - `sync` and `get_portal_service_status` never wait: they are refused at once and return what they have. `sync` also counts waiting requests as used, so it leaves the allowance to the student. A sync that continues after another tool's reply doesn't wait either.
+  - The notifier and the sign-in don't use the per-user limiter, so nothing changes for them.
 - **Student portal:** portal requests share each student's CMS allowance, one request per hop, the session bootstrap included ([T088](../tasks/T088-portal-client.md)). They also pass a global cap of their own, 5 requests per second by default (`GIU_PORTAL_GLOBAL_RPS`), counted the same way and with the same 2-second wait ([T059](../tasks/T059-global-cms-cap.md)). It is separate from the CMS cap because the portal is another server; both leave from the same IP.
 - **Shared budget, live first** ([T116](../tasks/T116-shared-rate-budget.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) decision 5): each upstream has one `rate_budget` row ([data model](data-model.md#rate_budget)), shared by `web` and the notifier. Every slot is one short transaction: lock the row (`SELECT ... FOR UPDATE`), read the Postgres clock, decide, write back.
   - **Live** requests (tool calls) book the next slot of the 5 a second and wait for it, up to 2 seconds as before.

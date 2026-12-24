@@ -35,6 +35,7 @@ import requests
 from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from giu_cms_mcp.cms.session_pool import Allowance
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.store.files import files
@@ -212,13 +213,17 @@ class FileDownloader:
         stored = await asyncio.to_thread(self._lookup, url)
         if stored is not None:
             return stored
-        async with self._url_lock(url):
+        # The student's rate limit comes first (T143): waiting for it under the lock
+        # would keep other students waiting for this file, and hold a connection.
+        async with user.cms_allowance() as allowance, self._url_lock(url):
             connection = await asyncio.to_thread(self._engine.connect)
             try:
                 stored = await asyncio.to_thread(_lock_and_lookup, connection, url)
                 if stored is not None:
                     return stored
-                original = await download_original(user, url, self._store, self._limits)
+                original = await download_original(
+                    user, url, self._store, self._limits, allowance=allowance
+                )
                 return await asyncio.to_thread(_insert_file, connection, url, original)
             finally:
                 # Ends the transaction, which releases the advisory lock.
@@ -252,7 +257,12 @@ class Original:
 
 
 async def download_original(
-    user: UserContext, url: str, store: FileStore, limits: DownloadLimits
+    user: UserContext,
+    url: str,
+    store: FileStore,
+    limits: DownloadLimits,
+    *,
+    allowance: Allowance | None = None,
 ) -> Original:
     """Stream `url` with `user`'s CMS session to `originals/` on the volume.
 
@@ -264,7 +274,7 @@ async def download_original(
     `FileDownloader.ensure_file`.
     """
     deadline = time.monotonic() + limits.timeout_seconds
-    response = await user.cms_get(url, stream=True)
+    response = await user.cms_get(url, stream=True, allowance=allowance)
     return await asyncio.to_thread(_save, response, url, store, limits, deadline)
 
 

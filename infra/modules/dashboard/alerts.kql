@@ -1,0 +1,25 @@
+// The latest alerts, one row per rule and hour, with what each rule means (T142). The
+// rules and what to do are in docs/engineering/operations.md#alerts.
+let meanings = datatable(rule: string, Meaning: string) [
+    "cms_request_blocked", "The code tried a CMS request that is not allowed. A bug to fix",
+    "portal_request_blocked", "The code tried a portal request that is not allowed. A bug to fix",
+    "cms_layout_changed", "The university changed a page and the server cannot read it",
+    "kill_switch_on", "CMS access was paused. Check that you meant to",
+    "portal_switch_on", "Portal access was paused. Check that you meant to",
+    "cms_auth_rejected_spike", "The CMS refused many logins within 5 minutes",
+    "cms_errors_spike", "The CMS failed many times within 5 minutes. It is probably down",
+    "notify_webhook_set", "Someone else may have the bot's token. Act now",
+    "notify_poll_conflict", "Two bots ran at once. Normal for a few minutes after an update. Act if it goes on for 15 minutes",
+    "notify_unwrap_failed", "A student's saved notifications login could not be opened",
+    "notify_auth_stopped_spike", "Many students' passwords were refused within an hour",
+    "notify_send_throttled_spike", "Telegram asked the bot to slow down"
+];
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "alert"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "alert"
+| summarize ['First time'] = min(TimeGenerated), ['Last time'] = max(TimeGenerated)
+    by rule = tostring(entry.rule), Part = tostring(entry.process), bin(TimeGenerated, 1h)
+| join kind=leftouter meanings on rule
+| top 50 by ['Last time'] desc
+| project Alert = rule, ['First time'], ['Last time'], Part, Meaning = iff(isempty(Meaning), "See Alerts in the docs", Meaning)

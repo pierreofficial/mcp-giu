@@ -11,6 +11,7 @@ deliberately marked) can carry Markdown syntax.
 
 import json
 import logging
+import math
 import re
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -39,6 +40,9 @@ from giu_cms_mcp.portal.client import (
 )
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_RETRY_SECONDS = 10
+"""What `rate_limited` tells the AI to wait when the limiter doesn't know."""
 
 
 type Cell = str | int
@@ -291,10 +295,7 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
             "alerted.",
         )
     if isinstance(error, RateLimitedError):
-        return tool_error(
-            "rate_limited",
-            "Too many CMS requests in the last minute. Try again shortly.",
-        )
+        return _rate_limited(error, "CMS")
     if isinstance(error, CmsPausedError):
         return tool_error(
             "cms_paused",
@@ -304,6 +305,24 @@ def cms_tool_error(error: Exception, not_found: str) -> ToolError | None:
     if isinstance(error, requests.RequestException):
         return tool_error("cms_unavailable", "The CMS didn't answer. Try again later.")
     return None
+
+
+def _rate_limited(error: RateLimitedError, requests_to: str) -> ToolError:
+    seconds = DEFAULT_RETRY_SECONDS
+    if error.retry_after is not None and math.isfinite(error.retry_after):
+        seconds = max(1, math.ceil(error.retry_after))
+    whose = (
+        "GIU MCP is sending as many requests as it allows itself for all students"
+        if error.server_wide
+        else f"GIU MCP's own short limit on {requests_to} requests for one student "
+        "is used up"
+    )
+    return tool_error(
+        "rate_limited",
+        f"{whose}. This is not a limit or an error of the university. Wait "
+        f"{seconds} second{'' if seconds == 1 else 's'}, then make this call again. "
+        "Show the student what already arrived in the meantime.",
+    )
 
 
 @contextmanager
@@ -356,10 +375,7 @@ def portal_tool_error(error: Exception) -> ToolError | None:
             "alerted.",
         )
     if isinstance(error, RateLimitedError):
-        return tool_error(
-            "rate_limited",
-            "Too many CMS and portal requests in the last minute. Try again shortly.",
-        )
+        return _rate_limited(error, "CMS and portal")
     if isinstance(error, CmsPausedError):
         return tool_error(
             "cms_paused",

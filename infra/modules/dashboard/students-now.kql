@@ -1,0 +1,19 @@
+// The latest totals the worker counted (usage_snapshot, T142): the newest line, so
+// several workers or a restart never add up. Nothing older than an hour is shown.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| where Log_s has '"event": "usage_snapshot"'
+| summarize arg_max(TimeGenerated, Log_s)
+| where isnotempty(Log_s)
+| extend entry = parse_json(Log_s)
+| mv-expand tile = pack_array(
+    pack_array(1, "Students connected", entry.students_connected, "Signed in, and used in the last 90 days"),
+    pack_array(2, "Active, last 24 hours", entry.students_active_24h, "Students who signed in or asked something new"),
+    pack_array(3, "Active, last 7 days", entry.students_active_7d, "Students who signed in or asked something new"),
+    pack_array(4, "AI app connections", entry.connections_active, "One student can connect several apps"),
+    pack_array(5, "Telegram linked", entry.telegram_linked, "Students, with notifications on or off"),
+    pack_array(6, "Notifications on", entry.notifications_on, "Students the bot checks for now"),
+    pack_array(7, "Must sign in again", entry.students_sign_in_needed, "The university refused their saved password"),
+    pack_array(8, "Notifications stopped", entry.notifications_stopped, "The university refused their saved password"))
+| project Order = toint(tile[0]), Title = tostring(tile[1]), Value = tolong(tile[2]), Note = tostring(tile[3])
+| order by Order asc

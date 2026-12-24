@@ -1,0 +1,13 @@
+// The totals over time (usage_snapshot, T142): the highest count in each step, not a
+// sum, so several workers or a restart never add up.
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "usage_snapshot"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "usage_snapshot"
+| summarize
+    ['Connected'] = max(toint(entry.students_connected)),
+    ['Active, last 7 days'] = max(toint(entry.students_active_7d)),
+    ['Active, last 24 hours'] = max(toint(entry.students_active_24h)),
+    ['Notifications on'] = max(toint(entry.notifications_on))
+    by bin(TimeGenerated, {TimeRange:grain})
+| order by TimeGenerated asc
