@@ -3,8 +3,12 @@
 import zipfile
 from io import BytesIO
 
+import docx
 import pytest
+from docx.oxml import parse_xml
 from generated_files import (
+    QUADRATIC,
+    QUADRATIC_TEXT,
     FakeHeading,
     FakeImage,
     FakeSlide,
@@ -159,3 +163,93 @@ def test_unreadable_docx_raises_a_safe_error(data: bytes) -> None:
 def test_dispatch_by_extension(ext: str) -> None:
     assert extractor_for(ext) is extract_docx
     assert extract_file(ext, make_docx(["Fake"])) == [Page(1, "Fake")]
+
+
+# Text python-docx skips (T144) -----------------------------------------------------
+
+
+def docx_text(body_xml: str) -> str:
+    document = docx.Document()
+    body = document.element.body
+    root = parse_xml(
+        "<root "
+        'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
+        'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f"{body_xml}</root>"
+    )
+    for index, element in enumerate(list(root)):
+        body.insert(index, element)
+    output = BytesIO()
+    document.save(output)
+    (page,) = extract_docx(output.getvalue())
+    return page.text
+
+
+def p(*content: str) -> str:
+    return f"<w:p>{''.join(content)}</w:p>"
+
+
+def run(text: str) -> str:
+    return f'<w:r><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def math(text: str) -> str:
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def table(*cells: str) -> str:
+    return (
+        "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>"
+        + "".join(f"<w:tc>{cell}</w:tc>" for cell in cells)
+        + "</w:tr></w:tbl>"
+    )
+
+
+def text_box(*content: str) -> str:
+    box = f"<w:txbxContent>{p(*content)}</w:txbxContent>"
+    return (
+        '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
+        f"{box}</w:drawing></mc:Choice><mc:Fallback><w:pict>{box}</w:pict>"
+        "</mc:Fallback></mc:AlternateContent></w:r>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (p(run("Fake text"), text_box(run("Fake box"))), "Fake text\n\nFake box"),
+        (
+            p(
+                run("Fake "),
+                f"<w:ins>{run('new ')}</w:ins>",
+                "<w:del><w:r><w:delText>old </w:delText></w:r></w:del>",
+                f"<w:sdt><w:sdtPr/><w:sdtContent>{run('field')}</w:sdtContent></w:sdt>",
+            ),
+            "Fake new field",
+        ),
+        (
+            f"<w:sdt><w:sdtContent>{p(run('Fake block'))}</w:sdtContent></w:sdt>",
+            "Fake block",
+        ),
+        (
+            p(run("Fake text"), text_box(run("outer"), text_box(run("inner")))),
+            "Fake text\n\nouter\ninner",
+        ),
+        (
+            p(run("Fake text"), f"<w:del>{text_box(run('deleted'))}</w:del>"),
+            "Fake text",
+        ),
+        (p(f"<m:oMath><w:del>{math('5')}</w:del>{math('7')}</m:oMath>"), "7"),
+        (p(run("Roots: "), QUADRATIC), f"Roots: {QUADRATIC_TEXT}"),
+        (
+            table(
+                p(run("Fake cell")) + table(p(run("a")), p(run("b"))) + p(),
+                p(text_box(run("Fake box"))),
+            ),
+            "| Fake cell a, b | Fake box |\n| --- | --- |",
+        ),
+    ],
+)
+def test_text_outside_plain_paragraphs_is_read_once(body: str, expected: str) -> None:
+    assert docx_text(body) == expected

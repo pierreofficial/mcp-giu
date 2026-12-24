@@ -50,7 +50,7 @@ flowchart LR
 
 - **Image:** on each push to `main`, after the checks, tests and image tests pass, CI pushes `ghcr.io/pierreofficial/mcp-giu:<commit SHA>` (`.github/workflows/ci.yml`, job `publish`). No `latest` tag.
 - **Deploy** (`.github/workflows/deploy.yml`, GitHub environment `production`, Azure login by OIDC): after the owner approves, it runs the `migrate` job with the new tag and waits for it to succeed, updates `web` and waits until its new revision is ready and `https://<web address>/healthz` returns 200, then updates `worker`, then the notifier if it exists ([Notifier](#notifier)). Before the migrations it fails if any identity other than the notifier can unwrap with `notifier-vault-key` ([The notifications key check](#the-notifications-key-check)). If any step fails the run fails and `web` stays on, or is put back on, the previous image. Before the owner sets up Azure (repository variable `AZURE_CLIENT_ID` unset) the workflow skips without failing.
-- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job (`mcp-giu migrate`: the upgrade, then the app role `unimcp_app` with the password from `app-db-password`, then, when `NOTIFIER_DB_PASSWORD` is set (from [`notifierSecretsReady`](#turning-it-on)), the notifier role `unimcp_notifier` with the password from `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md))). They are not undone on a rollback, so each one must keep working with the previous image.
+- **Migrations** (Alembic) run before the new version starts, as the `migrate` Container Apps job (`mcp-giu migrate`: the upgrade, then the app role `unimcp_app` with the password from `app-db-password`, then, when `NOTIFIER_DB_PASSWORD` is set (from [`notifierSecretsReady`](#turning-it-on)), the notifier role `unimcp_notifier` with the password from `notifier-db-password` ([T113](../tasks/T113-notifications-data-model.md))). They are not undone on a rollback, so each one must keep working with the previous image. That image's own `mcp-giu migrate` doesn't know a newer migration and fails (`Can't locate revision`), so after a release with a migration roll back with `az containerapp update` ([Commands](#commands)), not by running `deploy.yml` with the older SHA: that run stops at `migrate` and leaves `web` and `worker` as they are.
 - **Infrastructure:** `infra/main.bicep` with `infra/production.bicepparam`, applied by the manual workflow `.github/workflows/infra.yml` (what-if, then apply when `apply` is ticked) or by `scripts/azure-bootstrap.sh`. The owner's first-time steps are in [`infra/README.md`](../../infra/README.md).
 - **Secrets** (database URLs, HMAC key) come from Azure Key Vault ([D15](../tdr/D15-azure-container-apps-hosting.md#secrets)); never in the repo or the image.
 
@@ -110,7 +110,8 @@ az role assignment create --assignee-object-id <principal> --assignee-principal-
 RG=rg-unimcp-prod
 # Address and current image
 az containerapp show -n unimcp-web -g $RG --query "{url: properties.configuration.ingress.fqdn, image: properties.template.containers[0].image}"
-# Roll back web and worker to an earlier image (or run deploy.yml by hand with that SHA)
+# Roll back web and worker to an earlier image (deploy.yml by hand with that SHA works
+# too, but only if no migration was added since)
 az containerapp update -n unimcp-web -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
 az containerapp update -n unimcp-worker -g $RG --image ghcr.io/pierreofficial/mcp-giu:<older sha>
 # Revisions and logs
@@ -230,6 +231,8 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Jobs left `running` by a worker that died ([T110](../tasks/T110-worker-crash-reclaim.md)) | `job_reclaimed` (warning: queued again), `job_abandoned` (warning: failed after `JOB_MAX_ATTEMPTS` claims, with its file for `extract` and `ocr`) | `job_id`, `kind`. A few after a deploy or restart are expected; `job_abandoned` means a file crashes the worker every time |
 | A running job's lease | `job_lease_lost` (warning: the job was reclaimed while its handler still ran; its result is dropped), `job_lease_renewal_failed` (warning: retried at the next renewal) | `job_id`, `kind`; `error` (only the exception type) for a failed renewal. `job_lease_lost` means a worker was stalled longer than `JOB_LEASE_SECONDS` |
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
+| Older files read again in the background ([Files read again](#files-read-again-after-an-extraction-change)) | `reextraction_failed` (warning: the file keeps its old text) | `error` (only the exception type) |
+| PDF pages whose drawing and formula hints failed ([T144](../tasks/T144-complete-file-reading.md)) | `pdf_hints_failed` (warning, once per file: the text is kept, those pages may lack a `view_page` hint) | `pages` (how many), `error` (only the exception types) |
 | Totals of students and connections ([Owner dashboard](#owner-dashboard)) | `usage_snapshot` (worker, info: every 10 minutes and when it starts), `usage_snapshot_failed` (warning: tried again 10 minutes later) | `students_connected`, `students_active_24h`, `students_active_7d`, `students_sign_in_needed`, `connections_active`, `telegram_linked`, `notifications_on`, `notifications_stopped`: totals only. `error` (only the exception type) for a failure. Every worker logs its own line, so take the latest or the highest, never a sum |
 
 #### Notifier metrics (T126)
@@ -272,6 +275,23 @@ AzureDiagnostics
 | where id_s contains "/keys/notifier-vault-key"
 | summarize unwraps = count() by caller = identity_claim_oid_g, status = httpStatusCode_d, bin(TimeGenerated, 1h)
 ```
+
+### Files read again after an extraction change
+
+When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4, [T144](../tasks/T144-complete-file-reading.md)), the worker reads the older PDF, PowerPoint, Word, notebook, `.text` and ZIP files again from their kept originals:
+
+- It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
+- Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
+- OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
+- Expect the worker's CPU to be busy until the older files are done. How many are left:
+
+```sql
+SELECT ext, status, count(*) FROM files
+WHERE extraction_version < 1 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get version 0 and are read again after the next deploy.
 
 ### Owner dashboard
 
@@ -802,7 +822,7 @@ What the import does, in order: it checks the map, walks the folder (links are s
 
 New files are imported before old versions are removed, so content that is still in the folder under another path is kept and not processed again. Entries are never removed for a file that is still in the folder but could not be read, was over the per-file limit, or whose top-level folder was dropped from `archive-map.yaml`: the report lists the latter under "Kept"; delete the files from the folder to remove them. A file the store could not delete (a volume error) is listed under "Could not be deleted from the file store"; its rows are gone, so delete the listed paths from the `filestore` volume by hand.
 
-Accepted types are those of CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, plain text and code, images and ZIP. Lecture notes and semester content that also exist on the CMS are imported too; [T080](../tasks/T080-archive-duplicate-hiding.md) hides the duplicates.
+Accepted types are those of CMS file reading ([P04](../prd/P04-file-reading.md)): PDF, PPTX, DOCX, XLSX, Jupyter notebooks, plain text and code, images and ZIP. Lecture notes and semester content that also exist on the CMS are imported too; [T080](../tasks/T080-archive-duplicate-hiding.md) hides the duplicates.
 
 The report:
 

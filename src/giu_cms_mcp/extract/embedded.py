@@ -29,6 +29,8 @@ MIN_SIDE_PX = 300
 # Not decoded at all: about 200 MB of RGBA pixels, far past any useful screenshot.
 MAX_IMAGE_PIXELS = 50_000_000
 
+# How the text of an image starts in `file_pages.text`, in every kind of file.
+IMAGE_TEXT = "[Image text"
 LIMIT_REACHED = "OCR reached the 5-minute limit for this file"
 
 Pixels = np.ndarray[Any, np.dtype[np.uint8]]
@@ -95,18 +97,32 @@ def image_section(label: str, texts: Sequence[str | None]) -> str:
     skipped = sum(1 for text in texts if text is None)
     parts = []
     if read:
-        parts.append(f"[Image text, {label}]\n" + "\n\n".join(read))
+        parts.append(f"{IMAGE_TEXT}, {label}]\n" + "\n\n".join(read))
     if skipped:
         images = "1 image" if skipped == 1 else f"{skipped} images"
-        parts.append(f"[Image text, {label}: {images} not read, {LIMIT_REACHED}]")
+        parts.append(f"{IMAGE_TEXT}, {label}: {images} not read, {LIMIT_REACHED}]")
     return "\n\n".join(parts)
 
 
 def inline_image_text(text: str | None) -> str:
     """A Word image's text, placed where the image is."""
     if text is None:
-        return f"[Image text: not read, {LIMIT_REACHED}]"
-    return f"[Image text]\n{text}" if text else ""
+        return f"{IMAGE_TEXT}: not read, {LIMIT_REACHED}]"
+    return f"{IMAGE_TEXT}]\n{text}" if text else ""
+
+
+def stored_image_text(text: str) -> str:
+    """The images' text in a page's stored text: everything from the header
+    `image_section` writes, or each paragraph `inline_image_text` writes."""
+    paragraphs = text.split("\n\n")
+    found = []
+    for index, paragraph in enumerate(paragraphs):
+        if paragraph.startswith(f"{IMAGE_TEXT},"):
+            found += paragraphs[index:]
+            break
+        if paragraph.startswith(IMAGE_TEXT):
+            found.append(paragraph)
+    return "\n\n".join(found)
 
 
 def with_section(text: str, section: str) -> str:

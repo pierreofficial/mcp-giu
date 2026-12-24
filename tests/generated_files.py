@@ -4,6 +4,7 @@ Text is fake; nothing here comes from the CMS.
 """
 
 import datetime
+import json
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -300,3 +301,81 @@ def make_zip(
         for name, data in entries:
             archive.writestr(name, data)
     return buffer.getvalue()
+
+
+def make_ipynb(cells: Sequence[Mapping[str, object]]) -> bytes:
+    """A notebook (format 4) with `cells` as they are stored in the file."""
+    return json.dumps(
+        {"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
+    ).encode()
+
+
+def code_cell(source: str, *outputs: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "cell_type": "code",
+        "execution_count": 1,
+        "metadata": {},
+        "source": source.splitlines(keepends=True),
+        "outputs": outputs,
+    }
+
+
+def markdown_cell(source: str) -> dict[str, object]:
+    return {"cell_type": "markdown", "metadata": {}, "source": source}
+
+
+def printed_output(text: str) -> dict[str, object]:
+    return {"output_type": "stream", "name": "stdout", "text": text}
+
+
+def display_output(**data: str) -> dict[str, object]:
+    """An output stored in several forms: `text_plain="1"`, `image_png="iVBOR..."`."""
+    forms = {kind.replace("_", "/", 1): value for kind, value in data.items()}
+    return {"output_type": "display_data", "metadata": {}, "data": forms}
+
+
+# Office equations ----------------------------------------------------------------
+
+MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+
+
+def math(name: str, *children: str, **properties: str) -> str:
+    """One OMML element, such as `math("f", math("num", ...), math("den", ...))`, with
+    its `m:<name>Pr` properties."""
+    settings = "".join(f'<m:{key} m:val="{val}"/>' for key, val in properties.items())
+    settings = f"<m:{name}Pr>{settings}</m:{name}Pr>" if settings else ""
+    return f"<m:{name}>{settings}{''.join(children)}</m:{name}>"
+
+
+def math_text(text: str) -> str:
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def equation(*parts: str) -> str:
+    return f'<m:oMath xmlns:m="{MATH_NS}">{"".join(parts)}</m:oMath>'
+
+
+QUADRATIC = equation(
+    math_text("x="),
+    math(
+        "f",
+        math(
+            "num",
+            math_text("-b\N{PLUS-MINUS SIGN}"),
+            math(
+                "rad",
+                math("deg"),
+                math(
+                    "e",
+                    math(
+                        "sSup", math("e", math_text("b")), math("sup", math_text("2"))
+                    ),
+                    math_text("-4ac"),
+                ),
+                degHide="1",
+            ),
+        ),
+        math("den", math_text("2a")),
+    ),
+)
+QUADRATIC_TEXT = "x=(-b\N{PLUS-MINUS SIGN}\N{SQUARE ROOT}(b^2-4ac))/2a"

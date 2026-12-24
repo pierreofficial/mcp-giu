@@ -131,3 +131,34 @@ def test_the_grade_values_migration_downgrades_and_upgrades_cleanly(
     finally:
         upgrade_to_head(migrated_engine)
     assert show_grade_values_column(migrated_engine) == ("boolean", "NO", "false")
+
+
+def extraction_columns(engine: Engine) -> list[tuple[str, str, str]]:
+    """The columns of migration 0024: name, whether they can be null, default."""
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT column_name, is_nullable, column_default"
+                " FROM information_schema.columns WHERE table_schema = 'public'"
+                " AND (table_name, column_name) IN"
+                " (('files', 'extraction_version'), ('file_pages', 'has_formula'))"
+                " ORDER BY 1"
+            )
+        )
+        return [(row[0], row[1], row[2]) for row in rows]
+
+
+def test_the_extraction_version_migration_downgrades_and_upgrades_cleanly(
+    migrated_engine: Engine,
+) -> None:
+    at_head = [
+        ("extraction_version", "NO", "'0'::smallint"),
+        ("has_formula", "NO", "false"),
+    ]
+    assert extraction_columns(migrated_engine) == at_head
+    try:
+        downgrade_to(migrated_engine, "0023")
+        assert extraction_columns(migrated_engine) == []
+    finally:
+        upgrade_to_head(migrated_engine)
+    assert extraction_columns(migrated_engine) == at_head

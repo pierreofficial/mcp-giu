@@ -20,13 +20,13 @@ import re
 from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError, Page
 
 # Plain text, data and the code languages taught at GIU, lower case without the dot
-# as in `files.ext`. Notebooks (`.ipynb`) are left out: as-is they are mostly JSON
-# and embedded images.
+# as in `files.ext`. Notebooks (`.ipynb`) have their own extractor: as-is they are
+# mostly JSON and embedded images.
 # fmt: off
 TEXT_EXTENSIONS = frozenset(
     {
         # Plain text and data.
-        "txt", "md", "csv", "tsv", "json", "xml", "yaml", "yml", "tex",
+        "txt", "text", "md", "csv", "tsv", "json", "xml", "yaml", "yml", "tex",
         # Web.
         "html", "htm", "css", "js", "jsx", "ts", "tsx", "php",
         # Programming languages.

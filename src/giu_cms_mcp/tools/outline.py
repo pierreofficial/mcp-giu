@@ -19,11 +19,12 @@ compaction and chunk planning `read_file` uses, so the numbers always agree.
 import asyncio
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from mcp.server.mcpserver import Context
 
+from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.pptx import NOTES_HEADING
 from giu_cms_mcp.extract.zip import is_zip
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
@@ -250,7 +251,16 @@ async def _item_state(
     size, calls_text = size_parts(total, tokens, calls, text.slides)
     if is_zip(stored.ext):
         return _READY, f"ready, ZIP (its listing: {size}, {calls_text})"
-    return _READY, f"ready, {size}, {calls_text}"
+    unread = _unread_note(text.unread, text.slides)
+    return _READY, f"ready, {size}, {calls_text}{unread}"
+
+
+def _unread_note(unread: Collection[int], slides: bool) -> str:
+    """The pages OCR didn't reach in time (T144), after a file's size."""
+    if not unread:
+        return ""
+    noun = "slides" if slides else "pages"
+    return f"; {numbers_text(noun, sorted(unread))} not read ({LIMIT_REACHED})"
 
 
 async def _processing(reader: FileReader, stored: StoredFile) -> str:
@@ -373,7 +383,8 @@ async def _file_outline(
         return compose(title, "_(this file has no text)_")
     text = await FileText.load(reader, target, stored, inner_path, total)
     if inner_path is None and is_zip(stored.ext):
-        return compose(title, *_zip_lines(text))
+        unread = await reader.unread_pages(stored.id)
+        return compose(title, *_zip_lines(text, unread))
     tokens, calls = await asyncio.to_thread(text.size)
     return compose(
         title,
@@ -431,6 +442,9 @@ def _unit_lines(text: FileText, label: str) -> list[str]:
         lines.append(f"- {empty}")
     if text.waiting:
         lines.append(f"- {numbers_text(noun, sorted(text.waiting))}: _(OCR pending)_")
+    if text.unread:
+        listed = numbers_text(noun, sorted(text.unread))
+        lines.append(f"- {listed}: _(not read, {LIMIT_REACHED})_")
     return lines
 
 
@@ -544,7 +558,7 @@ def _title(text: str) -> str:
     return title
 
 
-def _zip_lines(text: FileText) -> list[str]:
+def _zip_lines(text: FileText, unread: Mapping[str, Collection[int]]) -> list[str]:
     """A ZIP's inner files from its listing (`extract.zip.listing_pages`): path,
     type, size and state, then how to read or outline one."""
     entries = []
@@ -569,6 +583,7 @@ def _zip_lines(text: FileText) -> list[str]:
             state = f"{pages} {noun}{'' if pages == '1' else 's'}"
             if path in text.pending_ocr:
                 state += ", OCR pending"
+            state += _unread_note(unread.get(path, ()), noun == "slide")
         else:
             state = escape_markdown(status)
         lines.append(

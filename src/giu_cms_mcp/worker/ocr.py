@@ -11,10 +11,10 @@ worker stops it (`OcrProcess`). Each batch's payload holds the time left
 (`ocr_seconds_left`); when a batch ends, the time it
 used is taken off the file's batches still queued. The limit covers all its pages and
 images, including those of files inside a ZIP, which are read from the kept ZIP by
-their `inner_path` (T036). Pages with no text layer are read first; a page not read
-within the limit fails the file and the file's queued batches. Images are read next,
-in page order; images not reached within the limit are skipped and the page's text
-says so, and the file still becomes `ready`.
+their `inner_path` (T036). Pages with no text layer are read first, then images, in page
+order. Those not reached within the limit are skipped: the page's text says so
+(`store.files.PAGE_NOT_READ` is the whole text of a page not read), and the file still
+becomes `ready` with the pages that were read (T144).
 
 Each batch stores its pages' text when it is done, so they can be read at once. The
 OCR'd text of a page replaces its empty text with `ocr = true`. An image's text is
@@ -40,7 +40,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.extract import ExtractError
 from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
-from giu_cms_mcp.extract.embedded import EmbeddedPicture, image_section, with_section
+from giu_cms_mcp.extract.embedded import (
+    EmbeddedPicture,
+    image_section,
+    stored_image_text,
+    with_section,
+)
 from giu_cms_mcp.extract.image import (
     IMAGE_EXTENSIONS,
     image_file_pictures,
@@ -50,13 +55,17 @@ from giu_cms_mcp.extract.ocr import ocr_image, ocr_pdf_pages
 from giu_cms_mcp.extract.pdf import pdf_page_pictures
 from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
 from giu_cms_mcp.extract.zip import extension, is_zip, read_member
-from giu_cms_mcp.store.files import file_pages, files, page_text_sha256
+from giu_cms_mcp.store.files import (
+    PAGE_NOT_READ,
+    file_pages,
+    files,
+    page_text_sha256,
+)
 from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError, safe_error
 
 OCR_TIMEOUT_SECONDS = 5 * 60
-TIMEOUT_ERROR = "OCR took longer than the 5-minute limit for one file and was stopped."
 NOT_PDF = "OCR is only supported for PDF files."
 NO_IMAGE_OCR = (
     "Image OCR is only supported for PDF, PowerPoint, Word, PNG and JPG files."
@@ -121,14 +130,7 @@ def handle_ocr(
             else process.child(job.file_id, documents, seconds_left)
         )
         with child:
-            page_texts: dict[tuple[str, int], str] = {}
-            try:
-                for inner_path, page_nos in pages.items():
-                    texts = child.call(ocr_document_pages, inner_path, page_nos)
-                    for page_no, text in texts.items():
-                        page_texts[(inner_path, page_no)] = text
-            except OcrTimeout:
-                raise JobError(TIMEOUT_ERROR) from None
+            page_texts = read_page_texts(child, pages)
             image_texts = read_images(child, images)
         save_ocr_text(
             engine,
@@ -147,12 +149,19 @@ def handle_ocr(
 
 def fail_file(engine: Engine, file_id: int, error: str) -> None:
     """Mark the file `failed` with `error`, and its OCR batches still queued too, so
-    that they don't run or show as pending."""
+    that they don't run or show as pending. A `ready` file, read again in the
+    background (`worker.reextract`), keeps its text and stays `ready`, and gets the
+    fingerprint its last batch would have set."""
     with engine.begin() as connection:
         connection.execute(
             update(files)
-            .where(files.c.id == file_id)
+            .where(files.c.id == file_id, files.c.status != "ready")
             .values(status="failed", error=error)
+        )
+        connection.execute(
+            update(files)
+            .where(files.c.id == file_id, files.c.status == "ready")
+            .values(text_sha256=page_text_sha256(file_id))
         )
         connection.execute(
             update(jobs)
@@ -204,6 +213,28 @@ def inner_file(data: bytes, inner_path: str) -> bytes:
         raise JobError(str(exc)) from None
 
 
+def read_page_texts(
+    child: "OcrChild", pages: Mapping[str, Sequence[int]]
+) -> dict[tuple[str, int], str | None]:
+    """The text of each requested page by `(inner_path, page_no)`; `None` for the
+    pages not reached within the time limit. One call per page, so the limit loses
+    only the page it stops."""
+    texts: dict[tuple[str, int], str | None] = {}
+    timed_out = False
+    for inner_path, page_nos in pages.items():
+        for page_no in page_nos:
+            text = None
+            if not timed_out:
+                try:
+                    text = child.call(ocr_document_pages, inner_path, [page_no])[
+                        page_no
+                    ]
+                except OcrTimeout:
+                    timed_out = True
+            texts[(inner_path, page_no)] = text
+    return texts
+
+
 def read_images(
     child: "OcrChild", requests: Sequence[ImageRequest]
 ) -> dict[tuple[str, int], list[str | None]]:
@@ -235,7 +266,13 @@ def text_with_images(
 ) -> str:
     """The page's `text` with its images' text: at the end of a PDF page or a slide,
     after the paragraph or table holding each image in a Word file, and as the whole
-    text of a PNG or JPG file."""
+    text of a PNG or JPG file.
+
+    A page read again in the background already has the text its images gave before
+    (`worker.reextract`). The new text replaces it, unless time ran out."""
+    before = stored_image_text(text)
+    if before and None in image_texts:
+        return text
     kind, data = documents[inner_path]
     if kind in IMAGE_EXTENSIONS:
         return image_file_text(image_texts)
@@ -248,7 +285,8 @@ def text_with_images(
             return text
         return page_text(pages[page_no - 1], image_texts)
     label = f"slide {page_no}" if kind == "pptx" else f"page {page_no}"
-    return with_section(text, image_section(label, image_texts))
+    own = text.removesuffix(before).rstrip()
+    return with_section(own, image_section(label, image_texts))
 
 
 class OcrChild:
@@ -470,18 +508,20 @@ ImageTextComposer = Callable[[str, int, str, Sequence[str | None]], str]
 def save_ocr_text(
     engine: Engine,
     job: Job,
-    texts: dict[tuple[str, int], str],
+    texts: Mapping[tuple[str, int], str | None],
     image_texts: Mapping[tuple[str, int], Sequence[str | None]] | None = None,
     compose: ImageTextComposer | None = None,
     seconds_used: float = 0.0,
 ) -> None:
-    """Store each OCR'd page of the batch `job`, keyed by `(inner_path, page_no)`, and
-    add the text of the pages' large images with `compose`, in one transaction.
+    """Store each OCR'd page of the batch `job`, keyed by `(inner_path, page_no)`
+    (`None` is stored as `PAGE_NOT_READ`), and add the text of the pages' large images
+    with `compose`, in one transaction.
 
     The same transaction marks `job` done, takes `seconds_used` off the file's
-    batches still queued, and marks the file `ready` when no other batch of it is
-    queued or running. The file's row lock makes two batches finishing at once see
-    each other's outcome, so exactly one of them marks the file `ready`.
+    batches still queued, and marks the file `ready`, with its fingerprint, when no
+    other batch of it is queued or running. The file's row lock makes two batches
+    finishing at once see each other's outcome, so exactly one of them marks the file
+    `ready`.
     """
     file_id = job.file_id
     with engine.begin() as connection:
@@ -496,7 +536,9 @@ def save_ocr_text(
                     file_pages.c.inner_path == inner_path,
                     file_pages.c.page_no == page_no,
                 )
-                .values(text=text, ocr=True)
+                .values(
+                    text=PAGE_NOT_READ if text is None else text, ocr=text is not None
+                )
             )
         if image_texts and compose is not None:
             save_image_text(connection, file_id, image_texts, compose)
@@ -524,7 +566,7 @@ def save_ocr_text(
             .select_from(jobs)
             .where(*others, jobs.c.status.in_(("queued", "running")))
         ).scalar_one()
-        if pending == 0 and status == "processing":
+        if pending == 0 and status in ("processing", "ready"):
             connection.execute(
                 update(files)
                 .where(files.c.id == file_id)

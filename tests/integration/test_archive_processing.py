@@ -15,7 +15,9 @@ from generated_files import (
     FakePage,
     FakeSheet,
     FakeSlide,
+    code_cell,
     make_docx,
+    make_ipynb,
     make_pdf,
     make_pptx,
     make_xlsx,
@@ -36,7 +38,7 @@ from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import job_handlers, run_one
-from giu_cms_mcp.worker.ocr import TIMEOUT_ERROR, handle_ocr
+from giu_cms_mcp.worker.ocr import handle_ocr
 
 LIMIT = 10 * 10**9
 
@@ -85,6 +87,12 @@ SAMPLES = (
         "tapirxlsx",
     ),
     Sample("CSEN 401 Lecture Notes/notes.txt", b"Notes lemurtxt", "lemurtxt"),
+    Sample("CSEN 401 Lecture Notes/notes.text", b"Notes dingotext", "dingotext"),
+    Sample(
+        "CSEN 401 Lecture Notes/lab2.ipynb",
+        make_ipynb([code_cell("caracalipynb = 1")]),
+        "caracalipynb",
+    ),
     Sample("CSEN 401 Lecture Notes/summary.md", b"# Summary\n\nmarmotmd", "marmotmd"),
     Sample("CSEN 401 Exams/grades.csv", b"name,mark\nquokkacsv,7\n", "quokkacsv"),
     Sample("CSEN 401 Lecture Notes/demo.py", b"print('narwhalpy')\n", "narwhalpy"),
@@ -246,6 +254,6 @@ def test_archive_ocr_past_the_time_limit_is_stopped(
 
     with engine.connect() as connection:
         file = connection.execute(select(files.c.status, files.c.error)).one()
-    assert tuple(file) == ("failed", TIMEOUT_ERROR)
+    assert tuple(file) == ("ready", None)
     assert search(engine, sample.word) == []
     assert no_cms == []

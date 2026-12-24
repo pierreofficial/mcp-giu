@@ -112,8 +112,8 @@ DEFAULT_MAX_DELETE_PERCENT = 20.0
 DEFAULT_MAX_DELETE_FILES = 50
 
 # The types CMS file reading handles (P04 R2, T035), by lowercase extension.
-DOCUMENT_TYPES = frozenset({"pdf", "pptx", "docx", "xlsx"})
-TEXT_TYPES = frozenset({"txt", "md", "csv"})
+DOCUMENT_TYPES = frozenset({"pdf", "pptx", "docx", "xlsx", "ipynb"})
+TEXT_TYPES = frozenset({"txt", "text", "md", "csv"})
 CODE_TYPES = frozenset(
     {
         "asm", "c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java",

@@ -4,21 +4,63 @@ A page with no text layer (for example a scanned page) is marked `needs_ocr`; OC
 later in its own job (T031). On pages that do have text, large embedded images are
 counted for the same job, which reads their text (T074). Pages are not rendered here:
 images are rendered on demand from the kept original (D12).
+
+A page holding a vector drawing (`drawings.py`) counts as having images, and one whose
+formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the reader
+to `view_page` (T144). These hints are best effort: an error in them never loses the
+page's text.
 """
 
+import logging
+import re
+from dataclasses import dataclass, replace
 from functools import partial
+from itertools import compress
 from typing import Any
 
 import pymupdf
 
 from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
+from giu_cms_mcp.extract.drawings import PageShapes, drawing_pages, page_shapes
 from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
     Pixels,
     is_large,
     pixmap_pixels,
 )
+from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
+
+# `get_image_info` decodes every image, which takes seconds on a page made of thousands
+# of tiny ones. A page with more images than this is crowded.
+CROWDED_IMAGES = 300
+# Just under `is_large`'s share, so that rounding can't hide a large image.
+TINY_SHARE = 0.24
+# The size of an inline image, which `get_images` doesn't list.
+LARGE_INLINE_IMAGE = re.compile(rb"/(?:W|H|Width|Height)\s+(?:[3-9]\d\d|\d{4,})")
+# `get_cdrawings` keeps every line and curve in memory, and a small file can draw
+# millions. A page with more than `MAX_ITEMS` isn't read for drawings and formulas: it
+# gets the hint. One path is built whole, so a stream's size is limited too.
+MAX_ITEMS = 250_000
+MAX_STREAM_BYTES = 8_000_000
+# Less page content than this, without forms, can't reach `MAX_ITEMS`.
+SAFE_CONTENT_BYTES = 1_000_000
+# How many paths of a file are kept to find the shapes its pages repeat.
+MAX_KEPT_PATHS = 1_000_000
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Hints:
+    """What a page's drawings and formulas say about it."""
+
+    # It draws too much to be read, so it gets the hint.
+    draws_too_much: bool = False
+    has_formula: bool = False
+    # Of a page with no picture, whose drawings decide whether it gets the hint.
+    shapes: PageShapes | None = None
+    paths: int = 0
 
 
 def extract_pdf(data: bytes) -> list[Page]:
@@ -33,34 +75,179 @@ def extract_pdf(data: bytes) -> list[Page]:
         if document.page_count == 0:
             raise ExtractError("The PDF has no pages.")
         pages = []
+        crowded = False
+        drawn: dict[int, PageShapes] = {}
+        kept_paths = 0
+        # The pages whose hints failed, with the error's type.
+        failed: dict[int, str] = {}
         for index in range(document.page_count):
             page = document[index]
-            text = clean_text(page.get_text())
+            # One text page serves both reads, so the page is interpreted once.
+            textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
+            text = clean_text(page.get_text(textpage=textpage))
+            # Image XObjects and inline images both count.
+            only_tiny = False
+            if crowded:
+                try:
+                    only_tiny = has_only_tiny_images(page)
+                except Exception as exc:  # noqa: BLE001
+                    failed[index] = type(exc).__name__
+            if only_tiny:
+                has_images, large = True, 0
+            else:
+                images = page.get_image_info()
+                has_images, large = bool(images), len(only_large(page, images))
+                crowded = crowded or len(images) > CROWDED_IMAGES
+            try:
+                hints = page_hints(page, textpage, has_images)
+            except Exception as exc:  # noqa: BLE001
+                failed[index] = type(exc).__name__
+                hints = Hints()
+            if hints.shapes is not None:
+                drawn[index] = hints.shapes
+                kept_paths += hints.paths
             pages.append(
                 Page(
                     page_no=index + 1,
                     text=text,
-                    # Image XObjects and inline images both count.
-                    has_images=bool(page.get_image_info()),
+                    has_images=has_images or hints.draws_too_much,
                     needs_ocr=not text,
                     # A page with no text layer is OCR'd whole instead (T031).
-                    large_images=len(large_images(page)) if text else 0,
+                    large_images=large if text else 0,
+                    has_formula=hints.has_formula,
                 )
             )
+            if kept_paths > MAX_KEPT_PATHS:
+                flag_drawings(pages, drawn, failed)
+                drawn, kept_paths = {}, 0
+    flag_drawings(pages, drawn, failed)
+    if failed:
+        # Once per file, without the message: it could quote the file.
+        logger.warning(
+            "pdf_hints_failed",
+            extra={
+                "pages": len(failed),
+                "error": ", ".join(sorted(set(failed.values()))),
+            },
+        )
     return pages
+
+
+def page_hints(
+    page: pymupdf.Page, textpage: pymupdf.TextPage, has_images: bool
+) -> Hints:
+    math = has_math_font(font[3] for font in page.get_fonts())
+    if has_images and not math:
+        return Hints()
+    drawings = read_drawings(page)
+    if drawings is None:
+        return Hints(draws_too_much=True)
+    shapes = None
+    if not has_images:
+        shapes = page_shapes(page.rect.width * page.rect.height, drawings)
+    return Hints(
+        has_formula=math and has_broken_formula(page, textpage, drawings),
+        shapes=shapes,
+        paths=len(drawings),
+    )
+
+
+def flag_drawings(
+    pages: list[Page], drawn: dict[int, PageShapes], failed: dict[int, str]
+) -> None:
+    """Set `has_images` on the pages of `drawn` that hold a drawing. An error is noted
+    in `failed` for all of them."""
+    try:
+        found = drawing_pages(list(drawn.values()))
+    except Exception as exc:  # noqa: BLE001
+        failed |= dict.fromkeys(drawn, type(exc).__name__)
+        return
+    for index in compress(drawn, found):
+        pages[index] = replace(pages[index], has_images=True)
+
+
+def read_drawings(page: pymupdf.Page) -> list[dict[str, Any]] | None:
+    """The page's `get_cdrawings()`, or `None` when it draws too much to keep."""
+    content = len(page.read_contents())
+    forms = [
+        len(page.parent.xref_stream(xref) or b"") for xref, *_ in page.get_xobjects()
+    ]
+    if max(content, *forms, 0) > MAX_STREAM_BYTES:
+        return None
+    if not forms and content < SAFE_CONTENT_BYTES:
+        drawings: list[dict[str, Any]] = page.get_cdrawings()
+        return drawings
+    kept: list[dict[str, Any]] = []
+    items = 0
+
+    def keep(path: dict[str, Any]) -> bool:
+        nonlocal items
+        items += len(path["items"])
+        if items > MAX_ITEMS:
+            kept.clear()
+        # As `get_cdrawings` does without a callback: a fill and its outline are one.
+        elif (
+            kept
+            and (kept[-1]["type"], path["type"]) == ("f", "s")
+            and kept[-1]["items"] == path["items"]
+        ):
+            kept[-1] = path | kept[-1] | {"type": "fs"}
+        else:
+            kept.append(path)
+        return True
+
+    page.get_cdrawings(callback=keep)
+    return None if items > MAX_ITEMS else kept
+
+
+def has_only_tiny_images(page: pymupdf.Page) -> bool:
+    """Whether the page is crowded with images and none is large, without decoding
+    them. False when it isn't sure. Only tried once a file has had a crowded page, so
+    that ordinary files don't pay for it."""
+    if any(
+        is_large(width, height)
+        for _, _, width, height, *_ in page.get_images(full=True)
+    ):
+        return False
+    forms = (page.parent.xref_stream(xref) for xref, *_ in page.get_xobjects())
+    if any(LARGE_INLINE_IMAGE.search(part) for part in (page.read_contents(), *forms)):
+        return False
+    boxes = [box for kind, box, *_ in page.get_bboxlog() if kind == "fill-image"]
+    most = TINY_SHARE * page.rect.width * page.rect.height
+    return len(boxes) > CROWDED_IMAGES and all(
+        (x1 - x0) * (y1 - y0) < most for x0, y0, x1, y1 in boxes
+    )
+
+
+def has_broken_formula(
+    page: pymupdf.Page, textpage: pymupdf.TextPage, drawings: list[dict[str, Any]]
+) -> bool:
+    """`drawings` is the page's `get_cdrawings()`."""
+    lines = [
+        line
+        for block in page.get_text("dict", textpage=textpage)["blocks"]
+        for line in block.get("lines", ())
+    ]
+    return has_large_symbols(lines) or has_fraction(lines, drawings)
 
 
 def large_images(page: pymupdf.Page, xrefs: bool = False) -> list[dict[str, Any]]:
     """The page's large images (`get_image_info` entries) in drawing order. `xrefs`
     adds each image's `xref`, which takes longer."""
+    return only_large(page, page.get_image_info(xrefs=xrefs))
+
+
+def only_large(
+    page: pymupdf.Page, images: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     page_area = page.rect.width * page.rect.height
-    images = []
-    for info in page.get_image_info(xrefs=xrefs):
+    large = []
+    for info in images:
         shown = pymupdf.Rect(info["bbox"]) & page.rect
         share = 0.0 if shown.is_empty or not page_area else shown.get_area() / page_area
         if is_large(info["width"], info["height"], share):
-            images.append(info)
-    return images
+            large.append(info)
+    return large
 
 
 def pdf_page_pictures(

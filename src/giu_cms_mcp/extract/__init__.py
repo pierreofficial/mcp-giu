@@ -8,6 +8,7 @@ module here and one entry to `EXTRACTORS`.
 from giu_cms_mcp.extract.base import ExtractError, Extractor, Page
 from giu_cms_mcp.extract.docx import extract_docx
 from giu_cms_mcp.extract.image import IMAGE_EXTENSIONS, extract_image, is_image
+from giu_cms_mcp.extract.notebook import extract_notebook
 from giu_cms_mcp.extract.pdf import extract_pdf
 from giu_cms_mcp.extract.pptx import extract_pptx
 from giu_cms_mcp.extract.text import TEXT_EXTENSIONS, extract_text
@@ -15,6 +16,7 @@ from giu_cms_mcp.extract.xlsx import extract_xlsx
 from giu_cms_mcp.extract.zip import extract_zip
 
 __all__ = [
+    "EXTRACTION_VERSION",
     "EXTRACTORS",
     "ExtractError",
     "Extractor",
@@ -25,9 +27,15 @@ __all__ = [
     "is_image",
 ]
 
+# Stored with each file it read. Raise it when an extractor's output changes, and set
+# `worker.reextract.CHANGED_TYPES` to the types whose output changed: the worker then
+# reads those stored files again (T144).
+EXTRACTION_VERSION = 1
+
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
 EXTRACTORS: dict[str, Extractor] = {
     "docx": extract_docx,
+    "ipynb": extract_notebook,
     "pdf": extract_pdf,
     "pptx": extract_pptx,
     "xlsx": extract_xlsx,

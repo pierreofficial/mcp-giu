@@ -35,7 +35,8 @@ _FOOTER = re.compile(
     r"of (\d+)(?: \(\d+%\))?\. "
     r"(?:(?:Not the end of the file\. )?"
     r"(?:Next|(?:Pages?|Slides?) [^:`]+ not read yet): (`+)(.+?)\4"
-    r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\.)"
+    r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\."
+    r"|, but [^`\n]+ not read, .+)"
     r"|End of file, but (.+ still being read: .+))$",
     re.MULTILINE,
 )

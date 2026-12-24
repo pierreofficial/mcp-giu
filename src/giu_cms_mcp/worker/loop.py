@@ -5,8 +5,9 @@ client and no credentials (D09). `job_handlers` maps each job kind to its handle
 `extract` is added by T030, and `ocr` and `render` by later tasks. Between jobs it also
 runs the hourly retention sweep (T058), which deletes rows only, the reclaim of jobs
 left `running` by a worker that died (T110), and the usage totals for the owner's
-dashboard (T142). While a job runs, a thread renews its lease, so a live job is never
-reclaimed however long it takes.
+dashboard (T142). With no job to run it reads files stored before the extraction
+changed again (`worker.reextract`, T144). While a job runs, a thread renews its lease,
+so a live job is never reclaimed however long it takes.
 """
 
 import logging
@@ -45,6 +46,7 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
 from giu_cms_mcp.worker.ocr import OcrProcess, handle_ocr
+from giu_cms_mcp.worker.reextract import Reextraction
 from giu_cms_mcp.worker.render import handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
 
@@ -347,13 +349,19 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     worker = worker_id()
     logger.info("worker_started", extra={"worker": worker})
     ocr_process = OcrProcess()
+    reextraction = Reextraction(engine, store)
+
+    def on_idle() -> None:
+        ocr_process.close()
+        reextraction.run_next()
+
     try:
         run(
             engine,
             worker,
             stop,
             job_handlers(engine, store, ocr_process),
-            on_idle=ocr_process.close,
+            on_idle=on_idle,
             lease=lease,
         )
     finally:

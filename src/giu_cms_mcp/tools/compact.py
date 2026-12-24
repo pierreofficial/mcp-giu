@@ -16,7 +16,7 @@ Only true noise is removed, per file type (`kind_of`):
 - Word: empty pages and whitespace. Word headers and footers aren't extracted.
 - Excel: consecutive pages of one sheet are joined, with the sheet heading and header
   row once per chunk, and trailing empty cells of a row are dropped.
-- Text and code: trailing spaces and runs of blank lines only; indentation is kept.
+- Text, code and notebooks: trailing spaces and runs of blank lines only; indentation is kept.
 - Images and ZIP listings: unchanged.
 
 Every stored line still reaches the reader, as the T083 lossless check
@@ -85,7 +85,7 @@ def kind_of(ext: str) -> Kind:
         return "word"
     if ext == "xlsx":
         return "sheet"
-    if ext in TEXT_EXTENSIONS:
+    if ext == "ipynb" or ext in TEXT_EXTENSIONS:
         return "text"
     return "plain"
 
@@ -104,11 +104,15 @@ class CompactPage:
     whole: str = ""
     """The page's tidied text before its headers and footers were removed: Q5
     counts a formula page's tokens on the whole page."""
+    has_formula: bool = False
+    """The extraction found a formula whose layout the text lost (T144)."""
 
     # Lazy: computed only for the pages a read renders.
     @cached_property
     def formula(self) -> bool:
-        return self.kind == "pdf" and looks_like_formula(self.whole or self.text)
+        return self.has_formula or (
+            self.kind == "pdf" and looks_like_formula(self.whole or self.text)
+        )
 
     @cached_property
     def closing(self) -> str | None:
@@ -138,7 +142,11 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             kind,
             {
                 page.page_no: CompactPage(
-                    page.page_no, page.text, page.ocr, page.has_images
+                    page.page_no,
+                    page.text,
+                    page.ocr,
+                    page.has_images,
+                    has_formula=page.has_formula,
                 )
                 for page in pages
             },
@@ -163,6 +171,7 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             removed=removed.get(page.page_no, ()),
             kind=kind,
             whole=whole[page.page_no],
+            has_formula=page.has_formula,
         )
     return CompactFile(kind, compacted, shown_once, numbered)
 
@@ -446,7 +455,8 @@ def page_block(
         notes.append("_(text from OCR)_")
     if has_images:
         notes.append(
-            f"_(this {unit} has images: use {code(view_call(target))} to see them)_"
+            f"_(this {unit} has images or drawings: use {code(view_call(target))} to "
+            "see them)_"
         )
     pointer = (
         f"_Formula \N{EM DASH} use {code(view_call(target))} for the exact form._"

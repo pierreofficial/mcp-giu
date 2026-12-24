@@ -2,7 +2,7 @@
 id: P04
 title: File reading
 status: Approved
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 related_tdrs: [D06, D07, D09, D14]
 ---
 
@@ -31,8 +31,8 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 | # | Requirement |
 |---|---|
-| R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images |
-| R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, speaker notes), Word (headings, paragraphs and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is) |
+| R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images or drawings |
+| R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes), Word (headings, paragraphs, text boxes, equations and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is), Jupyter notebooks (code, markdown and text outputs in cell order; [T144](../tasks/T144-complete-file-reading.md)) |
 | R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
 | R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
@@ -43,7 +43,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | R10 | Slide images come from LibreOffice (PPTX → PDF once, then rendered). If that fails, the slide's embedded images are returned instead. Slide **text** never depends on LibreOffice |
 | R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call: `read_file` waits up to 20 seconds before saying the file is still being processed, and `view_page` waits as long again for a page image |
 | R12 | Encrypted, corrupt or unsupported files return a clear message with the file type, not a crash |
-| R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message |
+| R13 | Limits: a download over 100 MB is refused and a download is stopped after 2 minutes; OCR is stopped after 5 minutes per file; a LibreOffice conversion is stopped after 2 minutes per file. Each limit returns a clear message. When OCR is stopped, the pages already read are returned and the pages not read are named ([T144](../tasks/T144-complete-file-reading.md)) |
 | R14 | OCR reads English text only for now |
 | R15 | Large embedded images are OCR'd too: in PDF pages that do have a text layer, in PowerPoint slides and in Word files (for example a screenshot of code or a table pasted as an image). Their text appears in `read_file` output and is searchable. The same 5-minute OCR budget per file and English-only OCR apply (R13, R14). "Large" means covering at least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word files). The text is added at the end of its page or slide under `[Image text, page n]` / `[Image text, slide n]`, or where the image appears in a Word file under `[Image text]`. When the budget runs out, pages with no text layer are OCR'd first, then images in page order; images not reached are skipped and `read_file` says so ([T074](../tasks/T074-embedded-image-ocr.md)) |
 | R16 | Standalone PNG and JPG files (also inside a ZIP) are OCR'd too, so their text appears in `read_file` output under `[Image text]` and is searchable. The same limits as R15 apply: an image over 50 megapixels is not read (no text, no note), and the 5-minute OCR budget per file and English-only OCR apply; if the budget runs out first, the page says the image was not read ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
