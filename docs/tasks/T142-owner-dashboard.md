@@ -1,7 +1,7 @@
 ---
 id: T142
 title: Owner dashboard on Azure
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P01, P08]
 related_decisions: [D11, D15]

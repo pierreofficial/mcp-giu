@@ -234,7 +234,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T135](T135-launch-qa.md) | [#333](https://github.com/pierreofficial/mcp-giu/issues/333) | Website launch QA fixes | Done | Before the public launch: no page is wider than a phone screen, every page has a link-preview card, and the site has a `robots.txt`. Fixed in #335. |
 | [T136](T136-grade-values-in-telegram.md) | [#339](https://github.com/pierreofficial/mcp-giu/issues/339) | Show grades in Telegram with /grades on | Done | Owner request: a student who sends `/grades on` gets new midterm and course grades in the message, hidden until tapped. Off by default; grade messages then suggest it. |
 | [T141](T141-clearer-telegram-messages.md) | [#341](https://github.com/pierreofficial/mcp-giu/issues/341) | Clearer Telegram messages | In Review | Rows not graded yet are no longer announced, every message shows the course as "Name (CODE)", and the messages get a clearer layout. |
-| [T142](T142-owner-dashboard.md) | [#343](https://github.com/pierreofficial/mcp-giu/issues/343) | Owner dashboard on Azure | In Review | One page in the Azure Portal with students, tool use, errors, sign-ins, notifications and health, in totals only. |
+| [T142](T142-owner-dashboard.md) | [#343](https://github.com/pierreofficial/mcp-giu/issues/343) | Owner dashboard on Azure | Done | One page in the Azure Portal with students, tool use, errors, sign-ins, notifications and health, in totals only. |
 
 ## M10 order
 
