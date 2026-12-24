@@ -50,7 +50,7 @@ Tests are in `tests/unit/test_rate_limit_waiting.py` unless another file is name
 - [x] The error says whose limit it is, how long to wait and what to do meanwhile: `tests/unit/test_tool_output.py::test_the_rate_limit_error_says_whose_limit_and_how_long`.
 - [x] Attendance for 6 courses and grades for 6 courses, asked for at once, all succeed: `test_six_courses_at_once_all_answer_within_the_limit`.
 - [x] A reused page never shows another course or another student's data, and falls back to a fresh GET (all in `tests/unit/test_portal_page_reuse.py`): `test_several_choices_cost_one_get_and_each_shows_its_own_course`, `test_two_students_never_share_a_page`, `test_an_answer_that_does_not_show_the_choice_is_not_used`, `test_a_portal_that_refuses_the_older_page_is_asked_again_with_a_fresh_one`.
-- [ ] The real portal accepts several choices from one GET: to be checked live before the merge (Q1).
+- [x] The real portal accepts several choices from one GET (Q1). Live check by the coordinator on 2026-12-23 with this branch's code (`656634e`), read-only, one account: on the course grades page and on the attendance page, 4 of the 6 courses each were read by reusing one page. Every reused answer marked the posted course as chosen, 3 of 3 per page were identical to a fresh read, no answer matched another course's, and `portal_page_reuse_refused` never appeared. 25 requests in total.
 
 ## Notes
 
@@ -75,5 +75,5 @@ None.
 
 | # | Question | Status | Answer |
 |---|---|---|---|
-| Q1 | Does the real portal accept several course choices posted from one GET, and does each answer mark the right course as chosen? It is built on the fake portal only. Checked with one supervised run before the merge; if not, the page reuse commit is reverted and the waiting stays. | Open | |
-| Q2 | [D16](../tdr/D16-portal-access.md) said a choice is posted from the page "just read". Is a page read at most a minute earlier in the same session fine? | Open | |
+| Q1 | Does the real portal accept several course choices posted from one GET, and does each answer mark the right course as chosen? If not, the page reuse commit is reverted and the waiting stays. | Answered | Coordinator, 2026-12-23: yes, for both pages, checked live (acceptance criteria). Limits of the check: one account, 4 of 6 courses. |
+| Q2 | [D16](../tdr/D16-portal-access.md) said a choice is posted from the page "just read". Is a page read at most a minute earlier in the same session fine? | Answered | Coordinator, 2026-12-23: yes. The plan the owner approved that day had short-lived page reuse, on condition that the live check passed (Q1). |
