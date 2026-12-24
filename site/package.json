@@ -20,7 +20,7 @@
     "@astrojs/starlight": "^0.43.3",
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "@fontsource-variable/shantell-sans": "^5.3.1",
-    "astro": "^7.5.1",
+    "astro": "^7.5.2",
     "sharp": "^0.35.6"
   },
   "overrides": {
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@lhci/cli": "^0.17.0",
+    "@lhci/cli": "^0.18.0",
     "typescript": "^6.0.3"
   }
 }
