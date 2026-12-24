@@ -13,7 +13,7 @@ import math
 import multiprocessing
 import os
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from multiprocessing.pool import Pool
 from typing import Any
 
@@ -21,7 +21,9 @@ import pymupdf
 
 from giu_cms_mcp.extract import ExtractError
 from giu_cms_mcp.extract.docx import EmbeddedImage, page_images, read_pages
+from giu_cms_mcp.extract.embedded import is_large, is_read_on
 from giu_cms_mcp.extract.pdf_visuals import pdf_levels
+from giu_cms_mcp.extract.pptx import PicturesRead
 from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import page_image
 
@@ -95,6 +97,19 @@ def load_pdf(data: bytes) -> None:
     _levels = pdf_levels(_document)
 
 
+def load_slides(data: bytes, slides: Sequence[PicturesRead]) -> None:
+    """A deck converted to PDF. `slides` has the pictures OCR reads on each slide; the
+    converted ones can have other sizes, so they only decide when the deck can't."""
+    global _document, _levels
+
+    def is_read(page: pymupdf.Page, info: dict[str, Any]) -> bool:
+        known = slides[page.number]
+        return is_read_on(page, info) if known == "some" else known == "all"
+
+    _document = pymupdf.open(stream=data, filetype="pdf")
+    _levels = pdf_levels(_document, is_read)
+
+
 def load_docx(data: bytes) -> list[int]:
     """A document with the pictures of each Word page on one page. Word files have no
     fixed pages, so their pictures are shown without the text around them. Returns the
@@ -107,8 +122,12 @@ def load_docx(data: bytes) -> list[int]:
         if add_picture_page(document, images) < len(images):
             incomplete.append(number)
     _document = document
-    _levels = pdf_levels(document)
+    _levels = pdf_levels(document, is_read_in_word, A4_WIDTH * A4_HEIGHT)
     return incomplete
+
+
+def is_read_in_word(_page: pymupdf.Page, info: dict[str, Any]) -> bool:
+    return is_large(info["width"], info["height"])
 
 
 def add_picture_page(document: pymupdf.Document, images: list[EmbeddedImage]) -> int:

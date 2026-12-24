@@ -53,6 +53,24 @@ def is_large(width: int, height: int, area_share: float | None = None) -> bool:
     return width >= MIN_SIDE_PX and height >= MIN_SIDE_PX
 
 
+def is_large_on(page: pymupdf.Page, info: dict[str, Any]) -> bool:
+    """`is_large` for an image of a PDF page; `info` is its `get_image_info` entry."""
+    area = page.rect.width * page.rect.height
+    shown = pymupdf.Rect(info["bbox"]) & page.rect
+    share = 0.0 if shown.is_empty or not area else shown.get_area() / area
+    return is_large(info["width"], info["height"], share)
+
+
+def is_read_on(page: pymupdf.Page, info: dict[str, Any]) -> bool:
+    """Whether OCR reads this image of a page with text: a large one, unless
+    `pixmap_pixels` refuses it. A mask has no colours, which MuPDF reports as 0."""
+    return (
+        is_large_on(page, info)
+        and info["colorspace"] > 0
+        and info["width"] * info["height"] <= MAX_IMAGE_PIXELS
+    )
+
+
 def picture_pixels(data: bytes) -> Pixels | None:
     """The RGB pixels of a picture file (PNG, JPEG, GIF, BMP, TIFF...), or `None` if it
     can't be decoded or is too large to decode."""

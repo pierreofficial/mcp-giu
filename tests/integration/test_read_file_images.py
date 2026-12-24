@@ -2,6 +2,7 @@
 DATABASE_URL. Except in the first test, the pages' levels and images are written
 directly, as `worker.visuals` leaves them."""
 
+import asyncio
 import base64
 import json
 from collections.abc import Iterator, Mapping
@@ -28,6 +29,7 @@ from generated_files import (
     plain_image,
     text_image_file,
 )
+from mcp.client import Client
 from mcp.types import CallToolResult, ImageContent, TextContent
 from sqlalchemy import Engine, text, update
 from tool_harness import call, dev_server
@@ -46,6 +48,13 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 IMAGE = plain_image().tobytes("png")
+# What `read_file` published before T145.
+OLD_OUTPUT_SCHEMA = {
+    "properties": {"result": {"title": "Result", "type": "string"}},
+    "required": ["result"],
+    "title": "read_fileOutput",
+    "type": "object",
+}
 NOT_ATTACHED = "**image not attached**. Part of the lecture: use"
 
 
@@ -91,6 +100,25 @@ def parts(result: CallToolResult) -> list[str | bytes]:
             assert isinstance(part, TextContent)
             shown.append(part.text)
     return shown
+
+
+def read_with_old_definition(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> CallToolResult:
+    """`read`, by an app that still holds the definition from before T145. The SDK's
+    client raises when a result doesn't fit the output schema it holds."""
+    server = dev_server(
+        fake_cms, file_reader=reader(engine, store, FakeClock(engine, store))
+    )
+
+    async def run() -> CallToolResult:
+        async with Client(server) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            assert tools["read_file"].output_schema is None
+            client.session._tool_output_schemas["read_file"] = OLD_OUTPUT_SCHEMA
+            return await client.call_tool("read_file", {"contentId": 5001, **COURSE})
+
+    return asyncio.run(run())
 
 
 def view(page: int, content_id: int = 5001, inner: str = "") -> str:
@@ -231,6 +259,38 @@ def test_switched_off_no_image_is_attached_and_pages_say_what_they_have(
         "---\nRead pages 1\N{EN DASH}2 of 2. End of file: all 2 pages read."
     )
     assert on.count(IMAGE) == 2
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["no images", "images paused"])
+def test_an_app_with_the_old_definition_can_read_a_reply_without_images(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, paused: bool
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(2)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important"} if paused else {})
+    write_flag(engine, LECTURE_IMAGES_PAUSED, paused)
+
+    try:
+        result = read_with_old_definition(fake_cms, engine, store)
+    finally:
+        write_flag(engine, LECTURE_IMAGES_PAUSED, False)
+
+    [text] = parts(result)
+    assert "### Page 2\n\nFake topic 14\n\n" in str(text)
+    assert result.structured_content == {"result": text}
+
+
+def test_a_reply_with_images_has_no_structured_content(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(2)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important"})
+
+    result = read(fake_cms, engine, store)
+
+    assert IMAGE in parts(result)
+    assert "structured_content" not in result.model_fields_set
 
 
 def test_one_page_read_alone_has_its_image(

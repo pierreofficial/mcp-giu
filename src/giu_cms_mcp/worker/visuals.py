@@ -41,7 +41,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection, Engine, case, func, or_, select, update
 
 from giu_cms_mcp.extract import EXTRACTION_VERSION, is_image
-from giu_cms_mcp.extract.pptx import slide_levels
+from giu_cms_mcp.extract.pptx import look_at_slides
 from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import TARGET_DPI
 from giu_cms_mcp.render.pptx_slide import CONVERT_TIMEOUT_SECONDS, SLIDE_DPI, SOFFICE
@@ -63,6 +63,7 @@ from giu_cms_mcp.worker.visual_child import (
     draw,
     load_docx,
     load_pdf,
+    load_slides,
 )
 
 DRAWN_TYPES = ("pdf", "pptx", "docx")
@@ -174,11 +175,13 @@ class LectureImages:
                 if kind == "docx":
                     for page_no in (yield from child.call(load_docx, document)):
                         known[page_no] = "maybe"
+                elif kind == "pptx":
+                    slides = yield from child.call(look_at_slides, document)
+                    known = {n: level for n, (level, _) in enumerate(slides, start=1)}
+                    document = yield from self._convert(document)
+                    read = [pictures for _, pictures in slides]
+                    yield from child.call(load_slides, document, read)
                 else:
-                    if kind == "pptx":
-                        slides = yield from child.call(slide_levels, document)
-                        known = dict(enumerate(slides, start=1))
-                        document = yield from self._convert(document)
                     yield from child.call(load_pdf, document)
                 if has_unchecked(self._engine, file, inner_path):
                     levels = yield from choose_pages(child)

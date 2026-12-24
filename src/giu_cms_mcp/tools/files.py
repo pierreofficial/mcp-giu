@@ -21,8 +21,8 @@ part it returns, each after its page's text (T145). They are the pages the worke
 and drew while it was idle (`worker.visuals`); `read_file` never waits for one. The
 other pages with something to see are listed at the end with their `view_page` call.
 With `lecture_images_paused` set, no image is attached and each page with images says so
-under its text. The result is a list of texts and images, as in `view_page`, so an app
-that reads only structured output can't miss the images.
+under its text. A reply without images also has its text as structured output, for apps
+that still hold the definition from before T145, which promised it (`_reply`).
 
 `view_page` returns a PDF page or PowerPoint slide drawn by the worker (T037, T038;
 a page not drawn yet queues a `render` job for that page only and waits up to 20
@@ -49,7 +49,7 @@ from urllib.parse import unquote
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ImageContent, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent
 
 from giu_cms_mcp.archive.mapping import SEMESTER_UNKNOWN
 from giu_cms_mcp.cms.client import CMS_BASE_URL
@@ -150,7 +150,7 @@ def register(server: GiuServer) -> None:
         slides: str | int | None = None,
         inner_path: str | None = None,
         refresh: bool = False,
-    ) -> list[TextContent | ImageContent]:
+    ) -> CallToolResult:
         """Read a course file: its text, with images of the pages whose
         drawings, plots or photos matter. PDF, PowerPoint, Word, Excel, Jupyter
         notebooks, text, code, images (by OCR) and ZIP archives.
@@ -211,8 +211,8 @@ def register(server: GiuServer) -> None:
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
-            return [_text(format_video(target))]
-        return await _read(reader, user, target, wanted, inner_path)
+            return _reply([_text(format_video(target))])
+        return _reply(await _read(reader, user, target, wanted, inner_path))
 
     @server.tool(annotations=READ_ONLY)
     async def view_page(
@@ -1123,6 +1123,20 @@ async def _word_page(
 
 def _is_metafile(picture: EmbeddedImage) -> bool:
     return picture.content_type.lower() in METAFILE_TYPES
+
+
+def _reply(content: list[TextContent | ImageContent]) -> CallToolResult:
+    """`read_file`'s result. Until T145 the tool published an output schema: an app that
+    still holds it rejects a reply without structured content, so a reply that is only
+    text has it, in the old shape. A reply with images must not: Claude Code shows
+    nothing but the structured content when there is some
+    (anthropics/claude-code#54737)."""
+    texts = [part.text for part in content if isinstance(part, TextContent)]
+    if len(texts) < len(content):
+        return CallToolResult(content=list(content))
+    return CallToolResult(
+        content=list(content), structured_content={"result": "\n\n".join(texts)}
+    )
 
 
 def _text(text: str) -> TextContent:

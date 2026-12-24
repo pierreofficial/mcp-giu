@@ -8,8 +8,9 @@ pages `read_file` shows.
 
 - `important`: the page shows a diagram, plot, circuit, structure or picture that means
   something. Its image is attached to the page's text.
-- `maybe`: only the weaker signs were found, some of them by `drawings.py`. The page is
-  listed, not attached.
+- `maybe`: only the weaker signs were found, some of them by `drawings.py`, or a
+  picture of text that OCR leaves unread, such as a small screenshot of code or an
+  equation. The page is listed, not attached.
 - `none`: text, tables, boxes, bullets, logos and other decoration.
 
 What the same file repeats on many pages (a logo, a template's lines) is ignored.
@@ -19,7 +20,7 @@ results are in docs/tasks/T145-lecture-images-with-text.md.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -29,11 +30,14 @@ import pymupdf
 from numpy.typing import NDArray
 
 from giu_cms_mcp.extract import drawings as signs
+from giu_cms_mcp.extract.embedded import is_read_on
 
 Level = Literal["none", "maybe", "important"]
 Box = tuple[float, float, float, float]
 Key = tuple[Any, ...]
 Pixels = NDArray[np.uint8]
+# Whether OCR reads an image of the page (a `get_image_info` entry).
+type IsRead = Callable[[pymupdf.Page, dict[str, Any]], bool]
 
 # A page that draws more than this holds a plot, a map or a technical drawing. Its
 # shapes aren't looked at one by one.
@@ -50,6 +54,11 @@ MIN_PICTURE_WIDTH = 40
 MIN_PICTURE_HEIGHT = 25
 MAX_PICTURES = 12
 MIN_CROP = 20
+# A picture with this many of the page's own words on it is a background or a scan
+# with a text layer.
+WORDS_ON_PICTURE = 3
+# How far a picture may stick out of the one that hides it.
+HIDDEN_MARGIN = 2.0
 CROP_SIDE = 1100
 # Pictures this close, with the same edges, are one picture saved in strips.
 STRIP_GAP = 1.5
@@ -96,6 +105,8 @@ class Picture:
     share: float
     width_px: int
     height_px: int
+    # OCR reads it, so the page's stored text has its text.
+    read: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,9 +339,13 @@ def repeated_keys(pages: Sequence[set[Key]]) -> set[Key]:
 # Pictures ------------------------------------------------------------------------
 
 
-def page_pictures(page: pymupdf.Page) -> list[Picture]:
+def page_pictures(
+    page: pymupdf.Page, is_read: IsRead = is_read_on, area: float | None = None
+) -> list[Picture]:
+    """The pictures the page shows, in drawing order. Their share is of `area`, the
+    page's own if not given."""
     pictures = []
-    area = page.rect.get_area() or 1
+    area = area or page.rect.get_area() or 1
     # Not `xrefs=True`, which decodes every picture the page could use: LibreOffice
     # gives each slide all the pictures of its deck.
     for info in page.get_image_info(hashes=True):
@@ -345,6 +360,7 @@ def page_pictures(page: pymupdf.Page) -> list[Picture]:
                 share=shown.get_area() / area,
                 width_px=info["width"],
                 height_px=info["height"],
+                read=is_read(page, info),
             )
         )
     return pictures
@@ -411,14 +427,18 @@ def join(first: Picture, second: Picture, stacked: bool) -> Picture:
         share=first.share + second.share,
         width_px=width,
         height_px=height,
+        read=first.read and second.read,
     )
 
 
-def pictures_level(page: pymupdf.Page, pictures: list[Picture]) -> Level:
+def look_at_pictures(
+    page: pymupdf.Page, pictures: list[Picture]
+) -> tuple[Level, list[Picture]]:
     """The highest level of the page's candidate `pictures`, seen as the page shows
-    them (labels drawn over a picture count as part of it)."""
+    them (labels drawn over a picture count as part of it), and those with something in
+    them that OCR doesn't read."""
     if not pictures:
-        return "none"
+        return "none", []
     zoom = CROP_SIDE / max(page.rect.width, page.rect.height)
     pixmap = page.get_pixmap(
         matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False
@@ -427,17 +447,53 @@ def pictures_level(page: pymupdf.Page, pictures: list[Picture]) -> Level:
         pixmap.height, pixmap.width, 3
     )
     level: Level = "none"
+    unread = []
     for picture in pictures:
         x0, y0, x1, y1 = (max(int(side * zoom), 0) for side in picture.box)
         crop = drawn[y0:y1, x0:x1]
         if min(crop.shape[:2]) < MIN_CROP:
+            if not picture.read:
+                unread.append(picture)
             continue
-        found = picture_level(picture_features(crop, picture.share))
+        features = picture_features(crop, picture.share)
+        found = picture_level(features)
         if found == "important":
-            return found
+            return found, []
         if found == "maybe":
             level = found
-    return level
+        if not (picture.read or is_qr_code(features) or is_icon(features)):
+            unread.append(picture)
+    return level, unread
+
+
+def is_hidden(picture: Picture, pictures: list[Picture]) -> bool:
+    """Whether a picture that OCR reads is drawn over this one. One drawn under it
+    hides nothing: OCR reads each image as the file stores it, without what the page
+    draws on top."""
+    keys = [other.key for other in pictures]
+    x0, y0, x1, y1 = picture.box
+    margin = HIDDEN_MARGIN
+    return any(
+        other.read
+        and other.box[0] <= x0 + margin
+        and other.box[1] <= y0 + margin
+        and other.box[2] >= x1 - margin
+        and other.box[3] >= y1 - margin
+        for other in pictures[keys.index(picture.key) + 1 :]
+    )
+
+
+def is_missing_from_text(page: pymupdf.Page, pictures: list[Picture]) -> bool:
+    """Whether one of `pictures`, which OCR doesn't read, shows something the page's
+    text can't have. A page without a text layer is OCR'd whole."""
+    words = [
+        pymupdf.Point((x0 + x1) / 2, (y0 + y1) / 2) * page.rotation_matrix
+        for x0, y0, x1, y1, *_ in page.get_text("words")
+    ]
+    return bool(words) and any(
+        sum(point in pymupdf.Rect(picture.box) for point in words) < WORDS_ON_PICTURE
+        for picture in pictures
+    )
 
 
 def picture_features(crop: Pixels, share: float) -> PictureFeatures:
@@ -522,11 +578,21 @@ def is_only_text(features: PictureFeatures) -> bool:
 
 
 def page_level(
-    page: pymupdf.Page, drawn: Level, pictures: list[Picture], repeated: set[Key]
+    page: pymupdf.Page,
+    drawn: Level,
+    pictures: list[Picture],
+    repeated: set[Key],
+    only_pictures: bool = False,
 ) -> Level:
     """The level of a page by everything it shows. `drawn` is its `drawing_levels`, and
-    `repeated` the `repeated_keys` of the pictures of the file's pages."""
+    `repeated` the `repeated_keys` of the pictures of the file's pages. `only_pictures`
+    says that the page's text is elsewhere, as for Word."""
     if drawn == "important":
         return drawn
-    level = pictures_level(page, candidate_pictures(pictures, repeated))
-    return level if level != "none" else drawn
+    level, unread = look_at_pictures(page, candidate_pictures(pictures, repeated))
+    if level != "none" or drawn != "none":
+        return level if level != "none" else drawn
+    unread = [picture for picture in unread if not is_hidden(picture, pictures)]
+    if unread and (only_pictures or is_missing_from_text(page, unread)):
+        return "maybe"
+    return "none"

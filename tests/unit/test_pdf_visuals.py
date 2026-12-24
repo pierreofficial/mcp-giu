@@ -25,11 +25,11 @@ def levels(*pages: Draw) -> list[str]:
     return [found[number] for number in sorted(found)]
 
 
-def picture(draw: Draw) -> pymupdf.Pixmap:
+def picture(draw: Draw, dpi: int = 144) -> pymupdf.Pixmap:
     with pymupdf.open() as document:
         page = document.new_page(width=300, height=200)
         draw(page)
-        pixmap: pymupdf.Pixmap = page.get_pixmap(dpi=144)
+        pixmap: pymupdf.Pixmap = page.get_pixmap(dpi=dpi)
         return pixmap
 
 
@@ -62,6 +62,37 @@ def test_a_picture_the_template_repeats_is_ignored() -> None:
         shown(picture(plot), (72, 400, 372, 600))(page)
 
     assert levels(*[logo] * 4, slide) == ["none"] * 4 + ["important"]
+
+
+def test_a_picture_of_text_too_small_for_ocr_is_listed() -> None:
+    code = shown(picture(words, dpi=72))
+    read_by_ocr = shown(picture(words))
+
+    def under_text(page: pymupdf.Page) -> None:
+        code(page)
+        page.insert_text((100, 200), "Fake words of the page")
+
+    def hidden(page: pymupdf.Page) -> None:
+        code(page)
+        read_by_ocr(page)
+
+    def on_a_background(page: pymupdf.Page) -> None:
+        shown(picture(words), (50, 80, 500, 500))(page)
+        code(page)
+
+    assert levels(code, read_by_ocr) == ["maybe", "none"]
+    assert levels(under_text, hidden) == ["none", "none"]
+    assert levels(on_a_background) == ["maybe"]
+
+
+def test_a_logo_with_text_that_repeats_is_not_listed() -> None:
+    logo = shown(picture(words, dpi=72))
+
+    def slide(page: pymupdf.Page) -> None:
+        logo(page)
+        shown(picture(words, dpi=72), (72, 400, 372, 600))(page)
+
+    assert levels(*[logo] * 4, slide) == ["none"] * 4 + ["maybe"]
 
 
 @pytest.mark.parametrize("across", [True, False], ids=["stacked", "side by side"])

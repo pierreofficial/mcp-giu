@@ -33,6 +33,8 @@ from giu_cms_mcp.worker.loop import job_handlers, run_one
 from giu_cms_mcp.worker.reextract import Reextraction
 from giu_cms_mcp.worker.visuals import MAX_ATTEMPTS, LectureImages
 
+# A picture of text too small for OCR to read.
+SMALL_PX = (290, 190)
 FIGURE = FakePage("Fake figure", figure=1)
 LECTURE = [FakePage("Fake intro"), FIGURE, FakePage("Fake end")]
 
@@ -201,6 +203,56 @@ def test_a_deck_is_converted_only_for_slides_with_something_to_see(
     assert pages(engine, file_id) == {
         ("", 1): ("none", False),
         ("", 2): ("important", True),
+    }
+
+
+def test_a_small_picture_of_text_in_a_word_file_is_listed(
+    engine: Engine, store: FileStore, images: LectureImages
+) -> None:
+    pictures = [FakeImage("Fake lines of code", SMALL_PX)] * 6
+    small = make_docx(["Fake text", *pictures])
+    large = make_docx(["Fake text", FakeImage("Fake lines of code")])
+    archive = make_zip([("s.docx", small), ("l.docx", large)])
+    file_id = stored_file(engine, store, archive, "zip")
+
+    finish(images)
+
+    found = pages(engine, file_id)
+    assert found["s.docx", 1] == ("maybe", False)
+    assert found["l.docx", 1] == ("none", False)
+
+
+def test_a_small_picture_of_text_on_a_slide_is_listed(
+    engine: Engine,
+    store: FileStore,
+    images: LectureImages,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # LibreOffice may make pictures smaller; OCR reads the deck's own.
+    slide = FakePage(
+        "Fake title",
+        size=(720, 540),
+        picture="Fake lines of code",
+        picture_px=SMALL_PX,
+        picture_rect=(36, 200, 252, 342),
+    )
+    monkeypatch.setattr(
+        render, "convert_pptx_to_pdf", lambda *args, **options: make_pdf([slide] * 2)
+    )
+    code = "Fake lines of code"
+    deck = make_pptx(
+        [
+            FakeSlide("Fake title", picture=code, picture_px=SMALL_PX),
+            FakeSlide("Fake title", picture=code),
+        ]
+    )
+    file_id = stored_file(engine, store, deck, "pptx")
+
+    finish(images)
+
+    assert pages(engine, file_id) == {
+        ("", 1): ("maybe", False),
+        ("", 2): ("none", False),
     }
 
 

@@ -26,6 +26,7 @@ from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
     Pixels,
     is_large,
+    is_large_on,
     pixmap_pixels,
 )
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
@@ -255,14 +256,7 @@ def large_images(page: pymupdf.Page, xrefs: bool = False) -> list[dict[str, Any]
 def only_large(
     page: pymupdf.Page, images: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    page_area = page.rect.width * page.rect.height
-    large = []
-    for info in images:
-        shown = pymupdf.Rect(info["bbox"]) & page.rect
-        share = 0.0 if shown.is_empty or not page_area else shown.get_area() / page_area
-        if is_large(info["width"], info["height"], share):
-            large.append(info)
-    return large
+    return [info for info in images if is_large_on(page, info)]
 
 
 def pdf_page_pictures(
