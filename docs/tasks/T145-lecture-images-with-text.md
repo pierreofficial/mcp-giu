@@ -51,7 +51,7 @@ None.
 
 ## Results
 
-Measured on 14 public PDFs: [reading-benchmark, T145](../engineering/reading-benchmark.md). Real course files are measured outside the repo.
+On 14 public PDFs ([full tables](../engineering/reading-benchmark.md#lecture-images-with-the-text-t145-before-and-after)): a cached call takes 415 ms instead of 351 (p50), a reply at most 14,408 tokens instead of 9,995, and a new small file is ready as fast while the worker draws (p50 0.68 s, before 0.67). The images take 2.2 MB and 5 s of background work per file on average. Real course files are measured outside the repo.
 
 ## Open questions
 
@@ -59,7 +59,7 @@ Measured on 14 public PDFs: [reading-benchmark, T145](../engineering/reading-ben
 |---|---|---|---|
 | Q1 | A separate, smaller image for `read_file`? | Answered (2026-12-24) | No: one image per page, shared with `view_page`, so small labels stay readable and nothing is stored twice. On the measured pages, a JPEG of quality 85 when it is under 70% of the PNG saves 13% (mean 330 → 287 KB). |
 | Q2 | Keep T144's drawing check? | Answered (2026-12-24) | As a sign inside the one rule. On 1,051 public pages it adds 3 real drawings the tested rule missed, as "may hold a drawing", and changes no attached page. |
-| Q3 | Which 3 pages, when a part has more? | Answered (2026-12-24) | The first in page order. A score would need labelled data, and the others are listed. The number is to be compared at 3, 5 and 8. |
+| Q3 | Which 3 pages, when a part has more? | Answered (2026-12-24) | The first in page order. A score would need labelled data, and the others are listed. On 14 public PDFs, 3 images a reply attach 78 of 100 important pages in one full read, 5 attach 97 and 8 all of them; the number is to be compared on real files. |
 | Q4 | Is drawing slides in advance too heavy? | Answered (2026-12-24) | No: 2 to 9 s of LibreOffice for a deck of 30 to 200 slides, once, at the lowest priority. A deck with no picture or drawing isn't converted. |
 | Q5 | An environment variable for the switch, as for the CMS? | Answered (2026-12-24) | No: the database row reaches both `web` and `worker` at once, without a restart. |
 | Q6 | Keep `read_file`'s structured output? | Answered (2026-12-24) | No: it repeated the text, and a client that prefers it would miss the images. |

@@ -308,6 +308,7 @@ def totals(results: Sequence[Measured], waits: Sequence[float]) -> list[str]:
         middle, high = percentile(values, 50), percentile(values, 95)
         return f"- {name}: p50 {middle:,.{digits}f}, p95 {high:,.{digits}f}"
 
+    attached_once = sum(sum(m.attached[: m.calls]) for m in results)
     return [
         f"- Files: {len(results)}, pages: {sum(m.pages for m in results)}",
         both("First read, s per file", [m.first for m in results]),
@@ -316,6 +317,10 @@ def totals(results: Sequence[Measured], waits: Sequence[float]) -> list[str]:
         (
             f"- Stored images: {sum(m.images for m in results)}, "
             f"{sum(m.image_bytes for m in results) / 1e6:.1f} MB"
+        ),
+        (
+            f"- Important pages attached in one full read: {attached_once} of"
+            f" {sum(m.levels.get('important', 0) for m in results)}"
         ),
         both("Cached call, ms", [1000 * s for m in results for s in m.seconds], 0),
         both("Reply, KB", [b / 1000 for m in results for b in m.reply_bytes], 0),
