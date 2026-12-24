@@ -84,7 +84,7 @@ Owner decision 2026-12-22, replacing the layout of 2026-12-21 (site on the bare 
 ### 5. Build and deploy
 
 1. A workflow `.github/workflows/site.yml` runs when `site/` (or `tools.json`) changes:
-   - **On a pull request:** install, `astro check`, build, link check, and the budgets in [Design and motion](#design-and-motion). For PRs from branches in this repository it also deploys a preview environment (the Free plan has 3), so the owner can look at a change before merging; the preview is removed when the PR closes. PRs from forks only build.
+   - **On a pull request:** install, `astro check`, build, link check, and the budgets in [Design and motion](#design-and-motion). For PRs from branches in this repository it also deploys a preview environment (the Free plan has 3), so the owner can look at a change before merging; the preview is removed when the PR closes. PRs from forks and from Dependabot only build ([T146](../tasks/T146-website-deploys-and-previews.md)).
    - **On a push to `main`:** the same checks, then deploy to production. Automatically, with no approval step: the site is static, holds no data, and every change is reviewed in its PR with a preview (owner, 2026-12-21, [T103](../tasks/T103-website-scaffold-and-deploy.md) Q2).
 2. **No stored deployment token.** The job logs in to Azure with OIDC (GitHub environment `website`, a new identity `id-unimcp-site-deploy` with Contributor on the Static Web App only), reads the deployment token at run time with `az staticwebapp secrets list`, masks it, and passes it to `Azure/static-web-apps-deploy` with `skip_app_build` after our own build.
 3. The server's `deploy.yml` and `ci.yml` don't change.
