@@ -331,14 +331,16 @@ def repeated_keys(pages: Sequence[set[Key]]) -> set[Key]:
 def page_pictures(page: pymupdf.Page) -> list[Picture]:
     pictures = []
     area = page.rect.get_area() or 1
-    for info in page.get_image_info(xrefs=True):
+    # Not `xrefs=True`, which decodes every picture the page could use: LibreOffice
+    # gives each slide all the pictures of its deck.
+    for info in page.get_image_info(hashes=True):
         shown = pymupdf.Rect(info["bbox"]) * page.rotation_matrix & page.rect
         if shown.is_empty:
             continue
         box: Box = tuple(shown)
         pictures.append(
             Picture(
-                key=("picture", info["xref"], rounded(box)),
+                key=("picture", info["digest"], rounded(box)),
                 box=box,
                 share=shown.get_area() / area,
                 width_px=info["width"],
