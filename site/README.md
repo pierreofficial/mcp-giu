@@ -65,8 +65,8 @@ are no analytics, CDNs or embeds. `check:third-party` keeps it that way.
 ## Deploy
 
 `.github/workflows/site.yml` deploys `dist/` with the `id-unimcp-site-deploy` identity (OIDC, no
-stored secret): pushes to `main` go to production, and each same-repo pull request gets a preview
-environment that is removed when the PR closes. See `docs/engineering/operations.md`, "Website".
+stored secret): pushes to `main` go to production, and each same-repo pull request, except
+Dependabot's, gets a preview environment that is removed when the PR closes. See `docs/engineering/operations.md`, "Website".
 
 ## Licences
 

@@ -95,7 +95,7 @@ Other MCP servers have a public website: a landing page with a one-line pitch, a
 | Visual goal | High-end, professional, with animation; references apple.com and the Dribbble shot "Ledgerline — B2B Finance Website Design" ([D17](../tdr/D17-static-website-on-azure-static-web-apps.md#design-and-motion)) |
 | Order | Plan first, deploy after |
 | Code location | `site/` in this repository ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q1) |
-| Deploy | Automatically on merge to `main`, with no approval step; pull requests get previews ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q2) |
+| Deploy | Automatically on merge to `main`, with no approval step; pull requests get previews ([T103](../tasks/T103-website-scaffold-and-deploy.md) Q2), except Dependabot's ([T146](../tasks/T146-website-deploys-and-previews.md)) |
 | Analytics | None for now ([T104](../tasks/T104-landing-page-and-site-design.md) Q1) |
 | Demo content | Made up and scripted in code, no real student data ([T104](../tasks/T104-landing-page-and-site-design.md) Q2) |
 | Visual direction | The owner confirms it from a first concept on a preview URL, before the full build ([T104](../tasks/T104-landing-page-and-site-design.md) Q3) |

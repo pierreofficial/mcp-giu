@@ -3,7 +3,8 @@
 #
 # - Pull request: install, astro check, build, link check, Lighthouse CI and the
 #   third-party request check. For a branch in this repository it then deploys a preview
-#   environment (the Free plan has 3) and removes it when the PR closes. Forks only build.
+#   environment (the Free plan has 3) and removes it when the PR closes. Forks and
+#   Dependabot's PRs only build: Dependabot's would use up the previews (T146).
 # - Push to main: the same checks, then production. No approval step (T103 Q2), so the
 #   `website` environment has no required reviewer.
 #
@@ -32,8 +33,10 @@ on:
 permissions:
   contents: read
 
+# One group per PR, by number: once a PR is merged, the `github.ref` of its `closed` run is
+# refs/heads/main, so grouping by ref would cancel the production deploy of that merge (T146).
 concurrency:
-  group: site-${{ github.ref }}
+  group: site-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -83,14 +86,16 @@ jobs:
   deploy:
     name: ${{ github.event_name == 'push' && 'Deploy to production' || 'Deploy preview' }}
     needs: build
+    # The PR's author, not github.actor: a PR stays Dependabot's when someone else updates it.
     if: >-
       vars.SITE_AZURE_CLIENT_ID != '' &&
       (github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: site-deploy-${{ github.ref }}
+      group: site-deploy-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: false
     environment:
       name: website
@@ -127,6 +132,8 @@ jobs:
           app_location: dist
           skip_app_build: true
 
+  # Runs for every PR from this repository. If the PR has no preview, the action finds nothing
+  # to remove and succeeds.
   close-preview:
     name: Remove preview
     if: >-
