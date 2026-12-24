@@ -285,7 +285,7 @@ One page in the Azure Portal with the state of the service, for the owner ([T142
 | Students now | The totals in the next table | The worker's last count, at most an hour old |
 | Last 24 hours | Tool calls, not completed, crashes, sign-ins, notifications sent, alerts | 24 hours |
 | Students over time | Connected, active and notifications on | The time range picker (7 days at first; the logs go back 30) |
-| Tools | Calls over time, how they ended, most used tools with usual (p50) and slow (p95) time, crashes | Picker |
+| Tools | Calls over time, how they ended, most used tools with usual (p50) and slow (p95) time, crashes. A `cancelled` call counts as a call, not as "Not completed". The times include waiting for the student's own [rate limit](#rate-limits) | Picker |
 | Sign-ins | Succeeded, wrong password, rate limited, CMS not available | Picker |
 | Telegram notifications | Sent and not delivered over time and by kind, and checks | Picker |
 | Servers and database | Copies running, restarts, CPU, memory; database CPU, storage, connections | Picker |

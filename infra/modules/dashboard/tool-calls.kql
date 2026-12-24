@@ -6,7 +6,8 @@ ContainerAppConsoleLogs_CL
 | extend outcome = tostring(entry.outcome)
 | summarize
     ['Worked'] = countif(outcome == "ok"),
-    ['Not completed'] = countif(outcome !in ("ok", "crash")),
+    ['Not completed'] = countif(outcome !in ("ok", "crash", "cancelled")),
+    ['Cancelled'] = countif(outcome == "cancelled"),
     ['Crashed'] = countif(outcome == "crash")
     by bin(TimeGenerated, {TimeRange:grain})
 | order by TimeGenerated asc

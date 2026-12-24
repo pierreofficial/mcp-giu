@@ -167,18 +167,35 @@ def test_status_blames_the_database_not_the_worker_when_counting_fails() -> None
 
 
 @needs_kusto
+def test_a_cancelled_call_is_a_call_but_not_an_error() -> None:
+    logs = [
+        line(1, "web", "tool_call", tool="search", outcome=outcome, duration_ms=1000)
+        for outcome in ("ok", "cancelled", "rate_limited")
+    ]
+    [tool] = run("tools", logs)
+    assert (tool["Calls"], tool["Not completed"], tool["Crashed"]) == (3, 1, 0)
+    days = run("tool-calls", logs)
+    totals = {
+        name: sum(day[name] for day in days)
+        for name in ("Worked", "Not completed", "Cancelled", "Crashed")
+    }
+    assert totals == {"Worked": 1, "Not completed": 1, "Cancelled": 1, "Crashed": 0}
+
+
+@needs_kusto
 def test_last_24_hours_leaves_out_bot_replies_and_older_lines() -> None:
     logs = [
         line(1, "web", "tool_call", tool="search", outcome="ok"),
         line(2, "web", "tool_call", tool="search", outcome="crash"),
         line(3, "web", "tool_call", tool="search", outcome="cms_unavailable"),
+        line(3, "web", "tool_call", tool="search", outcome="cancelled"),
         line(60 * 25, "web", "tool_call", tool="search", outcome="crash"),
         line(4, "notifier", "notify_sent", category="command"),
         line(5, "notifier", "notify_sent", category="midterms"),
     ]
     values = {row["Title"]: row["Value"] for row in run("last-24-hours", logs)}
     assert values == {
-        "Tool calls": 3,
+        "Tool calls": 4,
         "Not completed": 1,
         "Crashes": 1,
         "Sign-ins": 0,

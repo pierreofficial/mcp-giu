@@ -1,4 +1,5 @@
-// What happened in the last 24 hours, whatever the time range (T142).
+// What happened in the last 24 hours, whatever the time range (T142). `cancelled` calls
+// (the AI app left before the answer) are only in the total: they are not errors.
 ContainerAppConsoleLogs_CL
 | where TimeGenerated > ago(24h)
 | where Log_s has_any ('"event": "tool_call"', '"event": "login_succeeded"', '"event": "notify_sent"', '"event": "alert"')
@@ -6,7 +7,7 @@ ContainerAppConsoleLogs_CL
 | extend event = tostring(entry.event), outcome = tostring(entry.outcome)
 | summarize
     calls = countif(event == "tool_call"),
-    failed = countif(event == "tool_call" and outcome !in ("ok", "crash")),
+    failed = countif(event == "tool_call" and outcome !in ("ok", "crash", "cancelled")),
     crashed = countif(event == "tool_call" and outcome == "crash"),
     sign_ins = countif(event == "login_succeeded"),
     sent = countif(event == "notify_sent" and entry.category != "command"),

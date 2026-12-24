@@ -202,7 +202,7 @@ var workbook = {
 
     textItem(
       'tools-heading',
-      '## Tools\nEvery question an AI app asks the server is one tool call. **Not completed** is a clear answer such as "wrong password" or "the CMS is down". **Crashed** is a bug.'
+      '## Tools\nEvery question an AI app asks the server is one tool call. **Not completed** is a clear answer such as "wrong password" or "the CMS is down". **Cancelled** means the AI app left before the answer. **Crashed** is a bug.'
     )
     queryItem(
       'tool-calls',
@@ -216,7 +216,7 @@ var workbook = {
           visualization: 'barchart'
           noDataMessage: 'No tool calls in this time range.'
         },
-        seriesColors({ Worked: 'green', 'Not completed': 'orange', Crashed: 'redBright' })
+        seriesColors({ Worked: 'green', 'Not completed': 'orange', Cancelled: 'gray', Crashed: 'redBright' })
       )
     )
     queryItem('tool-results', workspaceId, 0, '50', {
@@ -240,7 +240,7 @@ var workbook = {
     })
     textItem(
       'tools-note',
-      'Half of the calls were faster than the **usual time** (p50). 95 of 100 were faster than the **slow time** (p95); with only a few calls it is just the slowest one.'
+      'Half of the calls were faster than the **usual time** (p50). 95 of 100 were faster than the **slow time** (p95); with only a few calls it is just the slowest one. A time can include up to about 15 seconds of waiting for the limit on one student\'s requests, so a slow tool does not always mean a slow CMS or portal.'
     )
 
     textItem(
