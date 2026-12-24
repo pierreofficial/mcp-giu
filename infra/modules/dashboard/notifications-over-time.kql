@@ -1,0 +1,11 @@
+// Telegram notifications over time, without replies to bot commands (T142).
+ContainerAppConsoleLogs_CL
+| where Log_s has_any ('"event": "notify_sent"', '"event": "notify_send_dropped"')
+| extend entry = parse_json(Log_s)
+| extend event = tostring(entry.event)
+| where entry.category != "command"
+| summarize
+    ['Sent'] = countif(event == "notify_sent"),
+    ['Not delivered'] = countif(event == "notify_send_dropped")
+    by bin(TimeGenerated, {TimeRange:grain})
+| order by TimeGenerated asc

@@ -88,6 +88,7 @@ All in resource group `rg-unimcp-prod`, Switzerland North. `<sfx>` is a short su
 | Network | `vnet-unimcp-prod`: ACA subnet `10.40.0.0/27` (also `GIU_TRUSTED_PROXIES`), Postgres subnet `10.40.0.32/28` |
 | Notifier (M14, [T124](../tasks/T124-notifier-infrastructure.md), [Notifier](#notifier)) | Identity `id-unimcp-notifier-prod`, Key Vault key `notifier-vault-key` (RSA 2048, not exportable) and secrets `telegram-bot-token` (stored by hand), `notifier-hmac-key`, `notifier-db-password` and `database-url-notifier` (role `unimcp_notifier`) ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). App `unimcp-notifier` (no ingress, 1 replica) only once `deployNotifier` is on |
 | Logs and alerts | `log-unimcp-prod-<sfx>` (30 days), action group `ag-unimcp-prod` (email receiver `owner`; Azure mobile app push `owner-app` when `alertPush` is on), log alert `alert-unimcp-prod-alert-line`, the four notifier log alerts ([Notifier alerts](#notifier-alerts)), file share size alert |
+| [Owner dashboard](#owner-dashboard) | Shared Azure Monitor Workbook "GIU MCP - Overview" (its resource name is a GUID) |
 | Website ([Website](#website)) | Static Web App `swa-unimcp-prod` (Free, East US 2: West Europe refused new Static Web Apps on 2026-12-21; the site is static and holds no personal data); identity `id-unimcp-site-deploy` (Switzerland North; GitHub Actions, federated with `environment:website` under both the name-based and the immutable-ID subject, Contributor on the Static Web App only) |
 
 Recreating the custom role (owner, only for a new subscription or deploy identity; `<sub>` is the subscription ID, `<principal>` the deploy identity's object ID):
@@ -196,7 +197,7 @@ Roll back by reverting the change on `main`, or by opening an earlier successful
 
 | Signal | How |
 |---|---|
-| Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. Not yet: worker heartbeat. Proposed: a separate CMS reachability check that doesn't log in |
+| Health | [`GET /healthz`](#health-endpoint) on the web process: process up, Postgres reachable. The worker's `usage_snapshot` line every 10 minutes shows that it runs and reaches Postgres ([Owner dashboard](#owner-dashboard)); no alert rule watches it. Proposed: a separate CMS reachability check that doesn't log in |
 | Errors | Structured logs plus the hosting platform's log alerts (decided, [T062](../tasks/T062-metrics-and-alerts.md) Q1); no separate error-tracking service. Every tool call logs its outcome (`tool_call`), a crash logs its exception type and stack frames only, and everything follows the [logging rules](security.md#logging-rules) |
 | Metrics | Counted from log events by the platform's log queries ([metrics from logs](#metrics-from-logs)): calls, outcomes and latency per tool; CMS requests, status and latency; 401s; blocked requests; login attempts and blocks. Not yet logged: CMS requests per user, cache hit rate, job queue length and age |
 | Alerts | Each process writes an `alert` log line when a rule fires: CMS errors spike, 401s spike, [parser breakage](#parser-breakage), blocked request attempted (always a bug), kill switch turned on. The platform forwards it by email, Telegram, SMS or phone, and WhatsApp ([alerts](#alerts)). Not yet: job queue stuck |
@@ -229,6 +230,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Jobs left `running` by a worker that died ([T110](../tasks/T110-worker-crash-reclaim.md)) | `job_reclaimed` (warning: queued again), `job_abandoned` (warning: failed after `JOB_MAX_ATTEMPTS` claims, with its file for `extract` and `ocr`) | `job_id`, `kind`. A few after a deploy or restart are expected; `job_abandoned` means a file crashes the worker every time |
 | A running job's lease | `job_lease_lost` (warning: the job was reclaimed while its handler still ran; its result is dropped), `job_lease_renewal_failed` (warning: retried at the next renewal) | `job_id`, `kind`; `error` (only the exception type) for a failed renewal. `job_lease_lost` means a worker was stalled longer than `JOB_LEASE_SECONDS` |
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
+| Totals of students and connections ([Owner dashboard](#owner-dashboard)) | `usage_snapshot` (worker, info: every 10 minutes and when it starts), `usage_snapshot_failed` (warning: tried again 10 minutes later) | `students_connected`, `students_active_24h`, `students_active_7d`, `students_sign_in_needed`, `connections_active`, `telegram_linked`, `notifications_on`, `notifications_stopped`: totals only. `error` (only the exception type) for a failure. Every worker logs its own line, so take the latest or the highest, never a sum |
 
 #### Notifier metrics (T126)
 
@@ -270,6 +272,48 @@ AzureDiagnostics
 | where id_s contains "/keys/notifier-vault-key"
 | summarize unwraps = count() by caller = identity_claim_oid_g, status = httpStatusCode_d, bin(TimeGenerated, 1h)
 ```
+
+### Owner dashboard
+
+One page in the Azure Portal with the state of the service, for the owner ([T142](../tasks/T142-owner-dashboard.md)). It is an Azure Monitor Workbook, which is free, reads the same logs as above and Azure's own metrics, and shows totals only: no name, ID, hash or row per student.
+
+**Open it:** in the [Azure Portal](https://portal.azure.com), open the resource group `rg-unimcp-prod`, choose the Azure Workbook "GIU MCP - Overview" (filter the list by type if needed) and then **Open Workbook**. It is also under **Workbooks** in the menu of the workspace `log-unimcp-prod-<sfx>`. Bookmark the page to come back faster. It needs a login that can read the resource group. The page doesn't update by itself: use its **Refresh** button, or set **Auto refresh** there.
+
+| Part | Shows | Period |
+|---|---|---|
+| Is everything working? | OK, Problem or No data for the web server, worker, bot and database | Now |
+| Students now | The totals in the next table | The worker's last count, at most an hour old |
+| Last 24 hours | Tool calls, not completed, crashes, sign-ins, notifications sent, alerts | 24 hours |
+| Students over time | Connected, active and notifications on | The time range picker (7 days at first; the logs go back 30) |
+| Tools | Calls over time, how they ended, most used tools with usual (p50) and slow (p95) time, crashes. A `cancelled` call counts as a call, not as "Not completed". The times include waiting for the student's own [rate limit](#rate-limits) | Picker |
+| Sign-ins | Succeeded, wrong password, rate limited, CMS not available | Picker |
+| Telegram notifications | Sent and not delivered over time and by kind, and checks | Picker |
+| Servers and database | Copies running, restarts, CPU, memory; database CPU, storage, connections | Picker |
+| Alerts and errors | The latest [alerts](#alerts), one row per rule and hour, and warnings and errors by event | Picker |
+| Log data per day | MB a day, next to the 150 MB daily limit | 14 days |
+
+What each number means:
+
+| Number | Counts | Good to know |
+|---|---|---|
+| Students connected | Different students with at least one connection that is `active` and was used in the last 90 days | A student who removes the app without disconnecting still counts until the 90 days pass |
+| Active, last 24 hours / 7 days | Connected students whose latest use (`connections.last_used_at`) is in that time | A use is a sign-in, or a question that needed the CMS or the portal. An answer that comes only from saved data isn't seen, and the time is written at most once an hour, so the real number can be a little higher. A student who disconnected since isn't counted |
+| AI app connections | Connections that are `active` and were used in the last 90 days | One student can have several |
+| Telegram linked | Students with a linked Telegram chat | Also with notifications off |
+| Notifications on | Students the bot checks for now | |
+| Must sign in again | Students with no usable connection because the university refused their saved password | Usually a changed password. They leave this number when they sign in again or the old connection is deleted |
+| Notifications stopped | Students whose notifications stopped because their password was refused | |
+
+How the status is decided:
+
+- **Web server:** a problem when Azure's check of `/healthz` failed 3 times or more in the last 10 minutes. One or two are normal while a new version starts.
+- **Worker:** OK when it logged `usage_snapshot` or `usage_snapshot_failed` in the last 30 minutes. A very long OCR job can delay the line.
+- **Bot:** OK when it logged `notify_budget` in the last 10 minutes.
+- **Database:** a problem when the last count failed, or `/healthz` found the database down after the last count. OK when it answered a count in the last 30 minutes.
+
+`notify_poll_conflict` alerts are normal for a few minutes after every update of the notifier.
+
+**Change it:** edit [`infra/modules/dashboard.bicep`](../../infra/modules/dashboard.bicep) and the queries in `infra/modules/dashboard/`, then run Infra with `apply`. Changes saved in the portal are overwritten by the next run. A query may read only fields that identify nobody; `tests/integration/test_dashboard_queries.py` checks this.
 
 ### Alerts
 

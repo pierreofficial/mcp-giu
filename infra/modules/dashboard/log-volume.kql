@@ -1,0 +1,6 @@
+// Log data per day against the workspace's daily cap (T142). At the cap Azure stops
+// collecting logs until the next day, and this dashboard and the alerts go blank.
+Usage
+| where IsBillable == true
+| summarize ['Log data, MB'] = round(sum(Quantity), 2) by bin(TimeGenerated, 1d)
+| order by TimeGenerated asc

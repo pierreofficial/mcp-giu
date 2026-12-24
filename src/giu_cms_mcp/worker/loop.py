@@ -3,9 +3,10 @@
 It processes bytes the web process already downloaded and has no code path to the CMS
 client and no credentials (D09). `job_handlers` maps each job kind to its handler;
 `extract` is added by T030, and `ocr` and `render` by later tasks. Between jobs it also
-runs the hourly retention sweep (T058), which deletes rows only, and the reclaim of
-jobs left `running` by a worker that died (T110). While a job runs, a thread renews
-its lease, so a live job is never reclaimed however long it takes.
+runs the hourly retention sweep (T058), which deletes rows only, the reclaim of jobs
+left `running` by a worker that died (T110), and the usage totals for the owner's
+dashboard (T142). While a job runs, a thread renews its lease, so a live job is never
+reclaimed however long it takes.
 """
 
 import logging
@@ -15,6 +16,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import FrameType, TracebackType
@@ -37,6 +39,7 @@ from giu_cms_mcp.store.notifications import (
     delete_expired_link_codes,
     delete_old_sent_log,
 )
+from giu_cms_mcp.store.usage import UsageCounts, count_usage
 from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
@@ -51,6 +54,7 @@ Clock = Callable[[], datetime]
 POLL_INTERVAL_SECONDS = 1.0
 RETENTION_SWEEP_INTERVAL = timedelta(hours=1)
 RECLAIM_INTERVAL = timedelta(seconds=60)
+USAGE_SNAPSHOT_INTERVAL = timedelta(minutes=10)
 DEFAULT_JOB_LEASE = JobLease()
 
 logger = logging.getLogger(__name__)
@@ -256,6 +260,44 @@ class StaleJobReclaim:
         return reclaim
 
 
+class UsageSnapshot:
+    """Logs `usage_snapshot`, totals of students and connections, at most once per
+    `interval`, the first time at once (T142). Only totals are logged, never an ID.
+
+    Every worker logs its own, so readers take the latest or the highest value in a
+    period, never a sum.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        clock: Clock = utc_now,
+        interval: timedelta = USAGE_SNAPSHOT_INTERVAL,
+    ) -> None:
+        self._engine = engine
+        self._clock = clock
+        self._interval = interval
+        self._last_run: datetime | None = None
+
+    def run_if_due(self) -> UsageCounts | None:
+        """Log the totals if due. Returns them, or `None` when it was not due or
+        failed."""
+        now = self._clock()
+        last = self._last_run
+        if last is not None and last <= now < last + self._interval:
+            return None
+        self._last_run = now
+        try:
+            counts = count_usage(self._engine, now)
+        # A failed count is tried again at the next interval; it must not stop the
+        # jobs.
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("usage_snapshot_failed", extra={"error": type(exc).__name__})
+            return None
+        logger.info("usage_snapshot", extra=asdict(counts))
+        return counts
+
+
 def run(
     engine: Engine,
     worker: str,
@@ -266,14 +308,16 @@ def run(
     on_idle: Callable[[], None] | None = None,
     lease: JobLease = DEFAULT_JOB_LEASE,
 ) -> None:
-    """Run jobs, the retention sweep and the stale job reclaim when due, until `stop`
-    is set. The job in progress is finished first. `on_idle` runs each time there is
-    no job to claim."""
+    """Run jobs, and the retention sweep, the stale job reclaim and the usage snapshot
+    when due, until `stop` is set. The job in progress is finished first. `on_idle`
+    runs each time there is no job to claim."""
     sweep = RetentionSweep(engine, clock)
     reclaim = StaleJobReclaim(engine, lease, clock)
+    snapshot = UsageSnapshot(engine, clock)
     while not stop.is_set():
         sweep.run_if_due()
         reclaim.run_if_due()
+        snapshot.run_if_due()
         if not run_one(engine, worker, handlers, lease):
             if on_idle is not None:
                 on_idle()

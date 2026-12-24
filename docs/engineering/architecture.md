@@ -248,7 +248,7 @@ src/giu_cms_mcp/
   extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, xlsx, zip, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
-  store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings
+  store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings, usage (totals for the owner's dashboard)
   worker/       job loop and handlers (extract, ocr), errors, settings (DATABASE_URL only, refuses GIU_* variables)
   config.py     settings (env vars, including the CMS_PAUSED and PORTAL_PAUSED kill switch overrides and PORTAL_USER_AGENT)
   logs.py       JSON log lines (configure_logging), secrets scrubbed

@@ -1,0 +1,33 @@
+// Telegram notifications by kind (T142): checks of the university systems, and each
+// message's final result. Retries (notify_send_failed, notify_send_throttled) are not
+// counted, because the message is sent again.
+let labels = datatable(category: string, Kind: string) [
+    "cms_content", "New CMS content and announcements",
+    "announcement_changes", "Edited announcements",
+    "attendance_warnings", "Attendance warnings",
+    "exam_seats", "Exam seats",
+    "midterms", "Midterm results",
+    "transcript", "Transcript",
+    "course_grades", "Course grades",
+    "command", "Replies to bot commands",
+    "password_stopped", "Password refused, notifications stopped",
+    "back_on", "Notifications are back on",
+    "rearm_summary", "Summary after being back on",
+    "connection_expiry", "Connection expires soon",
+    "password_expiry", "University password expires soon",
+    "unwrap_failed", "Notifications must be turned on again"
+];
+ContainerAppConsoleLogs_CL
+| where Log_s has_any ('"event": "notify_check"', '"event": "notify_sent"', '"event": "notify_send_dropped"')
+| extend entry = parse_json(Log_s)
+| extend event = tostring(entry.event), category = tostring(entry.category), result = tostring(entry.result)
+| where event in ("notify_check", "notify_sent", "notify_send_dropped")
+| summarize
+    Sent = countif(event == "notify_sent"),
+    ['Not delivered'] = countif(event == "notify_send_dropped"),
+    Checks = countif(event == "notify_check"),
+    ['Checks failed'] = countif(event == "notify_check" and result == "error")
+    by category
+| join kind=leftouter labels on category
+| order by Sent desc, Checks desc, category asc
+| project Kind = iff(isempty(Kind), category, Kind), Sent, ['Not delivered'], Checks, ['Checks failed']

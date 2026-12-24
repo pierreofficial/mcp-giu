@@ -1,0 +1,30 @@
+// Why tool calls ended the way they did, with what each result means (T142). The codes
+// are in docs/engineering/design-system.md; `error` is a call the server could not accept
+// (an unknown tool or bad arguments).
+let meanings = datatable(outcome: string, Meaning: string) [
+    "ok", "Worked",
+    "crash", "Bug in the server. Look at Crashes",
+    "cancelled", "The AI app left before the answer. Not an error of the server",
+    "error", "The AI app asked for a tool that does not exist, or with wrong details",
+    "not_found", "What the student asked for does not exist",
+    "ambiguous", "More than one match. The AI app asks the student which one",
+    "auth_invalid", "The university refused the saved password. The student signs in again",
+    "too_many_attempts", "Paused after repeated refused passwords, so the account is not locked",
+    "rate_limited", "Too many requests, and waiting would take too long. The AI app tries again later",
+    "cms_unavailable", "The CMS was down or too slow",
+    "portal_unavailable", "The student portal was down or too slow",
+    "service_closed", "The university closed this service for now",
+    "cms_paused", "You paused CMS or portal access (kill switch)",
+    "layout_changed", "The university changed a page. The code needs an update",
+    "still_processing", "The file was still being read. The AI app asks again",
+    "unsupported", "A file type the server cannot read",
+    "too_large", "The file is too large"
+];
+ContainerAppConsoleLogs_CL
+| where Log_s has '"event": "tool_call"'
+| extend entry = parse_json(Log_s)
+| where entry.event == "tool_call"
+| summarize Calls = count() by outcome = tostring(entry.outcome)
+| join kind=leftouter meanings on outcome
+| order by Calls desc, outcome asc
+| project Result = outcome, Calls, Meaning = iff(isempty(Meaning), "See the error codes in the docs", Meaning)
