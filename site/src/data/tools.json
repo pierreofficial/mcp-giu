@@ -18,8 +18,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "season": {
             "anyOf": [
@@ -33,16 +32,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_announcementsArguments",
         "type": "object"
       },
       "annotations": {
@@ -60,19 +56,16 @@
       "inputSchema": {
         "properties": {
           "course": {
-            "title": "Course",
             "type": "string"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
-        "title": "get_attendance_detailArguments",
         "type": "object"
       },
       "annotations": {
@@ -91,11 +84,9 @@
         "properties": {
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_attendance_warningsArguments",
         "type": "object"
       },
       "annotations": {
@@ -120,8 +111,7 @@
               {
                 "type": "integer"
               }
-            ],
-            "title": "Course"
+            ]
           },
           "season": {
             "anyOf": [
@@ -135,19 +125,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
-        "title": "get_courseArguments",
         "type": "object"
       },
       "annotations": {
@@ -165,19 +152,16 @@
       "inputSchema": {
         "properties": {
           "course": {
-            "title": "Course",
             "type": "string"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
-        "title": "get_course_gradesArguments",
         "type": "object"
       },
       "annotations": {
@@ -196,11 +180,9 @@
         "properties": {
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_exam_seatsArguments",
         "type": "object"
       },
       "annotations": {
@@ -225,8 +207,7 @@
               {
                 "type": "integer"
               }
-            ],
-            "title": "Course"
+            ]
           },
           "season": {
             "anyOf": [
@@ -240,12 +221,10 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "limit": {
             "default": 50,
-            "title": "Limit",
             "type": "integer"
           },
           "before": {
@@ -257,19 +236,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Before"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "course"
         ],
-        "title": "get_group_chatArguments",
         "type": "object"
       },
       "annotations": {
@@ -288,11 +264,9 @@
         "properties": {
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_midterm_resultsArguments",
         "type": "object"
       },
       "annotations": {
@@ -318,16 +292,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Day"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_my_scheduleArguments",
         "type": "object"
       },
       "annotations": {
@@ -345,19 +316,16 @@
       "inputSchema": {
         "properties": {
           "id": {
-            "title": "Id",
             "type": "integer"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "id"
         ],
-        "title": "get_notificationArguments",
         "type": "object"
       },
       "annotations": {
@@ -374,7 +342,6 @@
       "description": "Show the student's Telegram notifications: whether they are on, the\n        linked Telegram account, which categories are on, and the quiet hours\n        (Cairo time). Change them with set_notification_settings; turn them on\n        with telegram_link.",
       "inputSchema": {
         "properties": {},
-        "title": "get_notification_settingsArguments",
         "type": "object"
       },
       "annotations": {
@@ -403,8 +370,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "since": {
             "anyOf": [
@@ -415,8 +381,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Since"
+            "default": null
           },
           "type": {
             "anyOf": [
@@ -427,26 +392,21 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Type"
+            "default": null
           },
           "limit": {
             "default": 20,
-            "title": "Limit",
             "type": "integer"
           },
           "offset": {
             "default": 0,
-            "title": "Offset",
             "type": "integer"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_notificationsArguments",
         "type": "object"
       },
       "annotations": {
@@ -465,11 +425,9 @@
         "properties": {
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_pending_evaluationsArguments",
         "type": "object"
       },
       "annotations": {
@@ -495,16 +453,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Service"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_portal_service_statusArguments",
         "type": "object"
       },
       "annotations": {
@@ -522,7 +477,6 @@
       "inputSchema": {
         "properties": {
           "season": {
-            "title": "Season",
             "type": "string"
           },
           "course": {
@@ -534,19 +488,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "season"
         ],
-        "title": "get_previous_semester_gradesArguments",
         "type": "object"
       },
       "annotations": {
@@ -572,16 +523,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Year"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "get_transcriptArguments",
         "type": "object"
       },
       "annotations": {
@@ -607,16 +555,13 @@
                 "type": "integer"
               }
             ],
-            "default": "current",
-            "title": "Season"
+            "default": "current"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "list_coursesArguments",
         "type": "object"
       },
       "annotations": {
@@ -645,8 +590,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "season": {
             "anyOf": [
@@ -660,8 +604,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "contentId": {
             "anyOf": [
@@ -672,8 +615,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Contentid"
+            "default": null
           },
           "url": {
             "anyOf": [
@@ -684,8 +626,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Url"
+            "default": null
           },
           "archiveId": {
             "anyOf": [
@@ -696,8 +637,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Archiveid"
+            "default": null
           },
           "inner_path": {
             "anyOf": [
@@ -708,16 +648,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Inner Path"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "outlineArguments",
         "type": "object"
       },
       "annotations": {
@@ -736,16 +673,13 @@
         "properties": {
           "days": {
             "default": 7,
-            "title": "Days",
             "type": "integer"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "overviewArguments",
         "type": "object"
       },
       "annotations": {
@@ -771,8 +705,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Contentid"
+            "default": null
           },
           "url": {
             "anyOf": [
@@ -783,8 +716,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Url"
+            "default": null
           },
           "archiveId": {
             "anyOf": [
@@ -795,8 +727,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Archiveid"
+            "default": null
           },
           "course": {
             "anyOf": [
@@ -810,8 +741,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "season": {
             "anyOf": [
@@ -825,8 +755,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "pages": {
             "anyOf": [
@@ -840,8 +769,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Pages"
+            "default": null
           },
           "slides": {
             "anyOf": [
@@ -855,8 +783,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Slides"
+            "default": null
           },
           "inner_path": {
             "anyOf": [
@@ -867,16 +794,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Inner Path"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
-        "title": "read_fileArguments",
         "type": "object"
       },
       "annotations": {
@@ -894,7 +818,6 @@
       "inputSchema": {
         "properties": {
           "query": {
-            "title": "Query",
             "type": "string"
           },
           "course": {
@@ -909,24 +832,20 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "offset": {
             "default": 0,
-            "title": "Offset",
             "type": "integer"
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "query"
         ],
-        "title": "searchArguments",
         "type": "object"
       },
       "annotations": {
@@ -944,7 +863,6 @@
       "inputSchema": {
         "properties": {
           "query": {
-            "title": "Query",
             "type": "string"
           },
           "course": {
@@ -959,8 +877,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "kind": {
             "anyOf": [
@@ -971,19 +888,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Kind"
+            "default": null
           },
           "offset": {
             "default": 0,
-            "title": "Offset",
             "type": "integer"
           }
         },
         "required": [
           "query"
         ],
-        "title": "search_archiveArguments",
         "type": "object"
       },
       "annotations": {
@@ -1012,8 +926,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Categories"
+            "default": null
           },
           "quiet_hours": {
             "anyOf": [
@@ -1024,16 +937,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Quiet Hours"
+            "default": null
           },
           "turn_off": {
             "default": false,
-            "title": "Turn Off",
             "type": "boolean"
           }
         },
-        "title": "set_notification_settingsArguments",
         "type": "object"
       },
       "annotations": {
@@ -1062,8 +972,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "season": {
             "anyOf": [
@@ -1077,16 +986,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "include_files": {
             "default": false,
-            "title": "Include Files",
             "type": "boolean"
           }
         },
-        "title": "syncArguments",
         "type": "object"
       },
       "annotations": {
@@ -1103,7 +1009,6 @@
       "description": "Turn on Telegram notifications from GIU Alerts (@mcpuni_bot): short\n        messages when something new appears on the CMS or the student portal,\n        sent even while the AI app is closed. Call it only when the student asks\n        for Telegram notifications.\n\n        The reply explains the risk (GIU MCP keeps a second encrypted copy of the\n        student's password) and gives a link that works once, for 30 minutes:\n        show the student the whole reply, including the risk and the link, and\n        tell them to open it and press Start in Telegram. The link is a secret\n        until used: never repeat it elsewhere. If notifications are already on,\n        the link moves them to another Telegram account.\n\n        This changes only GIU MCP's own notification settings, never anything in\n        the student's CMS or portal account.\n        ",
       "inputSchema": {
         "properties": {},
-        "title": "telegram_linkArguments",
         "type": "object"
       },
       "annotations": {
@@ -1121,7 +1026,6 @@
       "inputSchema": {
         "properties": {
           "page": {
-            "title": "Page",
             "type": "integer"
           },
           "contentId": {
@@ -1133,8 +1037,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Contentid"
+            "default": null
           },
           "url": {
             "anyOf": [
@@ -1145,8 +1048,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Url"
+            "default": null
           },
           "archiveId": {
             "anyOf": [
@@ -1157,8 +1059,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Archiveid"
+            "default": null
           },
           "course": {
             "anyOf": [
@@ -1172,8 +1073,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Course"
+            "default": null
           },
           "season": {
             "anyOf": [
@@ -1187,8 +1087,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Season"
+            "default": null
           },
           "inner_path": {
             "anyOf": [
@@ -1199,19 +1098,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Inner Path"
+            "default": null
           },
           "refresh": {
             "default": false,
-            "title": "Refresh",
             "type": "boolean"
           }
         },
         "required": [
           "page"
         ],
-        "title": "view_pageArguments",
         "type": "object"
       },
       "annotations": {
