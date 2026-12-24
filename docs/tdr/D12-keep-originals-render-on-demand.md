@@ -28,6 +28,14 @@ We **keep each original download** on the shared volume and **render page and sl
 2. When `view_page` asks for a page with no image yet, the web process queues a `render` job for that page. The worker renders it from the kept original. No CMS request is needed.
 3. This supersedes [D06](D06-shared-file-cache-access-rule.md) point 5 ("original downloads are deleted after extraction") and the matching sentence in [D05](D05-postgres-storage-and-search.md).
 
+**Amended 2026-12-24 (owner decision): important pages are drawn in advance** ([T145](../tasks/T145-lecture-images-with-text.md), [D07](D07-hybrid-file-reading-libreoffice.md)).
+
+- When the worker has no job, it takes one stored file at a time, chooses its important pages and draws them from the kept original, so `read_file` can attach them. All other pages are still drawn on demand.
+- There is one image per page, shared by `read_file` and `view_page`, at the size `view_page` always had. It is a PNG, or a JPEG of quality 85 when that is under 70% of the PNG's size.
+- The work stops between two short steps when a job arrives, so a student's new file waits for at most the step in progress. It runs in a child process at the lowest CPU priority. LibreOffice does too.
+- Limits: 200 images a file, 5 minutes to choose a file's pages, 60 seconds for one page, 3 attempts a file without progress. What a limit leaves out is listed by `read_file`, not dropped.
+- Files stored before this change are done the same way, newest first, without CMS requests, and stay readable meanwhile.
+
 ## Options considered
 
 | Option | Pros | Cons | Verdict |
@@ -38,8 +46,8 @@ We **keep each original download** on the shared volume and **render page and sl
 
 ## Consequences
 
-- **Positive:** Less CPU and image storage. `view_page` for a new page needs no CMS request.
-- **Negative / trade-offs:** The volume grows with the originals. Storage size needs monitoring ([operations](../engineering/operations.md#monitoring)).
+- **Positive:** Less CPU and image storage. `view_page` for a new page needs no CMS request, and for an important page it usually needs no drawing either (since 2026-12-24).
+- **Negative / trade-offs:** The volume grows with the originals, and with the images of important pages, about 0.3 MB each. Storage size needs monitoring ([operations](../engineering/operations.md#monitoring)).
 - **Follow-up work:** [T028](../tasks/T028-file-store-tables.md), [T029](../tasks/T029-file-download-in-web.md), [T037](../tasks/T037-pdf-page-rendering.md), [T038](../tasks/T038-pptx-slide-rendering.md) and [T040](../tasks/T040-view-page-tool.md) follow this decision.
 
 ## Evidence

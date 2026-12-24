@@ -2,7 +2,7 @@
 id: P04
 title: File reading
 status: Approved
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related_tdrs: [D06, D07, D09, D14]
 ---
 
@@ -31,14 +31,14 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 
 | # | Requirement |
 |---|---|
-| R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) and notes which pages contain images or drawings |
+| R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) with the images of the important pages next to their text and the other pages that hold, or may hold, a drawing listed at the end ([P10](P10-file-reading-quality.md) R15, [T145](../tasks/T145-lecture-images-with-text.md)) |
 | R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes), Word (headings, paragraphs, text boxes, equations and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is), Jupyter notebooks (code, markdown and text outputs in cell order; [T144](../tasks/T144-complete-file-reading.md)) |
-| R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are PNG at about 150 DPI with the long side about 1600 px; slides are scaled to the same long side |
-| R4 | Text first: the AI reads text by default (about 300–500 tokens a page) and asks for an image (about 1,500 tokens) only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
+| R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are at about 150 DPI with the long side about 1600 px, as PNG, or as JPEG when that is much smaller; slides are scaled to the same long side |
+| R4 | Text first: the AI always gets the whole text (about 300–500 tokens a page). The images of up to 3 important pages (about 1,500 tokens each) come with each part; it asks for any other image only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
 | R6 | Large files are chunked: about 10,000 tokens of compact text per call (characters ÷ 4), ending at a page boundary, with a footer saying how much of the file was read, whether it is finished, and the exact call for the next pages ([design-system](../engineering/design-system.md#chunking), [T085](../tasks/T085-token-budgeted-chunks.md)). The first chunk starts with the file's size. Compact lossless text for every file type is in [T084](../tasks/T084-compact-page-text.md) ([P10](P10-file-reading-quality.md), [D14](../tdr/D14-compact-complete-file-reading.md)) |
 | R7 | A student can only read a file whose link appeared in a course page fetched with **their own** CMS session ([D06](../tdr/D06-shared-file-cache-access-rule.md)). Otherwise the tool returns "not found" |
-| R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered on demand, when `view_page` first asks for that page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| R8 | A file is downloaded, extracted and OCR'd **once**, and each page is rendered at most once, and shared by everyone who has access. A changed file has a new URL (it carries the upload timestamp), so the cache never serves stale content. The original download is also kept once in the shared cache (not per user), and page and slide images are rendered in the background for important pages, and for the others when `view_page` first asks for the page ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | R9 | Downloads go through the student's CMS session in the web process. Extraction, OCR and rendering run in the worker, which has no credentials ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 | R10 | Slide images come from LibreOffice (PPTX → PDF once, then rendered). If that fails, the slide's embedded images are returned instead. Slide **text** never depends on LibreOffice |
 | R11 | When a file is still being processed, the tool says so and how to retry, instead of blocking until a timeout. Short files should return in the same call: `read_file` waits up to 20 seconds before saying the file is still being processed, and `view_page` waits as long again for a page image |
@@ -74,12 +74,12 @@ None.
 
 | Question | Decision |
 |---|---|
-| Are page and slide images rendered eagerly or on demand? | On demand. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| Are page and slide images rendered eagerly or on demand? | On demand, except important pages, which the idle worker draws in advance since 2026-12-24. The original download is kept once in the shared file cache instead of being deleted, so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | Size limit and timeout for a single download | 100 MB; 2 minutes (R13) |
 | How long `read_file` waits before returning "still processing" | 20 seconds (R11) |
 | OCR of large embedded images on pages that have text, and in PPTX and DOCX | Yes (R15) |
 | Which embedded images count as large, how their text is shown, and the OCR order when the budget runs out | At least about 25% of the page or slide area, or at least 300×300 px (pixel size only in Word); `[Image text, page n]` / `[Image text, slide n]` at the end of the page or slide, `[Image text]` in place in Word; pages with no text layer first, then images in page order, skipped images noted (R15, [T074](../tasks/T074-embedded-image-ocr.md)) |
-| Image resolution and format for `view_page` | PNG at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
+| Image resolution and format for `view_page` | PNG (or a much smaller JPEG, since 2026-12-24) at about 150 DPI, long side about 1600 px; PPTX slides scaled to the same long side (R3, [T037](../tasks/T037-pdf-page-rendering.md) Q2) |
 | OCR languages and timeout | English only for now; 5 minutes per file (R13, R14) |
 | LibreOffice conversion timeout | 2 minutes per file (R13) |
 

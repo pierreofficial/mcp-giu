@@ -163,6 +163,7 @@ def save_pages(
                 page_count=page_count(pages),
                 error=None,
                 extracted_at=func.now(),
+                visual_attempts=0,
             )
         )
 

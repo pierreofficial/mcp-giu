@@ -294,8 +294,11 @@ def test_large_content_is_read_as_usual() -> None:
         coloured_table(page)
         add_content(page, b"% padding\n" * (SAFE_CONTENT_BYTES // 10))
 
-    page_with = extract_pdf(drawn_pdf(outlined_boxes))
-    assert page_with == extract_pdf(drawn_pdf(coloured_table))
+    with (
+        pymupdf.open(stream=drawn_pdf(outlined_boxes)) as large,
+        pymupdf.open(stream=drawn_pdf(coloured_table)) as small,
+    ):
+        assert pdf.read_drawings(large[0]) == pdf.read_drawings(small[0])
 
 
 def test_a_slanted_quad_beside_a_line_is_read() -> None:
@@ -310,7 +313,7 @@ def test_a_slanted_quad_beside_a_line_is_read() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["read_drawings", "page_shapes", "has_broken_formula", "drawing_pages"]
+    "name", ["read_drawings", "page_shapes", "has_broken_formula", "drawing_levels"]
 )
 def test_an_error_in_the_hints_keeps_the_text(
     name: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

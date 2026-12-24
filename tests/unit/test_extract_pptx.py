@@ -26,7 +26,7 @@ from pptx.util import Inches
 
 from giu_cms_mcp.extract import Page, extract_file, extractor_for
 from giu_cms_mcp.extract.base import ExtractError
-from giu_cms_mcp.extract.pptx import extract_pptx
+from giu_cms_mcp.extract.pptx import extract_pptx, look_at_slides
 
 
 def test_one_page_per_slide_with_title_text_table_and_notes() -> None:
@@ -313,3 +313,27 @@ def test_drawings_are_flagged_and_decoration_is_not(
 ) -> None:
     page = slide_page(edit)
     assert (page.text, page.has_images) == (text, flagged)
+
+
+def test_which_pictures_of_a_slide_ocr_reads() -> None:
+    presentation = pptx.Presentation(
+        BytesIO(
+            make_pptx(
+                [
+                    FakeSlide("Fake title"),
+                    FakeSlide("Fake title", picture="Fake code"),
+                    FakeSlide("Fake title", picture="Fake code", picture_px=(290, 190)),
+                    FakeSlide("Fake title"),
+                    FakeSlide("Fake title", picture="Fake code"),
+                ]
+            )
+        )
+    )
+    for number in (3, 4):
+        add_picture_fill(presentation.slides[number])
+    output = BytesIO()
+    presentation.save(output)
+
+    read = [pictures for _, pictures in look_at_slides(output.getvalue())]
+
+    assert read == ["all", "all", "none", "none", "some"]

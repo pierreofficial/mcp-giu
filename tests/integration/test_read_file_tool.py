@@ -80,6 +80,11 @@ def ok(result: CallToolResult) -> str:
     return result_text(result)
 
 
+UNCHECKED = (
+    "not checked for drawings yet. If the text refers to a figure you don't have, use "
+)
+
+
 def test_a_pdf_returns_its_pages_with_markers_and_notes(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
@@ -90,15 +95,16 @@ def test_a_pdf_returns_its_pages_with_markers_and_notes(
 
     result, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 
-    view = "view_page(course=2617, season=70, contentId=5001, page=2)"
+    view = "view_page(course=2617, season=70, contentId=5001, page={})"
     assert ok(result) == (
         "## 1. Lecture 9 slides (`contentId: 5001`)\n\n"
         "File `GIU_2617_70_9001_20261130120000.pdf` in CSEN 401 \N{EN DASH} "
         "Example Programming Lab (`courseId: 2617`, `seasonId: 70`)\n\n"
-        "_2 pages, about 100 tokens: 1 call to read it all._\n\n"
+        "_2 pages, about 200 tokens: 1 call to read it all._\n\n"
         "### Page 1\n\nFake lecture one\n\n"
         "### Page 2\n\nDiagram below\n\n"
-        f"_(this page has images or drawings: use `{view}` to see them)_\n\n"
+        f"_Page 2: may hold a drawing or picture. Use `{view.format(2)}` to see it._"
+        f"\n\n_Page 1: {UNCHECKED}`{view.format(1)}` to see its page._\n\n"
         "---\nRead pages 1\N{EN DASH}2 of 2. End of file: all 2 pages read."
     )
 
@@ -273,6 +279,7 @@ def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
     complete, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 
     again = 'read_file(course=2617, season=70, contentId=5001, pages="2-4")'
+    view = "view_page(course=2617, season=70, contentId=5001, page=1)"
     output = ok(partial_read)
     # Pages waiting for OCR are listed, never shown as pages with no text (T085).
     assert "### Page 2" not in output
@@ -281,6 +288,7 @@ def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
         "### Page 1\n\nTyped page\n\n### Page 3\n\nTyped answer\n\n"
         "_Pages 2, 4: OCR still running \N{EM DASH} read this file again later "
         "for their text._\n\n"
+        f"_Pages 1, 3: {UNCHECKED}`{view}` to see its page._\n\n"
         "---\nRead pages 1\N{EN DASH}4 of 4. End of file, but pages 2, 4 are still "
         f"being read: read them again later with `{again}`."
     )
@@ -321,6 +329,7 @@ def test_pages_ocr_did_not_reach_are_named_and_never_counted_as_read(
         "### Page 1\n\nTyped page\n\n### Page 6\n\nTyped answer\n\n"
         "_Pages 2\N{EN DASH}5: **not read**, OCR reached the 5-minute limit for "
         f"this file. Use `{view.format(2)}` to see them, one page per call._\n\n"
+        f"_Pages 1, 6: {UNCHECKED}`{view.format(1)}` to see its page._\n\n"
         f"---\nRead pages 1\N{EN DASH}6 of 6. {end}"
     )
     assert "### Page 3" not in ok(unread_page)

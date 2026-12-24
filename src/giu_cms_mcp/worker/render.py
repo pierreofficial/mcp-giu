@@ -4,7 +4,8 @@ Queued by `store.render.request_render` when `view_page` asks for a page with no
 yet; the payload names the page (`{"inner_path": "", "page_no": 3}`). Only that page is
 rendered, from the original on the volume (a PDF or PPTX inside a ZIP is read from the
 kept ZIP by its `inner_path`), with no CMS request. The PNG is written to the volume and
-the page's `image_path` is set. A page that already has an image is left as it is.
+the page's `image_path` is set. A page that already has an image is left as it is; the
+worker draws the important pages in advance (`worker.visuals`, T145).
 
 A PPTX slide is drawn from the deck converted to PDF by LibreOffice (T038). The deck is
 converted once: the PDF is kept on the volume by the deck's content hash
@@ -22,7 +23,7 @@ fails the job only: the file's text stays readable, so `files.status` is not cha
 import contextlib
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sqlalchemy import Engine, func, select, update
@@ -30,7 +31,9 @@ from sqlalchemy import Engine, func, select, update
 from giu_cms_mcp.render.pdf_page import RenderError, render_pdf_page
 from giu_cms_mcp.render.pptx_slide import (
     CONVERT_TIMEOUT_SECONDS,
+    SOFFICE,
     ConversionError,
+    ConversionTimeout,
     convert_pptx_to_pdf,
     render_slide,
     render_slide_images,
@@ -123,10 +126,17 @@ def slide_png(
 
 
 def converted_pdf(
-    engine: Engine, store: FileStore, deck: bytes, timeout: float
+    engine: Engine,
+    store: FileStore,
+    deck: bytes,
+    timeout: float,
+    soffice: Sequence[str] = SOFFICE,
+    keep_timeout: bool = True,
 ) -> bytes:
     """The PDF of `deck`, converted once and kept on the volume. Raises
-    `ConversionError` when it can't be converted, now or in an earlier job."""
+    `ConversionError` when it can't be converted, now or in an earlier job. Without
+    `keep_timeout`, running out of time isn't kept as a failure of the deck: the
+    background conversion (T145) gives way to other work, so it may just be slow."""
     digest = hashlib.sha256(deck).hexdigest()
     pdf_path, error_path = f"converted/{digest}.pdf", f"converted/{digest}.error"
 
@@ -151,9 +161,10 @@ def converted_pdf(
         if pdf is not None:
             return pdf
         try:
-            pdf = convert_pptx_to_pdf(deck, timeout)
+            pdf = convert_pptx_to_pdf(deck, timeout, soffice)
         except ConversionError as exc:
-            store.write(error_path, str(exc).encode())
+            if keep_timeout or not isinstance(exc, ConversionTimeout):
+                store.write(error_path, str(exc).encode())
             raise
         except RenderError as exc:
             # The deck itself is unreadable: no fallback can draw it either.

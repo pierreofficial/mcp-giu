@@ -19,7 +19,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 ## Decision
 
-**Hybrid: text first, images on demand.**
+**Hybrid: text first, images on demand.** Since 2026-12-24 the images of the important pages come with the text (amended below).
 
 - `read_file` returns text with `Page n` / `Slide n` markers and notes which pages contain images.
 - `view_page` returns one PDF page or one PPTX slide as an image, only when the AI asks for it (a diagram, chart or equation).
@@ -49,6 +49,13 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - `has_images` now also means a drawing worth looking at: in a PDF, a vector drawing with arrows, a plotted curve, scattered points, bars or a circuit (not boxes, table cells, backgrounds or shapes repeated on most pages); on a slide, a chart, SmartArt, an embedded object, a picture fill or a diagram made of arrows and connectors. A PDF page that draws too much to check (over 250,000 lines and shapes) is marked too.
   - PDF equations: superscripts and subscripts keep their order but lose their position (`E = mc2`). Fractions, sums, integrals and matrices are split over several lines with the fraction bar lost, in PDFs from LaTeX and from Word alike. There is no maths OCR; such pages are marked when they are extracted (`has_formula`) and `read_file` points to `view_page`.
   - When OCR reaches the 5-minute limit, the file is readable and names the pages not read, instead of failing as a whole.
+- **Amended 2026-12-24 (owner decision): important pages come with the text** ([T145](../tasks/T145-lecture-images-with-text.md)). Whether a drawing was seen depended on the assistant opening it: in 14 days production answered 130 `read_file` calls and 2 `view_page` calls.
+  - `read_file` attaches the images of up to 3 important pages of the part it returns, each after its page's text with a label that names the page. The number is one constant, `MAX_ATTACHED_IMAGES`; the images of one reply also stay under 4 MB.
+  - It never waits for an image. Every other important page, and every page that may hold a drawing or wasn't checked yet, is listed at the end of the reply with its `view_page` call.
+  - One rule decides, `extract/pdf_visuals.py`, for PDF pages and for slides (on the PDF LibreOffice makes of the deck): `important` (attached), `maybe` (listed) or `none`. The drawing signs of [T144](../tasks/T144-complete-file-reading.md) (`extract/drawings.py`) are part of it and give at most `maybe`, so no second rule can disagree. A slide with a chart, SmartArt or an embedded object is always important, and so is a PNG or JPG file. A picture of text too small for OCR (under 25% of the page and under 300 px on a side, on a page that has text) makes its page at least `maybe`, so what isn't in the text is always named.
+  - A Word page has no fixed look, so the rule judges its pictures, and the image attached is those pictures on one page.
+  - The images are chosen and drawn in the background ([D12](D12-keep-originals-render-on-demand.md), amended the same day).
+  - The cost is about 1,500 tokens an image, so at most about 4,500 on top of a part's 10,000 tokens of text. A switch turns it off without a new build ([operations](../engineering/operations.md#lecture-images-switch)).
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered
@@ -77,7 +84,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 None.
 
 Resolved (2026-12-19):
-- Rendering is on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
+- Rendering is on demand, and in advance for important pages since 2026-12-24; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
 - Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.

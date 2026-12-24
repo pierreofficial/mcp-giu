@@ -2,7 +2,7 @@
 id: P10
 title: File reading quality
 status: Approved
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 owner: pierreofficial
 related_tdrs: [D14, D06, D07, D12, D13, D15]
 supersedes: null
@@ -62,9 +62,10 @@ All students, especially:
 | R9 | `summarize_course` calls `outline` first, then reads every file until "End of file". It writes one section per file with a fixed length budget: about 100 words (brief), 300 (standard) or 800 (detailed) per file. When that doesn't fit in one reply, it splits the answer and tells the student to say "continue" |
 | R10 | Completeness rule, in the server instructions and in `summarize_course` and `exam_prep`: <ul><li>no final answer until every file reached "End of file";</li><li>a file still being read is read again after the others;</li><li>the answer ends with a coverage line counting all files by kind, for example "Read 18/18 files: 11 lectures, 5 labs, 2 sheets";</li><li>any file that couldn't be read is named</li></ul> |
 | R11 | `assignment_guide` explains requirements, deadline and related materials, and gives hints only, never a full graded solution (academic integrity) |
-| R12 | The server instructions and the tool descriptions carry the same short reading guidance as the prompts, for clients without prompt support: outline first, read to "End of file", the completeness rule, cite pages, and `view_page` only for diagrams and formulas that matter |
+| R12 | The server instructions and the tool descriptions carry the same short reading guidance as the prompts, for clients without prompt support: outline first, read to "End of file", the completeness rule, cite pages, use the attached images, and `view_page` only for the listed pages and formulas that matter |
 | R13 | The worker stays responsive under load: extraction comes before OCR, and OCR runs in small batches. A file waiting for OCR returns its readable pages at once and lists the pages still waiting ([T101](../tasks/T101-worker-priority-chunked-ocr.md)) |
 | R14 | Measure before and after. The order is fixed: <ul><li>first the reading benchmark (R1) and a concurrency load test: about 20 students at once against a fake CMS, reporting response times, worker queue wait, time until all files are ready, CMS rate-limit queueing, and CPU and memory ([T102](../tasks/T102-concurrency-load-test.md));</li><li>then a baseline report on current `main`, given to the owner before any optimisation;</li><li>then each optimisation PR, with a before/after table from the same runs, updating the recorded results;</li><li>last, a final summary comparing the whole baseline with the end result.</li></ul> The owner also repeats a manual real-world check on their own machine with real CMS data, which never enters the repository ([testing](../engineering/testing.md#real-world-reading-check)) |
+| R15 | An explanation doesn't miss a drawing because the assistant didn't open it ([T145](../tasks/T145-lecture-images-with-text.md)): <ul><li>`read_file` attaches the images of the important pages of the part it returns, next to their text and labelled with the page number, up to 3 per reply;</li><li>it never waits for an image, and lists every page with a drawing it didn't attach, may hold one or wasn't checked yet, with the `view_page` call;</li><li>it works for every faculty: circuits, plots, scans, photos of specimens, chemistry, plans;</li><li>files already stored get it too, in the background, without CMS requests and behind every student's file;</li><li>a switch turns it off without a new build</li></ul> |
 
 ## Non-goals
 
@@ -89,6 +90,7 @@ All students, especially:
 - [ ] The prompts are listed by an MCP client and render with each argument. The server instructions carry the reading guidance and the completeness rule (R6, R9–R12, [T087](../tasks/T087-mcp-prompts.md)).
 - [ ] An extract job queued behind a long OCR file runs before the rest of that file's OCR. A partly read file lists its pending pages (R13, [T101](../tasks/T101-worker-priority-chunked-ocr.md)).
 - [ ] Each optimisation PR has a before/after table from the benchmark and the load test, and a final summary compares the whole baseline with the end result (R14).
+- [ ] In a file with drawings, each important page of a part is attached with its number or listed with a `view_page` call, and coverage stays 100%. A read before the images are ready returns at once (R15, [T145](../tasks/T145-lecture-images-with-text.md)).
 - [ ] The manual real-world check after T087 shows the following (R9, R10, R14):
   - a full-course summary with one real section per file;
   - every file read to its last page;
@@ -107,7 +109,7 @@ All students, especially:
   - [D14](../tdr/D14-compact-complete-file-reading.md): this design
   - [D06](../tdr/D06-shared-file-cache-access-rule.md): shared file cache and access rule
   - [D07](../tdr/D07-hybrid-file-reading-libreoffice.md): text-first file reading
-  - [D12](../tdr/D12-keep-originals-render-on-demand.md): originals kept, pages rendered on demand
+  - [D12](../tdr/D12-keep-originals-render-on-demand.md): originals kept, pages rendered on demand, important pages in advance
   - [D13](../tdr/D13-student-archive-import.md): text fingerprint for archive duplicates
   - [D15](../tdr/D15-azure-container-apps-hosting.md): production hosting
 - PRDs: [P04](P04-file-reading.md) (file reading), [P05](P05-search-and-sync.md) (search and sync), [P09](P09-student-archive.md) (archive files are read the same way)

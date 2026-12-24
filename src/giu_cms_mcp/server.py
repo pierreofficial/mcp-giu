@@ -73,8 +73,9 @@ client that doesn't fetch icon URLs (or a local server without `PUBLIC_URL`) sti
 gets the logo (T131)."""
 READING_GUIDANCE = (
     "To read course files: call `outline` first, read each file with `read_file` "
-    'until its footer says "End of file", cite page or slide numbers, and call '
-    "`view_page` only for diagrams and formulas that matter."
+    'until its footer says "End of file", use the images it attaches (they are part '
+    "of the lecture), cite page or slide numbers, and call `view_page` for the pages "
+    "it names as having drawings or formulas that matter."
 )
 COMPLETENESS_RULE = (
     "Completeness rule, for any answer that covers several files: don't write the "

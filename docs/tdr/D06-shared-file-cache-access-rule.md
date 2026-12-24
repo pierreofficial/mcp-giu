@@ -23,7 +23,7 @@ File URLs look like `/Uploads/{seasonId}/{courseId}/{weekId}/GIU_{courseId}_{sea
 2. **Access rule:** a student only receives a cached file if the file's link appeared in a course page fetched **with their own CMS session**. Each course page fetch records the file URLs the student can see.
 3. A request for a file the student has no recorded access to returns "not found", the same as a file that doesn't exist, so the response doesn't reveal that the file is cached.
 4. Search hits from file text ([P05](../prd/P05-search-and-sync.md)) obey the same rule.
-5. ~~Original downloads are deleted after extraction. Only derived text and images are kept.~~ Superseded by [D12](D12-keep-originals-render-on-demand.md): originals are kept once in the shared cache, and pages are rendered on demand.
+5. ~~Original downloads are deleted after extraction. Only derived text and images are kept.~~ Superseded by [D12](D12-keep-originals-render-on-demand.md): originals are kept once in the shared cache, and pages are rendered on demand (important pages in advance since 2026-12-24).
 6. Per-user data (course pages, notifications, chat, announcement history) is **never shared**.
 
 ## Options considered
@@ -51,7 +51,7 @@ None.
 
 Resolved (2026-12-19):
 - Access records don't expire. They are refreshed whenever the course page is fetched again, and deleted only with the student's data ([T042](../tasks/T042-file-access-rule.md)).
-- Files are rendered on demand; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
+- Files are rendered on demand, important pages in advance; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
 
 ## Related
 

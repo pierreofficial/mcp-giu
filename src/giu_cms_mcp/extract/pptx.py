@@ -19,7 +19,7 @@ it, for older programs. Only one of the two is read.
 from collections.abc import Iterator
 from functools import partial
 from io import BytesIO
-from typing import Any
+from typing import Any, Literal
 from zipfile import BadZipFile
 
 import pptx
@@ -43,6 +43,10 @@ from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
 from giu_cms_mcp.extract.embedded import EmbeddedPicture, is_large, picture_pixels
 from giu_cms_mcp.extract.equations import equation_text, is_equation
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
+from giu_cms_mcp.extract.visuals import Level
+
+# Which of a slide's pictures OCR reads. Picture fills and metafiles are never read.
+type PicturesRead = Literal["all", "some", "none"]
 
 NOTES_HEADING = "[Speaker notes]"
 
@@ -318,6 +322,41 @@ def needs_viewing(slide: Slide) -> bool:
         and next(background.iter(qn("a:blip")), None) is not None
         and not slide_text(slide)
     )
+
+
+def look_at_slides(data: bytes) -> list[tuple[Level, PicturesRead]]:
+    """What the deck itself says about each slide (T145): a chart, SmartArt or an
+    embedded object is `important`, shapes that make a diagram are `maybe`. The
+    pictures and the drawn slide are judged like a PDF page (`extract.visuals`), which
+    needs to know the pictures OCR reads: it reads them from the deck, not from the
+    drawn slide."""
+    presentation = open_presentation(data)
+    area = slide_area(presentation)
+    return [
+        (slide_level(slide), pictures_read(slide, area))
+        for slide in presentation.slides
+    ]
+
+
+def pictures_read(slide: Slide, area: int | None) -> PicturesRead:
+    read = len(large_pictures(slide, area))
+    shown = sum(
+        isinstance(shape, Picture)
+        or next(shape._element.iter(qn("a:blipFill")), None) is not None
+        for shape in walk(slide)
+    )
+    if read == shown:
+        return "all"
+    return "some" if read else "none"
+
+
+def slide_level(slide: Slide) -> Level:
+    diagram_parts = 0
+    for shape in walk(slide):
+        if isinstance(shape, GraphicFrame) and not shape.has_table:
+            return "important"
+        diagram_parts += is_diagram_part(shape._element)
+    return "maybe" if diagram_parts >= MIN_DIAGRAM_PARTS else "none"
 
 
 def is_diagram_part(element: Any) -> bool:

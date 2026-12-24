@@ -612,3 +612,86 @@ The extra tokens are the longer note, "this page has images or drawings". The re
 
 The differences are within run-to-run noise.
 <!-- T144:end -->
+
+<!-- T145:begin -->
+## Lecture images with the text (T145): before and after
+
+T145 attaches the images of up to 3 important pages to each `read_file` reply. They are chosen and drawn in the background.
+
+- **Before:** `main` at `48e06c1` (T144 included)
+- **After:** T145, `src/` at `ce95de9`
+- **Date:** 2026-12-24. Both sides ran on the same Windows 11 PC (AMD EPYC, Python 3.12.10, PyMuPDF 2.2) with the same Postgres.
+- **Files:** 14 public PDFs (lectures, papers and manuals), 1,051 pages, 100 of them important and 11 that may hold a drawing. Real course files are measured outside the repo.
+- **Command:** `python tests/benchmark/images.py FOLDER --repeat 3 --new 15`. It counts 1,500 tokens an image ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)), and measures the whole reply, base64 included.
+
+### All files
+
+| | Before | After |
+|---|---|---|
+| Cached `read_file` call, ms, p50 / p95 | 362 / 789 | 386 / 800 |
+| Reply, KB, p50 / p95 | 86 / 93 | 92 / 1,641 |
+| Tokens per call, p50 / p95 | 9,610 / 9,965 | 9,810 / 14,323 |
+| First read of a file, s, p50 / p95 | 1.19 / 4.99 | 1.10 / 5.43 |
+| Background work per file, s, p50 / p95 | 0 | 3.42 / 11.09 |
+| Stored images per file, MB, p50 / p95 | 0 | 1.29 / 8.96 |
+| New small file opened while the worker is busy with images, s, p50 / p95 (15) | 0.66 / 1.63 | 0.65 / 1.36 |
+
+- The text needs the same number of calls for every file.
+- A reply without images is as large as before: it still sends its text a second time as structured content. A reply with images sends it once.
+- The background time includes about 2 s to start the child process on Windows, once per file.
+
+### A file without drawings and files with many
+
+| | No drawings (39 pages) | | Many (67 pages, 25 important) | | Many (160 pages, 45 MB, 30 important) | |
+|---|---|---|---|---|---|---|
+| | Before | After | Before | After | Before | After |
+| Cached call, ms, p50 / p95 | 398 / 636 | 318 / 644 | 391 / 724 | 376 / 704 | 405 / 682 | 366 / 748 |
+| Reply, KB, p50 / max | 86 / 91 | 87 / 88 | 85 / 89 | 1,547 / 1,767 | 85 / 88 | 998 / 1,202 |
+| Tokens per call, p50 / max | 9,460 / 9,969 | 9,547 / 9,637 | 9,572 / 9,995 | 13,422 / 14,408 | 9,612 / 9,962 | 13,948 / 14,398 |
+| Background work, s | 0 | 2.23 | 0 | 10.07 | 0 | 12.99 |
+| Stored images, MB | 0 | 0 | 0 | 10.09 | 0 | 8.35 |
+
+### How many images per reply
+
+`--cap N`, one full read of every file. The rest of the important pages are listed with their `view_page` calls.
+
+| Cap | Important pages attached | Tokens per call, p95 / max | Reply, KB, p95 / max |
+|---|---|---|---|
+| **3** (set now) | 78 of 100 | 14,309 / 14,408 | 1,631 / 2,265 |
+| 5 | 97 of 100 | 16,978 / 17,384 | 2,281 / 2,860 |
+| 8 | 100 of 100 | 17,035 / 18,856 | 2,281 / 2,860 |
+
+### PowerPoint
+
+Generated decks in the production image with the worker's limits (1 CPU, 2 GB). This happens once per deck, in the background.
+
+| Deck | LibreOffice | Choosing | Drawing | Images |
+|---|---|---|---|---|
+| 30 slides, 0.4 MB | 2.0 s | 0.4 s | 10 slides, 1.3 s | 1.8 MB |
+| 80 slides, 0.9 MB | 2.3 s | 1.0 s | 27 slides, 3.7 s | 4.8 MB |
+| 200 slides, 2.2 MB | 4.2 s | 2.3 s | 67 slides, 9.0 s | 12.0 MB |
+| 60 slides with 20 large photos, 21.9 MB | 8.7 s | 2.5 s | 2 slides, 0.4 s | 0.5 MB |
+
+The container used at most 628 MB.
+
+### Files already stored
+
+An estimate from the averages above (2.2 MB of images and about 5 s per PDF): 1,000 PDFs like these need about 2.2 GB and 1.4 hours of background work at the lowest CPU priority. The storage share is 100 GB, with an alert at 50 GB. [Operations](operations.md#images-drawn-in-the-background) has the query that counts the files left.
+
+### Reading benchmark (T083), no regression
+
+Both sides ran one after the other on the same PC. Its files are read before the worker has looked for drawings, so this also shows a reply without images.
+
+| Type | Calls, before → after | Tokens, before → after | Coverage | Time (s), before → after |
+|---|---|---|---|---|
+| lecture PDF | 14 → 14 | 6,912 / 9,397 → 7,241 / 9,943 | 100% → 100% | 4.41 → 4.19 |
+| lecture PPTX | 5 → 5 | 2,389 / 3,352 → 2,608 / 3,617 | 100% → 100% | 2.61 → 2.64 |
+| scanned lecture PDF | 5 → 5 | 980 / 1,298 → 770 / 1,040 | 100% → 100% | 6.20 → 6.16 |
+| lab sheet PDF | 4 → 4 | 997 / 1,233 → 1,169 / 1,441 | 100% → 100% | 2.22 → 2.23 |
+| Word assignment | 2 → 2 | 10,732 / 9,190 → 10,818 / 9,294 | 100% → 100% | 2.02 → 1.93 |
+| Excel sheet | 2 → 2 | 4,160 / 7,760 → 4,160 / 7,760 | 100% → 100% | 0.91 → 0.90 |
+| ZIP | 12 → 12 | 1,638 / 2,238 → 1,788 / 2,424 | 100% → 100% | 4.76 → 4.79 |
+| **Course C (18 files)** | 31 → 31 | 17,216 / 21,750 → 17,894 / 22,700 (+3.9% / +4.4%) | 100% → 100% | 14.56 → 14.40 |
+
+The extra tokens are one line, about 45 tokens, that says which pages are not checked for drawings yet. It is gone once the worker has looked at the file. Scanned files cost less because their pages are named on one line at the end, not with a note each.
+<!-- T145:end -->

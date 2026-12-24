@@ -320,7 +320,7 @@ class FakeConverter:
             [FakePage(f"Fake slide {n}", size=(720, 540)) for n in range(len(DECK))]
         )
 
-    def __call__(self, deck: bytes, timeout: float) -> bytes:
+    def __call__(self, deck: bytes, timeout: float, soffice: object) -> bytes:
         self.calls.append(timeout)
         time.sleep(self.delay)
         if self.error is not None:

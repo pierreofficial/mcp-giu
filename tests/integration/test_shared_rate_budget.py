@@ -5,6 +5,7 @@ Two `SharedRateBudget`s on two engines stand for `web` and the notifier.
 
 import asyncio
 import dataclasses
+import gc
 import logging
 import math
 import threading
@@ -133,10 +134,16 @@ def test_processes_share_one_cap(engines: tuple[Engine, Engine]) -> None:
                 slots.append(time.time() + wait)
 
     threads = [threading.Thread(target=book, args=(b,)) for b in budgets * 2]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    # Late in the full suite a garbage collection can pause us for over 0.1 s between
+    # `reserve` and `time.time()`, which makes a slot look later than it is.
+    gc.disable()
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        gc.enable()
 
     # 20 slots across two engines: 5 now, then 5 a second. Every 6 consecutive slots
     # span a second (less the time between the database's clock and ours).

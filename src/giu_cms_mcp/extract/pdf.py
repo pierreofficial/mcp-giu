@@ -5,10 +5,11 @@ later in its own job (T031). On pages that do have text, large embedded images a
 counted for the same job, which reads their text (T074). Pages are not rendered here:
 images are rendered on demand from the kept original (D12).
 
-A page holding a vector drawing (`drawings.py`) counts as having images, and one whose
+A page holding a vector drawing (`visuals.py`) counts as having images, and one whose
 formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the reader
 to `view_page` (T144). These hints are best effort: an error in them never loses the
-page's text.
+page's text. The worker looks at the pictures too once it is idle, and what it finds
+(`file_pages.visual`) is used instead of `has_images` (`pdf_visuals.py`, T145).
 """
 
 import logging
@@ -21,15 +22,21 @@ from typing import Any
 import pymupdf
 
 from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
-from giu_cms_mcp.extract.drawings import PageShapes, drawing_pages, page_shapes
 from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
     Pixels,
     is_large,
+    is_large_on,
     pixmap_pixels,
 )
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
+from giu_cms_mcp.extract.visuals import (
+    HEAVY_CONTENT_BYTES,
+    PageShapes,
+    drawing_levels,
+    page_shapes,
+)
 
 # `get_image_info` decodes every image, which takes seconds on a page made of thousands
 # of tiny ones. A page with more images than this is crowded.
@@ -46,7 +53,7 @@ MAX_STREAM_BYTES = 8_000_000
 # Less page content than this, without forms, can't reach `MAX_ITEMS`.
 SAFE_CONTENT_BYTES = 1_000_000
 # How many paths of a file are kept to find the shapes its pages repeat.
-MAX_KEPT_PATHS = 1_000_000
+MAX_KEPT_PATHS = 250_000
 
 logger = logging.getLogger(__name__)
 
@@ -144,11 +151,11 @@ def page_hints(
         return Hints(draws_too_much=True)
     shapes = None
     if not has_images:
-        shapes = page_shapes(page.rect.width * page.rect.height, drawings)
+        shapes = read_shapes(page, drawings)
     return Hints(
         has_formula=math and has_broken_formula(page, textpage, drawings),
         shapes=shapes,
-        paths=len(drawings),
+        paths=len(shapes.shapes) if shapes else 0,
     )
 
 
@@ -158,12 +165,21 @@ def flag_drawings(
     """Set `has_images` on the pages of `drawn` that hold a drawing. An error is noted
     in `failed` for all of them."""
     try:
-        found = drawing_pages(list(drawn.values()))
+        found = [level != "none" for level in drawing_levels(list(drawn.values()))]
     except Exception as exc:  # noqa: BLE001
         failed |= dict.fromkeys(drawn, type(exc).__name__)
         return
     for index in compress(drawn, found):
         pages[index] = replace(pages[index], has_images=True)
+
+
+def read_shapes(
+    page: pymupdf.Page, drawings: list[dict[str, Any]] | None
+) -> PageShapes:
+    """`drawings` is what `read_drawings` gave for the page."""
+    if drawings is not None and len(page.read_contents()) > HEAVY_CONTENT_BYTES:
+        drawings = None
+    return page_shapes(page.rect.width, page.rect.height, drawings)
 
 
 def read_drawings(page: pymupdf.Page) -> list[dict[str, Any]] | None:
@@ -240,14 +256,7 @@ def large_images(page: pymupdf.Page, xrefs: bool = False) -> list[dict[str, Any]
 def only_large(
     page: pymupdf.Page, images: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    page_area = page.rect.width * page.rect.height
-    large = []
-    for info in images:
-        shown = pymupdf.Rect(info["bbox"]) & page.rect
-        share = 0.0 if shown.is_empty or not page_area else shown.get_area() / page_area
-        if is_large(info["width"], info["height"], share):
-            large.append(info)
-    return large
+    return [info for info in images if is_large_on(page, info)]
 
 
 def pdf_page_pictures(

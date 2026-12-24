@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
+from math import sin
 
 import docx
 import docx.shared
@@ -26,6 +27,7 @@ IMAGE_RECT = pymupdf.Rect(72, 300, 272, 500)
 LARGE_PICTURE_PX = (600, 400)
 # About 5% of an A4 page, so only the pixel size makes a picture large.
 PICTURE_RECT = (72, 560, 272, 693)
+FIGURE_RECT = pymupdf.Rect(72, 200, 522, 500)
 
 # Slide layouts of python-pptx's default template.
 TITLE_ONLY_LAYOUT = 5
@@ -38,9 +40,11 @@ class FakePage:
     an image of the page, like a scan, and the page has no text layer.
     `image` adds a small plain picture. `picture` adds a `picture_px` picture showing
     that text at `picture_rect` (points). `size` is the page's width and height in
-    points; A4 portrait if not given."""
+    points; A4 portrait if not given. `figure` adds a picture of a plot, another one
+    for each number (T145)."""
 
     text: str = ""
+    figure: int = 0
     image: bool = False
     scanned: bool = False
     size: tuple[float, float] | None = None
@@ -65,6 +69,8 @@ def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
             if spec.picture:
                 picture = text_picture(spec.picture, spec.picture_px)
                 page.insert_image(pymupdf.Rect(spec.picture_rect), pixmap=picture)
+            if spec.figure:
+                page.insert_image(FIGURE_RECT, pixmap=figure_picture(spec.figure))
         data: bytes
         if password is None:
             data = document.tobytes()
@@ -90,6 +96,19 @@ def plain_image() -> pymupdf.Pixmap:
     pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
     pixmap.clear_with(200)
     return pixmap
+
+
+def figure_picture(number: int) -> pymupdf.Pixmap:
+    """A picture of a plot whose curve depends on `number`."""
+    with pymupdf.open() as document:
+        page = document.new_page(width=300, height=200)
+        page.draw_line((30, 10), (30, 180))
+        page.draw_line((30, 180), (290, 180))
+        page.draw_polyline(
+            [(30 + 5 * x, 100 - 60 * sin(x * number / 6)) for x in range(50)]
+        )
+        pixmap: pymupdf.Pixmap = page.get_pixmap(dpi=144)
+        return pixmap
 
 
 def text_picture(text: str, size: tuple[int, int] = LARGE_PICTURE_PX) -> pymupdf.Pixmap:
@@ -218,10 +237,11 @@ class FakeTable:
 @dataclass(frozen=True)
 class FakeImage:
     """A picture in its own Word paragraph: small and plain, or of `px` pixels showing
-    `text` if given."""
+    `text` if given, or the plot of `figure` (as in `FakePage`)."""
 
     text: str = ""
     px: tuple[int, int] = LARGE_PICTURE_PX
+    figure: int = 0
 
 
 # A plain string is a body paragraph.
@@ -244,6 +264,9 @@ def make_docx(blocks: Sequence[FakeBlock]) -> bytes:
             if block.image:
                 run = table.rows[-1].cells[-1].paragraphs[0].add_run()
                 run.add_picture(plain_png(), width=docx.shared.Inches(1))
+        elif block.figure:
+            figure = BytesIO(figure_picture(block.figure).tobytes("png"))
+            document.add_picture(figure, width=docx.shared.Inches(3))
         elif block.text:
             png = text_png(block.text, block.px)
             document.add_picture(png, width=docx.shared.Inches(3))

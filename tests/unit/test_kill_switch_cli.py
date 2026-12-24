@@ -174,6 +174,34 @@ def test_notifications_database_error_points_to_the_notifier(
     assert "fake-db-password" not in err
 
 
+def test_images_switch_writes_its_own_setting(
+    store: FakeStore,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger=kill_switch_cli.__name__):
+        assert kill_switch_cli.main(["--images", "on"], ENV) == 0
+
+    assert store.flags == {"lecture_images_paused": True}
+    assert capsys.readouterr().out.startswith(
+        "Lecture images switch: on since 2026-12-20 09:30:00 UTC."
+    )
+    assert caplog.records[-1].getMessage() == "lecture_images_switch_set"
+
+
+def test_images_database_error_suggests_no_environment_variable(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.error = OperationalError("SELECT", {}, Exception("fake-db-password"))
+
+    assert kill_switch_cli.main(["--images", "on"], ENV) == 1
+
+    err = capsys.readouterr().err
+    assert "the database can't be read or written" in err
+    assert "=1" not in err
+    assert "fake-db-password" not in err
+
+
 def test_only_one_switch_at_a_time(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         kill_switch_cli.main(["--portal", "--notifications", "on"], ENV)

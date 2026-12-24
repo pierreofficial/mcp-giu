@@ -192,7 +192,7 @@ def test_a_pptx_slide_is_returned_as_an_image(
     """LibreOffice is only in the Docker image: a fake converter stands in for it
     (as in tests/integration/test_render_job.py)."""
     converted = make_pdf([FakePage(f"Fake slide {n}", size=(720, 540)) for n in (1, 2)])
-    monkeypatch.setattr(render, "convert_pptx_to_pdf", lambda deck, timeout: converted)
+    monkeypatch.setattr(render, "convert_pptx_to_pdf", lambda *args: converted)
     deck = make_pptx([FakeSlide(title="Fake slide one"), FakeSlide(title="Two")])
     serve(fake_cms, {PPTX_URL: deck})
 

@@ -1,4 +1,5 @@
-"""Which PDF pages hold a vector drawing worth opening with `view_page` (T144).
+"""Signs of a vector drawing on a PDF page (T144), one part of the rule in `visuals.py`:
+a page with only these signs is `maybe`.
 
 A PDF draws table lines, coloured boxes and slide decoration with the same commands as
 diagrams and plots, so `drawing_pages` looks for what only a drawing has:
