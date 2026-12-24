@@ -151,6 +151,7 @@ M9 ([P09](../prd/P09-student-archive.md), [D13](../tdr/D13-student-archive-impor
 | Source IPs in application logs | A keyed hash, if needed |
 
 - Logs are structured (JSON).
+- There is no access log. A refused request to `/mcp` is logged with only its method, status and duration (`mcp_request_refused`, [T138](../tasks/T138-log-refused-mcp-requests.md)): no IP, user, token, session ID, query string, header or body.
 - Exceptions are logged with types and safe messages; any exception that may contain a secret is re-raised as a sanitised error.
 - A test runs a full fake session and asserts that no known secret string appears in captured logs.
 
