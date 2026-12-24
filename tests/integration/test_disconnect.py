@@ -3,18 +3,21 @@
 import asyncio
 import secrets
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
-from hosted_app import NoCredentials, serve
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms
+from hosted_app import NoCredentials, fake_pool_factory, serve
 from mcp.server.auth.provider import AccessToken, AuthorizationParams
+from mcp.server.mcpserver import Context
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
-from sqlalchemy import Engine, func, insert, select, text
+from sqlalchemy import Engine, create_engine, func, insert, select, text
 
 from giu_cms_mcp.auth.disconnect import Disconnector
 from giu_cms_mcp.auth.login_limiter import PostgresLoginLimiter
@@ -26,8 +29,10 @@ from giu_cms_mcp.auth.oauth import (
     new_connection_key,
 )
 from giu_cms_mcp.auth.vault import KeyedHasher, NtHashVault, VaultEntryNotFound
+from giu_cms_mcp.auth.vault_source import VaultCredentialSource
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.config import Secret
+from giu_cms_mcp.server import ServerState, user_context
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.notifications import (
     PER_USER_TABLES,
@@ -250,6 +255,94 @@ def test_disconnecting_one_connection_leaves_the_others_working(
     assert asyncio.run(vault.user_id_for(Secret(FAKE_USERNAME))) == phone.user_id
     # The shared CMS session opened with the phone's credentials is dropped.
     assert reset == [phone.user_id]
+
+
+def test_a_chat_survives_a_restart_until_the_student_disconnects(
+    engine: Engine,
+    vault: NtHashVault,
+    provider: GiuOAuthProvider,
+    client: OAuthClientInformationFull,
+    fake_cms: FakeCms,
+) -> None:
+    _, tokens = connect(vault, provider, client)
+    bearer = {
+        "accept": "application/json, text/event-stream",
+        "authorization": f"Bearer {tokens.access_token}",
+    }
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "home", "arguments": {}},
+    }
+
+    @contextmanager
+    def web() -> Iterator[str]:
+        """`mcp-giu web` started again: nothing is shared but the database."""
+        own_engine = create_engine(engine.url)
+        own_vault = NtHashVault(own_engine, HASHER)
+        server = create_hosted_server(
+            SETTINGS,
+            auth_server_provider=GiuOAuthProvider(
+                own_engine,
+                public_url=SETTINGS.public_url,
+                resource_url=SETTINGS.resource_url,
+                on_connection_revoked=own_vault.revoke_connection,
+            ),
+            source=VaultCredentialSource(own_vault),
+            pool_factory=fake_pool_factory(fake_cms),
+        )
+
+        @server.tool()
+        async def home(ctx: Context[ServerState, Any]) -> str:
+            return (await user_context(ctx).cms_get(HOME_PATH)).text
+
+        try:
+            with serve(create_web_app(SETTINGS, server)) as url:
+                yield url
+        finally:
+            own_engine.dispose()
+
+    with web() as url:
+        started = httpx2.post(
+            f"{url}/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 0,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+            headers=bearer,
+        )
+        assert started.status_code == 200
+        # An app that connected before T137 still sends the session ID it was given.
+        chat = {
+            **bearer,
+            "mcp-protocol-version": "2025-06-18",
+            "mcp-session-id": started.headers.get("mcp-session-id", "a" * 32),
+        }
+        before = httpx2.post(f"{url}/mcp", json=call, headers=chat)
+    with web() as url:
+        after = httpx2.post(f"{url}/mcp", json=call, headers=chat)
+        revoked = httpx2.post(
+            f"{url}/revoke",
+            data={
+                "token": tokens.access_token,
+                "client_id": client.client_id,
+                "client_secret": client.client_secret,
+            },
+        )
+        disconnected = httpx2.post(f"{url}/mcp", json=call, headers=chat)
+
+    assert (before.status_code, after.status_code) == (200, 200), after.text
+    assert "Fake home page" in before.text
+    assert "Fake home page" in after.text
+    assert revoked.status_code == 200
+    assert disconnected.status_code == 401
 
 
 @pytest.fixture

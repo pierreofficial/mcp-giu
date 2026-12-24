@@ -401,9 +401,14 @@ def create_web_app(settings: WebSettings, server: GiuServer) -> Starlette:
     without authentication. `POST /register` is limited per client IP. With a
     `GiuOAuthProvider`, `/token` and `/revoke` check client secrets against their
     stored hashes (`giu_cms_mcp.auth.client_auth`).
+
+    `/mcp` is stateless (T137): each POST stands on its own with its bearer token,
+    and a session ID is neither issued nor read, so a chat keeps working after a
+    restart. The CMS session pool still lives as long as the app.
     """
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
+        stateless_http=True,
         transport_security=transport_security(settings),
         host=settings.host,
     )

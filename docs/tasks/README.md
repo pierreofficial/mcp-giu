@@ -233,6 +233,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T134](T134-connector-name-giu-mcp.md) | [#326](https://github.com/pierreofficial/mcp-giu/issues/326) | Connector name GIU MCP in the guides | In Review | Students name the connector "GIU MCP" in the chat apps, and `giu-mcp` is the key in config files and commands. |
 | [T135](T135-launch-qa.md) | [#333](https://github.com/pierreofficial/mcp-giu/issues/333) | Website launch QA fixes | Done | Before the public launch: no page is wider than a phone screen, every page has a link-preview card, and the site has a `robots.txt`. Fixed in #335. |
 | [T136](T136-grade-values-in-telegram.md) | [#339](https://github.com/pierreofficial/mcp-giu/issues/339) | Show grades in Telegram with /grades on | Done | Owner request: a student who sends `/grades on` gets new midterm and course grades in the message, hidden until tapped. Off by default; grade messages then suggest it. |
+| [T137](T137-stateless-mcp.md) | [#345](https://github.com/pierreofficial/mcp-giu/issues/345) | Stateless MCP over Streamable HTTP | In Review | The hosted server keeps no MCP sessions, so an open chat keeps working after a deploy or a long break. Bottom layer of the stack T137, T138, T143. |
 | [T141](T141-clearer-telegram-messages.md) | [#341](https://github.com/pierreofficial/mcp-giu/issues/341) | Clearer Telegram messages | In Review | Rows not graded yet are no longer announced, every message shows the course as "Name (CODE)", and the messages get a clearer layout. |
 
 ## M10 order

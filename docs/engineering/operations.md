@@ -123,7 +123,7 @@ az containerapp exec -n unimcp-web -g $RG --command "mcp-giu kill-switch --notif
 
 ### Caches and state across deploys
 
-- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user rate limiter live in memory (the global caps are in Postgres since [T116](../tasks/T116-shared-rate-budget.md)). After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. `web` runs in single revision mode at one replica, so there is one pool and one set of per-user limits.
+- **Lost on every new revision or restart of `web`:** the CMS and portal session pools and the per-user rate limiter live in memory (the global caps are in Postgres since [T116](../tasks/T116-shared-rate-budget.md)). After a deploy each student's first call does a fresh NTLM login to the CMS (about 2.3 s). This is expected, not a bug. Open chats keep working: MCP is stateless, so no MCP session is lost ([T137](../tasks/T137-stateless-mcp.md)). `web` runs in single revision mode at one replica, so there is one pool and one set of per-user limits.
 - **Kept:** the per-user cache (`cache_entries`), jobs, the vault and settings are in Postgres. The worker runs all the time (min 1 replica), so queued jobs start at once and its hourly retention sweep removes expired rows ([T058](../tasks/T058-vault-expiry-cleanup.md)). A job that was running when the old worker stopped is queued again by the new worker once its lease (`JOB_LEASE_SECONDS`, 3 minutes) has run out, and runs again from the start ([T110](../tasks/T110-worker-crash-reclaim.md)).
 - **Kept for good:** the shared file cache (originals and page images) on the Azure Files share. It only grows; see [file cache size](#file-cache-size).
 
@@ -208,7 +208,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 
 | Metric | Event | Fields |
 |---|---|---|
-| Tool calls, errors and latency per tool | `tool_call` (info) | `tool` (`unknown` for a name that isn't a tool), `duration_ms`, `outcome`: `ok`, the [error code](design-system.md#errors) (`auth_invalid`, `layout_changed`, `rate_limited`, ...), `error` (unknown tool or invalid arguments) or `crash` with `error_type` |
+| Tool calls, errors and latency per tool | `tool_call` (info) | `tool` (`unknown` for a name that isn't a tool), `duration_ms`, `outcome`: `ok`, the [error code](design-system.md#errors) (`auth_invalid`, `layout_changed`, `rate_limited`, ...), `error` (unknown tool or invalid arguments), `cancelled` (the client disconnected before the reply, [T137](../tasks/T137-stateless-mcp.md); not a bug) or `crash` with `error_type` |
 | CMS requests: count, status and latency | `cms_request` (info) | `method`, `path` (no query string), `status`, `duration_ms`. Each NTLM handshake leg is a request, and its 401 is normal |
 | CMS requests that got no answer | `cms_request_failed` (warning) | `method`, `path`, `error_type` (for example `ConnectTimeout`), `duration_ms` |
 | CMS 401s (credentials rejected) | `cms_auth_rejected` (warning) | `path`. The final 401 of a request, once per session: the client never retries it |
