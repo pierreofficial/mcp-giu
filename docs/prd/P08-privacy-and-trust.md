@@ -35,7 +35,7 @@ All students, before connecting and any time after. Also anyone reviewing the pr
 | D3 | OAuth client registrations and token records (no plain tokens) | Per connection | Until revoked or expired |
 | D4 | Cached CMS pages: course list, course pages, notifications, unseen list, group chat | Per user | TTLs in [D05](../tdr/D05-postgres-storage-and-search.md) (5 min to 7 days) |
 | D5 | Announcement version history | Per user | Kept until the user's data is deleted |
-| D6 | Original file downloads, extracted file text, OCR and page images | **Shared** by file URL | Permanent. Each original is kept once (not per user) so pages can be rendered on demand ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
+| D6 | Original file downloads, extracted file text, OCR and page images | **Shared** by file URL | Permanent. Each original is kept once (not per user) so pages can be rendered later ([D12](../tdr/D12-keep-originals-render-on-demand.md)) |
 | D7 | Record of which files each user may access | Per user | Doesn't expire; refreshed on each course page fetch; deleted with the user's data |
 | D8 | Failed-login counters | Per username and per IP | Short-lived (hours) |
 | D9 | Logs and metrics | Service | Never contain passwords, hashes, tokens or message contents |

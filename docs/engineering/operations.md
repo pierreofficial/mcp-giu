@@ -233,6 +233,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 | Older files read again in the background ([Files read again](#files-read-again-after-an-extraction-change)) | `reextraction_failed` (warning: the file keeps its old text) | `error` (only the exception type) |
 | PDF pages whose drawing and formula hints failed ([T144](../tasks/T144-complete-file-reading.md)) | `pdf_hints_failed` (warning, once per file: the text is kept, those pages may lack a `view_page` hint) | `pages` (how many), `error` (only the exception types) |
+| Images of important pages ([Images drawn in the background](#images-drawn-in-the-background), [T145](../tasks/T145-lecture-images-with-text.md)) | `lecture_images_done` (info, once per file); `lecture_images_not_chosen` (warning: that file's or slide deck's pages are listed instead), `lecture_image_failed` (warning: one page), `lecture_images_failed` (warning: tried again, at most 3 times), `lecture_images_given_up` (warning); `lecture_image_unreadable` (web, warning: the stored image is missing, the page is listed) | `file_id`, `seconds`, `images` for a finished file; `error` in the worker (without content), `page_no` and `error_type` for the web one. Never a file name |
 | Totals of students and connections ([Owner dashboard](#owner-dashboard)) | `usage_snapshot` (worker, info: every 10 minutes and when it starts), `usage_snapshot_failed` (warning: tried again 10 minutes later) | `students_connected`, `students_active_24h`, `students_active_7d`, `students_sign_in_needed`, `connections_active`, `telegram_linked`, `notifications_on`, `notifications_stopped`: totals only. `error` (only the exception type) for a failure. Every worker logs its own line, so take the latest or the highest, never a sum |
 
 #### Notifier metrics (T126)
@@ -481,6 +482,38 @@ The student portal (M11) has its own switch, decided in [T088](../tasks/T088-por
 | `portal_switch_on` | A process saw the portal switch turn on, or started with `PORTAL_PAUSED` set (warning, and an [alert](#alerts)). Field `source` |
 | `portal_switch_off` | A process saw the portal switch turn off (info) |
 | `portal_request_paused` | A portal request was refused while the portal switch was on (info). Fields `method` and `path`, no query string |
+
+## Lecture images switch
+
+`read_file` attaches the images of important pages ([T145](../tasks/T145-lecture-images-with-text.md)). One setting turns that off, for example if an app handles a reply with images badly. It needs no new build or restart, and applies from the next call.
+
+```sh
+mcp-giu kill-switch --images on      # stop attaching images
+mcp-giu kill-switch --images off     # attach them again
+mcp-giu kill-switch --images status
+
+# on Azure, in `web`
+az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --images on"
+```
+
+- `on` means the images are **paused**, as with the other switches. It is the row `lecture_images_paused` of the `settings` table; a missing row counts as off. In SQL: `INSERT INTO settings (key, value) VALUES ('lecture_images_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`. There is no environment variable.
+- While on, `read_file` returns text only, with a `view_page` note on each page with images, as before T145. The worker stops choosing and drawing pages after the step in progress, and continues where it stopped once the switch is off again. Images already drawn stay, and `view_page` uses them.
+- The command logs `lecture_images_switch_set` with the field `paused`.
+
+### Images drawn in the background
+
+The worker does this only when no job is due, newest file first, and a file only after its text and OCR are finished. How far it is:
+
+```sql
+SELECT f.ext, coalesce(p.visual, 'not checked') AS visual, count(*) AS pages,
+       count(p.image_path) AS drawn, count(*) FILTER (WHERE p.visual_queued) AS waiting
+FROM file_pages p JOIN files f ON f.id = p.file_id
+WHERE f.status = 'ready' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+- After the first deploy the worker's CPU is busy until all stored files are done, after the [re-reading](#files-read-again-after-an-extraction-change) of a file if that is due. Expect about 0.3 MB on the share per important page ([measured](reading-benchmark.md)); the share alert covers it.
+- After a change to the rule that chooses pages, look at every page again with `UPDATE file_pages SET visual = NULL, visual_queued = false; UPDATE files SET visual_attempts = 0;`. Files stay readable, and drawn images are kept.
+- After a rollback the previous image ignores the new columns and serves text with notes.
 
 ## Notifier
 
@@ -894,6 +927,7 @@ Bachelor Thesis:
 | Parser breakage (`cms_layout_changed` alert) | See [Parser breakage](#parser-breakage) |
 | CMS down | Nothing to do; tools return `cms_unavailable` |
 | Stop every student notification | `mcp-giu kill-switch --notifications on` ([Notifications switch](#notifications-switch)) |
+| An app shows file replies badly because of the images | `mcp-giu kill-switch --images on` ([Lecture images switch](#lecture-images-switch)) |
 | Bot token leaked, or a webhook set on the bot (`notify_webhook_set`, `notify_poll_conflict`) | [Leaked bot token](#leaked-bot-token) |
 | Unwraps by someone else, or more than the notifier asked for (`alert-unimcp-prod-notifier-unwrap-by-other`, `…-unwraps-above-expected`) | [Suspected notifier compromise](#suspected-notifier-compromise) |
 | Notifier down or behind (`…-notifier-down`, `…-budget-at-cap`) | [Notifier alerts](#notifier-alerts) |

@@ -303,7 +303,7 @@ Clients use the hints for their approval prompts: Claude lists the reading tools
 
 ### Format
 
-- **Markdown text** for all tools except `view_page` and image files, which return an image.
+- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). It has no output schema and no structured copy of its text, so that a client can't show the copy and miss the images ([T145](../tasks/T145-lecture-images-with-text.md)).
 - Start with a one-line heading that says what this is: `## CSEN 401 – Computer Programming Lab (season 70)`.
 - Use tables for row-like data (course lists, notifications, office hours copied from announcements). Use lists for weeks and items.
 - Announcements are converted **as-is** to Markdown, keeping tables, links and emphasis. The server doesn't summarise them; the AI does ([P03](../prd/P03-announcements-notifications.md)).
@@ -400,7 +400,7 @@ Details:
 - A Jupyter notebook has its cells in order under `[Cell 3, code]`, `[Cell 3, markdown]` or `[Cell 3, text]`, each followed by its text output under `[Output of cell 3]`, split into pages of about 3,000 characters. Pictures and embedded data are named, not shown: `[Image output, not shown]`, `[Interactive output, not shown]`, `[embedded data, not shown]`. An output over 6,000 characters keeps its first 4,000 and last 2,000 with `[... n characters of this output left out ...]` between them; code and markdown are never cut ([T144](../tasks/T144-complete-file-reading.md)).
 - Code, `.txt`, `.text` and `.csv` files are returned as written (CSV is not turned into a table; indentation is kept), split between lines into pages of about 3,000 characters. Any encoding is read (UTF-8, UTF-16 or UTF-32 with or without a byte-order mark, otherwise Windows-1252); a file that looks like binary data gives a clear error ([T035](../tasks/T035-plain-text-and-image-files.md)).
 - A PNG or JPG file is one page with images; `view_page` returns the file itself ([T035](../tasks/T035-plain-text-and-image-files.md)). Its text is read by OCR as one large image, with the engine and limits of embedded images (English only; [T074](../tasks/T074-embedded-image-ocr.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), amended 2026-12-20), and is the page's text under `[Image text]`. `ocr` stays false, so the page gets no `_(text from OCR)_` note. An image over 50 megapixels is not decoded and has no text, with no note, as for embedded images; if the 5-minute OCR limit ran out first, the page's text is `[Image text: not read, OCR reached the 5-minute limit for this file]`. The same applies to a PNG or JPG inside a ZIP.
-- A page with images, or with a drawing, chart, SmartArt or embedded object, gets a note: ``_(this page has images or drawings: use `view_page(course=2617, season=70, contentId=1234, page=7)` to see them)_`` ("slide" for a PowerPoint file; a file inside a ZIP adds its `inner_path`).
+- A page with images, or with a drawing, chart, SmartArt or embedded object, is attached or listed ([Images with the text](#images-with-the-text)). Only while lecture images are [switched off](operations.md#lecture-images-switch), it gets a note instead: ``_(this page has images or drawings: use `view_page(course=2617, season=70, contentId=1234, page=7)` to see them)_`` ("slide" for a PowerPoint file; a file inside a ZIP adds its `inner_path`).
 - `view_page` returns only images: the page or slide, the PNG or JPG file, or each picture on a Word page in document order. EMF and WMF pictures on a Word page are left out, after the images, with ``_(1 EMF or WMF picture on this page left out: this format can't be shown as an image)_``. A page not drawn yet is queued and waited for up to 20 seconds; if it still isn't drawn, `still_processing` with the same call to retry ([T040](../tasks/T040-view-page-tool.md)).
 - OCR'd pages get `_(text from OCR)_`.
 - Pages not read because OCR reached its limit are named on one line where they would be: ``_Pages 2–5: **not read**, OCR reached the 5-minute limit for this file. Use `view_page(…, page=2)` to see them, one page per call._`` The last chunk's footer says so again: ``End of file, but pages 2–5 were not read, OCR reached the 5-minute limit for this file: see them with `view_page(…)`, or tell the student they are missing.`` `outline` and a ZIP's listing name them too ([T144](../tasks/T144-complete-file-reading.md)).
@@ -408,14 +408,31 @@ Details:
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
 - `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, they say so rather than blocking longer. For a file not read yet, the message says it has **not** been read, to read the other ready files first and then call the given call again, and not to answer as if it had been read, naming the missing file if it is still not ready ([T085](../tasks/T085-token-budgeted-chunks.md)).
 
+#### Images with the text
+
+`read_file` attaches the images of the important pages in the part it returns ([T145](../tasks/T145-lecture-images-with-text.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)):
+
+- At most 3 a reply (`MAX_ATTACHED_IMAGES`) and 4 MB together: the first ones in page order that are drawn. Each comes right after its page's text, under the label `_Image 1 of 3: page 12_` ("slide" for PowerPoint).
+- Folded build steps count as one page, the one shown, so a build isn't attached step by step.
+- Every other page with something to see is on one line at the end of the part, before the footer, each page on one line only:
+
+```
+_Pages 14, 17: **image not attached**. Part of the lecture: use `view_page(course=2617, season=70, contentId=1234, page=14)` to see them, one page per call._
+_Page 8: may hold a drawing or picture. Use `view_page(course=2617, season=70, contentId=1234, page=8)` to see it._
+_Pages 1–6: not checked for drawings yet. If the text refers to a figure you don't have, use `view_page(course=2617, season=70, contentId=1234, page=1)` to see its page._
+```
+
+- The first line is for important pages over the limit, not drawn yet or that can't be drawn. The third appears only between a file's first read and the worker's look at it. `read_file` never waits for either.
+- Images don't change where a part ends or its text. The size line at the top counts text only; an image is about 1,500 tokens more.
+
 #### Compact text
 
 A `read_file` call covering more than one page drops only true noise, with a rule per type ([T084](../tasks/T084-compact-page-text.md), [D14](../tdr/D14-compact-complete-file-reading.md)). It is lossless: every non-empty line of the stored text still reaches the reader, and a coverage test enforces it. It happens at read time, so the stored text, its fingerprint and search are unchanged. A single-page read is never compacted, so a search hit's open call and a folded build step show the page as stored.
 
 - **PDF and PowerPoint:**
   - A line among the first or last 2 non-empty lines of the whole page (counted with speaker notes and image text, as the lossless check counts them; a line in both is a first line) that is in that position on at least 60% of the file's pages and at least 3 pages is removed. Speaker notes, image text and table rows are never removed, so a footer just above the notes stays. Lines are compared with whitespace collapsed and digits masked; a digit run must be the same on every page or be the page number, so nothing is lost. The removed lines are shown once at the top of each chunk as stored, the page number as `#` (the lossless check matches them with digits masked as `#`): `_On every page (shown once, # = page number):_ CSEN 401 Data Structures · Page # of 60`. A page whose only text is such a line keeps it.
-  - Animation build steps fold into their fullest page when every line of a page is on the next one and no image is lost (a page with images doesn't fold into one without): `### Pages 5–8 (build steps, fullest shown)` (`Slides` for PowerPoint), with the `view_page` note pointing at the page shown.
-  - Pages with no text left and no images, and pages whose only text is a closing phrase ("Questions?", "Any questions?", "Thank you", "Thanks"), are listed on one line after the pages, the phrase quoted: `_Pages 12, 30: no text. Page 31: "Any questions?" only._` A page with images but no text keeps its heading and `view_page` note.
+  - Animation build steps fold into their fullest page when every line of a page is on the next one and no image is lost (a page doesn't fold into one with less to see: `important`, then `maybe`, then none; [T145](../tasks/T145-lecture-images-with-text.md)): `### Pages 5–8 (build steps, fullest shown)` (`Slides` for PowerPoint), with the `view_page` note pointing at the page shown.
+  - Pages with no text left and no images, and pages whose only text is a closing phrase ("Questions?", "Any questions?", "Thank you", "Thanks"), are listed on one line after the pages, the phrase quoted: `_Pages 12, 30: no text. Page 31: "Any questions?" only._` A page with images but no text keeps its heading, and is attached or listed.
   - A PDF page that looks like broken math (at least 20 tokens, at least 30% of them single characters or math symbols), or that was marked with a fraction, large operator, root or matrix when it was extracted ([T144](../tasks/T144-complete-file-reading.md)), gets ``_Formula — use `view_page(…)` for the exact form._`` under its heading; its text is kept.
   - PowerPoint keeps speaker notes and tables.
 - **Word:** runs of spaces inside a line and of blank lines collapse, and empty pages are listed on one line. Body text is never removed.
@@ -541,7 +558,7 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   | Prompt | Arguments | What it asks for |
   |---|---|---|
   | `summarize_course` | `course`, `depth` (`brief`, `standard`, `detailed`: about 100, 300 or 800 words per file) | One section per file, every file of every kind |
-  | `explain_file` | `course`, `file` | One file step by step, with page (or slide) numbers; `view_page` only for diagrams and formulas that matter |
+  | `explain_file` | `course`, `file` | One file step by step, with page (or slide) numbers and the images `read_file` attaches; `view_page` for the other pages it names and for formulas that matter |
   | `exam_prep` | `course`, `files` (default: all materials) | Key concepts, formulas, common mistakes, likely questions with answers |
   | `quiz_me` | `course`, `file`, `count` (default 5, at most 50) | Questions one at a time, each answer graded with the page that has it, then the score |
   | `whats_new` | `course` (optional) | `overview`, plus the course's announcements and outline when one is given |

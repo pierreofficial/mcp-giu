@@ -150,7 +150,8 @@ sequenceDiagram
         W-->>C: not found
     else already extracted
         S-->>W: text for the requested pages
-        W-->>C: text + "next" pointer
+        V-->>W: images of up to 3 important pages, if drawn
+        W-->>C: text and images + "next" pointer
     else not yet extracted
         W->>G: GET /Uploads/... (user's session)
         G-->>W: file bytes
@@ -163,7 +164,10 @@ sequenceDiagram
     end
 ```
 
-Page and slide images are rendered **on demand**: when `view_page` asks for a page with no image yet, `web` queues a `render` job and the worker renders it from the kept original. No CMS request is needed ([D12](../tdr/D12-keep-originals-render-on-demand.md)).
+Page and slide images come from the kept original, without a CMS request ([D12](../tdr/D12-keep-originals-render-on-demand.md)):
+
+- **Important pages in the background** ([T145](../tasks/T145-lecture-images-with-text.md)). When the worker has no job, `worker/visuals.py` takes one stored file, chooses the pages with a drawing or picture that matters, and draws them. `read_file` attaches the ones that are ready and lists the others; it never waits. The work is done in a child process (`worker/visual_child.py`) at the lowest CPU priority, in steps short enough that a new job starts almost at once.
+- **Any other page on demand:** when `view_page` asks for a page with no image yet, `web` queues a `render` job.
 
 ## Data flow and trust boundaries
 
@@ -235,7 +239,7 @@ The package folders below exist since [T001](../tasks/T001-project-skeleton.md) 
 pyproject.toml  uv project (Python 3.12), dependencies, pytest settings, the mcp-giu script
 uv.lock         locked dependency versions
 src/giu_cms_mcp/
-  __main__.py   entry point: mcp-giu web | worker | stdio | migrate | archive import <folder>, and mcp-giu kill-switch [--portal] on | off | status
+  __main__.py   entry point: mcp-giu web | worker | stdio | migrate | archive import <folder>, and mcp-giu kill-switch [--portal | --images] on | off | status
   server.py     the MCP server (MCPServer, the mcp 2.x FastMCP): session pool, UserContext per call
   dev.py        stdio dev mode: one account from GIU_USERNAME and GIU_PASSWORD, no network port
   kill_switch_cli.py  the operator command that flips the kill switch
