@@ -8,8 +8,8 @@ images are rendered on demand from the kept original (D12).
 A page holding a vector drawing (`visuals.py`) counts as having images, and one whose
 formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the reader
 to `view_page` (T144). These hints are best effort: an error in them never loses the
-page's text. The worker looks at the pictures too once it is idle, and its answer
-replaces `has_images` (`pdf_visuals.py`, T145).
+page's text. The worker looks at the pictures too once it is idle, and what it finds
+(`file_pages.visual`) is used instead of `has_images` (`pdf_visuals.py`, T145).
 """
 
 import logging

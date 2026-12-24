@@ -212,9 +212,10 @@ def test_run_calls_on_idle_only_when_no_job_is_due(engine: Engine) -> None:
     stop = threading.Event()
     events: list[str] = []
 
-    def idle() -> None:
+    def idle() -> bool:
         events.append("idle")
         stop.set()
+        return False
 
     run(
         engine,
@@ -226,6 +227,28 @@ def test_run_calls_on_idle_only_when_no_job_is_due(engine: Engine) -> None:
     )
     # The OCR child kept between a file's batches is closed only when idle (T101).
     assert events == ["job"] * len(job_ids) + ["idle"]
+
+
+def test_run_looks_for_a_job_at_once_while_there_is_idle_work(engine: Engine) -> None:
+    stop = threading.Event()
+    steps: list[int] = []
+
+    def idle() -> bool:
+        steps.append(len(steps))
+        if len(steps) == 3:
+            queue_jobs(engine, "extract")
+        return True
+
+    run(
+        engine,
+        "worker-a",
+        stop,
+        {"extract": lambda job: stop.set()},
+        # The test would hang if the loop waited between two steps.
+        poll_interval=3600,
+        on_idle=idle,
+    )
+    assert steps == [0, 1, 2]
 
 
 def file_id(engine: Engine) -> int:

@@ -133,9 +133,11 @@ def docx_page_images(data: bytes, page_no: int) -> list[EmbeddedImage]:
     pages = read_pages(data)
     if not 1 <= page_no <= len(pages):
         raise ExtractError("The Word file has no such page.")
-    images = dict.fromkeys(
-        part for block in pages[page_no - 1] for part in block.images
-    )
+    return page_images(pages[page_no - 1])
+
+
+def page_images(page: list[Block]) -> list[EmbeddedImage]:
+    images = dict.fromkeys(part for block in page for part in block.images)
     return [EmbeddedImage(part.content_type, part.blob) for part in images]
 
 

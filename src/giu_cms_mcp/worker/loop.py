@@ -5,7 +5,8 @@ client and no credentials (D09). `job_handlers` maps each job kind to its handle
 `extract` is added by T030, and `ocr` and `render` by later tasks. Between jobs it also
 runs the hourly retention sweep (T058), which deletes rows only, the reclaim of jobs
 left `running` by a worker that died (T110), and the usage totals for the owner's
-dashboard (T142). With no job to run it reads files stored before the extraction
+dashboard (T142). With no job to run it chooses and draws the important pages of
+stored files (`worker.visuals`, T145), then reads files stored before the extraction
 changed again (`worker.reextract`, T144). While a job runs, a thread renews its lease,
 so a live job is never reclaimed however long it takes.
 """
@@ -49,6 +50,7 @@ from giu_cms_mcp.worker.ocr import OcrProcess, handle_ocr
 from giu_cms_mcp.worker.reextract import Reextraction
 from giu_cms_mcp.worker.render import handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
+from giu_cms_mcp.worker.visuals import LectureImages
 
 Handler = Callable[[Job], None]
 Clock = Callable[[], datetime]
@@ -307,12 +309,13 @@ def run(
     handlers: Mapping[str, Handler],
     poll_interval: float = POLL_INTERVAL_SECONDS,
     clock: Clock = utc_now,
-    on_idle: Callable[[], None] | None = None,
+    on_idle: Callable[[], bool] | None = None,
     lease: JobLease = DEFAULT_JOB_LEASE,
 ) -> None:
     """Run jobs, and the retention sweep, the stale job reclaim and the usage snapshot
     when due, until `stop` is set. The job in progress is finished first. `on_idle`
-    runs each time there is no job to claim."""
+    runs each time there is no job to claim, and returns whether it has more to do:
+    then the next job is looked for at once."""
     sweep = RetentionSweep(engine, clock)
     reclaim = StaleJobReclaim(engine, lease, clock)
     snapshot = UsageSnapshot(engine, clock)
@@ -320,9 +323,9 @@ def run(
         sweep.run_if_due()
         reclaim.run_if_due()
         snapshot.run_if_due()
-        if not run_one(engine, worker, handlers, lease):
-            if on_idle is not None:
-                on_idle()
+        if run_one(engine, worker, handlers, lease):
+            continue
+        if on_idle is None or not on_idle():
             stop.wait(poll_interval)
 
 
@@ -349,11 +352,12 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     worker = worker_id()
     logger.info("worker_started", extra={"worker": worker})
     ocr_process = OcrProcess()
+    lecture_images = LectureImages(engine, store)
     reextraction = Reextraction(engine, store)
 
-    def on_idle() -> None:
+    def on_idle() -> bool:
         ocr_process.close()
-        reextraction.run_next()
+        return lecture_images.run_next() or reextraction.run_next()
 
     try:
         run(
@@ -366,6 +370,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         )
     finally:
         ocr_process.close()
+        lecture_images.close()
         engine.dispose()
     logger.info("worker_stopped", extra={"worker": worker})
     return 0

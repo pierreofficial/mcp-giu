@@ -194,6 +194,12 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
         if not rows and not stored:
             return
         replace_pages(connection, file.id, rows, list(stored))
+        # `worker.visuals` looks at the file again; the images it drew stay.
+        connection.execute(
+            update(file_pages)
+            .where(file_pages.c.file_id == file.id)
+            .values(visual=None, visual_queued=False)
+        )
         batches = ocr_batches(changed)
         for batch in batches:
             queue_job(
@@ -211,6 +217,7 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
                 text_sha256=None if batches else page_text_sha256(file.id),
                 page_count=page_count(pages),
                 extracted_at=func.now(),
+                visual_attempts=0,
             )
         )
 

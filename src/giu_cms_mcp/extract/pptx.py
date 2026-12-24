@@ -43,6 +43,7 @@ from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
 from giu_cms_mcp.extract.embedded import EmbeddedPicture, is_large, picture_pixels
 from giu_cms_mcp.extract.equations import equation_text, is_equation
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
+from giu_cms_mcp.extract.visuals import Level
 
 NOTES_HEADING = "[Speaker notes]"
 
@@ -318,6 +319,22 @@ def needs_viewing(slide: Slide) -> bool:
         and next(background.iter(qn("a:blip")), None) is not None
         and not slide_text(slide)
     )
+
+
+def slide_levels(data: bytes) -> list[Level]:
+    """What the deck itself says about each slide (T145): a chart, SmartArt or an
+    embedded object is `important`, shapes that make a diagram are `maybe`. The
+    pictures and the drawn slide are judged like a PDF page (`extract.visuals`)."""
+    return [slide_level(slide) for slide in open_presentation(data).slides]
+
+
+def slide_level(slide: Slide) -> Level:
+    diagram_parts = 0
+    for shape in walk(slide):
+        if isinstance(shape, GraphicFrame) and not shape.has_table:
+            return "important"
+        diagram_parts += is_diagram_part(shape._element)
+    return "maybe" if diagram_parts >= MIN_DIAGRAM_PARTS else "none"
 
 
 def is_diagram_part(element: Any) -> bool:
