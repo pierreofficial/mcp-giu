@@ -2,8 +2,9 @@
 
 The settings are `cms_paused`, the kill switch, `portal_paused`, the portal's own
 switch (docs/engineering/operations.md#kill-switch), `notifications_paused`, the
-notifier's switch, and `notify_fast`, when each notifier category last found a new
-item (T117, D18 decision 4.1).
+notifier's switch, `lecture_images_paused`, which stops attaching and drawing lecture
+images (T145), and `notify_fast`, when each notifier category last found a new item
+(T117, D18 decision 4.1).
 """
 
 from datetime import datetime
@@ -38,6 +39,8 @@ PORTAL_PAUSED = "portal_paused"
 NOTIFICATIONS_PAUSED = "notifications_paused"
 """The notifier's switch (D18 decision 5). `NOTIFICATIONS_PAUSED` in the notifier's
 environment forces it on."""
+LECTURE_IMAGES_PAUSED = "lecture_images_paused"
+"""`read_file` attaches no images and the worker draws none in advance (T145)."""
 NOTIFY_FAST = "notify_fast"
 """`{category: ISO time}`: when the notifier last found a new item in a category
 with a faster cadence (exam seats, transcript)."""

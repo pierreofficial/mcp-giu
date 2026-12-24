@@ -1,9 +1,10 @@
-"""`mcp-giu kill-switch [--portal | --notifications] on | off | status`: pause or
-resume all CMS traffic (T060), with `--portal` the student-portal traffic only
-(T088), or with `--notifications` every notifier check and message (D18, T124).
+"""`mcp-giu kill-switch [--portal | --notifications | --images] on | off | status`:
+pause or resume all CMS traffic (T060), with `--portal` the student-portal traffic only
+(T088), with `--notifications` every notifier check and message (D18, T124), or with
+`--images` the lecture images in `read_file` (T145).
 
-It writes the `cms_paused` (or `portal_paused`, `notifications_paused`) row of the
-`settings` table, so it needs `DATABASE_URL` only. Run web processes see the change
+It writes the `cms_paused` (or `portal_paused`, `notifications_paused`,
+`lecture_images_paused`) row of the `settings` table, so it needs `DATABASE_URL` only. Run web processes see the change
 within about a second, without a restart (docs/engineering/operations.md#kill-switch);
 the notifier checks its switch before every round (T117).
 """
@@ -26,6 +27,7 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.settings import (
     CMS_PAUSED,
+    LECTURE_IMAGES_PAUSED,
     NOTIFICATIONS_PAUSED,
     PORTAL_PAUSED,
     flag_changed_at,
@@ -60,6 +62,12 @@ def main(
         help="the notifier's switch: every notifications check and message, not "
         "tool calls",
     )
+    switch.add_argument(
+        "--images",
+        action="store_true",
+        help="the lecture images: read_file returns text only and the worker draws "
+        "no pages in advance (view_page still works)",
+    )
     args = parser.parse_args(argv)
     if args.notifications:
         key, event, variable = (
@@ -67,6 +75,8 @@ def main(
             "notifications_switch_set",
             NOTIFICATIONS_PAUSED_VARIABLE,
         )
+    elif args.images:
+        key, event, variable = LECTURE_IMAGES_PAUSED, "lecture_images_switch_set", ""
     elif args.portal:
         key, event, variable = PORTAL_PAUSED, "portal_switch_set", "PORTAL_PAUSED"
     else:
@@ -92,6 +102,13 @@ def main(
         changed_at = flag_changed_at(engine, key)
     except SQLAlchemyError:
         logger.exception("kill_switch_command_failed")
+        if args.images:
+            print(
+                f"{PROG}: the database can't be read or written (is it reachable and "
+                "migrated?).",
+                file=sys.stderr,
+            )
+            return 1
         what, process = (
             ("notifications", "notifier")
             if args.notifications
@@ -114,6 +131,9 @@ def main(
     )
     if args.notifications:
         _print_notifications_status(paused, since, forced_notifications)
+        return 0
+    if args.images:
+        _print_images_status(paused, since)
         return 0
     if args.portal:
         _print_portal_status(paused, since, settings.portal_paused)
@@ -151,6 +171,19 @@ def _print_portal_status(paused: bool, since: str, forced: bool) -> None:
         print(
             "PORTAL_PAUSED is set in this environment: a process started with it "
             "stays paused whatever the database says."
+        )
+
+
+def _print_images_status(paused: bool, since: str) -> None:
+    if paused:
+        print(
+            f"Lecture images switch: on{since}. read_file returns text only and the "
+            "worker draws no pages in advance; view_page still works."
+        )
+    else:
+        print(
+            f"Lecture images switch: off{since}. read_file attaches the images of "
+            "important pages."
         )
 
 
