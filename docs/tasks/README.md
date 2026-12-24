@@ -239,6 +239,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T142](T142-owner-dashboard.md) | [#343](https://github.com/pierreofficial/mcp-giu/issues/343) | Owner dashboard on Azure | Done | One page in the Azure Portal with students, tool use, errors, sign-ins, notifications and health, in totals only. |
 | [T143](T143-wait-instead-of-refusing.md) | [#350](https://github.com/pierreofficial/mcp-giu/issues/350) | Wait for the rate limit instead of refusing | Done | A tool call over the student's own request limit waits up to about 15 seconds for its turn, for every CMS and portal tool, so a question about all courses no longer fails partway. The limit is unchanged. Top layer of the stack T137, T138, T143. |
 | [T144](T144-complete-file-reading.md) | [#346](https://github.com/pierreofficial/mcp-giu/issues/346) | Course files reach the AI complete | Done | Notebooks, equations, wrapped text and charts are read, drawings and broken formulas point to `view_page`, and a file cut off by the OCR limit keeps its pages. |
+| [T145](T145-lecture-images-with-text.md) | [#354](https://github.com/pierreofficial/mcp-giu/issues/354) | Important lecture drawings reach the AI with the text | In Progress | `read_file` attaches the images of up to 3 important pages next to their text, and lists the others with `view_page` calls. |
 
 ## M10 order
 
@@ -251,6 +252,7 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
    - [T084](T084-compact-page-text.md) → [T085](T085-token-budgeted-chunks.md) → [T086](T086-outline-tool.md) → [T087](T087-mcp-prompts.md) run as a dependent PR stack. T087 also waits for T101.
 4. **Final summary:** T087's PR compares the full baseline with the end result.
 5. **Completeness:** [T144](T144-complete-file-reading.md) after M10's other tasks: content that was lost or not pointed to, with the same benchmarks before and after (owner request).
+6. **Images:** [T145](T145-lecture-images-with-text.md) after T144: the images of important pages come with the text (owner request).
 
 ## M13 order
 
