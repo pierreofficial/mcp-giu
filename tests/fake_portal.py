@@ -253,7 +253,13 @@ class FakePortal(FakeCms):
         """Why each refused POST was refused."""
         self.viewstate_prefix = "/wEPDwUKLTE2"
         """Starts each fake `__VIEWSTATE`; a test can make it look like a button name."""
+        self.only_last_form = False
+        """Refuse a postback from any form but the page's last one. Off, a form a
+        GET served earlier is accepted too, as by a portal whose page state is
+        all in the page (T143)."""
         self._served: dict[str, _ServedForm] = {}
+        self._get_forms: dict[tuple[str, str], _ServedForm] = {}
+        """The form of every GET answer, by path and `__VIEWSTATE`."""
         self._grants: dict[int, PostbackGrant] = {}
         self._counter = itertools.count(1)
 
@@ -314,7 +320,7 @@ class FakePortal(FakeCms):
                 return self._answer(path, body, form, None)
             if request.method != "POST":
                 return Page(status=405)
-            served = self._served.get(path)
+            served = self._form_posted(path, request)
             index = len(self.requests) - 1
             if served is not None:
                 self._grants[index] = PostbackGrant(
@@ -324,6 +330,8 @@ class FakePortal(FakeCms):
                     options=dict(served.options),
                 )
             problem, target, value = self._check_postback(served, request)
+            if self.only_last_form and served is not self._served.get(path):
+                problem = "not the last form served"
             if problem is not None:
                 self.rejected_postbacks.append(problem)
                 return Page(status=500, body="Fake portal: unexpected postback")
@@ -333,6 +341,15 @@ class FakePortal(FakeCms):
             return self._answer(path, body, form, target)
 
         return handle
+
+    def _form_posted(
+        self, path: str, request: requests.PreparedRequest
+    ) -> _ServedForm | None:
+        """The served form `request` posts back: an earlier GET's, or the last one."""
+        raw = request.body
+        text = raw.decode() if isinstance(raw, bytes) else (raw or "")
+        state = dict(parse_qsl(text)).get("__VIEWSTATE", "")
+        return self._get_forms.get((path, state)) or self._served.get(path)
 
     def _check_postback(
         self, served: _ServedForm | None, request: requests.PreparedRequest
@@ -382,6 +399,8 @@ class FakePortal(FakeCms):
                 if not disabled
             },
         )
+        if after is None:
+            self._get_forms[path, form.state["__VIEWSTATE"]] = self._served[path]
         return Page(body=body, headers={"Content-Type": "text/html; charset=utf-8"})
 
     def _new_state(self) -> dict[str, str]:

@@ -595,7 +595,7 @@ Errors are short Markdown with a stable code the AI can act on, then a plain sen
 | `ambiguous` | A course argument matches several courses | List the matches with IDs |
 | `auth_invalid` | First 401 on a stored credential, or the connection is revoked, deleted or otherwise unusable. A student portal 401 too, but it stops only the portal for that student until they reconnect and keeps the connection | Password changed, or connection no longer valid; reconnect. For the portal: the portal refused the login, the CMS still works |
 | `too_many_attempts` | Login limiter | Wait {n} seconds or minutes |
-| `rate_limited` | Per-user or global cap hit | Try again shortly |
+| `rate_limited` | The student's own limit stayed used up for longer than a call may wait (about 15 seconds, [operations](operations.md#rate-limits)), or the global cap was hit | It is GIU MCP's own short limit, not the university's and not an error of the CMS or portal; wait {n} seconds and make the same call again; show the student what already arrived meanwhile |
 | `cms_unavailable` | CMS down or timing out | Try again later |
 | `portal_unavailable` | Student portal down, timing out, or answering with an error | Try again later |
 | `service_closed` | The student portal redirected a page to its "system message" page: the service is closed for now | Say the service is closed, with the portal's own reason |

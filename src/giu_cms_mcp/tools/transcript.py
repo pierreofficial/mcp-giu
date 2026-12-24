@@ -144,7 +144,9 @@ async def read_transcript(user: UserContext, year: str | None) -> Cached[Transcr
         years: list[str] = []
 
         def choose(options: Sequence[Option]) -> str | None:
-            years.extend(option.text for option in study_years(options))
+            # Called again if the student signs in again meanwhile (T143).
+            chosen.clear()
+            years[:] = [option.text for option in study_years(options)]
             option = latest_year(options) if year is None else find_year(options, year)
             if option is None:
                 return None
