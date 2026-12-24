@@ -497,7 +497,8 @@ az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-swi
 ```
 
 - `on` means the images are **paused**, as with the other switches. It is the row `lecture_images_paused` of the `settings` table; a missing row counts as off. In SQL: `INSERT INTO settings (key, value) VALUES ('lecture_images_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`. There is no environment variable.
-- While on, `read_file` returns text only, with a `view_page` note on each page with images, as before T145. The worker stops choosing and drawing pages after the step in progress, and continues where it stopped once the switch is off again. Images already drawn stay, and `view_page` uses them.
+- While on, `read_file` returns text only, with a `view_page` note on each page with images, as before T145. Every reply then also has its text as structured content, the shape it had before T145. The worker stops choosing and drawing pages after the step in progress, and continues where it stopped once the switch is off again. Images already drawn stay, and `view_page` uses them.
+- **Apps with an old tool list:** an app that still holds the `read_file` definition from before T145 rejects a reply with images, because that definition promised structured content. While the switch is on, such an app can read every reply. For the first deploy, turn the switch on before the new image starts, and off once open chats had time to load the new definition.
 - The command logs `lecture_images_switch_set` with the field `paused`.
 
 ### Images drawn in the background

@@ -619,7 +619,7 @@ The differences are within run-to-run noise.
 T145 attaches the images of up to 3 important pages to each `read_file` reply. They are chosen and drawn in the background.
 
 - **Before:** `main` at `48e06c1` (T144 included)
-- **After:** T145, `src/` at `615e380`
+- **After:** T145, `src/` at `ce95de9`
 - **Date:** 2026-12-24. Both sides ran on the same Windows 11 PC (AMD EPYC, Python 3.12.10, PyMuPDF 2.2) with the same Postgres.
 - **Files:** 14 public PDFs (lectures, papers and manuals), 1,051 pages, 100 of them important and 11 that may hold a drawing. Real course files are measured outside the repo.
 - **Command:** `python tests/benchmark/images.py FOLDER --repeat 3 --new 15`. It counts 1,500 tokens an image ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)), and measures the whole reply, base64 included.
@@ -628,16 +628,16 @@ T145 attaches the images of up to 3 important pages to each `read_file` reply. T
 
 | | Before | After |
 |---|---|---|
-| Cached `read_file` call, ms, p50 / p95 | 351 / 772 | 415 / 781 |
-| Reply, KB, p50 / p95 | 86 / 93 | 49 / 1,641 |
+| Cached `read_file` call, ms, p50 / p95 | 362 / 789 | 386 / 800 |
+| Reply, KB, p50 / p95 | 86 / 93 | 92 / 1,641 |
 | Tokens per call, p50 / p95 | 9,610 / 9,965 | 9,810 / 14,323 |
-| First read of a file, s, p50 / p95 | 1.22 / 5.25 | 1.14 / 5.59 |
-| Background work per file, s, p50 / p95 | 0 | 3.59 / 11.61 |
+| First read of a file, s, p50 / p95 | 1.19 / 4.99 | 1.10 / 5.43 |
+| Background work per file, s, p50 / p95 | 0 | 3.42 / 11.09 |
 | Stored images per file, MB, p50 / p95 | 0 | 1.29 / 8.96 |
-| New small file opened while the worker is busy with images, s, p50 / p95 (15) | 0.67 / 1.65 | 0.68 / 1.34 |
+| New small file opened while the worker is busy with images, s, p50 / p95 (15) | 0.66 / 1.63 | 0.65 / 1.36 |
 
 - The text needs the same number of calls for every file.
-- A reply without images is about half the size, because `read_file` no longer sends its text a second time as structured output.
+- A reply without images is as large as before: it still sends its text a second time as structured content. A reply with images sends it once.
 - The background time includes about 2 s to start the child process on Windows, once per file.
 
 ### A file without drawings and files with many
@@ -645,10 +645,10 @@ T145 attaches the images of up to 3 important pages to each `read_file` reply. T
 | | No drawings (39 pages) | | Many (67 pages, 25 important) | | Many (160 pages, 45 MB, 30 important) | |
 |---|---|---|---|---|---|---|
 | | Before | After | Before | After | Before | After |
-| Cached call, ms, p50 / p95 | 382 / 619 | 308 / 680 | 345 / 703 | 376 / 640 | 354 / 657 | 388 / 723 |
-| Reply, KB, p50 / max | 86 / 91 | 46 / 46 | 85 / 89 | 1,547 / 1,767 | 85 / 88 | 998 / 1,202 |
+| Cached call, ms, p50 / p95 | 398 / 636 | 318 / 644 | 391 / 724 | 376 / 704 | 405 / 682 | 366 / 748 |
+| Reply, KB, p50 / max | 86 / 91 | 87 / 88 | 85 / 89 | 1,547 / 1,767 | 85 / 88 | 998 / 1,202 |
 | Tokens per call, p50 / max | 9,460 / 9,969 | 9,547 / 9,637 | 9,572 / 9,995 | 13,422 / 14,408 | 9,612 / 9,962 | 13,948 / 14,398 |
-| Background work, s | 0 | 2.38 | 0 | 10.58 | 0 | 13.52 |
+| Background work, s | 0 | 2.23 | 0 | 10.07 | 0 | 12.99 |
 | Stored images, MB | 0 | 0 | 0 | 10.09 | 0 | 8.35 |
 
 ### How many images per reply

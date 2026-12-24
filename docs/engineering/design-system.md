@@ -303,7 +303,7 @@ Clients use the hints for their approval prompts: Claude lists the reading tools
 
 ### Format
 
-- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). It has no output schema and no structured copy of its text, so that a client can't show the copy and miss the images ([T145](../tasks/T145-lecture-images-with-text.md)).
+- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). A `read_file` reply with images has no structured copy of its text, so that a client can't show the copy and miss the images. One without images has it (`{"result": …}`), for clients that still hold the definition from before [T145](../tasks/T145-lecture-images-with-text.md). `read_file` publishes no output schema.
 - Start with a one-line heading that says what this is: `## CSEN 401 – Computer Programming Lab (season 70)`.
 - Use tables for row-like data (course lists, notifications, office hours copied from announcements). Use lists for weeks and items.
 - Announcements are converted **as-is** to Markdown, keeping tables, links and emphasis. The server doesn't summarise them; the AI does ([P03](../prd/P03-announcements-notifications.md)).
@@ -422,7 +422,7 @@ _Page 8: may hold a drawing or picture. Use `view_page(course=2617, season=70, c
 _Pages 1–6: not checked for drawings yet. If the text refers to a figure you don't have, use `view_page(course=2617, season=70, contentId=1234, page=1)` to see its page._
 ```
 
-- The first line is for important pages over the limit, not drawn yet or that can't be drawn. The third appears only between a file's first read and the worker's look at it. `read_file` never waits for either.
+- The first line is for important pages over the limit, not drawn yet or that can't be drawn. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. `read_file` never waits for either.
 - Images don't change where a part ends or its text. The size line at the top counts text only; an image is about 1,500 tokens more.
 
 #### Compact text
