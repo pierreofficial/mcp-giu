@@ -396,7 +396,7 @@ class SharedRateBudget:
             self._went_down(exc)
             return self._fallback_reserve()
         if wait is None:
-            raise RateLimitedError()
+            raise RateLimitedError(server_wide=True)
         return wait
 
     def acquire(

@@ -137,7 +137,9 @@ async def read_course_grades(user: UserContext, query: str) -> Cached[CourseGrad
             html = response.text
         finally:
             response.close()
-        (option,) = chosen
+        # The page is read again if the student signs in again meanwhile (T143): the
+        # last choice is the one this answer is for.
+        option = chosen[-1]
         return CourseGrades(option.text, parse_course_grades(html, option.value))
 
     return await user.cached(course_grades_key(query), GRADES_TTL, _GRADES, read)

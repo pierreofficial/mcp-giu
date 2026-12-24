@@ -20,7 +20,17 @@ reconnects with new credentials.
 
 Every request first passes the per-user rate limiter, then the server-wide
 cap of its upstream host (`rate_limiter.py`, T059): a request refused by the
-per-user limit uses no global slot.
+per-user limit uses no global slot. In a tool call a request over the per-user
+limit waits for its allowance (T143): a CMS request on the event loop, a portal
+request in its worker thread. After a wait the student's session is looked up
+again, since they may have disconnected or signed in again meanwhile.
+
+One portal request of a student runs at a time, in the pool's own threads, never in
+the default executor that serves everyone's database calls: a student whose requests
+wait holds one of those threads and slows nobody else. The student's other portal
+requests queue on the event loop. The time they queue while the student's allowance
+is used up counts against their own wait budgets; the time a slow portal takes
+doesn't.
 
 The pool also keeps one portal session per user (`PortalClient`, T088), next to
 the CMS session and built from the same credentials. Portal requests, each
@@ -41,23 +51,44 @@ is harmless since they are idempotent.
 """
 
 import asyncio
+import contextlib
+import contextvars
 import hmac
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+import threading
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import requests
 
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient, LoginGate
-from giu_cms_mcp.cms.rate_limiter import GlobalLimiter, GlobalRateLimiter, RateLimiter
+from giu_cms_mcp.cms.rate_limiter import (
+    POLL_SECONDS,
+    GlobalLimiter,
+    GlobalRateLimiter,
+    RateLimitedError,
+    RateLimiter,
+    WaitBudget,
+    WaitStopped,
+    current_wait_budget,
+)
 from giu_cms_mcp.config import Secret, load_portal_user_agent
-from giu_cms_mcp.portal.client import PortalAuthError, PortalClient, Selection
+from giu_cms_mcp.portal.client import (
+    PortalAuthError,
+    PortalClient,
+    PortalUnavailableError,
+    Selection,
+)
 
 logger = logging.getLogger(__name__)
 
 LoginGuardFactory = Callable[[str, str], LoginGate]
 """`(user_id, upstream)` to the gate of a new client; upstream is "cms" or "portal"."""
+
+PORTAL_THREADS = 64
+"""Students whose portal requests can run or wait at the same time."""
 
 
 @dataclass(frozen=True)
@@ -135,6 +166,22 @@ class _PortalSession:
     credentials: CmsCredentials
 
 
+@dataclass
+class _PortalGate:
+    """Lets one portal request of a student run at a time."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    stop: threading.Event | None = None
+    """Stops the running request before its next hop, also while it waits."""
+
+
+@dataclass
+class Allowance:
+    """One CMS request already taken from the student's rate limit."""
+
+    used: bool = False
+
+
 class SessionPool:
     """Keeps one `CmsClient` per user and sends each user's requests through it."""
 
@@ -168,6 +215,8 @@ class SessionPool:
         self._portal_sessions: dict[str, _PortalSession] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._portal_locks: dict[str, asyncio.Lock] = {}
+        self._portal_gates: dict[str, _PortalGate] = {}
+        self._portal_threads: ThreadPoolExecutor | None = None
         self._refused: set[str] = set()
         self._portal_refused: set[str] = set()
 
@@ -213,18 +262,20 @@ class SessionPool:
         *,
         allow_redirects: bool = True,
         stream: bool = False,
+        allowance: Allowance | None = None,
     ) -> requests.Response:
         """GET `path` on the CMS with the user's session.
 
         Raises `CmsAuthError` on a 401, and for every later call of the user
-        without sending anything until `reset`. Raises `RateLimitedError`
-        without sending anything when the user is over the per-user rate limit,
-        or when the server-wide CMS cap has no slot within 2 seconds, and
-        `NotFound` when the CMS answers with its error page. With `stream`, the
-        caller reads the body and closes the response (`CmsClient.get`).
+        without sending anything until `reset`. A request over the per-user rate
+        limit waits as long as the tool call's budget allows; `RateLimitedError`
+        is raised, without sending anything, when that isn't enough or when the
+        server-wide CMS cap has no slot within 2 seconds. Raises `NotFound` when
+        the CMS answers with its error page. With `stream`, the caller reads the
+        body and closes the response (`CmsClient.get`). `allowance` is a request
+        taken before with `allowance()`.
         """
-        client = await self.session(user_id)
-        await self._acquire_cms(user_id)
+        client = await self._cms_client(user_id, allowance)
         try:
             return await client.aget(
                 path, allow_redirects=allow_redirects, stream=stream
@@ -241,13 +292,31 @@ class SessionPool:
         Only the group chat's read PageMethods pass the allow-list (D08). The
         rate limit, 401 handling and errors are those of `get`.
         """
-        client = await self.session(user_id)
-        await self._acquire_cms(user_id)
+        client = await self._cms_client(user_id, None)
         try:
             return await client.apost(path, json_body)
         except CmsAuthError:
             await self._refuse(user_id, client)
             raise
+
+    @contextlib.asynccontextmanager
+    async def allowance(self, user_id: str) -> AsyncIterator[Allowance]:
+        """Take one CMS request from the user's rate limit for a `get` in the block.
+
+        For a caller that must not wait later, while it holds a lock or a database
+        connection. Waits and raises like `get`; a request that wasn't used is
+        given back.
+        """
+        if self._rate_limiter.seconds_until(user_id) > 0:
+            # Don't make the student wait for a request that can't be sent anyway.
+            await self.session(user_id)
+        await self._rate_limiter.wait(user_id, current_wait_budget())
+        allowance = Allowance()
+        try:
+            yield allowance
+        finally:
+            if not allowance.used:
+                self._rate_limiter.give_back(user_id)
 
     async def portal_session(self, user_id: str) -> PortalClient:
         """The user's portal session, with the caller's credentials (like `session`).
@@ -283,50 +352,146 @@ class SessionPool:
 
         A new session first sends `GET /` and follows it to the home page. Each
         request and redirect hop takes one request from the user's rate limit,
-        then a slot of the portal's global cap; `RateLimitedError` stops the
-        request before it is sent. On a 401 no portal request is sent for the user
-        until `reset` (`PortalAuthError`); the vault is not touched. Raises like
-        `PortalClient.get` otherwise.
+        waiting for it like `get`, then a slot of the portal's global cap;
+        `RateLimitedError` stops the request before it is sent. On a 401 no portal
+        request is sent for the user until `reset` (`PortalAuthError`); the vault is
+        not touched. Raises like `PortalClient.get` otherwise.
         """
-        client = await self.portal_session(user_id)
-        try:
-            return await client.aget(
-                path, on_request=lambda: self._acquire_portal(user_id)
-            )
-        except PortalAuthError:
-            await self._refuse_portal(user_id, client)
-            raise
+        return await self._portal_call(
+            user_id,
+            lambda client: 1,
+            lambda client, count: client.get(path, on_request=count),
+        )
 
     async def portal_select(
         self, user_id: str, path: str, steps: Sequence[Selection]
     ) -> requests.Response:
         """Choose dropdown values on a portal page, in order (`PortalClient.select_steps`).
 
-        Each step is `(target, value or chooser)`; the first step GETs the page.
-        Every GET hop and POST takes one request from the user's rate limit, then
-        a slot of the portal's global cap, like `portal_get` (T096 Q4: a
-        postback costs at least two). Raises, and stops the user's portal
+        Each step is `(target, value or chooser)`; the first step GETs the page,
+        unless this session read it less than a minute ago and the page may be
+        reused (T143, `REUSABLE_PAGES`). Every GET hop and POST takes one request
+        from the user's rate limit, then a slot of the portal's global cap, like
+        `portal_get` (T096 Q4). Raises, and stops the user's portal
         requests on a 401, like `portal_get`; raises `PortalSelectionError` or
         `PortalSelectionLocked` before posting a choice the page doesn't offer.
         """
-        client = await self.portal_session(user_id)
-        try:
-            return await client.aselect_steps(
-                path, steps, on_request=lambda: self._acquire_portal(user_id)
-            )
-        except PortalAuthError:
-            await self._refuse_portal(user_id, client)
-            raise
+        return await self._portal_call(
+            user_id,
+            lambda client: client.least_requests(path, steps),
+            lambda client, count: client.select_steps(
+                path, steps, on_request=count, reuse=True
+            ),
+        )
 
-    async def _acquire_cms(self, user_id: str) -> None:
-        self._rate_limiter.acquire(user_id)
+    async def _cms_client(self, user_id: str, allowance: Allowance | None) -> CmsClient:
+        """The user's CMS session, once a request may be sent with it."""
+        client = await self.session(user_id)
+        if allowance is not None and not allowance.used:
+            allowance.used = True
+        elif await self._rate_limiter.wait(user_id, current_wait_budget()):
+            try:
+                client = await self.session(user_id)
+            except BaseException:
+                self._rate_limiter.give_back(user_id)
+                raise
         await self._global_limiter.aacquire()
+        return client
 
-    def _acquire_portal(self, user_id: str) -> None:
-        # Called by the portal client before each hop, in its worker thread, so
-        # waiting for a global slot here doesn't block the event loop.
-        self._rate_limiter.acquire(user_id)
-        self._portal_global_limiter.acquire()
+    async def _portal_call(
+        self,
+        user_id: str,
+        least: Callable[[PortalClient], int],
+        call: Callable[[PortalClient, Callable[[], None]], requests.Response],
+    ) -> requests.Response:
+        """Run `call` with the user's portal client in a worker thread, after the
+        user's earlier portal requests. `least` is how many requests it costs at
+        least: one that can't afford them in time is refused before the first."""
+        self._check_portal_allowed(user_id)
+        gate = self._portal_gates.setdefault(user_id, _PortalGate())
+        budget = current_wait_budget()
+        await self._enter_gate(user_id, gate, budget)
+        running: Future[requests.Response] | None = None
+        try:
+            while True:
+                client = await self.portal_session(user_id)
+                if budget is not None:
+                    self._rate_limiter.check(user_id, budget, least(client))
+                gate.stop = stop = threading.Event()
+                if self._portal_gates.get(user_id) is not gate:
+                    # The pool was closed: the server is stopping.
+                    raise PortalUnavailableError()
+                running = self._start_portal_call(user_id, budget, stop, client, call)
+                try:
+                    return await asyncio.wrap_future(running)
+                except WaitStopped:
+                    # `reset` dropped this session: go on with the caller's new
+                    # credentials, or raise what the credential source says.
+                    if self._portal_gates.get(user_id) is not gate:
+                        raise PortalUnavailableError() from None
+                except PortalAuthError:
+                    await self._refuse_portal(user_id, client)
+                    raise
+                except asyncio.CancelledError:
+                    # Cancelling the task doesn't stop the thread.
+                    stop.set()
+                    raise
+        finally:
+            gate.stop = None
+            if running is None or running.done():
+                gate.lock.release()
+            else:
+                loop = asyncio.get_running_loop()
+                running.add_done_callback(
+                    lambda _: _call_in_loop(loop, gate.lock.release)
+                )
+
+    async def _enter_gate(
+        self, user_id: str, gate: _PortalGate, budget: WaitBudget | None
+    ) -> None:
+        """Wait for the user's earlier portal requests to finish.
+
+        Raises `RateLimitedError` when they waited for the allowance longer than
+        `budget` has left, or at all when there is none.
+        """
+        limiter = self._rate_limiter
+        limiter.check(user_id, budget)
+        entering = asyncio.ensure_future(gate.lock.acquire())
+        with limiter.queued(user_id, budget):
+            try:
+                while not (await asyncio.wait({entering}, timeout=POLL_SECONDS))[0]:
+                    if limiter.out_of_time(user_id, budget):
+                        raise RateLimitedError(limiter.seconds_until(user_id))
+            except BaseException:
+                if entering.done() and not entering.cancelled():
+                    gate.lock.release()
+                else:
+                    entering.cancel()
+                raise
+
+    def _start_portal_call(
+        self,
+        user_id: str,
+        budget: WaitBudget | None,
+        stop: threading.Event,
+        client: PortalClient,
+        call: Callable[[PortalClient, Callable[[], None]], requests.Response],
+    ) -> Future[requests.Response]:
+        def acquire() -> None:
+            # Called by the portal client before each hop, in its worker thread, so
+            # waiting here doesn't block the event loop.
+            self._rate_limiter.wait_in_thread(user_id, budget, stop)
+            self._portal_global_limiter.acquire()
+            if stop.is_set():
+                self._rate_limiter.give_back(user_id)
+                raise WaitStopped()
+
+        if self._portal_threads is None:
+            self._portal_threads = ThreadPoolExecutor(
+                PORTAL_THREADS, thread_name_prefix="portal"
+            )
+        context = contextvars.copy_context()
+        return self._portal_threads.submit(context.run, call, client, acquire)
 
     def available_requests(self, user_id: str) -> int:
         """How many CMS requests the user's rate limit allows now (none used up)."""
@@ -387,10 +552,27 @@ class SessionPool:
             await asyncio.to_thread(session.client.close)
         portal = self._portal_sessions.pop(user_id, None)
         if portal is not None:
+            # A request waiting for the allowance holds the client until it stops.
+            self._stop_portal_call(user_id)
             await asyncio.to_thread(portal.client.close)
+
+    def _stop_portal_call(self, user_id: str) -> None:
+        gate = self._portal_gates.get(user_id)
+        if gate is not None and gate.stop is not None:
+            gate.stop.set()
 
     def close(self) -> None:
         """Close every session. Refused users stay refused."""
+        # Forgotten before they are stopped: that is how a stopped request tells this
+        # from a `reset`, and `close` can run beside the event loop.
+        gates = list(self._portal_gates.values())
+        self._portal_gates.clear()
+        for gate in gates:
+            if gate.stop is not None:
+                gate.stop.set()
+        if self._portal_threads is not None:
+            self._portal_threads.shutdown(wait=False, cancel_futures=True)
+            self._portal_threads = None
         for session in self._sessions.values():
             session.client.close()
         for portal in self._portal_sessions.values():
@@ -402,3 +584,9 @@ class SessionPool:
 
     def __repr__(self) -> str:
         return f"SessionPool(sessions={len(self._sessions)})"
+
+
+def _call_in_loop(loop: asyncio.AbstractEventLoop, call: Callable[[], None]) -> None:
+    # The loop can be gone when the server stops while a request finishes.
+    with contextlib.suppress(RuntimeError):
+        loop.call_soon_threadsafe(call)

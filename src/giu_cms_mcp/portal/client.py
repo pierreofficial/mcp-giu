@@ -28,6 +28,14 @@ fields. `select_steps` does the chained dropdowns of one page (for example the
 season, then the course on `CheckGradePreviousSemester_m.aspx`) under one lock,
 so no other request of the session comes in between. A redirect after a POST is
 never followed.
+
+Page reuse (T143): with `reuse`, a choice on one of the `REUSABLE_PAGES` is posted
+from the page this session read with GET at most a minute ago, so several courses
+cost one GET. Every choice starts from that GET, never from another choice's answer.
+The answer counts only if it marks the value that was posted as the chosen one;
+otherwise, or when the portal refuses the POST, the page is read again, and this
+session doesn't reuse that page any more. A new session or new credentials forget
+the pages.
 """
 
 import asyncio
@@ -60,7 +68,13 @@ from giu_cms_mcp.portal.allow_list import (
     postback_rule,
     refuse,
 )
-from giu_cms_mcp.portal.forms import POSTBACK_PAGE, Option, read_postback_form
+from giu_cms_mcp.portal.forms import (
+    POSTBACK_PAGE,
+    Option,
+    PostbackForm,
+    read_postback_form,
+    shows_choice,
+)
 from giu_cms_mcp.portal.kill_switch import (
     PortalKillSwitch,
     current_portal_kill_switch,
@@ -75,6 +89,19 @@ SYSTEM_MESSAGE_PATH = "/WWW/SystemMessage.aspx"
 TRANSCRIPT_PATH = "/GIUb/EXTStudent/Transcript_m.aspx"
 MAX_REDIRECTS = 5
 MAX_REASON_LENGTH = 200
+PAGE_REUSE_SECONDS = 60.0
+
+REUSABLE_PAGES = frozenset(
+    {
+        "/giub/extstudent/checkgrade_m.aspx",
+        "/giub/extstudent/classattendance_viewstudentattendance_b.aspx",
+    }
+)
+"""Pages whose GET may serve several choices, normalised (`normalize_path`).
+
+Not the transcript, whose page with an enabled dropdown was never seen, nor the
+previous semester, whose course list depends on the season posted before it.
+"""
 
 # Picks the value to post from a dropdown's options, or None if none fits.
 type Chooser = Callable[[Sequence[Option]], str | None]
@@ -174,6 +201,18 @@ class _Postback:
     page: str
     target: str
     html: str
+
+
+@dataclass(frozen=True)
+class _KeptPage:
+    """The form of a page read with GET, for the next choices on it."""
+
+    form: PostbackForm
+    read_at: float
+
+
+class _KeptPageRefused(Exception):
+    """The portal didn't answer a choice posted from a kept page as asked."""
 
 
 def closed_reason(location: str) -> str:
@@ -302,8 +341,12 @@ class PortalClient:
         user_agent: str = DEFAULT_PORTAL_USER_AGENT,
         kill_switch: KillSwitch | None = None,
         portal_kill_switch: PortalKillSwitch | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._timeout = timeout
+        self._clock = clock
+        self._kept_pages: dict[str, _KeptPage] = {}
+        self._never_kept: set[str] = set()
         self._lock = threading.Lock()
         self._invalid = False
         self._gate: LoginGate | None = None
@@ -335,6 +378,7 @@ class PortalClient:
         """Log in with these credentials when the session next expires. Sends nothing."""
         with self._lock:
             self._session.auth = _ntlm_auth(username, nt_hash, self._gate)
+            self._kept_pages.clear()
 
     def guard_logins(self, gate: LoginGate) -> None:
         """Run every NTLM handshake of this client through `gate` (T122), including
@@ -399,11 +443,14 @@ class PortalClient:
         steps: Sequence[Selection],
         *,
         on_request: Callable[[], None] | None = None,
+        reuse: bool = False,
     ) -> requests.Response:
         """`select` each step in order on one page, holding the session meanwhile.
 
         For chained dropdowns: `[(season_target, season), (course_target,
         course)]` costs the GET and one POST per step. Returns the last answer.
+        With `reuse`, a page this session read less than a minute ago saves the
+        GET (see the module docstring).
         """
         if not path.startswith("/"):
             raise ValueError("path must start with '/'")
@@ -415,9 +462,19 @@ class PortalClient:
                 raise PortalAuthError()
             response: requests.Response | None = None
             for target, value in steps:
-                response = self._select(path, target, value, count)
+                response = self._select(path, target, value, count, reuse)
             assert response is not None
             return response
+
+    def least_requests(self, path: str, steps: Sequence[Selection]) -> int:
+        """What `select_steps(path, steps, reuse=True)` costs now if all goes well,
+        without the session's bootstrap.
+
+        Doesn't take the lock, which a request in progress holds: the event loop
+        calls this. A page that changes meanwhile only makes it an estimate.
+        """
+        page = normalize_path(urlsplit(path).path) or ""
+        return len(steps) + (0 if self._kept_form(page) is not None else 1)
 
     def login(self) -> None:
         """Start the session: `GET /`, which redirects to the student home page."""
@@ -464,6 +521,7 @@ class PortalClient:
 
     def _bootstrap(self, count: Callable[[], None]) -> None:
         self._last_postback = None
+        self._kept_pages.clear()
         response, _ = self._follow(BOOTSTRAP_PATH, count)
         response.close()
         self._warm = True
@@ -474,6 +532,8 @@ class PortalClient:
         if not self._warm:
             self._bootstrap(count)
         response, restarted = self._follow(path, count)
+        if restarted:
+            self._kept_pages.clear()
         if restarted and urlsplit(path).path.lower() not in _START_PATHS:
             # The portal sent the request back to the start: the session
             # expired, and the redirects just started a new one. Ask once
@@ -489,30 +549,96 @@ class PortalClient:
         target: str,
         value: str | Chooser,
         count: Callable[[], None],
+        reuse: bool,
     ) -> requests.Response:
         """One dropdown postback, with the lock held."""
         page = urlsplit(path).path
+        key = normalize_path(page) or ""
         rule = postback_rule(page, target)
         if rule is None or urlsplit(path).query:
             self._last_postback = None
             raise refuse("POST", page)
-        if rule.after is None:
-            response = self._get(page, count)
-            html = response.text
-            response.close()
-        else:
+        if rule.after is not None:
             last = self._last_postback
-            if (
-                last is None
-                or last.page != normalize_path(page)
-                or last.target != rule.after
-            ):
-                self._last_postback = None
+            self._last_postback = None
+            if last is None or last.page != key or last.target != rule.after:
                 raise refuse("POST", page)
-            html = last.html
-        self._last_postback = None
+            form = read_postback_form(page, last.html, after=rule.after)
+            return self._choose(page, target, value, form, count)
 
-        form = read_postback_form(page, html, after=rule.after)
+        kept = self._kept_form(key) if reuse else None
+        if kept is not None:
+            try:
+                return self._choose_from_kept(page, target, value, kept, count)
+            except _KeptPageRefused:
+                self._kept_pages.pop(key, None)
+                self._never_kept.add(key)
+                # The path only, as for every portal request.
+                logger.info("portal_page_reuse_refused", extra={"path": page})
+        response = self._get(page, count)
+        html = response.text
+        response.close()
+        form = read_postback_form(page, html, after=None)
+        self._kept_pages.pop(key, None)
+        if (
+            reuse
+            and key in REUSABLE_PAGES
+            and key not in self._never_kept
+            and target not in form.locked
+        ):
+            self._kept_pages[key] = _KeptPage(form, self._clock())
+        return self._choose(page, target, value, form, count)
+
+    def _kept_form(self, page: str) -> PostbackForm | None:
+        """The form of `page` (normalised) if this session read it recently enough."""
+        kept = self._kept_pages.get(page)
+        if kept is None or self._clock() - kept.read_at >= PAGE_REUSE_SECONDS:
+            return None
+        return kept.form
+
+    def _choose_from_kept(
+        self,
+        page: str,
+        target: str,
+        value: str | Chooser,
+        form: PostbackForm,
+        count: Callable[[], None],
+    ) -> requests.Response:
+        """`_choose` on a page read before; `_KeptPageRefused` if it must be read again.
+
+        No answer at all or a 401 is raised as it is: asking again wouldn't help.
+        """
+        posted: list[str] = []
+
+        def choose(options: Sequence[Option]) -> str | None:
+            chosen = value(options) if callable(value) else value
+            posted.append(chosen or "")
+            return chosen
+
+        try:
+            response = self._choose(page, target, choose, form, count)
+        except PortalServiceClosed:
+            raise _KeptPageRefused() from None
+        except PortalUnavailableError as error:
+            if error.status is None:
+                self._kept_pages.pop(normalize_path(page) or "", None)
+                raise
+            raise _KeptPageRefused() from None
+        if not shows_choice(response.text, target, posted[-1]):
+            response.close()
+            raise _KeptPageRefused()
+        return response
+
+    def _choose(
+        self,
+        page: str,
+        target: str,
+        value: str | Chooser,
+        form: PostbackForm,
+        count: Callable[[], None],
+    ) -> requests.Response:
+        """Post one choice from `form`, or raise before posting if it isn't offered."""
+        self._last_postback = None
         if target in form.locked:
             raise PortalSelectionLocked(page)
         options = form.dropdowns.get(target)
@@ -566,6 +692,7 @@ class PortalClient:
             if urlsplit(target).path.lower() in _BOOTSTRAP_PATHS:
                 # The session expired: the next request starts a new one.
                 self._warm = False
+                self._kept_pages.clear()
             logger.warning("portal_postback_redirected", extra={"path": path})
             raise PortalUnavailableError(response.status_code)
         if response.status_code != 200:

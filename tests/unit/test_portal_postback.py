@@ -737,10 +737,11 @@ def test_a_postback_takes_one_rate_limit_and_one_global_portal_slot(
         (await ctx.portal_select(COURSE_GRADES_PATH, (COURSE_TARGET, "9001"))).close()
         assert waits == []
         assert sessions.available_requests(USER) == 10 - 5
-        # The next selection's GET waits for the next second: the POST used a slot.
+        # The next selection's POST waits for the next second: the first used a slot.
+        # It reuses the page (T143), so it is one request.
         (await ctx.portal_select(COURSE_GRADES_PATH, (COURSE_TARGET, "9002"))).close()
         assert waits == [1.0]
-        assert sessions.available_requests(USER) == 10 - 7
+        assert sessions.available_requests(USER) == 10 - 6
 
     asyncio.run(run())
 

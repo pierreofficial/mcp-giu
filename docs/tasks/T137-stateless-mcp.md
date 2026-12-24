@@ -1,7 +1,7 @@
 ---
 id: T137
 title: Stateless MCP over Streamable HTTP
-status: In Review
+status: Done
 milestone: M8
 related_prds: [P07]
 related_decisions: [D02, D03, D15]

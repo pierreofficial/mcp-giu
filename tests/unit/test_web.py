@@ -31,6 +31,7 @@ from giu_cms_mcp.auth.oauth import SCOPE
 from giu_cms_mcp.cms.client import CmsClient
 from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
+from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import ConfigError, Secret
 from giu_cms_mcp.server import (
@@ -460,6 +461,73 @@ def test_a_password_refused_after_the_client_left_is_never_sent_again(
     assert all("auth_invalid" in reply for reply in replies)
     assert len(cms.authenticate_messages()) == 1
     assert source.invalid
+
+
+def test_a_client_that_leaves_while_its_call_waits_ends_it_as_cancelled(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="giu_cms_mcp")
+    waiting = threading.Event()
+
+    async def sleep(seconds: float) -> None:
+        waiting.set()
+        await asyncio.sleep(0.01)
+
+    # The clock stands still, so the wait can only end because the client left.
+    limiter = RateLimiter(clock=lambda: 1000.0, async_sleep=sleep)
+    while limiter.available("alice"):
+        limiter.acquire("alice")
+
+    def pool_factory(source: CredentialSource) -> SessionPool:
+        return SessionPool(
+            source,
+            client_factory=lambda c: CmsClient(
+                c.username, c.nt_hash, transport=fake_cms
+            ),
+            rate_limiter=limiter,
+        )
+
+    server = create_hosted_server(
+        SETTINGS,
+        token_verifier=StaticTokens(),
+        source=RecordingSource(),
+        pool_factory=pool_factory,
+    )
+
+    async def leaving_client(url: str) -> None:
+        async with httpx2.AsyncClient() as client:
+            await client.post(
+                f"{url}/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "list_courses", "arguments": {}},
+                },
+                headers={**MCP_HEADERS, "authorization": "Bearer alice-token"},
+            )
+
+    async def leave_while_waiting(url: str) -> None:
+        call = asyncio.create_task(leaving_client(url))
+        assert await asyncio.to_thread(waiting.wait, 10)
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+
+    def outcomes() -> list[str]:
+        return [
+            cast(Any, record).outcome
+            for record in caplog.records
+            if record.getMessage() == "tool_call"
+        ]
+
+    with serve(create_web_app(SETTINGS, server)) as url:
+        asyncio.run(leave_while_waiting(url))
+        deadline = time.monotonic() + 10
+        while not outcomes() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    assert outcomes() == ["cancelled"]
+    assert fake_cms.requests == []
 
 
 def test_a_hosted_server_needs_exactly_one_way_to_check_tokens() -> None:
