@@ -108,8 +108,9 @@ def register(server: GiuServer) -> None:
         then: read the others while one is still being read, then return to
         it, and end with a coverage line counting the files by kind ("Read
         18/18 files: 11 lectures, 5 labs, 2 sheets."), naming any file that
-        couldn't be read. Cite page or slide numbers, and call view_page only
-        for diagrams and formulas that matter.
+        couldn't be read. Use the images read_file attaches, cite page or slide
+        numbers, and call view_page for the pages it names as having drawings
+        or formulas that matter.
 
         With a file, named as in read_file (contentId with its course, its CMS
         file link url, or a search_archive archiveId; inner_path for a file

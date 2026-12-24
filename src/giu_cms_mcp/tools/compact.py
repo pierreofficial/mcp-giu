@@ -35,10 +35,13 @@ from typing import Literal
 
 from giu_cms_mcp.extract.pptx import NOTES_HEADING
 from giu_cms_mcp.extract.text import TEXT_EXTENSIONS
-from giu_cms_mcp.store.reader import StoredPage
+from giu_cms_mcp.store.reader import StoredPage, Visual
 from giu_cms_mcp.tools.output import Markdown, code, compose, escape_markdown, heading
 
 type Kind = Literal["pdf", "slides", "word", "sheet", "text", "plain"]
+type Level = Literal["none", "maybe", "important"]
+"""What there is to see on a page (T145): `important` pages are attached as images."""
+LEVELS: tuple[Level, ...] = ("none", "maybe", "important")
 
 HEADER_LINES = 2
 """A header or footer is among the first or last this many non-empty lines (Q1)."""
@@ -97,7 +100,8 @@ class CompactPage:
     page_no: int
     text: str
     ocr: bool
-    has_images: bool
+    level: Level = "none"
+    visual: Visual = "off"
     removed: tuple[int, ...] = ()
     """Indexes in `CompactFile.shown_once` of the lines removed from this page."""
     kind: Kind = "plain"
@@ -106,6 +110,10 @@ class CompactPage:
     counts a formula page's tokens on the whole page."""
     has_formula: bool = False
     """The extraction found a formula whose layout the text lost (T144)."""
+
+    @property
+    def has_images(self) -> bool:
+        return self.level != "none"
 
     # Lazy: computed only for the pages a read renders.
     @cached_property
@@ -135,6 +143,29 @@ class CompactFile:
     """Indexes in `shown_once` of the lines that show the page number as `#`."""
 
 
+@dataclass(frozen=True)
+class Block:
+    """A part of a chunk, and the page it shows when it shows one: that page's image
+    comes right after it (T145)."""
+
+    text: str
+    page: int | None = None
+
+
+def page_level(page: StoredPage, kind: Kind) -> Level:
+    """`page.visual`, or what the extraction saw while the worker hasn't looked at the
+    page or lecture images are off. A page with a picture but no text is never `none`:
+    it would read as an empty page."""
+    if page.visual in ("maybe", "important"):
+        return page.visual
+    if not page.has_images or (page.visual == "none" and page.text.strip()):
+        return "none"
+    # In a file that isn't compacted, only a PNG or JPG file has images.
+    if page.visual == "unchecked" and kind == "plain":
+        return "important"
+    return "maybe"
+
+
 def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
     """The whole file's pages, compacted for `kind`."""
     if kind == "plain":
@@ -145,7 +176,8 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
                     page.page_no,
                     page.text,
                     page.ocr,
-                    page.has_images,
+                    page_level(page, kind),
+                    page.visual,
                     has_formula=page.has_formula,
                 )
                 for page in pages
@@ -167,7 +199,8 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             page_no=page.page_no,
             text=text,
             ocr=page.ocr,
-            has_images=page.has_images,
+            level=page_level(page, kind),
+            visual=page.visual,
             removed=removed.get(page.page_no, ()),
             kind=kind,
             whole=whole[page.page_no],
@@ -382,12 +415,12 @@ def render_chunk(
     last: int,
     view_call: Callable[[int], str],
     slides: bool,
-) -> list[str]:
+) -> list[Block]:
     """The blocks of pages `first` to `last`: the shown-once line, the pages (build
     steps folded, Excel sheets joined), then the empty pages on one line."""
     numbers = [number for number in range(first, last + 1) if number in file.pages]
     pages = [file.pages[number] for number in numbers]
-    blocks: list[str] = []
+    blocks: list[Block] = []
     removed = dict.fromkeys(index for page in pages for index in page.removed)
     if removed:
         # The lines as stored, like page text, so each matches its pages' lines.
@@ -395,7 +428,7 @@ def render_chunk(
         label = "On every page (shown once"
         if any(index in file.numbered for index in removed):
             label += f", {PAGE_NUMBER} = page number"
-        blocks.append(Markdown(f"_{label}):_ {lines}"))
+        blocks.append(Block(Markdown(f"_{label}):_ {lines}")))
 
     if file.kind == "sheet":
         groups = sheet_groups(pages)
@@ -411,26 +444,33 @@ def render_chunk(
         if group is None:
             continue
         if file.kind == "sheet" and len(group) > 1:
-            blocks.append(joined_sheet(group))
+            blocks.append(Block(joined_sheet(group)))
         elif len(group) > 1:
-            blocks.append(build_block(group, view_call, slides))
-        else:
             blocks.append(
-                page_block(
-                    page.page_no,
-                    page.text,
-                    page.ocr,
-                    page.has_images,
-                    view_call,
-                    slides,
-                    formula=page.formula,
-                )
+                Block(build_block(group, view_call, slides), group[-1].page_no)
             )
+        else:
+            shown = page_block(
+                page.page_no,
+                page.text,
+                page.ocr,
+                image_note(page.has_images, page.visual),
+                view_call,
+                slides,
+                formula=page.formula,
+            )
+            blocks.append(Block(shown, page.page_no))
     empty = [page for page in pages if page.empty and file.kind != "plain"]
     empty_line = empty_pages_line(empty, slides)
     if empty_line:
-        blocks.append(empty_line)
+        blocks.append(Block(empty_line))
     return blocks
+
+
+def image_note(has_images: bool, visual: Visual) -> bool:
+    """Whether a page's own block says it has images. With lecture images on, they are
+    attached or listed at the end instead (T145)."""
+    return has_images and visual == "off"
 
 
 def page_block(
@@ -446,7 +486,8 @@ def page_block(
     shown: int | None = None,
 ) -> str:
     """One page (or build group) under its `### Page n` heading, with its notes.
-    `shown` is the page the image and formula notes point at."""
+    `shown` is the page the image and formula notes point at; `has_images` adds the
+    image note."""
     unit = "slide" if slides else "page"
     marker = heading(title or f"{unit.title()} {page_no}", level=3)
     target = page_no if shown is None else shown
@@ -483,7 +524,7 @@ def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
     and it has no image `later` lacks (D14 decision 3)."""
     if earlier.page_no + 1 != later.page_no or not earlier.text.strip():
         return False
-    if earlier.has_images and not later.has_images:
+    if LEVELS.index(earlier.level) > LEVELS.index(later.level):
         return False
     return _compare_lines(earlier) <= _compare_lines(later)
 
@@ -512,7 +553,7 @@ def build_block(
         shown.page_no,
         shown.text,
         shown.ocr,
-        shown.has_images,
+        image_note(shown.has_images, shown.visual),
         view_call,
         slides,
         formula=any(page.formula for page in group),

@@ -11,17 +11,24 @@ job for the worker when the page has none yet, D12) and waits for it the same bo
 time, reads a page image from the volume, and reads a Word page's pictures from the
 kept original (`docx_page_images`).
 
+For the images `read_file` attaches (T145) it only looks at what the worker has already
+drawn: the pages come with their level and image path, and `read_images` reads the
+images there are, without asking for one or waiting.
+
 Student archive files (T082) are already stored by the import: `archive_file` finds
 one by its `archiveId` instead of downloading it, then the same waits and reads apply.
 """
 
 import asyncio
+import logging
 import time
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from functools import partial
+from typing import Literal
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, case, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.extract.docx import EmbeddedImage, docx_page_images
@@ -31,7 +38,12 @@ from giu_cms_mcp.store.download import FileDownloader, StoredFile
 from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
+from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, settings
 from giu_cms_mcp.store.volume import FileStore
+
+type Visual = Literal["off", "unchecked", "none", "maybe", "important"]
+"""What a page shows (`file_pages.visual`, T145): `unchecked` until the worker has
+looked at it, `off` while lecture images are switched off."""
 
 EXTRACTION_WAIT_SECONDS = 20.0
 """How long `read_file` and `view_page` wait for the worker before `still_processing`
@@ -39,6 +51,8 @@ EXTRACTION_WAIT_SECONDS = 20.0
 POLL_SECONDS = 0.5
 FINISHED = frozenset({"ready", "failed"})
 ACTIVE_JOB = ("queued", "running")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -73,6 +87,8 @@ class StoredPage:
     ocr: bool
     has_images: bool
     has_formula: bool = False
+    visual: Visual = "off"
+    image_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,6 +212,33 @@ class FileReader:
         """A page image (`file_pages.image_path`) from the volume."""
         return await asyncio.to_thread(self.downloader.store.read, image_path)
 
+    async def read_images(
+        self, image_paths: Mapping[int, str], max_bytes: int
+    ) -> dict[int, bytes]:
+        """The page images at `image_paths` (by page number) that can be read, in
+        that order. One that would take their total over `max_bytes` is left out."""
+        return await asyncio.to_thread(self._read_images, image_paths, max_bytes)
+
+    def _read_images(
+        self, image_paths: Mapping[int, str], max_bytes: int
+    ) -> dict[int, bytes]:
+        store = self.downloader.store
+        images: dict[int, bytes] = {}
+        left = max_bytes
+        for page_no, image_path in image_paths.items():
+            try:
+                if store.path(image_path).stat().st_size > left:
+                    continue
+                images[page_no] = store.read(image_path)
+            except (OSError, ValueError) as error:
+                logger.warning(
+                    "lecture_image_unreadable",
+                    extra={"page_no": page_no, "error_type": type(error).__name__},
+                )
+                continue
+            left -= len(images[page_no])
+        return images
+
     async def word_pictures(
         self, stored: StoredFile, inner_path: str, page_no: int
     ) -> list[EmbeddedImage]:
@@ -296,6 +339,11 @@ class FileReader:
     def _pages(
         self, file_id: int, inner_path: str, first: int, last: int
     ) -> list[StoredPage]:
+        images_off = (
+            select(settings.c.value == literal(True, JSONB))
+            .where(settings.c.key == LECTURE_IMAGES_PAUSED)
+            .scalar_subquery()
+        )
         with self.engine.connect() as connection:
             rows = connection.execute(
                 select(
@@ -304,6 +352,11 @@ class FileReader:
                     file_pages.c.ocr,
                     file_pages.c.has_images,
                     file_pages.c.has_formula,
+                    case(
+                        (images_off, "off"),
+                        else_=func.coalesce(file_pages.c.visual, "unchecked"),
+                    ).label("visual"),
+                    file_pages.c.image_path,
                 )
                 .where(
                     file_pages.c.file_id == file_id,

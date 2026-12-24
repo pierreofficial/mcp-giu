@@ -32,7 +32,8 @@ def read(
 ) -> str:
     file = compact(pages, kind)
     last = last if last is not None else len(pages)
-    return compose(*render_chunk(file, first, last, view_call, kind == "slides"))
+    blocks = render_chunk(file, first, last, view_call, kind == "slides")
+    return compose(*(block.text for block in blocks))
 
 
 def pdf(*texts: str, images: Sequence[int] = ()) -> list[StoredPage]:
@@ -337,7 +338,8 @@ def test_plan_chunks_cover_every_page_once_within_the_budget() -> None:
     file = compact(pages, "pdf")
 
     def output(first: int, last: int) -> str:
-        return compose(*render_chunk(file, first, last, view_call, False))
+        blocks = render_chunk(file, first, last, view_call, False)
+        return compose(*(block.text for block in blocks))
 
     chunks = plan_chunks(file, 1, 300, lambda f, la: fits_budget(output(f, la)))
     assert len(chunks) > 1

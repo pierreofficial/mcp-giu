@@ -210,8 +210,9 @@ def explain_file(course: Course, file: OneFile, language: Language = None) -> st
                 "numbers it comes from (slide numbers for a presentation)."
             ),
             (
-                "Call `view_page` for a diagram, figure or formula that matters to "
-                "the explanation, not for every page."
+                "Explain the images `read_file` attaches with their page's text. Call "
+                "`view_page` for the other pages it names as having drawings, and for "
+                "a formula that matters to the explanation, not for every page."
             ),
             (
                 "For an assignment or a graded sheet, explain the tasks and the "

@@ -16,6 +16,14 @@ too (`course`, and `season` as in `get_course`). A file link (`url`) carries its
 course and season in its `/Uploads/{seasonId}/{courseId}/` path, so they are only
 needed when the file was reused from another course.
 
+`read_file` attaches the images of up to `MAX_ATTACHED_IMAGES` important pages of the
+part it returns, each after its page's text (T145). They are the pages the worker chose
+and drew while it was idle (`worker.visuals`); `read_file` never waits for one. The
+other pages with something to see are listed at the end with their `view_page` call.
+With `lecture_images_paused` set, no image is attached and each page with images says so
+under its text. The result is a list of texts and images, as in `view_page`, so an app
+that reads only structured output can't miss the images.
+
 `view_page` returns a PDF page or PowerPoint slide drawn by the worker (T037, T038;
 a page not drawn yet queues a `render` job for that page only and waits up to 20
 seconds for it, like extraction, before answering `still_processing`), a PNG or JPG
@@ -33,7 +41,7 @@ semester (P09 R7).
 """
 
 import base64
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, cast
@@ -69,11 +77,15 @@ from giu_cms_mcp.store.reader import FileReader, PendingOcr, StoredPage
 from giu_cms_mcp.store.render import render_type
 from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.compact import (
+    Block,
     CompactFile,
+    Level,
+    build_groups,
     chunk_units,
     compact,
     estimate_tokens,
     fits_budget,
+    image_note,
     kind_of,
     page_block,
     plan_chunk,
@@ -102,6 +114,14 @@ from giu_cms_mcp.user_context import UserContext
 
 SLIDE_EXTENSIONS = frozenset({"pptx"})
 WORD_EXTENSIONS = frozenset({"docx"})
+DRAWN_EXTENSIONS = frozenset({"pdf", "pptx", "docx"})
+"""The files whose pages the worker looks at (`worker.visuals`)."""
+MAX_ATTACHED_IMAGES = 3
+"""Most page images in one `read_file` reply (T145)."""
+MAX_ATTACHED_BYTES = 4_000_000
+"""Most bytes of images in one `read_file` reply, before base64."""
+LABEL_CHARS = 40
+"""Room for one image's label and the blank lines around it."""
 METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
 """Word picture types an AI can't be shown as an image (T040 Q1)."""
 NAME_ONE_FILE = (
@@ -127,8 +147,9 @@ def register(server: GiuServer) -> None:
         slides: str | int | None = None,
         inner_path: str | None = None,
         refresh: bool = False,
-    ) -> str:
-        """Read a course file's text: PDF, PowerPoint, Word, Excel, Jupyter
+    ) -> list[TextContent | ImageContent]:
+        """Read a course file: its text, with images of the pages whose
+        drawings, plots or photos matter. PDF, PowerPoint, Word, Excel, Jupyter
         notebooks, text, code, images (by OCR) and ZIP archives.
 
         Name the file by `contentId` (from get_course) together with its
@@ -147,9 +168,13 @@ def register(server: GiuServer) -> None:
         picks a range such as "21-40" or a single page such as 7; a range
         larger than the budget is cut, and the next call continues it. With
         neither, reading starts at page 1.
-        A page with images or drawings says so: call view_page to see it. Pages
-        that OCR didn't reach are named as not read: see them with view_page,
-        or tell the student they are missing.
+        An attached image is part of the lecture and comes right after its
+        page's text, labelled with the page number: look at it and use it in
+        your answer. Only a few fit in one reply. The other pages with
+        drawings or pictures are named, at the end or under their text, with
+        the view_page call that shows them: call it before explaining such a
+        page. Pages that OCR didn't reach are named as not read: see them with
+        view_page, or tell the student they are missing.
         Nothing is left out, but lines repeated at the top or bottom of most
         pages are shown once at the start, animation build steps are folded
         into their fullest page, and empty pages share one line; read a single
@@ -163,8 +188,9 @@ def register(server: GiuServer) -> None:
         copy.
 
         To read course files: call outline first, read each file until "End of
-        file", cite page or slide numbers, and call view_page only for
-        diagrams and formulas that matter. Completeness rule, for an answer
+        file", use the attached images, cite page or slide numbers, and call
+        view_page for the named pages with drawings or formulas that matter.
+        Completeness rule, for an answer
         that covers several files: don't write the final answer until every
         file reached "End of file"; read the others while one is still being
         read, then return to it; end with a coverage line counting the files
@@ -182,7 +208,7 @@ def register(server: GiuServer) -> None:
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
-            return format_video(target)
+            return [_text(format_video(target))]
         return await _read(reader, user, target, wanted, inner_path)
 
     @server.tool(annotations=READ_ONLY)
@@ -206,7 +232,8 @@ def register(server: GiuServer) -> None:
         of a search_archive hit alone; add `inner_path` for a file inside a ZIP.
         An archive page comes after the label "student archive, may be
         outdated" and its year or semester. Use it for the pages read_file
-        marks as having images, drawings or formulas, when they matter. A page
+        names as having drawings, pictures or formulas without attaching their
+        image, when they matter. A page
         that takes more than about 20 seconds to draw returns still_processing:
         call again a few seconds later. refresh: true reads the course page
         again instead of its cached copy.
@@ -223,7 +250,7 @@ def register(server: GiuServer) -> None:
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
-            return [TextContent(type="text", text=format_video(target))]
+            return [_text(format_video(target))]
         return await _view(reader, user, target, page, inner_path)
 
 
@@ -503,7 +530,7 @@ async def _read(
     target: AnyTarget,
     wanted: tuple[int, int] | None,
     inner_path: str | None,
-) -> str:
+) -> list[TextContent | ImageContent]:
     retry = target.call("read_file", **_retry_arguments(wanted, inner_path))
     stored = await _extracted(reader, user, target, retry)
     check_inner_path(stored, inner_path)
@@ -512,7 +539,7 @@ async def _read(
     if total == 0:
         if inner_path is not None:
             raise missing_inner_file(target)
-        return compose(heading_of(target, None), "_(this file has no text)_")
+        return [_text(compose(heading_of(target, None), "_(this file has no text)_"))]
 
     first, stop = wanted if wanted is not None else (1, total)
     noun = "slides" if slides else "pages"
@@ -534,7 +561,9 @@ async def _read(
     else:
         units = chunk_units(text.compacted, first, stop)
         last = plan_chunk(units, text.fits(stop, size))
-    return text.output(first, last, stop, size, alone=single)
+    paths = text.image_paths(first, last)
+    images = await reader.read_images(paths, MAX_ATTACHED_BYTES) if paths else {}
+    return text.content(first, last, stop, size, alone=single, images=images)
 
 
 @dataclass(frozen=True)
@@ -629,23 +658,97 @@ class FileText:
             "view_page", **inner_arguments(self.inner_path), page=page_no
         )
 
+    @cached_property
+    def images_on(self) -> bool:
+        """Whether lecture images are switched on (T145)."""
+        return any(row.visual != "off" for row in self.rows)
+
+    def image_paths(self, start: int, end: int) -> dict[int, str]:
+        """The images to attach to pages `start` to `end`, in reading order: the first
+        `MAX_ATTACHED_IMAGES` important pages already drawn. A build group's is the
+        page it shows."""
+        if not self.images_on:
+            return {}
+        paths: dict[int, str] = {}
+        for number in self.important(start, end):
+            path = self.by_number[number].image_path
+            if path is not None and len(paths) < MAX_ATTACHED_IMAGES:
+                paths[number] = path
+        return paths
+
+    def important(self, start: int, end: int) -> list[int]:
+        return self.shown_at("important", start, end)
+
+    def shown_at(self, level: Level, start: int, end: int) -> list[int]:
+        """The pages of `level` from `start` to `end`, without the build steps folded
+        into a later page, which shows the same and more."""
+        pages = [
+            page
+            for number, page in sorted(self.compacted.pages.items())
+            if start <= number <= end and not page.empty
+        ]
+        if start != end and self.compacted.kind in ("pdf", "slides"):
+            pages = [group[-1] for group in build_groups(pages)]
+        return [page.page_no for page in pages if page.level == level]
+
     def output(
         self, start: int, end: int, until: int, size: str, alone: bool = False
     ) -> str:
-        """The result for pages `start` to `end` of a read asking up to `until`;
-        `alone` for one page, uncompacted."""
+        """The text for pages `start` to `end` of a read asking up to `until`, with no
+        image attached; `alone` for one page, uncompacted."""
+        [text] = self._segments(start, end, until, size, alone, {})
+        return text
+
+    def content(
+        self,
+        start: int,
+        end: int,
+        until: int,
+        size: str,
+        *,
+        alone: bool,
+        images: Mapping[int, bytes],
+    ) -> list[TextContent | ImageContent]:
+        """`output` with each of `images` after its page's text and label."""
+        texts = self._segments(start, end, until, size, alone, images)
+        content: list[TextContent | ImageContent] = [_text(texts[0])]
+        for data, text in zip(images.values(), texts[1:], strict=True):
+            content.append(_image(data, _image_mime_type(data)))
+            content.append(_text(text))
+        return content
+
+    def _segments(
+        self,
+        start: int,
+        end: int,
+        until: int,
+        size: str,
+        alone: bool,
+        images: Mapping[int, bytes],
+    ) -> list[str]:
+        """The text before, between and after `images`."""
         slides = self.slides
         if alone:
             row = self.by_number.get(start)
             blocks = (
                 []
                 if row is None or start in self.waiting | self.unread
-                else [_page(row, slides, self.view_call)]
+                else [Block(_page(row, slides, self.view_call), start)]
             )
         else:
             blocks = render_chunk(self.compacted, start, end, self.view_call, slides)
-        blocks.extend(_pending_lines(self.pending, start, end, slides))
-        blocks.append(self.unread_line(start, end))
+        unit = "slide" if slides else "page"
+        segments = [[self.title, size if start == 1 else ""]]
+        for block in blocks:
+            segments[-1].append(block.text)
+            if block.page is not None and block.page in images:
+                count = f"Image {len(segments)} of {len(images)}"
+                segments[-1].append(Markdown(f"_{count}: {unit} {block.page}_"))
+                segments.append([])
+        segments[-1] += _pending_lines(self.pending, start, end, slides)
+        segments[-1].append(self.unread_line(start, end))
+        segments[-1] += self.image_lines(start, end, images)
+        segments[-1].append(self.zip_hint)
         footer = _read_footer(
             self.target,
             self.inner_path,
@@ -656,16 +759,51 @@ class FileText:
             self.total,
             self.pending_end() or self.unread_end(),
         )
-        return compose(
-            self.title,
-            size if start == 1 else "",
-            *blocks,
-            self.zip_hint,
-            footer=footer,
-        )
+        return [
+            *(compose(*segment) for segment in segments[:-1]),
+            compose(*segments[-1], footer=footer),
+        ]
+
+    def image_lines(self, start: int, end: int, attached: Container[int]) -> list[str]:
+        """The pages with something to see whose image isn't attached, and those the
+        worker hasn't looked at yet (T145 requirement 3)."""
+        if not self.images_on:
+            return []
+        important = [n for n in self.important(start, end) if n not in attached]
+        maybe = self.shown_at("maybe", start, end)
+        unchecked = []
+        if render_type(self.stored.ext, self.inner_path or "") in DRAWN_EXTENSIONS:
+            unchecked = [
+                number
+                for number, page in sorted(self.compacted.pages.items())
+                if start <= number <= end
+                and page.visual == "unchecked"
+                and page.level == "none"
+            ]
+        noun = "Slide" if self.slides else "Page"
+        lines: list[str] = []
+        for numbers, state, use in (
+            (important, "**image not attached**. Part of the lecture: use", "see"),
+            (maybe, "may hold a drawing or picture. Use", "see"),
+            (unchecked, "not checked for drawings yet. Use", "check"),
+        ):
+            if numbers:
+                them = "it" if len(numbers) == 1 else "them, one page per call"
+                lines.append(
+                    Markdown(
+                        f"_{numbers_text(noun, numbers)}: {state} "
+                        f"{code(self.view_call(numbers[0]))} to {use} {them}._"
+                    )
+                )
+        return lines
 
     def fits(self, until: int, size: str) -> Callable[[int, int], bool]:
-        return lambda start, end: fits_budget(self.output(start, end, until, size))
+        """Whether pages fit in one call. Their number doesn't depend on which images
+        are ready: the labels of all that may be attached are counted."""
+        labels = " " * (LABEL_CHARS * MAX_ATTACHED_IMAGES if self.images_on else 0)
+        return lambda start, end: fits_budget(
+            self.output(start, end, until, size) + labels
+        )
 
     def size(self) -> tuple[int, int]:
         """About how many tokens reading the whole file takes, and in how many
@@ -982,6 +1120,10 @@ def _is_metafile(picture: EmbeddedImage) -> bool:
     return picture.content_type.lower() in METAFILE_TYPES
 
 
+def _text(text: str) -> TextContent:
+    return TextContent(type="text", text=text)
+
+
 def _image(data: bytes, mime_type: str) -> ImageContent:
     return ImageContent(
         type="image", data=base64.b64encode(data).decode(), mime_type=mime_type
@@ -1077,7 +1219,7 @@ def _page(row: StoredPage, slides: bool, view_call: Callable[[int], str]) -> str
         row.page_no,
         row.text,
         row.ocr,
-        row.has_images,
+        image_note(row.has_images, row.visual),
         view_call,
         slides,
         formula=row.has_formula,
