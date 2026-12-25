@@ -57,7 +57,7 @@ Tokens counted with `o200k_base`: about 156 added to every conversation, and the
 | revision | 148 | 280 |
 | practice | 116 | 248 |
 
-**Comparison:** six requests on an invented course (8 lectures of 14 pages, 2 labs and a midterm), once with T147's text and once with this one. The reader was a strong model on a local server with a fake CMS. Tokens are those of the tool replies, as characters / 4.
+**Comparison:** six requests on an invented course (8 lectures of 14 pages, 2 labs and a midterm), once with T147's text and once with this one. The reader was a strong model on a local server with a fake CMS. Tokens are those of the text in the tool replies, as characters / 4; images aren't counted.
 
 | Request | Without: calls, tokens | With: calls, tokens | What differed |
 |---|---|---|---|
