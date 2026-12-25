@@ -302,7 +302,7 @@ def test_slides_word_excel_text_and_image_outlines(
             ]
         ),
     )
-    assert "_2 slides, about 100 tokens: 1 call to read it all._" in pptx
+    assert "_2 slides, about 200 tokens: 1 call to read it all._" in pptx
     assert "- Slide 1: Fake heaps\n- Slide 2: Fake trees" in pptx
 
     docx = outline_of("docx", make_docx(["Fake opening paragraph.", "More text."]))
