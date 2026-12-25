@@ -44,9 +44,11 @@ semester (P09 R7).
 """
 
 import base64
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from operator import attrgetter
 from typing import Any, cast
 from urllib.parse import unquote
 
@@ -82,6 +84,7 @@ from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.compact import (
     Block,
     CompactFile,
+    CompactPage,
     Level,
     build_groups,
     chunk_units,
@@ -718,21 +721,35 @@ class FileText:
     def all_important(self) -> list[int]:
         return self.important(1, self.total) if self.images_on else []
 
+    @cached_property
+    def last_unchecked(self) -> int:
+        """The last page the worker hasn't looked at yet, 0 if there is none."""
+        return max((r.page_no for r in self.rows if r.visual == "unchecked"), default=0)
+
+    @cached_property
+    def ordered(self) -> list[CompactPage]:
+        return [page for _, page in sorted(self.compacted.pages.items())]
+
+    def between(self, start: int, end: int) -> list[CompactPage]:
+        """The pages from `start` to `end`. Sizing a long book asks for thousands of
+        ranges, so this doesn't go through the whole file."""
+        number = attrgetter("page_no")
+        first = bisect_left(self.ordered, start, key=number)
+        return self.ordered[first : bisect_right(self.ordered, end, key=number)]
+
     def to_come(self, last: int) -> str:
         """What an unfinished part says about the images after page `last` (T147).
         Nothing in a read of one later page, which loads only that page."""
         if not self.images_on or len(self.rows) < self.total:
             return ""
         noun = "slide" if self.slides else "page"
-        count = sum(number > last for number in self.all_important)
+        count = len(self.all_important) - bisect_right(self.all_important, last)
         if count:
             pages, images = (noun, "an important image")
             if count > 1:
                 pages, images = (f"{noun}s", "important images")
             return f"{count} more {pages} with {images} still to come."
-        if self.drawn_type and any(
-            row.visual == "unchecked" for row in self.rows if row.page_no > last
-        ):
+        if self.drawn_type and last < self.last_unchecked:
             return f"The {noun}s after this may have images too."
         return ""
 
@@ -742,11 +759,9 @@ class FileText:
     def shown_at(self, level: Level, start: int, end: int) -> list[int]:
         """The pages of `level` from `start` to `end`, without the build steps folded
         into a later page, which shows the same and more."""
-        pages = [
-            page
-            for number, page in sorted(self.compacted.pages.items())
-            if start <= number <= end and not page.empty
-        ]
+        pages = [page for page in self.between(start, end) if not page.empty]
+        if all(page.level != level for page in pages):
+            return []
         if start != end and self.compacted.kind in ("pdf", "slides"):
             pages = [group[-1] for group in build_groups(pages)]
         return [page.page_no for page in pages if page.level == level]
@@ -835,11 +850,9 @@ class FileText:
         unchecked = []
         if self.drawn_type:
             unchecked = [
-                number
-                for number, page in sorted(self.compacted.pages.items())
-                if start <= number <= end
-                and page.visual == "unchecked"
-                and page.level == "none"
+                page.page_no
+                for page in self.between(start, end)
+                if page.visual == "unchecked" and page.level == "none"
             ]
         noun = "Slide" if self.slides else "Page"
         lines: list[str] = []

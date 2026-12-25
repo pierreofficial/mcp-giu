@@ -425,6 +425,27 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     read(fake_cms, engine, store, clock=clock)
     assert clock.waits != []
 
+    # Nor is there a wait for the newest file while the worker is on an older one.
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM files WHERE id > 1"))
+        connection.execute(update(files).values(visual_attempts=0))
+        connection.execute(
+            text(
+                "INSERT INTO files (id, url, ext, size_bytes, sha256, status,"
+                " original_path, source, extraction_version, visual_attempts)"
+                " VALUES (0, 'old', 'pdf', 1, 'old', 'ready', 'old', 'cms', 1, 1)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO file_pages (file_id, inner_path, page_no, text, ocr,"
+                " has_images) VALUES (0, '', 1, 'Fake', false, false)"
+            )
+        )
+    clock = FakeClock(engine, store, worker=False)
+    read(fake_cms, engine, store, clock=clock)
+    assert clock.waits == []
+
 
 def test_a_closing_slide_is_listed_and_takes_no_image_place(
     fake_cms: FakeCms, engine: Engine, store: FileStore

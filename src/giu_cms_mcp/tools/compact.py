@@ -137,6 +137,17 @@ class CompactPage:
         """The page's only text when it is a closing phrase ("Questions?")."""
         return closing_phrase(self.text) if self.kind in ("pdf", "slides") else None
 
+    @cached_property
+    def lines(self) -> frozenset[str]:
+        """The text's lines as `folds_into` compares them. Kept because sizing a book
+        compares the same pages again for each chunk it tries."""
+        lines = (" ".join(line.split()) for line in self.text.split("\n"))
+        return frozenset(
+            _DIGITS.sub("#", line) if _IMAGE_LABEL.match(line) else line
+            for line in lines
+            if line
+        )
+
     @property
     def empty(self) -> bool:
         """No text left (or only a closing phrase) and no images."""
@@ -541,17 +552,6 @@ def page_block(
     return compose(marker, pointer, body, *notes)
 
 
-def _compare_lines(page: CompactPage) -> set[str]:
-    lines = set()
-    for line in page.text.split("\n"):
-        normal = " ".join(line.split())
-        if normal:
-            lines.add(
-                _DIGITS.sub("#", normal) if _IMAGE_LABEL.match(normal) else normal
-            )
-    return lines
-
-
 def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
     """Whether `earlier` is a build step of `later`: every line of it is on `later`,
     and it has no image `later` lacks (D14 decision 3)."""
@@ -559,7 +559,7 @@ def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
         return False
     if LEVELS.index(earlier.level) > LEVELS.index(later.level):
         return False
-    return _compare_lines(earlier) <= _compare_lines(later)
+    return earlier.lines <= later.lines
 
 
 def build_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:
