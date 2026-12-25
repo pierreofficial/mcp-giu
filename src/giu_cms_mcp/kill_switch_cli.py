@@ -1,10 +1,13 @@
-"""`mcp-giu kill-switch [--portal | --notifications | --images] on | off | status`:
+"""`mcp-giu kill-switch [--portal | --notifications | --images | --skills]
+on | off | status`:
 pause or resume all CMS traffic (T060), with `--portal` the student-portal traffic only
-(T088), with `--notifications` every notifier check and message (D18, T124), or with
-`--images` the lecture images in `read_file` (T145).
+(T088), with `--notifications` every notifier check and message (D18, T124), with
+`--images` the lecture images in `read_file` (T145), or with `--skills` the study skills
+(T148).
 
 It writes the `cms_paused` (or `portal_paused`, `notifications_paused`,
-`lecture_images_paused`) row of the `settings` table, so it needs `DATABASE_URL` only. Run web processes see the change
+`lecture_images_paused`, `study_skills_paused`) row of the `settings` table, so it needs
+`DATABASE_URL` only. Run web processes see the change
 within about a second, without a restart (docs/engineering/operations.md#kill-switch);
 the notifier checks its switch before every round (T117).
 """
@@ -30,6 +33,7 @@ from giu_cms_mcp.store.settings import (
     LECTURE_IMAGES_PAUSED,
     NOTIFICATIONS_PAUSED,
     PORTAL_PAUSED,
+    STUDY_SKILLS_PAUSED,
     flag_changed_at,
     read_flag,
     write_flag,
@@ -68,6 +72,12 @@ def main(
         help="the lecture images: read_file returns text only and the worker draws "
         "no pages in advance (view_page still works)",
     )
+    switch.add_argument(
+        "--skills",
+        action="store_true",
+        help="the study skills: outline ignores its task and the prompts have no "
+        "skill text",
+    )
     args = parser.parse_args(argv)
     if args.notifications:
         key, event, variable = (
@@ -77,6 +87,8 @@ def main(
         )
     elif args.images:
         key, event, variable = LECTURE_IMAGES_PAUSED, "lecture_images_switch_set", ""
+    elif args.skills:
+        key, event, variable = STUDY_SKILLS_PAUSED, "study_skills_switch_set", ""
     elif args.portal:
         key, event, variable = PORTAL_PAUSED, "portal_switch_set", "PORTAL_PAUSED"
     else:
@@ -102,7 +114,7 @@ def main(
         changed_at = flag_changed_at(engine, key)
     except SQLAlchemyError:
         logger.exception("kill_switch_command_failed")
-        if args.images:
+        if not variable:
             print(
                 f"{PROG}: the database can't be read or written (is it reachable and "
                 "migrated?).",
@@ -134,6 +146,9 @@ def main(
         return 0
     if args.images:
         _print_images_status(paused, since)
+        return 0
+    if args.skills:
+        _print_skills_status(paused, since)
         return 0
     if args.portal:
         _print_portal_status(paused, since, settings.portal_paused)
@@ -184,6 +199,20 @@ def _print_images_status(paused: bool, since: str) -> None:
         print(
             f"Lecture images switch: off{since}. read_file attaches the images of "
             "important pages."
+        )
+
+
+def _print_skills_status(paused: bool, since: str) -> None:
+    if paused:
+        print(
+            f"Study skills switch: on{since}. outline ignores its task and the "
+            "prompts have no skill text; running web processes follow it from the "
+            "next call."
+        )
+    else:
+        print(
+            f"Study skills switch: off{since}. outline gives the rules of the task "
+            "it is asked for."
         )
 
 

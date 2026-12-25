@@ -55,7 +55,12 @@ from giu_cms_mcp.store.files import (
 )
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
-from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, settings
+from giu_cms_mcp.store.settings import (
+    LECTURE_IMAGES_PAUSED,
+    STUDY_SKILLS_PAUSED,
+    read_flag,
+    settings,
+)
 from giu_cms_mcp.store.volume import FileStore
 
 type Visual = Literal["off", "unchecked", "none", "maybe", "important"]
@@ -157,6 +162,10 @@ class FileReader:
         cls, engine: Engine, store: FileStore, limits: DownloadLimits | None = None
     ) -> "FileReader":
         return cls(FileDownloader(engine, store, limits), engine)
+
+    async def study_skills_on(self) -> bool:
+        """Whether the study skills are given: their switch isn't on (T148)."""
+        return not await asyncio.to_thread(read_flag, self.engine, STUDY_SKILLS_PAUSED)
 
     async def wait_until_extracted(self, file_id: int) -> FileState:
         """The file's state once it is `ready` or `failed` or only OCR is left

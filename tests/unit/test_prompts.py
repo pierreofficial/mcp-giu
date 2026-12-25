@@ -9,6 +9,7 @@ from mcp.shared.exceptions import MCPError
 
 from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.server import GiuServer, create_server
+from giu_cms_mcp.skills import SKILLS, rules
 
 PROMPTS = {
     "summarize_course": ({"course"}, {"depth", "language"}),
@@ -159,18 +160,37 @@ def test_summarize_course_plans_the_whole_course(depth: str | None, words: int) 
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
-        ("summarize_course", {}),
-        ("exam_prep", {}),
-        ("exam_prep", {"files": "lectures 1-4"}),
+        ("cheat_sheet", {}),
+        ("cheat_sheet", {"files": "lectures 1-4"}),
+        ("flashcards", {}),
+        ("catch_up", {}),
     ],
 )
-def test_the_completeness_rule_is_in_the_prompts_that_read_many_files(
+def test_the_completeness_rule_is_in_the_other_prompts_that_read_many_files(
     name: str, arguments: dict[str, str]
 ) -> None:
     text = render(name, **required(name), **arguments)
 
     for words in COMPLETENESS:
         assert words in text
+
+
+@pytest.mark.parametrize(
+    ("name", "skill"),
+    [
+        ("summarize_course", "summary"),
+        ("explain_file", "explain"),
+        ("exam_prep", "revision"),
+        ("quiz_me", "practice"),
+    ],
+)
+def test_a_prompt_for_a_skill_has_that_skill_only(name: str, skill: str) -> None:
+    text = render(name, **required(name))
+
+    assert text.count(rules(skill)) == 1
+    assert not [s for s in SKILLS if s != skill and SKILLS[s].text in text]
+    # The skill has its own rule for when to write the answer.
+    assert "Completeness rule" not in text
 
 
 def test_the_completeness_rule_and_guidance_are_in_the_instructions() -> None:
@@ -188,6 +208,8 @@ def test_the_completeness_rule_and_guidance_are_in_the_instructions() -> None:
         "cite page or slide numbers",
         "use the images it attaches",
         "call `view_page` for the pages it names",
+        "Give `outline` the `task` that fits the request",
+        "replace these where they differ",
     ):
         assert words in instructions
 
@@ -288,4 +310,7 @@ def test_read_file_and_outline_describe_how_to_read() -> None:
             else "view_page for the pages it names",
         ):
             assert words in text, (name, words)
+    for name, skill in SKILLS.items():
+        assert f"{name} ({skill.when})" in descriptions["outline"]
+        assert skill.text not in descriptions["outline"]
     assert "call outline first" in " ".join(descriptions["read_file"].split())

@@ -3,7 +3,8 @@
 The settings are `cms_paused`, the kill switch, `portal_paused`, the portal's own
 switch (docs/engineering/operations.md#kill-switch), `notifications_paused`, the
 notifier's switch, `lecture_images_paused`, which stops attaching and drawing lecture
-images (T145), and `notify_fast`, when each notifier category last found a new item
+images (T145), `study_skills_paused`, which stops giving the study skills (T148), and
+`notify_fast`, when each notifier category last found a new item
 (T117, D18 decision 4.1).
 """
 
@@ -41,6 +42,8 @@ NOTIFICATIONS_PAUSED = "notifications_paused"
 environment forces it on."""
 LECTURE_IMAGES_PAUSED = "lecture_images_paused"
 """`read_file` attaches no images and the worker draws none in advance (T145)."""
+STUDY_SKILLS_PAUSED = "study_skills_paused"
+"""`outline` ignores `task` and the prompts have no skill text (T148)."""
 NOTIFY_FAST = "notify_fast"
 """`{category: ISO time}`: when the notifier last found a new item in a category
 with a faster cadence (exam seats, transcript)."""

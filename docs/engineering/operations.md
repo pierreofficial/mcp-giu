@@ -516,6 +516,26 @@ WHERE f.status = 'ready' GROUP BY 1, 2 ORDER BY 1, 2;
 - After a change to the rule that chooses pages, look at every page again with `UPDATE file_pages SET visual = NULL, visual_queued = false; UPDATE files SET visual_attempts = 0;`. Files stay readable, and drawn images are kept.
 - After a rollback the previous image ignores the new columns and serves text with notes.
 
+## Study skills switch
+
+`outline` with a `task` puts the rules of one study skill before the file list, and four prompts use the same text ([T148](../tasks/T148-study-skills.md)). One setting turns that off, for example to compare answers with and without skills. It needs no new build or restart, and applies from the next call.
+
+```sh
+mcp-giu kill-switch --skills on      # stop sending the skills
+mcp-giu kill-switch --skills off     # send them again
+mcp-giu kill-switch --skills status
+
+# on Azure, in `web`
+az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --skills on"
+```
+
+- `on` means the skills are **paused**, as with the other switches. It is the row `study_skills_paused` of the `settings` table; a missing row counts as off. In SQL: `INSERT INTO settings (key, value) VALUES ('study_skills_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`. There is no environment variable.
+- While on, `outline` ignores `task`, and `explain_file`, `summarize_course`, `exam_prep` and `quiz_me` have their steps from before T148.
+- The `task` argument, its one-paragraph description and one sentence in the server instructions (about 160 tokens) stay, because apps load them once per chat. They ask for nothing the reply lacks.
+- To compare, use a new chat each time: a skill sent earlier in a chat is still in its context.
+- The switch is for every student, not for one account.
+- The command logs `study_skills_switch_set` with the field `paused`.
+
 ## Notifier
 
 Opt-in Telegram notifications (M14, [P13](../prd/P13-telegram-notifications.md), [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). The infrastructure is [T124](../tasks/T124-notifier-infrastructure.md); the service itself is [T117](../tasks/T117-notifier-service-and-scheduler.md).
