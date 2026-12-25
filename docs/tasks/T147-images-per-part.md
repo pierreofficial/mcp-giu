@@ -6,7 +6,7 @@ milestone: M10
 related_prds: [P04, P10]
 related_decisions: [D06, D07, D12, D14]
 depends_on: [T145]
-pr: "TBD"
+pr: "https://github.com/pierreofficial/mcp-giu/pull/361"
 issue: 360
 ---
 
