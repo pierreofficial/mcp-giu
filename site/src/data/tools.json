@@ -575,7 +575,7 @@
     {
       "name": "outline",
       "title": null,
-      "description": "Plan before reading: what a course's files are, or what is in one file.\n\n        With only `course` (courseId, code or name, as in get_course) and, if\n        needed, `season`: every file of the course by week, with its contentId,\n        item type (lecture, lab, sheet, …), file type and state. Ready files\n        show their pages, estimated tokens and the read_file calls needed.\n        Files not downloaded yet are listed with the exact sync call that\n        downloads them; nothing is downloaded by outline itself. Start here to\n        summarise or revise a whole course, and read every file it lists with\n        read_file until \"End of file\". Don't write the final answer before\n        then: read the others while one is still being read, then return to\n        it, and end with a coverage line counting the files by kind (\"Read\n        18/18 files: 11 lectures, 5 labs, 2 sheets.\"), naming any file that\n        couldn't be read. Use the images read_file attaches, cite page or slide\n        numbers, and call view_page for the pages it names as having drawings\n        or formulas that matter.\n\n        With a file, named as in read_file (contentId with its course, its CMS\n        file link url, or a search_archive archiveId; inner_path for a file\n        inside a ZIP): one line per page or slide with its title, per sheet\n        part for Excel, or per inner file for a ZIP, with image, OCR and\n        formula markers, and the file's size and read_file calls. refresh: true\n        reads the course page again instead of its cached copy.\n        ",
+      "description": "Plan before reading: what a course's files are, or what is in one file.\n\nWith only `course` (courseId, code or name, as in get_course) and, if\nneeded, `season`: every file of the course by week, with its contentId,\nitem type (lecture, lab, sheet, …), file type and state. Ready files\nshow their pages, estimated tokens and the read_file calls needed.\nFiles not downloaded yet are listed with the exact sync call that\ndownloads them; nothing is downloaded by outline itself. Start here to\nsummarise or revise a whole course, and read every file it lists with\nread_file until \"End of file\". Don't write the final answer before\nthen: read the others while one is still being read, then return to\nit, and end with a coverage line counting the files by kind (\"Read\n18/18 files: 11 lectures, 5 labs, 2 sheets.\"), naming any file that\ncouldn't be read. Use the images read_file attaches, cite page or slide\nnumbers, and call view_page for the pages it names as having drawings\nor formulas that matter.\n\nWith a file, named as in read_file (contentId with its course, its CMS\nfile link url, or a search_archive archiveId; inner_path for a file\ninside a ZIP): one line per page or slide with its title, per sheet\npart for Excel, or per inner file for a ZIP, with image, OCR and\nformula markers, and the file's size and read_file calls. refresh: true\nreads the course page again instead of its cached copy.\n\ntask: what the student wants: explain (explain one lecture or other file); summary (summarise one or more files); question (answer a specific question on the content); revision (revise a whole course or several lectures); practice (write practice questions or a quiz). The reply then starts with the rules for it, which replace the general ones where they differ. Leave it out if none fits.",
       "inputSchema": {
         "properties": {
           "course": {
@@ -653,6 +653,24 @@
           "refresh": {
             "default": false,
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "enum": [
+                  "explain",
+                  "summary",
+                  "question",
+                  "revision",
+                  "practice"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "type": "object"

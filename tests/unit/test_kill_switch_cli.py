@@ -189,12 +189,28 @@ def test_images_switch_writes_its_own_setting(
     assert caplog.records[-1].getMessage() == "lecture_images_switch_set"
 
 
-def test_images_database_error_suggests_no_environment_variable(
-    store: FakeStore, capsys: pytest.CaptureFixture[str]
+def test_skills_switch_writes_its_own_setting(
+    store: FakeStore,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger=kill_switch_cli.__name__):
+        assert kill_switch_cli.main(["--skills", "on"], ENV) == 0
+
+    assert store.flags == {"study_skills_paused": True}
+    assert capsys.readouterr().out.startswith(
+        "Study skills switch: on since 2026-12-20 09:30:00 UTC."
+    )
+    assert caplog.records[-1].getMessage() == "study_skills_switch_set"
+
+
+@pytest.mark.parametrize("switch", ["--images", "--skills"])
+def test_a_database_error_suggests_no_variable_for_a_switch_without_one(
+    store: FakeStore, capsys: pytest.CaptureFixture[str], switch: str
 ) -> None:
     store.error = OperationalError("SELECT", {}, Exception("fake-db-password"))
 
-    assert kill_switch_cli.main(["--images", "on"], ENV) == 1
+    assert kill_switch_cli.main([switch, "on"], ENV) == 1
 
     err = capsys.readouterr().err
     assert "the database can't be read or written" in err

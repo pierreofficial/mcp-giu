@@ -2,6 +2,7 @@
 and one file's pages, slides, sheet parts or ZIP entries, on the fake CMS, Postgres
 and the file store. Nothing is downloaded or queued by `outline` itself."""
 
+import asyncio
 import re
 from collections.abc import Iterator
 from functools import partial
@@ -31,6 +32,7 @@ from generated_files import (
     make_zip,
     text_image_file,
 )
+from mcp.client import Client
 from mcp.types import CallToolResult
 from reading_fixtures import course_c, place, serve_course
 from sqlalchemy import Engine, text
@@ -39,7 +41,9 @@ from tool_harness import text as result_text
 
 from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.server import GiuServer
+from giu_cms_mcp.skills import SKILLS, rules
 from giu_cms_mcp.store.archive_search import ArchiveSearch
+from giu_cms_mcp.store.settings import STUDY_SKILLS_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.loop import run_one
 from giu_cms_mcp.worker.ocr import handle_ocr
@@ -189,6 +193,81 @@ def test_course_c_is_listed_by_week_with_states_and_the_sync_call(
     # Only the course pages were read: no file downloaded, no job queued.
     assert uploads(fake_cms) == []
     assert jobs(engine) == queued
+
+
+@pytest.fixture
+def skills_paused(engine: Engine) -> Iterator[None]:
+    write_flag(engine, STUDY_SKILLS_PAUSED, True)
+    yield
+    write_flag(engine, STUDY_SKILLS_PAUSED, False)
+
+
+@pytest.mark.parametrize("task", SKILLS)
+def test_a_task_puts_only_its_rules_before_the_file_list(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, task: str
+) -> None:
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Fake lecture one")])})
+    tools = server(fake_cms, engine, store)
+    ok(call(tools, "read_file", contentId=5001, **COURSE))
+    fake_cms.requests.clear()
+    plain = ok(call(tools, "outline", **COURSE))
+    requests = page_requests(fake_cms)
+    fake_cms.requests.clear()
+
+    output = ok(call(tools, "outline", task=task, **COURSE))
+
+    assert output == f"{rules(task)}\n\n{plain}"
+    assert page_requests(fake_cms) == requests
+    file = ok(call(tools, "outline", contentId=5001, **COURSE))
+    with_task = ok(call(tools, "outline", contentId=5001, task=task, **COURSE))
+    assert with_task == f"{rules(task)}\n\n{file}"
+
+
+def test_an_unknown_task_gives_the_plain_outline(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {})
+    tools = server(fake_cms, engine, store)
+
+    output = ok(call(tools, "outline", task="translate", **COURSE))
+
+    assert output == ok(call(tools, "outline", **COURSE))
+
+
+@pytest.mark.usefixtures("skills_paused")
+def test_with_the_skills_switched_off_a_task_changes_nothing(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {})
+    tools = server(fake_cms, engine, store)
+
+    output = ok(call(tools, "outline", task="revision", **COURSE))
+
+    assert output == ok(call(tools, "outline", **COURSE))
+
+
+@pytest.mark.usefixtures("skills_paused")
+def test_with_the_skills_switched_off_the_prompts_have_their_old_steps(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    async def prompt(name: str, **arguments: str) -> str:
+        async with Client(server(fake_cms, engine, store)) as client:
+            result = await client.get_prompt(name, arguments)
+        content = result.messages[0].content
+        assert content.type == "text"
+        return content.text
+
+    old_steps = {
+        "summarize_course": "Completeness rule",
+        "exam_prep": "By topic, in the order of the files",
+        "explain_file": "If part of the file couldn't be read",
+        "quiz_me": "give the score",
+    }
+    for name, words in old_steps.items():
+        file = {"file": "lecture 4"} if name in ("explain_file", "quiz_me") else {}
+        text = asyncio.run(prompt(name, course="CSEN 401", **file))
+        assert words in text
+        assert "Rules for this task" not in text
 
 
 def test_a_cached_course_outline_reads_no_cms_page(

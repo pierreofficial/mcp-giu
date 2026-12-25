@@ -14,16 +14,22 @@ outline never shows that someone else's file is cached.
 or `archiveId`, plus `inner_path`) and lists its pages, slides, sheet parts or ZIP
 inner files with their titles (T086 Q3). Sizes come from `FileText`, the same
 compaction and chunk planning `read_file` uses, so the numbers always agree.
+
+With a `task`, either reply starts with the study skill for it (`skills`, T148), unless
+the skills are switched off.
 """
 
 import asyncio
+import inspect
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
+from pydantic import Field
 
+from giu_cms_mcp import skills
 from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.pptx import NOTES_HEADING
 from giu_cms_mcp.extract.zip import is_zip
@@ -80,11 +86,13 @@ _IMAGE_TEXT = "[Image text"
 IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg"})
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 
+Task = Annotated[str, Field(json_schema_extra={"enum": list(skills.SKILLS)})]
+"""A skill's name. Another word isn't an error: the reply is the one without a task."""
+
 
 def register(server: GiuServer) -> None:
     """Add `outline` to `server`."""
 
-    @server.tool(annotations=READ_ONLY)
     async def outline(
         ctx: Context[ServerState, Any],
         course: str | int | None = None,
@@ -94,6 +102,7 @@ def register(server: GiuServer) -> None:
         archiveId: int | None = None,
         inner_path: str | None = None,
         refresh: bool = False,
+        task: Task | None = None,
     ) -> str:
         """Plan before reading: what a course's files are, or what is in one file.
 
@@ -125,6 +134,10 @@ def register(server: GiuServer) -> None:
                 "unsupported", "Reading files isn't set up on this server."
             )
         user = user_context(ctx, refresh=refresh)
+        skill = skills.find(task)
+        if skill is not None and not await reader.study_skills_on():
+            skill = None
+        rules = Markdown(skills.rules(skill)) if skill is not None else ""
         if contentId is None and url is None and archiveId is None:
             if course is None:
                 raise tool_error(
@@ -137,13 +150,16 @@ def register(server: GiuServer) -> None:
                     "not_found",
                     "inner_path names a file inside a ZIP: give the ZIP too.",
                 )
-            return await _course_outline(reader, user, course, season)
+            return compose(rules, await _course_outline(reader, user, course, season))
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
             return format_video(target)
-        return await _file_outline(reader, target, inner_path)
+        return compose(rules, await _file_outline(reader, target, inner_path))
+
+    description = f"{inspect.getdoc(outline)}\n\n{skills.TASK_HELP}"
+    server.tool(annotations=READ_ONLY, description=description)(outline)
 
 
 # Course mode -------------------------------------------------------------------
