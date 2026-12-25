@@ -425,7 +425,7 @@ _Pages 1–6: not checked for drawings yet; reading this part again in a few min
 ```
 
 - The first line is for important pages not drawn yet, that can't be drawn, or whose image is too large. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. A closing slide (at most 200 characters, with a line that only thanks the audience, or nothing but closing phrases and contact lines) is on the second line at most, so it takes no image place.
-- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while any OCR job, another file's extraction or a newer file is ahead of them, so a first read of a file that needs OCR gets its text at once.
+- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while any OCR job, another file's extraction or another file's images come first, so a first read of a file that needs OCR gets its text at once.
 - Images never change the text. The size line at the top counts text only, an image is about 1,500 tokens more; its number of calls includes the parts that end on images.
 
 #### Compact text

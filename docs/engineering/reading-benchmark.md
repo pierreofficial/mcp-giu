@@ -695,3 +695,41 @@ Both sides ran one after the other on the same PC. Its files are read before the
 
 The extra tokens are one line, about 45 tokens, that says which pages are not checked for drawings yet. It is gone once the worker has looked at the file. Scanned files cost less because their pages are named on one line at the end, not with a note each.
 <!-- T145:end -->
+
+<!-- T147:begin -->
+## Every important image while reading (T147): before and after
+
+T147 ends a part once it holds 8 important images, so reading to "End of file" gives all of them.
+
+- **Before:** `main` at `325d120` (T145, 3 images per reply)
+- **After:** T147, `src/` at `91c112a`
+- **Date:** 2026-12-25. Both sides ran on the same Windows 11 PC (AMD EPYC, Python 3.12.10, PyMuPDF 2.2) with the same Postgres.
+- **Files:** 14 public lecture decks as PDF (1,020 pages, 653 important) and the 14 public papers, books and manuals of T145 (1,051 pages, 100 important). Real course files are measured outside the repo.
+- **Command:** `python tests/benchmark/images.py FOLDER --repeat 3 --new N`, with 0 for the decks and 15 for the others. It follows the next calls to the end, once all images are drawn, and counts 1,500 tokens an image ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)).
+
+| | Decks, before | Decks, after | Papers and books, before | Papers and books, after |
+|---|---|---|---|---|
+| Important images delivered by reading to the end | 48 of 653 (7%) | **653 of 653 (100%)** | 78 of 100 (78%) | **100 of 100 (100%)** |
+| Calls per file, p50 / p95 | 1 / 2 | 6 / 13 | 4 / 17 | 4 / 17 |
+| Tokens per call, p50 / p95 | 11,504 / 14,375 | 13,064 / 14,977 | 9,810 / 14,323 | 9,866 / 17,159 |
+| Tokens to read a file to the end, median / largest, about | 11,500 / 22,000 | 73,400 / 180,000 | 31,100 / 299,700 | 31,100 / 304,600 |
+| Reply, KB, p50 / p95 | 645 / 719 | 1,400 / 1,979 | 92 / 1,641 | 93 / 2,352 |
+| Cached call, ms, p50 / p95 | 197 / 889 | 183 / 907 | 347 / 854 | 354 / 888 |
+
+- A deck has little text and many figures, so its parts now end on images. Reading one to the end costs about 6 times the tokens, almost all of them for its images.
+- Tokens to read a file are the calls times the median tokens per call.
+- Planning the parts of a 471-page book takes 0.1 s instead of 1.6 s: the pages' lines are now kept while its parts are planned.
+
+### The first read of a new file
+
+The real worker runs beside the call. "Without" is the same version with `--wait 0`.
+
+| Papers and books, `--first` | Without the wait | With it (8 s) |
+|---|---|---|
+| First read, s, p50 / p95 | 1.94 / 5.13 | 3.81 / 6.62 |
+| Files whose first part had all its images | 0 of 11 | 5 of 11 |
+
+- The wait happened for 7 of the 14 files and added 1.5 to 4 s. On Windows about 2 s of it is starting the child process.
+- All 14 decks need OCR, so their first read doesn't wait: the text comes in 1.6 / 2.9 s and the pages are named as not checked. The images come when the part is read again. With a wait long enough for the OCR they came after 18 to 62 s.
+- A new small file opened while the worker is busy with another file's images: 0.59 / 1.22 s before, 0.59 / 3.11 s after (15 files). The slow ones probably came just as the worker got free and waited for their own check.
+<!-- T147:end -->
