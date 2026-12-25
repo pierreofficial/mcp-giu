@@ -81,7 +81,8 @@ def ok(result: CallToolResult) -> str:
 
 
 UNCHECKED = (
-    "not checked for drawings yet. If the text refers to a figure you don't have, use "
+    "not checked for drawings yet; reading this part again in a few minutes attaches"
+    " the important ones. If the text refers to a figure you don't have, use "
 )
 
 
@@ -156,6 +157,11 @@ def numbers_read(outputs: list[str]) -> list[int]:
     return numbers
 
 
+def later(noun: str = "pages") -> str:
+    """What a footer says while the worker hasn't looked at the next pages (T147)."""
+    return f"The {noun} after this may have images too."
+
+
 def assert_read_whole(outputs: list[str], total: int, noun: str = "pages") -> None:
     """Each page read exactly once, each call within the budget, and every footer
     but the last saying the file is not finished."""
@@ -166,7 +172,7 @@ def assert_read_whole(outputs: list[str], total: int, noun: str = "pages") -> No
     assert f"tokens: {calls} to read it all._" in outputs[0]
     for output in outputs[:-1]:
         assert len(output) <= TOKEN_BUDGET * CHARS_PER_TOKEN
-        assert "Not the end of the file. Next: `read_file(" in output
+        assert f"Not the end of the file. {later(noun)} Next: `read_file(" in output
     assert len(outputs[-1]) <= TOKEN_BUDGET * CHARS_PER_TOKEN
     assert outputs[-1].endswith(f"End of file: {every} read.")
 
@@ -186,7 +192,7 @@ def test_a_200_page_pdf_is_read_in_token_budgeted_chunks(
     [last] = re.findall(r"Read pages 1\N{EN DASH}(\d+) of 200", first)
     assert first.endswith(
         f"Read pages 1\N{EN DASH}{last} of 200 ({int(last) // 2}%). "
-        "Not the end of the file. Next: "
+        f"Not the end of the file. {later()} Next: "
         f'`read_file(course=2617, season=70, contentId=5001, pages="{int(last) + 1}-200")`'
     )
     # A chunk is as long as fits: about 10,000 tokens, never far below.
@@ -209,7 +215,7 @@ def test_a_small_range_is_returned_as_asked(
     assert "_60 pages" not in output
     assert output.endswith(
         "---\nRead pages 24\N{EN DASH}40 of 60 (66%). Not the end of the file. "
-        "Pages 41\N{EN DASH}60 not read yet: "
+        f"{later()} Pages 41\N{EN DASH}60 not read yet: "
         '`read_file(course=2617, season=70, contentId=5001, pages="41-60")`'
     )
 
@@ -229,7 +235,7 @@ def test_a_large_range_is_cut_and_continued_to_its_end(
     [start] = re.findall(r"Read pages (\d+)\N{EN DASH}150 of 200", outputs[done])
     assert outputs[done].endswith(
         f"---\nRead pages {start}\N{EN DASH}150 of 200 (75%). Not the end of the "
-        "file. Pages 151\N{EN DASH}200 not read yet: "
+        f"file. {later()} Pages 151\N{EN DASH}200 not read yet: "
         '`read_file(course=2617, season=70, contentId=5001, pages="151-200")`'
     )
     assert numbers_read(outputs[: done + 1]) == list(range(21, 151))

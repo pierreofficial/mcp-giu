@@ -11,9 +11,9 @@ job for the worker when the page has none yet, D12) and waits for it the same bo
 time, reads a page image from the volume, and reads a Word page's pictures from the
 kept original (`docx_page_images`).
 
-For the images `read_file` attaches (T145) it only looks at what the worker has already
-drawn: the pages come with their level and image path, and `read_images` reads the
-images there are, without asking for one or waiting.
+For the images `read_file` attaches (T145) it never asks for one: the pages come with
+their level and image path, and `read_images` reads the images there are. When the
+worker is about to draw them, `wait_for_images` gives it a few seconds (T147).
 
 Student archive files (T082) are already stored by the import: `archive_file` finds
 one by its `archiveId` instead of downloading it, then the same waits and reads apply.
@@ -25,17 +25,24 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Literal
+from typing import Literal, NamedTuple
 
-from sqlalchemy import Engine, case, func, literal, select
+from sqlalchemy import Engine, and_, case, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.config import DownloadLimits
+from giu_cms_mcp.extract import EXTRACTION_VERSION
 from giu_cms_mcp.extract.docx import EmbeddedImage, docx_page_images
 from giu_cms_mcp.extract.zip import read_member
 from giu_cms_mcp.store.archive import ArchiveEntry, get_visible_archive_entry
 from giu_cms_mcp.store.download import FileDownloader, StoredFile
-from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
+from giu_cms_mcp.store.files import (
+    PAGE_NOT_READ,
+    UNCHECKED,
+    UNFINISHED,
+    file_pages,
+    files,
+)
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.render import RenderRequest, request_render
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, settings
@@ -48,6 +55,8 @@ looked at it, `off` while lecture images are switched off."""
 EXTRACTION_WAIT_SECONDS = 20.0
 """How long `read_file` and `view_page` wait for the worker before `still_processing`
 (T039 Q1; `view_page` waits as long again for a page image, T040)."""
+IMAGE_WAIT_SECONDS = 8.0
+"""How long one `read_file` call waits for its pages to be looked at and drawn (T147)."""
 POLL_SECONDS = 0.5
 FINISHED = frozenset({"ready", "failed"})
 ACTIVE_JOB = ("queued", "running")
@@ -89,6 +98,17 @@ class StoredPage:
     has_formula: bool = False
     visual: Visual = "off"
     image_path: str | None = None
+    visual_queued: bool = False
+    """The worker is going to draw the page (T145)."""
+
+
+class ImageWork(NamedTuple):
+    """What the worker still has to do for some pages of a file (T147)."""
+
+    unchecked: bool
+    queued: bool
+    next: bool
+    """The worker does it now, or as soon as it has no job."""
 
 
 @dataclass(frozen=True)
@@ -108,6 +128,7 @@ class FileReader:
     engine: Engine
     wait_seconds: float = EXTRACTION_WAIT_SECONDS
     poll_seconds: float = POLL_SECONDS
+    image_wait_seconds: float = IMAGE_WAIT_SECONDS
     clock: Callable[[], float] = field(default=time.monotonic)
     sleep: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
 
@@ -124,6 +145,7 @@ class FileReader:
         return await self._wait(
             partial(self._state, file_id),
             lambda state: state.status in FINISHED or state.ocr_pending,
+            self.clock() + self.wait_seconds,
         )
 
     async def pending_ocr(self, file_id: int) -> dict[str, PendingOcr]:
@@ -206,7 +228,28 @@ class FileReader:
         return await self._wait(
             partial(request_render, self.engine, file_id, inner_path, page_no),
             lambda request: request.status != "queued",
+            self.clock() + self.wait_seconds,
         )
+
+    async def wait_for_images(
+        self, file_id: int, inner_path: str, first: int, last: int, deadline: float
+    ) -> bool:
+        """Wait until pages `first` to `last` have been looked at or, if they have been,
+        until their images are drawn, but not past `deadline` (of `clock`). `False`,
+        without waiting, when the worker has other files to do before this one."""
+        check = partial(self._image_work, file_id, inner_path, first, last)
+        start = await asyncio.to_thread(check)
+        if not start.next:
+            return False
+        await self._wait(
+            check,
+            lambda work: (
+                not work.next
+                or not (work.unchecked if start.unchecked else work.queued)
+            ),
+            deadline,
+        )
+        return True
 
     async def read_image(self, image_path: str) -> bytes:
         """A page image (`file_pages.image_path`) from the volume."""
@@ -214,21 +257,25 @@ class FileReader:
 
     async def read_images(
         self, image_paths: Mapping[int, str], max_bytes: int
-    ) -> dict[int, bytes]:
+    ) -> tuple[dict[int, bytes], int | None]:
         """The page images at `image_paths` (by page number) that can be read, in
-        that order. One that would take their total over `max_bytes` is left out."""
+        that order, and the page to stop before: the first whose image would take
+        their total over `max_bytes`. An image larger than that alone is left out."""
         return await asyncio.to_thread(self._read_images, image_paths, max_bytes)
 
     def _read_images(
         self, image_paths: Mapping[int, str], max_bytes: int
-    ) -> dict[int, bytes]:
+    ) -> tuple[dict[int, bytes], int | None]:
         store = self.downloader.store
         images: dict[int, bytes] = {}
         left = max_bytes
         for page_no, image_path in image_paths.items():
             try:
-                if store.path(image_path).stat().st_size > left:
+                size = store.path(image_path).stat().st_size
+                if size > max_bytes:
                     continue
+                if size > left:
+                    return images, page_no
                 images[page_no] = store.read(image_path)
             except (OSError, ValueError) as error:
                 logger.warning(
@@ -237,7 +284,7 @@ class FileReader:
                 )
                 continue
             left -= len(images[page_no])
-        return images
+        return images, None
 
     async def word_pictures(
         self, stored: StoredFile, inner_path: str, page_no: int
@@ -257,9 +304,10 @@ class FileReader:
             data = read_member(data, inner_path)
         return docx_page_images(data, page_no)
 
-    async def _wait[T](self, check: Callable[[], T], done: Callable[[T], bool]) -> T:
-        """Run `check` every `poll_seconds` until `done` or `wait_seconds` pass."""
-        deadline = self.clock() + self.wait_seconds
+    async def _wait[T](
+        self, check: Callable[[], T], done: Callable[[T], bool], deadline: float
+    ) -> T:
+        """Run `check` every `poll_seconds` until `done` or `deadline`."""
         while True:
             value = await asyncio.to_thread(check)
             remaining = deadline - self.clock()
@@ -286,6 +334,59 @@ class FileReader:
                 )
                 ocr_pending = kinds == {"ocr"}
         return FileState(status=row.status, error=row.error, ocr_pending=ocr_pending)
+
+    def _image_work(
+        self, file_id: int, inner_path: str, first: int, last: int
+    ) -> ImageWork:
+        pages = (
+            file_pages.c.file_id == file_id,
+            file_pages.c.inner_path == inner_path,
+            file_pages.c.page_no.between(first, last),
+        )
+        # The worker finishes the file it started, then takes the newest one
+        # (`worker.visuals.take_file`).
+        started = or_(
+            files.c.visual_attempts > 0,
+            select(file_pages.c.page_no)
+            .where(file_pages.c.file_id == file_id, file_pages.c.visual_queued)
+            .exists(),
+        )
+        # Images are made when no job is left (`worker.loop`). OCR takes longer than a
+        # read may wait; the file's own `extract` job ends right after it set `ready`.
+        busy = (
+            select(jobs.c.id)
+            .where(
+                or_(
+                    jobs.c.kind == "ocr",
+                    and_(jobs.c.kind == "extract", jobs.c.file_id != file_id),
+                ),
+                jobs.c.status.in_(ACTIVE_JOB),
+            )
+            .exists()
+        )
+        newer = files.alias()
+        newer_waits = (
+            select(file_pages.c.file_id)
+            .join(newer, newer.c.id == file_pages.c.file_id)
+            .where(newer.c.id > file_id, newer.c.status == "ready", UNFINISHED)
+            .exists()
+        )
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(
+                    select(file_pages.c.page_no).where(*pages, UNCHECKED).exists(),
+                    select(file_pages.c.page_no)
+                    .where(*pages, file_pages.c.visual_queued)
+                    .exists(),
+                    and_(
+                        files.c.status == "ready",
+                        files.c.extraction_version >= EXTRACTION_VERSION,
+                        or_(started, ~newer_waits),
+                        ~busy,
+                    ),
+                ).where(files.c.id == file_id)
+            ).one()
+        return ImageWork(*row)
 
     def _pending_ocr(self, file_id: int) -> dict[str, PendingOcr]:
         with self.engine.connect() as connection:
@@ -357,6 +458,7 @@ class FileReader:
                         else_=func.coalesce(file_pages.c.visual, "unchecked"),
                     ).label("visual"),
                     file_pages.c.image_path,
+                    file_pages.c.visual_queued,
                 )
                 .where(
                     file_pages.c.file_id == file_id,

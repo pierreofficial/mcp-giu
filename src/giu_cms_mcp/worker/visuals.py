@@ -45,7 +45,7 @@ from giu_cms_mcp.extract.pptx import look_at_slides
 from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import TARGET_DPI
 from giu_cms_mcp.render.pptx_slide import CONVERT_TIMEOUT_SECONDS, SLIDE_DPI, SOFFICE
-from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.files import UNCHECKED, UNFINISHED, file_pages, files
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, read_flag
 from giu_cms_mcp.store.volume import FileStore
@@ -267,8 +267,6 @@ def log_failure(event: str, file: WaitingFile, exc: Exception) -> None:
 
 # The file's rows ----------------------------------------------------------------
 
-UNCHECKED = file_pages.c.visual.is_(None)
-UNFINISHED = or_(UNCHECKED, file_pages.c.visual_queued)
 # What the extraction knew: a picture or a drawing it noticed.
 HINTED_LEVEL = case((file_pages.c.has_images, "maybe"), else_="none")
 

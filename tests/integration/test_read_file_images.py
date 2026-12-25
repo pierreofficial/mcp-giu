@@ -1,11 +1,12 @@
-"""The page images `read_file` attaches (T145), against the Postgres named by
-DATABASE_URL. Except in the first test, the pages' levels and images are written
-directly, as `worker.visuals` leaves them."""
+"""The page images `read_file` attaches (T145, T147), against the Postgres named by
+DATABASE_URL. Except in the tests that run `LectureImages`, the pages' levels and images
+are written directly, as `worker.visuals` leaves them."""
 
 import asyncio
 import base64
 import json
-from collections.abc import Iterator, Mapping
+import re
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -31,11 +32,12 @@ from generated_files import (
 )
 from mcp.client import Client
 from mcp.types import CallToolResult, ImageContent, TextContent
-from sqlalchemy import Engine, text, update
+from sqlalchemy import Engine, select, text, update
 from tool_harness import call, dev_server
 from tool_harness import text as result_text
 
-from giu_cms_mcp.store.files import file_pages
+from giu_cms_mcp.store.files import file_pages, files
+from giu_cms_mcp.store.reader import IMAGE_WAIT_SECONDS, POLL_SECONDS
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
@@ -80,13 +82,26 @@ def read(
     engine: Engine,
     store: FileStore,
     content_id: int = 5001,
+    clock: FakeClock | None = None,
     **arguments: object,
 ) -> CallToolResult:
-    clock = FakeClock(engine, store)
+    clock = clock or FakeClock(engine, store)
     server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
     result = call(server, "read_file", contentId=content_id, **COURSE, **arguments)
     assert not result.is_error, result_text(result)
     return result
+
+
+class WorkerClock(FakeClock):
+    """A `FakeClock` whose worker also makes lecture images when it has no job."""
+
+    def __init__(self, engine: Engine, store: FileStore) -> None:
+        super().__init__(engine, store)
+        self.images = LectureImages(engine, store)
+
+    async def sleep(self, seconds: float) -> None:
+        await super().sleep(seconds)
+        await asyncio.to_thread(self.images.run_next)
 
 
 def parts(result: CallToolResult) -> list[str | bytes]:
@@ -135,9 +150,11 @@ def looked_at(
     levels: Mapping[int, str],
     drawn: Mapping[int, bytes] | None = None,
     inner: str = "",
+    queued: Collection[int] = (),
 ) -> None:
     """The only stored file's pages after the worker looked at them: `none` unless in
-    `levels`, with an image for those in `drawn` (by default the important ones)."""
+    `levels`, with an image for those in `drawn` (by default the important ones). Those
+    in `queued` are still to be drawn; the other important ones failed."""
     if drawn is None:
         drawn = {page: IMAGE for page, level in levels.items() if level == "important"}
     with engine.begin() as connection:
@@ -151,7 +168,7 @@ def looked_at(
             connection.execute(
                 update(file_pages)
                 .where(one, file_pages.c.page_no == page)
-                .values(visual=level, image_path=path)
+                .values(visual=level, image_path=path, visual_queued=page in queued)
             )
 
 
@@ -174,14 +191,14 @@ def test_a_page_the_worker_chose_comes_with_its_image_on_the_next_read(
     worker.close()
     later = parts(read(fake_cms, engine, store))
 
-    # The first read gets the text at once, and says what it can't show yet.
+    # No worker looked at the pages in time: the text says what it can't show yet.
     [text] = early
     assert isinstance(text, str)
     assert "### Page 2\n\nFake figure\n\n### Page 3\n\nFake end\n\n" in text
     assert (
         f"_Page 2: may hold a drawing or picture. Use `{view(2)}` to see it._" in text
     )
-    assert "_Pages 1, 3: not checked for drawings yet." in text
+    assert "_Pages 1, 3: not checked for drawings yet; reading this part again" in text
     before, image, after = later
     assert isinstance(before, str)
     assert before.endswith("### Page 2\n\nFake figure\n\n_Image 1 of 1: page 2_")
@@ -196,28 +213,234 @@ def fake_lecture(pages: int) -> bytes:
     return make_pdf([FakePage(f"Fake topic {n * 7}") for n in range(1, pages + 1)])
 
 
-def test_important_pages_over_the_cap_and_unsure_ones_are_listed(
+RANGE = re.compile(r'pages="(\d+-\d+)"\)`$')
+
+
+def read_to_the_end(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> list[list[str | bytes]]:
+    """The parts a reader following the footers' calls gets."""
+    replies: list[list[str | bytes]] = []
+    pages: str | None = None
+    while True:
+        shown = parts(read(fake_cms, engine, store, pages=pages))
+        replies.append(shown)
+        assert len(replies) < 50, "the next calls never reach the end"
+        found = RANGE.search(str(shown[-1]))
+        if found is None:
+            return replies
+        pages = found[1]
+
+
+def pages_in(replies: list[list[str | bytes]]) -> list[int]:
+    """The pages the replies hold, in order."""
+    texts = [part for reply in replies for part in reply if isinstance(part, str)]
+    return [
+        int(n) for t in texts for n in re.findall(r"^### Page (\d+)$", t, re.MULTILINE)
+    ]
+
+
+def images_in(replies: list[list[str | bytes]]) -> list[list[bytes]]:
+    return [[part for part in reply if isinstance(part, bytes)] for reply in replies]
+
+
+def test_reading_to_the_end_gives_every_image_and_every_page_once(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
-    serve(fake_cms, {PDF_URL: fake_lecture(8)})
+    serve(fake_cms, {PDF_URL: fake_lecture(24)})
     read(fake_cms, engine, store)
-    important = dict.fromkeys([1, 3, 4, 6, 7], "important")
-    # Page 3's image failed, so page 6 takes its place.
-    drawn = dict.fromkeys([1, 4, 6, 7], IMAGE)
-    looked_at(engine, store, {**important, 8: "maybe"}, drawn)
+    # Pages 1 to 20 are important, and page 3 couldn't be drawn.
+    levels = {**dict.fromkeys(range(1, 21), "important"), 22: "maybe"}
+    drawn = {n: IMAGE + bytes([n]) for n in range(1, 21) if n != 3}
+    looked_at(engine, store, levels, drawn)
 
-    first, _, second, _, third, _, last = parts(read(fake_cms, engine, store))
+    replies = read_to_the_end(fake_cms, engine, store)
 
-    assert str(first).endswith("### Page 1\n\nFake topic 7\n\n_Image 1 of 3: page 1_")
-    assert str(second).startswith("### Page 2\n\n")
-    assert str(second).endswith("\n\n_Image 2 of 3: page 4_")
-    assert str(third).endswith("\n\n_Image 3 of 3: page 6_")
-    assert str(last).endswith(
-        "### Page 8\n\nFake topic 56\n\n"
-        f"_Pages 3, 7: {NOT_ATTACHED} `{view(3)}` to see them, one page per call._\n\n"
-        f"_Page 8: may hold a drawing or picture. Use `{view(8)}` to see it._\n\n"
-        "---\nRead pages 1\N{EN DASH}8 of 8. End of file: all 8 pages read."
-    )
+    assert pages_in(replies) == list(range(1, 25))
+    # Page 3 takes no place, so the first part has a page more.
+    images = list(drawn.values())
+    assert images_in(replies) == [images[:8], images[8:16], images[16:]]
+    first, second, last = (str(reply[-1]) for reply in replies)
+    assert "tokens: about 3 calls to read it all._" in str(replies[0][0])
+    assert f"_Page 3: {NOT_ATTACHED} `{view(3)}` to see it._" in first
+    assert (
+        "Read pages 1\N{EN DASH}9 of 24 (37%). Not the end of the file. "
+        "11 more pages with important images still to come. Next: `read_file("
+    ) in first
+    assert "3 more pages with important images still to come. Next:" in second
+    assert f"_Page 22: may hold a drawing or picture. Use `{view(22)}`" in last
+    assert last.endswith("End of file: all 24 pages read.")
+
+
+def test_a_part_ends_before_the_image_that_would_make_it_too_large(
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(file_tools, "MAX_ATTACHED_BYTES", len(IMAGE) * 2 + 10)
+    serve(fake_cms, {PDF_URL: fake_lecture(6)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys([1, 3, 5], "important"))
+
+    replies = read_to_the_end(fake_cms, engine, store)
+
+    assert images_in(replies) == [[IMAGE, IMAGE], [IMAGE]]
+    assert pages_in(replies[:1]) == [1, 2, 3, 4]
+    assert pages_in(replies[1:]) == [5, 6]
+    assert "1 more page with an important image still to come." in str(replies[0][-1])
+
+
+def test_a_range_ends_at_the_image_limit_and_continues_to_its_end(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(14)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys(range(1, 15), "important"))
+
+    first = parts(read(fake_cms, engine, store, pages="3-12"))
+    rest = parts(read(fake_cms, engine, store, pages="11-12"))
+
+    assert pages_in([first]) == list(range(3, 11))
+    assert str(first[-1]).endswith('pages="11-12")`')
+    assert pages_in([rest]) == [11, 12]
+    assert (
+        "2 more pages with important images still to come. "
+        "Pages 13\N{EN DASH}14 not read yet: `read_file("
+    ) in str(rest[-1])
+
+
+def test_switched_off_a_part_ends_only_at_the_text_limit(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(20)})
+    read(fake_cms, engine, store)
+    levels = dict.fromkeys(range(1, 21), "important")
+    looked_at(engine, store, levels, queued=range(10, 21))
+    write_flag(engine, LECTURE_IMAGES_PAUSED, True)
+    clock = FakeClock(engine, store)
+
+    try:
+        [whole] = parts(read(fake_cms, engine, store, clock=clock))
+        cut = parts(read(fake_cms, engine, store, pages="1-19"))
+    finally:
+        write_flag(engine, LECTURE_IMAGES_PAUSED, False)
+
+    assert str(whole).endswith("End of file: all 20 pages read.")
+    assert "(95%). Not the end of the file. Page 20 not read yet:" in str(cut[-1])
+    assert clock.waits == []
+
+
+def test_a_read_waits_for_the_images_the_worker_is_about_to_make(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = [FakePage("Fake intro"), FakePage("Fake figure", figure=1)]
+    serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+    clock = WorkerClock(engine, store)
+
+    try:
+        first = parts(read(fake_cms, engine, store, clock=clock))
+    finally:
+        clock.images.close()
+
+    with engine.connect() as connection:
+        path = connection.scalar(
+            select(file_pages.c.image_path).where(file_pages.c.page_no == 2)
+        )
+    assert path is not None
+    assert store.read(path) in first
+
+
+def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(2)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important"}, {}, queued=[2])
+
+    def waits() -> list[float]:
+        clock = FakeClock(engine, store, worker=False)
+        [text] = parts(read(fake_cms, engine, store, clock=clock))
+        assert f"_Page 2: {NOT_ATTACHED} `{view(2)}` to see it._" in str(text)
+        return clock.waits
+
+    def add_job(kind: str, url: str) -> None:
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE jobs"))
+            connection.execute(
+                text(
+                    "INSERT INTO jobs (kind, priority, file_id, payload)"
+                    " SELECT :kind, 0, id, '{}' FROM files WHERE url LIKE :url"
+                ),
+                {"kind": kind, "url": f"%{url}"},
+            )
+
+    limit = [POLL_SECONDS] * int(IMAGE_WAIT_SECONDS / POLL_SECONDS)
+    assert waits() == limit
+
+    # The file is ready just before its own `extract` job ends.
+    add_job("extract", PDF_URL)
+    assert waits() == limit
+    add_job("ocr", PDF_URL)
+    assert waits() == []
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO files (url, ext, size_bytes, sha256, status,"
+                " original_path, source, extraction_version)"
+                " VALUES ('new', 'pdf', 1, 'new', 'queued', 'new', 'cms', 0)"
+            )
+        )
+    add_job("extract", "new")
+    assert waits() == []
+
+    # A newer file is looked at first, unless the worker has started on this one.
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE jobs"))
+        connection.execute(update(file_pages).values(visual=None, visual_queued=False))
+        connection.execute(
+            text(
+                "INSERT INTO files (url, ext, size_bytes, sha256, status,"
+                " original_path, source, extraction_version)"
+                " VALUES ('fake', 'pdf', 1, 'fake', 'ready', 'fake', 'cms', 1)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO file_pages (file_id, inner_path, page_no, text, ocr,"
+                " has_images) SELECT max(id), '', 1, 'Fake', false, false FROM files"
+            )
+        )
+    clock = FakeClock(engine, store, worker=False)
+    read(fake_cms, engine, store, clock=clock)
+    assert clock.waits == []
+
+    with engine.begin() as connection:
+        connection.execute(
+            update(files).where(files.c.id == 1).values(visual_attempts=1)
+        )
+    clock = FakeClock(engine, store, worker=False)
+    read(fake_cms, engine, store, clock=clock)
+    assert clock.waits != []
+
+
+def test_a_closing_slide_is_listed_and_takes_no_image_place(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pages = [
+        FakePage("Fake topic"),
+        FakePage("Thank you!\nDr. Fake Name\nfake@example.com"),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(pages)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys([1, 2], "important"))
+
+    _, image, after = parts(read(fake_cms, engine, store))
+
+    assert image == IMAGE
+    assert f"_Page 2: may hold a drawing or picture. Use `{view(2)}`" in str(after)
 
 
 def test_an_image_that_is_missing_or_too_large_is_listed(
@@ -378,10 +601,11 @@ def test_chunks_end_at_the_same_pages_whichever_images_are_ready(
     pages = [FakePage(f"Fake section {n * 7}\n{lines}\n{n * 13}") for n in range(60)]
     serve(fake_cms, {PDF_URL: make_pdf(pages)})
     read(fake_cms, engine, store)
-    important = dict.fromkeys(range(1, 61), "important")
+    # Few enough that the text limit ends the part, with room for their labels.
+    important = dict.fromkeys(range(1, 61, 6), "important")
     footers = []
-    for drawn in ({}, dict.fromkeys(range(1, 61), IMAGE)):
-        looked_at(engine, store, important, drawn)
+    for drawn in ({}, dict.fromkeys(important, IMAGE)):
+        looked_at(engine, store, important, drawn, queued=important.keys() - drawn)
         shown = parts(read(fake_cms, engine, store))
         texts = "\n\n".join(part for part in shown if isinstance(part, str))
         assert len(texts) <= TOKEN_BUDGET * CHARS_PER_TOKEN

@@ -30,6 +30,7 @@ from sqlalchemy import (
     func,
     literal_column,
     null,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR, aggregate_order_by
@@ -102,6 +103,10 @@ file_pages = Table(
         nullable=False,
     ),
 )
+
+UNCHECKED = file_pages.c.visual.is_(None)
+UNFINISHED = or_(UNCHECKED, file_pages.c.visual_queued)
+"""The pages `worker.visuals` still has to look at or draw (T145)."""
 
 
 def page_text_sha256(file_id: int | ColumnElement[int]) -> ScalarSelect[str | None]:

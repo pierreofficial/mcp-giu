@@ -349,7 +349,7 @@ Large results are split, with a footer telling the AI exactly how to get the res
 
 | Tool | Chunk size |
 |---|---|
-| `read_file` | About 10,000 tokens (characters ÷ 4) of compact text, ending at a page boundary ([T085](../tasks/T085-token-budgeted-chunks.md)) |
+| `read_file` | About 10,000 tokens (characters ÷ 4) of compact text or 8 important images, whichever comes first, ending at a page boundary ([T085](../tasks/T085-token-budgeted-chunks.md), [T147](../tasks/T147-images-per-part.md)) |
 | `get_notifications` | `limit` rows (default 20), from `offset` (default 0) |
 | `search` | 10 hits per page |
 | `get_group_chat` | `limit` messages (default 50, at most 200), newest first, older than `before` (a `postId`) |
@@ -377,7 +377,7 @@ Details:
 
 `read_file` chunks ([T085](../tasks/T085-token-budgeted-chunks.md), [D14](../tdr/D14-compact-complete-file-reading.md) decision 5):
 
-- Each call fills up to about 10,000 tokens, estimated as characters ÷ 4 of the whole output (heading, size line, pages and footer). A chunk ends at a page boundary, never inside a folded build group, and holds at least one page: a single page or build group larger than the budget is returned alone.
+- Each call fills up to about 10,000 tokens, estimated as characters ÷ 4 of the whole output (heading, size line, pages and footer). A chunk ends at a page boundary, never inside a folded build group, and holds at least one page: a single page or build group larger than the budget is returned alone. It also ends once it holds 8 important images ([Images with the text](#images-with-the-text)).
 - Without `pages`/`slides`, reading starts at page 1. A range larger than the budget is cut at the budget; a smaller one is returned as asked.
 - A chunk that starts at page 1 has a size line under the heading, from the chunks a reader following the next calls gets: `_60 pages, about 18,000 tokens: about 2 calls to read it all._` Tokens are rounded to the nearest 1,000 (to 100 below 1,000).
 - The footer says how much was read, the share of the file (rounded down) and, until the last page, that the file is not finished:
@@ -386,6 +386,8 @@ Details:
   ---
   Read pages 1–23 of 60 (38%). Not the end of the file. Next: `read_file(course=2617, season=70, contentId=1234, pages="24-60")`
   ```
+
+  When later pages have important images, the footer counts them between those two sentences and the next call ([T147](../tasks/T147-images-per-part.md)): `Not the end of the file. 52 more pages with important images still to come. Next: …`. When none is known but later pages are not checked yet: `The pages after this may have images too.` It says neither while images are [switched off](operations.md#lecture-images-switch), or when a single page after page 1 was asked for.
 
   The next call asks for the rest of the asked range, or of the file, and the server cuts it at the budget. When an asked range is finished before the end of the file, the footer names the pages after it: ``Read pages 24–40 of 60 (66%). Not the end of the file. Pages 41–60 not read yet: `read_file(…, pages="41-60")` ``. The last chunk says `Read pages 41–60 of 60. End of file: all 60 pages read.`
 - PowerPoint files say "slides" and use `slides=`; a file inside a ZIP keeps its `inner_path` in the next call. Every file type, ZIP inner files and archive files chunk the same way.
@@ -412,18 +414,19 @@ Details:
 
 `read_file` attaches the images of the important pages in the part it returns ([T145](../tasks/T145-lecture-images-with-text.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)):
 
-- At most 3 a reply (`MAX_ATTACHED_IMAGES`) and 4 MB together: the first ones in page order that are drawn. Each comes right after its page's text, under the label `_Image 1 of 3: page 12_` ("slide" for PowerPoint).
+- A part ends once it holds 8 of them (`MAX_ATTACHED_IMAGES`), or before the one that would take them over 4 MB together, if its text hasn't reached the limit first ([T147](../tasks/T147-images-per-part.md)). So following the next calls to "End of file" gives every important image once. An image that is ready or queued for drawing counts, so a part ends at the same page whichever is ready; one that can't be drawn, or is over 4 MB alone, doesn't. Each comes right after its page's text, under the label `_Image 1 of 8: page 12_` ("slide" for PowerPoint).
 - Folded build steps count as one page, the one shown, so a build isn't attached step by step.
 - Every other page with something to see is on one line at the end of the part, before the footer, each page on one line only:
 
 ```
 _Pages 14, 17: **image not attached**. Part of the lecture: use `view_page(course=2617, season=70, contentId=1234, page=14)` to see them, one page per call._
 _Page 8: may hold a drawing or picture. Use `view_page(course=2617, season=70, contentId=1234, page=8)` to see it._
-_Pages 1–6: not checked for drawings yet. If the text refers to a figure you don't have, use `view_page(course=2617, season=70, contentId=1234, page=1)` to see its page._
+_Pages 1–6: not checked for drawings yet; reading this part again in a few minutes attaches the important ones. If the text refers to a figure you don't have, use `view_page(course=2617, season=70, contentId=1234, page=1)` to see its page._
 ```
 
-- The first line is for important pages over the limit, not drawn yet or that can't be drawn. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. `read_file` never waits for either.
-- Images don't change where a part ends or its text. The size line at the top counts text only; an image is about 1,500 tokens more.
+- The first line is for important pages not drawn yet, that can't be drawn, or whose image is too large. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. A closing slide (at most 200 characters, with a line that only thanks the audience, or nothing but closing phrases and contact lines) is on the second line at most, so it takes no image place.
+- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while any OCR job, another file's extraction or a newer file is ahead of them, so a first read of a file that needs OCR gets its text at once.
+- Images never change the text. The size line at the top counts text only, an image is about 1,500 tokens more; its number of calls includes the parts that end on images.
 
 #### Compact text
 

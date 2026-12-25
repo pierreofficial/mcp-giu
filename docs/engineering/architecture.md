@@ -150,7 +150,7 @@ sequenceDiagram
         W-->>C: not found
     else already extracted
         S-->>W: text for the requested pages
-        V-->>W: images of up to 3 important pages, if drawn
+        V-->>W: images of the part's important pages, if drawn
         W-->>C: text and images + "next" pointer
     else not yet extracted
         W->>G: GET /Uploads/... (user's session)
