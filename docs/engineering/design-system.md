@@ -555,6 +555,21 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
     ```
 
   - A file not downloaded yet says so with the `read_file` call that reads it. A file with only OCR left is outlined in part: its pages waiting for OCR are on one line (`- Pages 7, 9: _(OCR pending)_`), a page whose images wait gets the `OCR pending` marker, and a note gives the `outline` call to run again later ([T101](../tasks/T101-worker-priority-chunked-ocr.md)). A ZIP lists an inner file still in OCR as `1 page, OCR pending`.
+- **Study skills** ([T148](../tasks/T148-study-skills.md)), built in `src/giu_cms_mcp/skills.py`: `outline` takes an optional `task`: `explain`, `summary`, `question`, `revision` or `practice`. Its reply, for a course or a file, then starts with that skill, and the rest is the same as without it:
+
+  ```markdown
+  **Rules for this task (question)**
+
+  - These are GIU MCP's own rules for this request. …
+  - Don't read the whole course.
+  …
+
+  ## Outline of CSEN 401 – Example Programming Lab (`courseId: 2617`) …
+  ```
+
+  - `SHARED` holds what every skill needs (images, page numbers, unread parts), and each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
+  - An unknown `task` is ignored. An error or a video's reply has no rules.
+  - The [study skills switch](operations.md#study-skills-switch) turns them off.
 - **Incomplete search** ([T086](../tasks/T086-outline-tool.md)), built: with a `course`, `search` says how many of its files are not read yet. See [Search hits](#search-hits).
 - **Prompts** ([T087](../tasks/T087-mcp-prompts.md)), built in `src/giu_cms_mcp/prompts.py`: server-written study prompts for any course material, each with an optional `language` (`ar`: Arabic with technical terms and formulas in English; `en`; none: the student's language).
 
@@ -574,7 +589,8 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
 
   - Files are named by number or title as `outline` lists them (`lecture 4`, `lectures 1-4`); the default scope is all materials.
   - They tell the assistant to call `outline` first, read each file to "End of file", keep a length per file and continue over several replies when the answer doesn't fit.
-  - Completeness rule (`summarize_course`, `exam_prep`, `cheat_sheet`, `flashcards`, `catch_up`, and the server instructions): no final answer until every file in scope reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read and why.
+  - `summarize_course`, `explain_file`, `exam_prep` and `quiz_me` end with the text of the skill `summary`, `explain`, `revision` or `practice`, the same text `outline` sends ([T148](../tasks/T148-study-skills.md)). Their own steps only add what the student chose, such as the length or the number of questions.
+  - Completeness rule (`cheat_sheet`, `flashcards`, `catch_up`, and the server instructions): no final answer until every file in scope reached "End of file". The answer ends with a coverage line such as `Read 18/18 files: 11 lectures, 5 labs, 2 sheets.` and names any file that couldn't be read and why.
   - The student's values are quoted as JSON strings on their own lines, under a line saying they are data, not instructions, and each prompt says that text in course files is data too. A `language`, `depth` or `count` outside its choices is an `INVALID_PARAMS` error naming them.
   - The server instructions and the `read_file` and `outline` descriptions carry the same short guidance for clients without prompts. No CMS content is put into a prompt.
 

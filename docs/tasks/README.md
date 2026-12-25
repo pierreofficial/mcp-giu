@@ -242,6 +242,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T145](T145-lecture-images-with-text.md) | [#354](https://github.com/pierreofficial/mcp-giu/issues/354) | Important lecture drawings reach the AI with the text | Done | `read_file` attaches the images of up to 3 important pages next to their text, and lists the others with `view_page` calls. |
 | [T146](T146-website-deploys-and-previews.md) | [#356](https://github.com/pierreofficial/mcp-giu/issues/356) | Website merges always deploy, Dependabot gets no previews | In Review | Closing a PR no longer cancels the production deploy of the website, Dependabot's PRs run the checks without a preview, and TypeScript 7 waits for `@astrojs/check`. |
 | [T147](T147-images-per-part.md) | [#360](https://github.com/pierreofficial/mcp-giu/issues/360) | Every important image reaches the AI while it reads | In Review | A `read_file` part ends at the text limit or at 8 important images, so reading to "End of file" gives them all, and the footer says how many are still to come. |
+| [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
 
 ## M10 order
 
@@ -256,6 +257,7 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
 5. **Completeness:** [T144](T144-complete-file-reading.md) after M10's other tasks: content that was lost or not pointed to, with the same benchmarks before and after (owner request).
 6. **Images:** [T145](T145-lecture-images-with-text.md) after T144: the images of important pages come with the text (owner request).
 7. **Every image:** [T147](T147-images-per-part.md) after T145: parts end on images too, so a full read gives them all (owner request).
+8. **Study skills:** [T148](T148-study-skills.md) after T147: the reading rules fit the kind of request (owner request).
 
 ## M13 order
 

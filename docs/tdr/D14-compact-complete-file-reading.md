@@ -105,6 +105,12 @@ We make file reading compact, **lossless** and complete at read time, without ch
 
    The `read_file` and `outline` descriptions carry a short version of the same guidance for clients without prompt support. Prompt text is written by the server; CMS content stays data and is never mixed into instructions ([design-system: format](../engineering/design-system.md#format)).
 
+   **Amended 2026-12-25 (owner request): study skills** ([T148](../tasks/T148-study-skills.md)). One set of guidance for every request made a small question read as much as a revision. `outline` takes an optional `task` (`explain`, `summary`, `question`, `revision`, `practice`) and puts the rules for it before the file list. The rules replace the general ones where they differ, including the completeness rule.
+   - **Why on `outline`:** the assistant already calls it first, so the skill costs no extra call and no new tool. Only the names and a few words each are sent in every conversation.
+   - **One source:** all the text is in `skills.py`. `explain_file`, `summarize_course`, `exam_prep` and `quiz_me` use it too, so those four no longer carry the general completeness rule.
+   - **Switch:** `study_skills_paused` in `settings` returns to the earlier behaviour from the next call ([operations](../engineering/operations.md#study-skills-switch)).
+   - **Rejected:** a prompt per skill only (students must pick it from a menu, and some apps have no prompts), a tool that returns a skill (an extra call), and every skill in the server instructions (all of them in every conversation).
+
 ### Worker autoscale plan
 
 This is a plan only. Nothing here is implemented or enabled by M10. Production stays at one `web` and one `worker` replica ([D15: scale and sizing](D15-azure-container-apps-hosting.md#scale-and-sizing)) until the owner decides otherwise.
