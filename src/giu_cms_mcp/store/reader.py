@@ -27,7 +27,17 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Literal, NamedTuple
 
-from sqlalchemy import Engine, and_, case, func, literal, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    FromClause,
+    and_,
+    case,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.config import DownloadLimits
@@ -62,6 +72,16 @@ FINISHED = frozenset({"ready", "failed"})
 ACTIVE_JOB = ("queued", "running")
 
 logger = logging.getLogger(__name__)
+
+
+def _started(file: FromClause) -> ColumnElement[bool]:
+    """Whether the worker has begun on the file's images (`worker.visuals`)."""
+    return or_(
+        file.c.visual_attempts > 0,
+        select(file_pages.c.page_no)
+        .where(file_pages.c.file_id == file.c.id, file_pages.c.visual_queued)
+        .exists(),
+    )
 
 
 @dataclass(frozen=True)
@@ -343,14 +363,6 @@ class FileReader:
             file_pages.c.inner_path == inner_path,
             file_pages.c.page_no.between(first, last),
         )
-        # The worker finishes the file it started, then takes the newest one
-        # (`worker.visuals.take_file`).
-        started = or_(
-            files.c.visual_attempts > 0,
-            select(file_pages.c.page_no)
-            .where(file_pages.c.file_id == file_id, file_pages.c.visual_queued)
-            .exists(),
-        )
         # Images are made when no job is left (`worker.loop`). OCR takes longer than a
         # read may wait; the file's own `extract` job ends right after it set `ready`.
         busy = (
@@ -364,11 +376,19 @@ class FileReader:
             )
             .exists()
         )
-        newer = files.alias()
-        newer_waits = (
-            select(file_pages.c.file_id)
-            .join(newer, newer.c.id == file_pages.c.file_id)
-            .where(newer.c.id > file_id, newer.c.status == "ready", UNFINISHED)
+        # The worker finishes the file it started, then takes the newest one
+        # (`worker.visuals.take_file`).
+        other = files.alias()
+        other_first = (
+            select(other.c.id)
+            .where(
+                other.c.id != file_id,
+                other.c.status == "ready",
+                or_(other.c.id > file_id, _started(other)),
+                select(file_pages.c.page_no)
+                .where(file_pages.c.file_id == other.c.id, UNFINISHED)
+                .exists(),
+            )
             .exists()
         )
         with self.engine.connect() as connection:
@@ -381,7 +401,7 @@ class FileReader:
                     and_(
                         files.c.status == "ready",
                         files.c.extraction_version >= EXTRACTION_VERSION,
-                        or_(started, ~newer_waits),
+                        or_(_started(files), ~other_first),
                         ~busy,
                     ),
                 ).where(files.c.id == file_id)
