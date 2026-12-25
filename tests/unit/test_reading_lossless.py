@@ -109,6 +109,16 @@ CALL = 'read_file(contentId=1, pages="{}")'
             "Page 5 not read yet: `" + CALL.format("5") + "`",
             "5": "Read page 5 of 5. End of file: all 5 pages read.",
         },
+        # Since T147, with the images on the pages after it.
+        {
+            None: "Read pages 1–2 of 5 (40%). Not the end of the file. 2 more pages "
+            "with important images still to come. Next: `" + CALL.format("3-4") + "`",
+            "3-4": "Read pages 3–4 of 5 (80%). Not the end of the file. The pages "
+            "after this may have images too. Page 5 not read yet: `"
+            + CALL.format("5")
+            + "`",
+            "5": "Read page 5 of 5. End of file: all 5 pages read.",
+        },
     ],
 )
 def test_the_reader_follows_either_footer_to_the_end(

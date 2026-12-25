@@ -35,6 +35,7 @@ We **keep each original download** on the shared volume and **render page and sl
 - The work stops between two short steps when a job arrives, so a student's new file waits for at most the step in progress. It runs in a child process at the lowest CPU priority. LibreOffice does too.
 - Limits: 200 images a file, 5 minutes to choose a file's pages, 60 seconds for one page, 3 attempts a file without progress. What a limit leaves out is listed by `read_file`, not dropped.
 - Files stored before this change are done the same way, newest first, without CMS requests, and stay readable meanwhile.
+- **Amended 2026-12-25** ([T147](../tasks/T147-images-per-part.md)): `read_file` waits up to 8 seconds when the worker is about to choose or draw the pages it returns. It queues nothing and changes no order.
 
 ## Options considered
 

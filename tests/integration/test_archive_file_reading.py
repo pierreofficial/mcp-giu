@@ -123,7 +123,8 @@ def test_after_a_hit_the_file_is_read_in_labelled_chunks_with_page_markers(
     assert f"### Page {start}\n" not in first
     assert first.endswith(
         f"Read pages 1\N{EN DASH}{int(start) - 1} of 25 "
-        f"({100 * (int(start) - 1) // 25}%). Not the end of the file. Next: "
+        f"({100 * (int(start) - 1) // 25}%). Not the end of the file. "
+        "The pages after this may have images too. Next: "
         f'`read_file(archiveId={archive_id}, pages="{start}-25")`'
     )
     assert f"### Page {start}\n" in rest

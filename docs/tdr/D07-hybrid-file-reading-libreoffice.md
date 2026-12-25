@@ -56,6 +56,11 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - A Word page has no fixed look, so the rule judges its pictures, and the image attached is those pictures on one page.
   - The images are chosen and drawn in the background ([D12](D12-keep-originals-render-on-demand.md), amended the same day).
   - The cost is about 1,500 tokens an image, so at most about 4,500 on top of a part's 10,000 tokens of text. A switch turns it off without a new build ([operations](../engineering/operations.md#lecture-images-switch)).
+- **Amended 2026-12-25 (owner decision): reading to the end gives every important image** ([T147](../tasks/T147-images-per-part.md)). With 3 images a reply, a full read of real course files attached 117 of 483 important pages; the rest depended on `view_page` again.
+  - A part of `read_file` ends at the text limit or once it holds 8 important images (`MAX_ATTACHED_IMAGES`) or 4 MB of them, and the next call continues. The footer says how many are still to come. This replaces "up to 3" above.
+  - It may wait up to 8 seconds for images the worker is about to make. This replaces "never waits" above.
+  - A closing slide ("Thank you") is `maybe` at most.
+  - A part costs at most about 12,000 tokens of images on top of its text. The whole file costs what its important images cost, about 1,500 tokens each.
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered

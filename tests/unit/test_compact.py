@@ -5,6 +5,8 @@ import itertools
 import re
 from collections.abc import Sequence
 
+import pytest
+
 from giu_cms_mcp.store.reader import StoredPage
 from giu_cms_mcp.tools.compact import (
     TOKEN_BUDGET,
@@ -13,6 +15,7 @@ from giu_cms_mcp.tools.compact import (
     compact,
     estimate_tokens,
     fits_budget,
+    is_closing_slide,
     plan_chunk,
     plan_chunks,
     render_chunk,
@@ -352,3 +355,22 @@ def test_plan_chunks_cover_every_page_once_within_the_budget() -> None:
     # Each chunk is as long as fits: one more page would not.
     for first, last in chunks[:-1]:
         assert not fits_budget(output(first, last + 1))
+
+
+@pytest.mark.parametrize(
+    ("text", "closing"),
+    [
+        ("THANK YOU", True),
+        ("Questions?", True),
+        ("Thank you! Any questions?", True),
+        ("Thank you!\nDr. Fake Name\nfake@example.com\n32", True),
+        ("Questions\nWhich gate is this?", False),
+        ("Question 3: thank you notes", False),
+        ("Summary\nThank you for the current through R1", False),
+        ("", False),
+    ],
+)
+def test_only_a_slide_that_says_goodbye_is_a_closing_slide(
+    text: str, closing: bool
+) -> None:
+    assert is_closing_slide(text) is closing

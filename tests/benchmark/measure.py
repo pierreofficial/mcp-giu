@@ -29,11 +29,12 @@ ENCODING = "o200k_base"
 # The `read_file` footer: `Showing pages 1–20 of 60. Next: …` before T085, `Read pages
 # 1–23 of 60 (38%). Not the end of the file. Next: …` and `… End of file: all 60
 # pages read.` since, or `… End of file, but pages 2, 4 are still being read: read
-# them again later with `…`.` while OCR batches run (T101).
+# them again later with `…`.` while OCR batches run (T101). Before `Next` there may be
+# a sentence on the images still to come (T147).
 _FOOTER = re.compile(
     r"^(?:Showing|Read) (?:pages|slides|page|slide) (\d+)(?:\N{EN DASH}(\d+))? "
     r"of (\d+)(?: \(\d+%\))?\. "
-    r"(?:(?:Not the end of the file\. )?"
+    r"(?:(?:Not the end of the file\. (?:[^`\n]+ (?:still to come|images too)\. )?)?"
     r"(?:Next|(?:Pages?|Slides?) [^:`]+ not read yet): (`+)(.+?)\4"
     r"|End of file(?:\.|: all \d+ (?:pages|slides|page|slide) read\."
     r"|, but [^`\n]+ not read, .+)"

@@ -1,4 +1,5 @@
-"""Lecture image benchmark (T145): what the pictures cost, on a folder of real files.
+"""Lecture image benchmark (T145, T147): what the pictures cost and how many reach the
+app, on a folder of real files.
 
 Every PDF, PowerPoint, Word, PNG and JPG file in FOLDER is served by the fake CMS to an
 in-process dev server, in a scratch database on `DATABASE_URL` that is dropped
@@ -7,7 +8,11 @@ work is run and timed, then the file is read `--repeat` times from page 1 to "En
 file". Last, small new files are opened while a real worker loop is busy with the
 background work of the whole folder, to see how long a student waits for them:
 
-    uv run python tests/benchmark/images.py FOLDER [--repeat 5] [--cap 3] [--new 10]
+    uv run python tests/benchmark/images.py FOLDER [--repeat 5] [--cap 8] [--new 10]
+
+With `--first`, it only opens each file of the folder once in an empty database, with a
+real worker loop running, and measures how long the first `read_file` takes and how many
+of its part's images come with it. `--wait` changes how long it waits for them.
 
 It also runs on the code before T145, for a comparison measured the same way: put that
 checkout's `src` first in `PYTHONPATH`. PowerPoint needs LibreOffice (`soffice`); without
@@ -21,13 +26,14 @@ import asyncio
 import io
 import os
 import random
+import re
 import statistics
 import sys
 import tempfile
 import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -37,6 +43,7 @@ if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
 TYPES = ("pdf", "pptx", "docx", "png", "jpg", "jpeg")
+PAGE = re.compile(r"^### (?:Page|Slide) (\d+)$", re.MULTILINE)
 IMAGE_TOKENS = 1_500
 """About what an app counts for one page image (D07)."""
 
@@ -66,7 +73,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     parser.add_argument("folder", type=Path)
     parser.add_argument("--repeat", type=int, default=5, help="cached reads per file")
-    parser.add_argument("--cap", type=int, help="most images per reply (T145)")
+    parser.add_argument("--cap", type=int, help="most images per part")
+    parser.add_argument("--first", action="store_true", help="only first reads")
+    parser.add_argument("--wait", type=float, help="seconds to wait for images (T147)")
     parser.add_argument(
         "--new", type=int, default=10, help="new files opened at the end"
     )
@@ -201,6 +210,112 @@ async def open_new_files(
     return waits
 
 
+def fixture(name: str, data: bytes) -> Any:
+    from reading_fixtures import ReadingFixture
+
+    ext = name.rsplit(".", 1)[1]
+    return ReadingFixture(
+        name=name, kind=ext, title="Fake", ext=ext, data=data, markers=()
+    )
+
+
+def folder_files(folder: Path) -> list[Any]:
+    paths = sorted(
+        path for path in folder.iterdir() if path.suffix.lower()[1:] in TYPES
+    )
+    return [
+        fixture(f"file{n}{path.suffix.lower()}", path.read_bytes())
+        for n, path in enumerate(paths, 1)
+    ]
+
+
+async def measure_first_reads(
+    folder: Path, wait: float | None, engine: Any, store: Any
+) -> list[tuple[float, int, int]]:
+    """For each file: the seconds its first `read_file` took, the images that came with
+    it, and the important pages in the part it returned. Each file is opened once the
+    worker has finished the one before."""
+    from benchmark.fixture_mode import UNLIMITED, fake_cms
+    from benchmark.measure import result_text
+    from mcp.client import Client
+    from mcp.types import ImageContent
+    from reading_fixtures import COURSE, place, serve_course
+    from sqlalchemy import text
+    from tool_harness import dev_server
+
+    from giu_cms_mcp.cms.rate_limiter import RateLimiter
+    from giu_cms_mcp.store.download import FileDownloader
+    from giu_cms_mcp.store.reader import FileReader
+    from giu_cms_mcp.worker.loop import job_handlers, run
+    from giu_cms_mcp.worker.ocr import OcrProcess
+
+    items = place(folder_files(folder), first_content_id=6001, folder=6001)
+    cms = fake_cms()
+    serve_course(cms, [items])
+    reading = FileReader(FileDownloader(engine, store), engine)
+    if wait is not None:
+        reading = replace(reading, image_wait_seconds=wait)
+    server = dev_server(
+        cms,
+        file_reader=reading,
+        rate_limiter=RateLimiter(per_minute=UNLIMITED, burst=UNLIMITED),
+    )
+    images = lecture_images(engine, store)
+    ocr_process = OcrProcess()
+    idle = threading.Event()
+
+    def on_idle() -> bool:
+        ocr_process.close()
+        if images.run_next():
+            return True
+        idle.set()
+        return False
+
+    stop = threading.Event()
+    handlers = job_handlers(engine, store, ocr_process)
+    worker = threading.Thread(
+        target=partial(run, engine, "bench", stop, handlers, on_idle=on_idle),
+        daemon=True,
+    )
+    worker.start()
+    measured = []
+    try:
+        async with Client(server) as client:
+            for number, item in enumerate(items, 1):
+                print(f"{number}/{len(items)}", end="\r", file=sys.stderr, flush=True)
+                started = time.perf_counter()
+                result = await client.call_tool(
+                    "read_file", {**COURSE, "contentId": item.content_id}
+                )
+                seconds = time.perf_counter() - started
+                attached = sum(isinstance(p, ImageContent) for p in result.content)
+                read = [int(n) for n in PAGE.findall(result_text(result))]
+                await asyncio.sleep(1)
+                idle.clear()
+                await asyncio.to_thread(idle.wait)
+                with engine.connect() as connection:
+                    important = connection.scalar(
+                        text(
+                            "SELECT count(*) FROM file_pages p JOIN files f"
+                            " ON f.id = p.file_id WHERE f.url LIKE :url"
+                            " AND visual = 'important' AND page_no = ANY(:pages)"
+                        ),
+                        {"url": f"%{item.url}", "pages": read},
+                    )
+                measured.append((seconds, attached, important or 0))
+                print(
+                    f"{item.fixture.name} {seconds:.1f} s, {attached} of {important} images",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    finally:
+        stop.set()
+        await asyncio.to_thread(worker.join)
+        ocr_process.close()
+        images.close()
+    return measured
+
+
 async def measure(
     folder: Path, repeat: int, new: int, engine: Any, store: Any
 ) -> tuple[list[Measured], list[float]]:
@@ -208,27 +323,14 @@ async def measure(
     from file_reading import FakeClock, reader
     from generated_files import FakePage, make_pdf
     from mcp.client import Client
-    from reading_fixtures import ReadingFixture, place, serve_course
+    from reading_fixtures import place, serve_course
     from tool_harness import dev_server
 
     from giu_cms_mcp.cms.rate_limiter import RateLimiter
     from giu_cms_mcp.store.download import FileDownloader
     from giu_cms_mcp.store.reader import FileReader
 
-    paths = sorted(
-        path for path in folder.iterdir() if path.suffix.lower()[1:] in TYPES
-    )
-
-    def fixture(name: str, data: bytes) -> ReadingFixture:
-        ext = name.rsplit(".", 1)[1]
-        return ReadingFixture(
-            name=name, kind=ext, title="Fake", ext=ext, data=data, markers=()
-        )
-
-    given = [
-        fixture(f"file{n}{path.suffix.lower()}", path.read_bytes())
-        for n, path in enumerate(paths, 1)
-    ]
+    given = folder_files(folder)
     small = [
         fixture(
             f"new{n}.pdf", make_pdf([FakePage(f"Fake topic {n} {p}") for p in "abc"])
@@ -309,6 +411,7 @@ def totals(results: Sequence[Measured], waits: Sequence[float]) -> list[str]:
         return f"- {name}: p50 {middle:,.{digits}f}, p95 {high:,.{digits}f}"
 
     attached_once = sum(sum(m.attached[: m.calls]) for m in results)
+    important = sum(m.levels.get("important", 0) for m in results)
     return [
         f"- Files: {len(results)}, pages: {sum(m.pages for m in results)}",
         both("First read, s per file", [m.first for m in results]),
@@ -320,14 +423,32 @@ def totals(results: Sequence[Measured], waits: Sequence[float]) -> list[str]:
         ),
         (
             f"- Important pages attached in one full read: {attached_once} of"
-            f" {sum(m.levels.get('important', 0) for m in results)}"
+            f" {important} ({attached_once / max(important, 1):.0%})"
         ),
+        both("Calls to read a file", [m.calls for m in results], 0),
         both("Cached call, ms", [1000 * s for m in results for s in m.seconds], 0),
         both("Reply, KB", [b / 1000 for m in results for b in m.reply_bytes], 0),
         both("Tokens per call", [t for m in results for t in m.tokens], 0),
         both(
             f"First read of a new small file while the worker is busy, s ({len(waits)})",
             waits,
+        ),
+    ]
+
+
+def first_read_totals(measured: Sequence[tuple[float, int, int]]) -> list[str]:
+    seconds = [m[0] for m in measured]
+    pictured = [m for m in measured if m[2]]
+    return [
+        f"- Files: {len(measured)}, with important pages in part 1: {len(pictured)}",
+        (
+            f"- First read, s: p50 {percentile(seconds, 50):.2f},"
+            f" p95 {percentile(seconds, 95):.2f}"
+        ),
+        (
+            f"- Images in the first read: {sum(m[1] for m in measured)} of"
+            f" {sum(m[2] for m in measured)}, all of them in"
+            f" {sum(m[1] >= m[2] for m in pictured)} of {len(pictured)} files"
         ),
     ]
 
@@ -352,6 +473,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         engine = create_engine(load_settings({**os.environ, "DATABASE_URL": url}))
         try:
             upgrade_to_head(engine)
+            if args.first:
+                measured = asyncio.run(
+                    measure_first_reads(
+                        args.folder, args.wait, engine, FileStore(Path(stored))
+                    )
+                )
+                rows = [
+                    [str(n), f"{seconds:.2f}", str(attached), str(important)]
+                    for n, (seconds, attached, important) in enumerate(measured, 1)
+                ]
+                header = ("File", "First read (s)", "Images", "Important pages")
+                print(table(header, rows))
+                print()
+                print("\n".join(first_read_totals(measured)))
+                return 0
             results, waits = asyncio.run(
                 measure(
                     args.folder, args.repeat, args.new, engine, FileStore(Path(stored))

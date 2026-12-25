@@ -48,6 +48,16 @@ HEADER_LINES = 2
 MIN_SHARE = 0.6
 MIN_PAGES = 3
 CLOSING_PHRASES = frozenset({"questions", "any questions", "thank you", "thanks"})
+THANKS = re.compile(
+    r"(?:many )?(?:thank you|thanks)(?: (?:all|everyone|so much|very much|a lot))?"
+    r"(?: for (?:your )?(?:attention|listening|watching|coming))?"
+    r"(?: (?:any )?questions)?"
+)
+"""A whole line that only thanks the audience."""
+_CONTACT = re.compile(r"\S+@\S+\.\S+|https?://|www\.|^\W*\d+\W*$")
+"""A line with an email or web address, or only a page number."""
+CLOSING_MAX_CHARS = 200
+"""A closing slide is short: thanks, a name, a contact address (T147)."""
 FORMULA_MIN_TOKENS = 20
 FORMULA_MIN_SHARE = 0.3
 MATH_SYMBOLS = frozenset(
@@ -127,6 +137,17 @@ class CompactPage:
         """The page's only text when it is a closing phrase ("Questions?")."""
         return closing_phrase(self.text) if self.kind in ("pdf", "slides") else None
 
+    @cached_property
+    def lines(self) -> frozenset[str]:
+        """The text's lines as `folds_into` compares them. Kept because sizing a book
+        compares the same pages again for each chunk it tries."""
+        lines = (" ".join(line.split()) for line in self.text.split("\n"))
+        return frozenset(
+            _DIGITS.sub("#", line) if _IMAGE_LABEL.match(line) else line
+            for line in lines
+            if line
+        )
+
     @property
     def empty(self) -> bool:
         """No text left (or only a closing phrase) and no images."""
@@ -152,11 +173,14 @@ class Block:
     page: int | None = None
 
 
-def page_level(page: StoredPage, kind: Kind) -> Level:
+def page_level(page: StoredPage, kind: Kind, text: str) -> Level:
     """`page.visual`, or what the extraction saw while the worker hasn't looked at the
     page or lecture images are off. A page with a picture but no text is never `none`:
-    it would read as an empty page."""
+    it would read as an empty page. A closing slide (`text` is its text without headers
+    and footers) is at most `maybe`: listed, but its image isn't attached (T147)."""
     if page.visual in ("maybe", "important"):
+        if kind in ("pdf", "slides") and is_closing_slide(text):
+            return "maybe"
         return page.visual
     if not page.has_images or (page.visual == "none" and page.text.strip()):
         return "none"
@@ -176,7 +200,7 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
                     page.page_no,
                     page.text,
                     page.ocr,
-                    page_level(page, kind),
+                    page_level(page, kind, page.text),
                     page.visual,
                     has_formula=page.has_formula,
                 )
@@ -199,7 +223,7 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
             page_no=page.page_no,
             text=text,
             ocr=page.ocr,
-            level=page_level(page, kind),
+            level=page_level(page, kind, text),
             visual=page.visual,
             removed=removed.get(page.page_no, ()),
             kind=kind,
@@ -360,8 +384,28 @@ def closing_phrase(text: str) -> str | None:
     lines = [line.strip() for line in text.split("\n") if line.strip()]
     if len(lines) != 1:
         return None
-    words = " ".join(re.sub(r"[^\w\s]", " ", lines[0]).casefold().split())
-    return lines[0] if words in CLOSING_PHRASES else None
+    return lines[0] if plain_words(lines[0]) in CLOSING_PHRASES else None
+
+
+def is_closing_slide(text: str) -> bool:
+    """Whether a short page thanks the audience on a line of its own, or holds nothing
+    but closing phrases and contact lines. "Questions" next to other text can be a quiz
+    with a figure."""
+    if len(text) > CLOSING_MAX_CHARS:
+        return False
+    lines = [
+        words
+        for line in text.split("\n")
+        if (words := plain_words(line)) and not _CONTACT.search(line)
+    ]
+    return any(THANKS.fullmatch(line) for line in lines) or (
+        bool(lines) and all(line in CLOSING_PHRASES for line in lines)
+    )
+
+
+def plain_words(line: str) -> str:
+    """`line` in lower case, without punctuation or extra spaces."""
+    return " ".join(re.sub(r"[^\w\s]", " ", line).casefold().split())
 
 
 def looks_like_formula(text: str) -> bool:
@@ -508,17 +552,6 @@ def page_block(
     return compose(marker, pointer, body, *notes)
 
 
-def _compare_lines(page: CompactPage) -> set[str]:
-    lines = set()
-    for line in page.text.split("\n"):
-        normal = " ".join(line.split())
-        if normal:
-            lines.add(
-                _DIGITS.sub("#", normal) if _IMAGE_LABEL.match(normal) else normal
-            )
-    return lines
-
-
 def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
     """Whether `earlier` is a build step of `later`: every line of it is on `later`,
     and it has no image `later` lacks (D14 decision 3)."""
@@ -526,7 +559,7 @@ def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
         return False
     if LEVELS.index(earlier.level) > LEVELS.index(later.level):
         return False
-    return _compare_lines(earlier) <= _compare_lines(later)
+    return earlier.lines <= later.lines
 
 
 def build_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:

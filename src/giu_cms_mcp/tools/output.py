@@ -124,6 +124,7 @@ def chunk_footer(
     singular: str | None = None,
     progress: bool = False,
     range_done: bool = False,
+    to_come: str = "",
 ) -> Markdown:
     """The footer of one chunk of a longer result. `compose` puts it last.
 
@@ -135,7 +136,8 @@ def chunk_footer(
     `progress` gives `read_file`'s footer (T085), which needs `total`:
     `Read pages 1–23 of 60 (38%). Not the end of the file. Next: …`. With
     `range_done`, the asked range is finished but the file isn't, and
-    `next_call` reads the pages after it: `Pages 41–60 not read yet: …`.
+    `next_call` reads the pages after it: `Pages 41–60 not read yet: …`. `to_come`
+    is a sentence about the unread pages, before that call.
     """
     if not 1 <= first <= last:
         raise ValueError(f"not a chunk range: {first}-{last}")
@@ -160,9 +162,8 @@ def chunk_footer(
         then = f"{rest[0].upper()}{rest[1:]} not read yet: {code(next_call)}"
     else:
         then = f"Next: {code(next_call)}"
-    return Markdown(
-        f"---\nRead {shown}{of} ({percent}%). Not the end of the file. {then}"
-    )
+    unfinished = " ".join(filter(None, ("Not the end of the file.", to_come, then)))
+    return Markdown(f"---\nRead {shown}{of} ({percent}%). {unfinished}")
 
 
 def _span(unit: str, singular: str, first: int, last: int) -> str:
