@@ -260,6 +260,14 @@ def serve_web(config_path: Path) -> int:
                     self.wait_max = max(self.wait_max, wait)
             return wait
 
+        async def atry_spare(self) -> float | None:
+            wait = await self.cap.atry_spare()
+            if wait is None:
+                with self.counts:
+                    self.reserved += 1
+                    self.slots.append(time.time())
+            return wait
+
         def acquire(self) -> None:
             start = time.perf_counter()
             wait = self.reserve()
@@ -396,6 +404,7 @@ def serve_web(config_path: Path) -> int:
         sync_state=SyncStateStore(engine),
         archive_search=ArchiveSearch(engine),
         grade_access=GradeAccess(engine),
+        load_courses=True,
     )
 
     def allow_list_failures() -> int:
