@@ -180,9 +180,11 @@ class PageDrawer:
             converted_pdf(self._engine, self._store, deck, self._convert_timeout)
 
     def start_spare(self) -> None:
+        self._drop_dead_spare()
         if self._keep_spare and self._spare is None:
-            self._spare = PageChild(self._timeout, waited_for=True)
-            self._spare.start()
+            spare = PageChild(self._timeout, waited_for=True)
+            spare.start()
+            self._spare = spare
 
     def drop_unused(self, seconds: float) -> None:
         """Stop the document's child once no page was asked for in `seconds`."""
@@ -222,9 +224,10 @@ class PageDrawer:
     def _hold(self, file_id: int, inner_path: str, document: StoredDocument) -> None:
         """Load the document into a child, unless the current one holds it."""
         key = (file_id, inner_path, document.extracted_at)
-        if self._held == key:
+        if self._held == key and self._child is not None and not self._child.died:
             return
         self._drop_document()
+        self._drop_dead_spare()
         try:
             data = self._store.read(document.original_path)
         except (FileNotFoundError, InvalidStorePath):
@@ -299,6 +302,11 @@ class PageDrawer:
             )
             if saved.rowcount:
                 self._store.write(path, image)
+
+    def _drop_dead_spare(self) -> None:
+        if self._spare is not None and self._spare.died:
+            self._spare.close()
+            self._spare = None
 
     def _drop_document(self) -> None:
         if self._child is not None:

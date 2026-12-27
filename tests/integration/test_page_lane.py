@@ -5,21 +5,24 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from generated_files import FakePage, make_pdf
 from sqlalchemy import Engine, insert, select, text
+from sqlalchemy.exc import OperationalError
 
 from giu_cms_mcp.config import JobLease
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job, claim_page_jobs, jobs, queue_job
 from giu_cms_mcp.store.render import request_renders
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker import page_lane
 from giu_cms_mcp.worker.background import background, child_ids
 from giu_cms_mcp.worker.listen import JobListener
-from giu_cms_mcp.worker.loop import job_handlers, run_one
+from giu_cms_mcp.worker.loop import job_handlers, run_between_ocr, run_one
 from giu_cms_mcp.worker.ocr import OcrProcess
 from giu_cms_mcp.worker.page_lane import PageLane
 from giu_cms_mcp.worker.render import PageDrawer
@@ -170,6 +173,66 @@ def test_a_page_the_lane_cannot_draw_fails_alone(
     assert drawn(engine, file_id) == [1, 2]
 
 
+@pytest.mark.parametrize("held", [True, False])
+def test_a_drawing_child_that_was_killed_while_idle_is_replaced(
+    engine: Engine, store: FileStore, held: bool
+) -> None:
+    file_id = extracted(engine, store, FIVE_PAGES)
+    drawer = PageDrawer(engine, store, keep_spare=True)
+    drawer.start_spare()
+    if held:
+        assert list(drawer.draw(file_id, "", [1])) == [(1, None)]
+    child = drawer._child if held else drawer._spare
+    assert child is not None
+    process = child.start()
+    process.kill()
+    process.join()
+
+    assert list(drawer.draw(file_id, "", [2, 3])) == [(2, None), (3, None)]
+    drawer.close()
+
+
+def test_the_lane_goes_on_after_a_failure(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failures: list[OSError] = []
+
+    def start_spare(drawer: PageDrawer) -> None:
+        if not failures:
+            failures.append(OSError("no memory"))
+            raise failures[0]
+
+    monkeypatch.setattr(PageDrawer, "start_spare", start_spare)
+    lane = PageLane(engine, "worker-a", PageDrawer(engine, store), JobLease(), 0.05)
+    lane.start()
+    try:
+        wait_for(lambda: len(failures) == 1)
+        file_id = extracted(engine, store, FIVE_PAGES)
+        request_renders(engine, file_id, "", [1])
+        wait_for(lambda: statuses(engine, "render") == ["done"])
+    finally:
+        lane.close()
+
+
+def test_pages_are_drawn_again_when_the_database_was_away(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = extracted(engine, store, FIVE_PAGES)
+    request_renders(engine, file_id, "", [1, 2])
+
+    def away(*args: Any) -> bool:
+        raise OperationalError("", {}, Exception("away"))
+
+    monkeypatch.setattr(page_lane, "finish_job", away)
+    lane = PageLane(engine, "worker-a", PageDrawer(engine, store), JobLease(), 0.05)
+    lane.start()
+    wait_for(lambda: drawn(engine, file_id) == [1])
+    lane.close()
+
+    # Not failed: their lease ends, and they are claimed again.
+    assert statuses(engine, "render") == ["running", "running"]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows can't pause a process")
 def test_a_background_child_stands_still_while_a_page_is_drawn() -> None:
     child = PageChild(call_seconds=5)
@@ -239,6 +302,21 @@ def test_first_images_come_before_the_scanned_pages_are_read(
     assert statuses(engine, "ocr") == ["done"]
     # Before the OCR of its first page.
     assert 1 in drawn_at_ocr[0]
+
+
+def test_a_failure_between_two_ocr_pages_does_not_fail_the_file(
+    engine: Engine, store: FileStore
+) -> None:
+    queued_file(engine, store, [FakePage("Scan", scanned=True)])
+
+    def away(job: Job) -> bool:
+        raise OperationalError("", {}, Exception("away"))
+
+    handlers = job_handlers(engine, store, None, partial(run_between_ocr, away))
+    while run_one(engine, "worker-a", handlers):
+        pass
+
+    assert statuses(engine, "ocr") == ["done"]
 
 
 def test_a_file_opened_during_ocr_is_extracted_before_the_next_page(

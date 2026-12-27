@@ -5,17 +5,24 @@ itself: a page that hangs or crashes MuPDF costs that page only. The worker send
 document once and then asks for small pieces of work. `PageChild.call` is a generator,
 so the worker can serve a waiting job between two looks at the result.
 
+It is a process with a pipe, not a `multiprocessing.Pool`: when the idle child of a
+pool is killed (out of memory), the pool never answers again and can't be stopped. The
+render lane keeps idle children, so that would end it (T149).
+
 The child runs at the lowest CPU priority: a student's new file is read at full speed
 while it finishes the page it is on. The render lane's children (`worker.render`, T149)
 draw for a waiting student, so they keep the normal priority.
 """
 
+import contextlib
 import math
 import multiprocessing
 import os
+import threading
 import time
 from collections.abc import Callable, Generator, Iterator, Sequence
-from multiprocessing.pool import Pool
+from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from typing import Any
 
 import pymupdf
@@ -27,7 +34,7 @@ from giu_cms_mcp.extract.pdf_visuals import pdf_levels
 from giu_cms_mcp.extract.pptx import PicturesRead
 from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import open_pdf, page_image, pdf_page
-from giu_cms_mcp.worker.background import background, child_ids
+from giu_cms_mcp.worker.background import background
 
 LOWEST_PRIORITY = 19
 # How long `call` waits for a result before it lets the worker look for a job.
@@ -56,44 +63,84 @@ class PageChild:
     ) -> None:
         self._call_seconds = call_seconds
         self._waited_for = waited_for
-        self._pool: Pool | None = None
+        self._process: BaseProcess | None = None
+        self._connection: Connection | None = None
+        self._sender: threading.Thread | None = None
 
-    def start(self) -> Pool:
-        if self._pool is None:
+    def start(self) -> BaseProcess:
+        if self._process is None:
             # `spawn`, not `fork`: the child must not inherit database connections.
-            self._pool = multiprocessing.get_context("spawn").Pool(
-                1, initializer=get_ready if self._waited_for else lower_priority
+            context = multiprocessing.get_context("spawn")
+            # `Any`: Windows has another class for it.
+            connection: Any
+            connection, childs_end = context.Pipe()
+            process = context.Process(
+                target=serve, args=(childs_end, not self._waited_for), daemon=True
             )
+            try:
+                process.start()
+            except BaseException:
+                connection.close()
+                raise
+            finally:
+                childs_end.close()
+            self._process, self._connection = process, connection
             if not self._waited_for:
-                background.add(self._pool)
-        return self._pool
+                background.add(process)
+        return self._process
+
+    @property
+    def died(self) -> bool:
+        """Whether the child ended by itself, so what it held is lost."""
+        return self._process is not None and not self._process.is_alive()
 
     def call[T](
         self, function: Callable[..., T], *args: Any
     ) -> Generator[None, None, T]:
         """`function(*args)` in the child. Yields while it waits, and raises what the
         function raised, or `ChildTimeout`, which also stops the child."""
-        pool = self.start()
+        self.start()
+        connection = self._connection
+        assert connection is not None
         clock = time.monotonic if self._waited_for else background.running_time
-        started = child_ids(pool)
-        result = pool.apply_async(function, args)
+        # A thread, because sending a large document waits for the child to read it.
+        self._sender = threading.Thread(
+            target=send, args=(connection, (function, args)), name="send-to-child"
+        )
+        self._sender.start()
         deadline = clock() + self._call_seconds
-        while True:
-            result.wait(WAIT_SECONDS)
-            if result.ready():
-                return result.get()
-            # A child that crashed is replaced, and its answer never comes.
-            if clock() > deadline or child_ids(pool) != started:
-                self.close()
-                raise ChildTimeout("The page took too long.")
-            yield
+        while clock() <= deadline:
+            try:
+                answer = connection.recv() if connection.poll(WAIT_SECONDS) else None
+            except (EOFError, OSError):
+                # The child died.
+                break
+            if answer is None:
+                yield
+                continue
+            succeeded, value = answer
+            if succeeded:
+                return value  # type: ignore[no-any-return]
+            raise value
+        self.close()
+        raise ChildTimeout("The page took too long.")
 
     def close(self) -> None:
-        if self._pool is not None:
-            background.remove(self._pool)
-            self._pool.terminate()
-            self._pool.join()
-            self._pool = None
+        if self._process is None or self._connection is None:
+            return
+        background.remove(self._process)
+        self._process.kill()
+        self._process.join()
+        if self._sender is not None:
+            self._sender.join()
+        self._connection.close()
+        self._process = self._connection = self._sender = None
+
+
+def send(connection: Connection, work: tuple[Callable[..., Any], Any]) -> None:
+    # The child died: `call` notices.
+    with contextlib.suppress(OSError):
+        connection.send(work)
 
 
 # In the child -------------------------------------------------------------------
@@ -102,14 +149,19 @@ _document: pymupdf.Document | None = None
 _levels: Iterator[tuple[int, Level] | None] = iter(())
 
 
-def lower_priority() -> None:
+def serve(connection: Connection, low_priority: bool) -> None:
+    """Do what `PageChild.call` asks for, until the worker closes the connection."""
     # Not on Windows, which only development uses.
-    if hasattr(os, "nice"):
+    if low_priority and hasattr(os, "nice"):
         os.nice(LOWEST_PRIORITY)
-
-
-def get_ready() -> None:
-    """Nothing to do: finding this function has imported everything drawing needs."""
+    with contextlib.suppress(EOFError, OSError):
+        while True:
+            function, args = connection.recv()
+            try:
+                answer = True, function(*args)
+            except Exception as exc:  # noqa: BLE001
+                answer = False, exc
+            connection.send(answer)
 
 
 def load_pages(data: bytes) -> None:

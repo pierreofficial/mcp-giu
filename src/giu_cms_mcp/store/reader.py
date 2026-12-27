@@ -270,14 +270,22 @@ class FileReader:
         return {page_no: requests[page_no] for page_no in page_nos}
 
     async def wait_for_images(
-        self, file_id: int, inner_path: str, first: int, last: int, deadline: float
+        self,
+        file_id: int,
+        inner_path: str,
+        first: int,
+        last: int,
+        deadline: float,
+        *,
+        slow_to_look_at: bool = False,
     ) -> bool:
         """Wait until pages `first` to `last` have been looked at or, if they have been,
         until their images are drawn, but not past `deadline` (of `clock`). `False`,
-        without waiting, when the worker has other files to do before this one."""
+        without waiting, when the worker has other files to do before this one, or when
+        pages are still to be looked at and that is `slow_to_look_at`."""
         check = partial(self._image_work, file_id, inner_path, first, last)
         start = await asyncio.to_thread(check)
-        if not start.next:
+        if not start.next or (start.unchecked and slow_to_look_at):
             return False
         await self._wait(
             check,

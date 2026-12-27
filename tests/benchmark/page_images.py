@@ -13,7 +13,7 @@ checkout's `src` first in `PYTHONPATH`. Only numbers are printed.
 
 - `idle`, `ocr`: 1, 8 and 16 pages of `pages.pdf` asked for at once, by one-page calls
   and, where the tool has it, by one call with `pages`; while the worker is idle, and
-  while it reads `scan.pdf`. The time of each page and of the last one.
+  while it reads `--ocr-file` (`scan.pdf`). The time of each page and of the last one.
 - `new`: the first `read_file` of each file, the images in its reply, and when its text
   and its first 1 and 8 important images were stored.
 - `reply`: what `read_file` of the finished file sends to each app.
@@ -134,6 +134,12 @@ class Bench:
         from mcp.types import ImageContent
 
         file_id = self.file_id("pages.pdf")
+        # The last call's pages that are drawn ahead aren't part of this one.
+        while self.sql(
+            "SELECT 1 FROM jobs WHERE kind = 'render' AND status IN"
+            " ('queued','running') LIMIT 1"
+        ):
+            await asyncio.sleep(0.05)
         self.sql("DELETE FROM jobs WHERE file_id = :id", id=file_id)
         self.sql(
             "UPDATE file_pages SET image_path = NULL, visual = 'none',"

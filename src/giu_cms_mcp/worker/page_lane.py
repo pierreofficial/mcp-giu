@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.config import JobLease
 from giu_cms_mcp.store.jobs import Job, claim_page_jobs, finish_job
@@ -83,17 +84,17 @@ class PageLane:
             while True:
                 self._wake.clear()
                 try:
-                    busy = self._run_next()
-                # The database may be away for a moment; the lane must go on.
+                    if self._run_next():
+                        continue
+                    if not self._stop.is_set():
+                        self._drawer.start_spare()
+                        self._drawer.drop_unused(KEEP_SECONDS)
+                # The database or the memory may be short for a moment; nothing else
+                # draws pages, so the lane must go on.
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("page_lane_failed", extra={"error": safe_error(exc)})
-                    busy = False
-                if busy:
-                    continue
                 if self._stop.is_set() and not self._converting:
                     return
-                self._drawer.start_spare()
-                self._drawer.drop_unused(KEEP_SECONDS)
                 self._wake.wait(self._poll_seconds)
         finally:
             self._drawer.close()
@@ -163,6 +164,10 @@ class PageLane:
                     results = self._drawer.draw(*batch.document, sorted(pages))
                     for page_no, error in results:
                         self._finish(batch, pages[page_no], error)
+            except SQLAlchemyError:
+                # Not the pages' fault: the jobs left run again once their lease has
+                # expired.
+                raise
             except Exception as exc:  # noqa: BLE001
                 self._finish(batch, list(batch.jobs), exc)
             logger.info(

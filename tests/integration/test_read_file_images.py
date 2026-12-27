@@ -42,6 +42,7 @@ from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
+from giu_cms_mcp.tools.files import LARGE_DECK_BYTES
 from giu_cms_mcp.worker.visuals import LectureImages
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -448,6 +449,26 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     clock = FakeClock(engine, store, worker=False)
     read(fake_cms, engine, store, clock=clock)
     assert clock.waits == []
+
+
+def test_a_large_deck_answers_before_the_worker_has_converted_it(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PPTX_URL: make_pptx([FakeSlide(title="Fake slide")])})
+    read(fake_cms, engine, store, 4990)
+
+    def waits(size: int) -> list[float]:
+        with engine.begin() as connection:
+            connection.execute(update(files).values(size_bytes=size))
+        clock = FakeClock(engine, store, worker=False)
+        read(fake_cms, engine, store, 4990, clock=clock)
+        return clock.waits
+
+    assert waits(LARGE_DECK_BYTES - 1) != []
+    assert waits(LARGE_DECK_BYTES) == []
+    # Once it is converted, its images follow soon.
+    looked_at(engine, store, {1: "important"}, {}, queued=[1])
+    assert waits(LARGE_DECK_BYTES) != []
 
 
 @pytest.mark.parametrize("app", ["ChatGPT", " chatgpt "])

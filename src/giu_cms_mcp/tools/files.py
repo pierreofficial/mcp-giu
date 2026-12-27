@@ -133,6 +133,9 @@ MAX_ATTACHED_IMAGES = 8
 MAX_ATTACHED_BYTES = 4_000_000
 """Most bytes of images in one part, before base64. It ends before the image that would
 go over."""
+LARGE_DECK_BYTES = 10_000_000
+"""A PowerPoint file this large takes the worker longer to convert than `read_file` may
+wait for images (22 MB: 9 to 25 s), so its first read answers at once (T149)."""
 MAX_PAGES_QUEUED = 16
 """Pages one `view_page` call has drawn: those it returns and the next ones, which the
 following call then finds ready (T149)."""
@@ -587,6 +590,7 @@ async def _read(
     # A read of exactly one page is that page's own text, uncompacted (T084).
     single = wanted is not None and first == stop
     deadline = reader.clock() + reader.image_wait_seconds
+    large_deck = slides and stored.size_bytes >= LARGE_DECK_BYTES
     while True:
         text = await FileText.load(
             reader,
@@ -605,7 +609,12 @@ async def _read(
         if not text.unfinished(first, last) or reader.clock() >= deadline:
             break
         if not await reader.wait_for_images(
-            stored.id, inner_path or "", first, last, deadline
+            stored.id,
+            inner_path or "",
+            first,
+            last,
+            deadline,
+            slow_to_look_at=large_deck,
         ):
             break
     paths = text.image_paths(first, last)
@@ -1411,7 +1420,9 @@ async def _drawn_pages(
     )
     paths = {n: found[n].image_path for n in now if found[n].status == "ready"}
     queued = [n for n in now if found[n].status == "queued"]
-    if not paths:
+    # When all of several pages failed, each is named below, and the pages after them.
+    all_failed = len(numbers) > 1 and all(found[n].status == "failed" for n in now)
+    if not paths and not all_failed:
         first = queued[0] if queued else now[0]
         retry = _view_call(target, viewed.inner_path, numbers)
         raise _no_image(target, viewed, found[first], first, retry)

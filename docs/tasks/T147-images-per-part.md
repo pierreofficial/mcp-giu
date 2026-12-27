@@ -68,5 +68,5 @@ Closing and cover slides in 46 public files (1,898 important pages): the closing
 |---|---|---|---|
 | Q1 | Wait for images on a first read? | Answered (2026-12-25) | Up to 8 s, and only if they are next. OCR comes first and takes longer than a read may wait. |
 | Q2 | Stop cover slides from counting too? | Answered (2026-12-25) | No. No rule on their text separates a cover from a first page with a real drawing. |
-| Q3 | Make a new file's first images before its OCR? | Open | It would bring them with the first read of most new files, but changes the worker's order. Proposed as a follow-up. |
-| Q4 | Do Claude, ChatGPT and Gemini handle 8 images in one reply? | Open | To be tried after the deploy. `MAX_ATTACHED_IMAGES` and the switch are the fallbacks. |
+| Q3 | Make a new file's first images before its OCR? | Answered (2026-12-27) | Yes, owner request. Done in [T149](T149-fast-page-images.md). |
+| Q4 | Do Claude, ChatGPT and Gemini handle 8 images in one reply? | Answered (2026-12-27) | By the owner's tests: ChatGPT doesn't see images attached by `read_file`, only those of `view_page`; Gemini's app sees neither. Not checked for Claude. [T149](T149-fast-page-images.md) sends each app what it can see. |

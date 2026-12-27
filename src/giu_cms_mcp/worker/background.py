@@ -16,10 +16,16 @@ import threading
 import time
 from collections.abc import Iterator
 from multiprocessing.pool import Pool
+from multiprocessing.process import BaseProcess
+
+type Child = Pool | BaseProcess
 
 
-def child_ids(pool: Pool) -> list[int]:
-    return [process.pid for process in pool._pool]  # type: ignore[attr-defined]
+def child_ids(child: Child) -> list[int]:
+    if isinstance(child, BaseProcess):
+        # Once a child has ended, its ID may be another process's.
+        return [child.pid] if child.pid is not None and child.is_alive() else []
+    return [process.pid for process in child._pool]  # type: ignore[attr-defined]
 
 
 def send_signal(process_id: int, name: str) -> None:
@@ -32,23 +38,23 @@ def send_signal(process_id: int, name: str) -> None:
 class BackgroundChildren:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pools: list[Pool] = []
+        self._children: list[Child] = []
         self._pauses = 0
         self._paused_at = 0.0
         self._paused_seconds = 0.0
 
-    def add(self, pool: Pool) -> None:
+    def add(self, child: Child) -> None:
         with self._lock:
-            self._pools.append(pool)
+            self._children.append(child)
             if self._pauses:
-                self._signal(pool, "SIGSTOP")
+                self._signal(child, "SIGSTOP")
 
-    def remove(self, pool: Pool) -> None:
+    def remove(self, child: Child) -> None:
         """Call it before stopping the child: a paused one would not stop."""
         with self._lock:
-            if pool in self._pools:
-                self._pools.remove(pool)
-                self._signal(pool, "SIGCONT")
+            if child in self._children:
+                self._children.remove(child)
+                self._signal(child, "SIGCONT")
 
     @contextlib.contextmanager
     def paused(self) -> Iterator[None]:
@@ -56,8 +62,8 @@ class BackgroundChildren:
             self._pauses += 1
             if self._pauses == 1:
                 self._paused_at = time.monotonic()
-                for pool in self._pools:
-                    self._signal(pool, "SIGSTOP")
+                for child in self._children:
+                    self._signal(child, "SIGSTOP")
         try:
             yield
         finally:
@@ -65,8 +71,8 @@ class BackgroundChildren:
                 self._pauses -= 1
                 if self._pauses == 0:
                     self._paused_seconds += time.monotonic() - self._paused_at
-                    for pool in self._pools:
-                        self._signal(pool, "SIGCONT")
+                    for child in self._children:
+                        self._signal(child, "SIGCONT")
 
     def running_time(self) -> float:
         """A clock like `time.monotonic` that stands still during a pause."""
@@ -74,8 +80,8 @@ class BackgroundChildren:
             now = self._paused_at if self._pauses else time.monotonic()
             return now - self._paused_seconds
 
-    def _signal(self, pool: Pool, name: str) -> None:
-        for process_id in child_ids(pool):
+    def _signal(self, child: Child, name: str) -> None:
+        for process_id in child_ids(child):
             send_signal(process_id, name)
 
 

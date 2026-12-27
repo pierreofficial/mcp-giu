@@ -60,7 +60,7 @@ flowchart LR
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |
-| `worker` | Separate process, same image. Polls the job table, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
+| `worker` | Separate process, same image. Takes jobs from the job table (a Postgres notification wakes it, and it looks every second anyway), draws the pages students wait for in a thread of their own, and hourly deletes connections unused for 90 days ([T058](../tasks/T058-vault-expiry-cleanup.md), rows only). **No credentials, no CMS client** ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)) |
 | `notify/` (notifier, planned) | M14: `mcp-giu notifier`. Scheduler, unwrap of the opt-in notifications copy, checks through `cms/` and `portal/`, fingerprints, Telegram long polling and sending. No ingress ([D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md)). So far `notify/keys.py`, the keyed hashes for fingerprints and the sent log; the tables and queries are in `store/notifications.py`, the notifier's role in `store/notifier_role.py` ([T113](../tasks/T113-notifications-data-model.md)) |
 
 ## Tool call flow
@@ -166,8 +166,12 @@ sequenceDiagram
 
 Page and slide images come from the kept original, without a CMS request ([D12](../tdr/D12-keep-originals-render-on-demand.md)):
 
-- **Important pages in the background** ([T145](../tasks/T145-lecture-images-with-text.md)). When the worker has no job, `worker/visuals.py` takes one stored file, chooses the pages with a drawing or picture that matters, and draws them. `read_file` attaches the ones that are ready and lists the others; it never waits. The work is done in a child process (`worker/visual_child.py`) at the lowest CPU priority, in steps short enough that a new job starts almost at once.
-- **Any other page on demand:** when `view_page` asks for a page with no image yet, `web` queues a `render` job.
+- **Important pages in the background** ([T145](../tasks/T145-lecture-images-with-text.md)). When the worker has no job, `worker/visuals.py` takes one stored file, chooses the pages with a drawing or picture that matters, and draws them. `read_file` attaches the ones that are ready and lists the others. The work is done in a child process (`worker/visual_child.py`) at the lowest CPU priority, in steps short enough that a new job starts almost at once.
+- **A new file's first images** ([T149](../tasks/T149-fast-page-images.md)). For a file a student has just opened, the same code (`FirstImages`) draws the first 8 important pages as soon as the text is stored: before the file's OCR, or between two OCR pages.
+- **Any other page on demand:** when `view_page` asks for a page with no image yet, `web` queues a `render` job. The **page lane** (`worker/page_lane.py`, [T149](../tasks/T149-fast-page-images.md)), a thread of the worker, takes only these jobs:
+  - It takes all queued pages of one document together, up to 16, and draws them in one child process. It keeps the last document's child for a minute and has a spare one started, so a page doesn't wait for a process to start.
+  - While it draws, the OCR and image children are paused (`worker/background.py`), because the container has one CPU. A paused child keeps its place, and the pause doesn't count in its time limits.
+  - A deck without a PDF yet is converted by LibreOffice in a second thread, so other files' pages are drawn meanwhile.
 
 ## Data flow and trust boundaries
 

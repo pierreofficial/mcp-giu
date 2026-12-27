@@ -142,6 +142,16 @@ def run_one(
     return True
 
 
+def run_between_ocr(run_next: Callable[[Job], bool], job: Job) -> None:
+    """`run_next` for the running OCR `job` until it has nothing more to do. The database
+    may be away for a moment, which must not fail the batch."""
+    try:
+        while run_next(job):
+            pass
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("between_ocr_failed", extra={"error": safe_error(exc)})
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -366,10 +376,10 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         ocr_process.close()
         return lecture_images.run_next() or reextraction.run_next()
 
-    def between_ocr(job: Job) -> None:
-        """The work that goes before a page of the OCR batch `job`. Another version of
-        the file it reads waits for the batch."""
-        while not stop.is_set() and (
+    def next_before_ocr(job: Job) -> bool:
+        """The next work that goes before a page of the OCR batch `job`, if any. Another
+        version of the file it reads waits for the batch."""
+        return not stop.is_set() and (
             run_one(
                 engine,
                 worker,
@@ -380,9 +390,9 @@ def main(environ: Mapping[str, str] | None = None) -> int:
                 skip_file=job.file_id,
             )
             or first_images.run_next()
-        ):
-            pass
+        )
 
+    between_ocr = partial(run_between_ocr, next_before_ocr)
     handlers = job_handlers(engine, store, ocr_process, between_ocr)
     drawer = PageDrawer(engine, store, keep_spare=True)
     page_lane = PageLane(engine, worker, drawer, lease)

@@ -23,13 +23,14 @@ from generated_files import (
     text_image_file,
 )
 from mcp.types import CallToolResult, ImageContent
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, select, text, update
 from tool_harness import call, dev_server, page_requests
 from tool_harness import text as result_text
 
 from giu_cms_mcp.extract.docx import docx_page_images
 from giu_cms_mcp.store.jobs import jobs
 from giu_cms_mcp.store.reader import POLL_SECONDS
+from giu_cms_mcp.store.render import request_renders
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.worker import render
@@ -213,27 +214,32 @@ def test_several_pages_come_in_one_reply_each_after_its_number(
 
 
 def test_pages_over_the_limit_are_named_with_the_call_that_shows_them(
-    fake_cms: FakeCms, engine: Engine, store: FileStore
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    lecture = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 19)])
+    monkeypatch.setattr(file_tools, "MAX_ATTACHED_IMAGES", 2)
+    monkeypatch.setattr(file_tools, "MAX_PAGES_QUEUED", 4)
+    lecture = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 6)])
     serve(fake_cms, {PDF_URL: lecture})
 
-    first = view(fake_cms, engine, store, contentId=5001, pages="1-18", **COURSE)
+    first = view(fake_cms, engine, store, contentId=5001, pages="1-5", **COURSE)
     queued = [job["page_no"] for job in render_jobs(engine)]
-    second = view(fake_cms, engine, store, contentId=5001, pages="9-18", **COURSE)
-    third = view(fake_cms, engine, store, contentId=5001, pages="17-18", **COURSE)
+    second = view(fake_cms, engine, store, contentId=5001, pages="3-5", **COURSE)
+    third = view(fake_cms, engine, store, contentId=5001, pages="5", **COURSE)
 
     call_for = "view_page(course=2617, season=70, contentId=5001, pages={})"
-    assert len(images(first)) == len(images(second)) == 8
+    assert len(images(first)) == len(images(second)) == 2
     assert result_text(first).endswith(
-        "_Pages 9\N{EN DASH}18: **not in this reply yet**. Use "
-        f"`{call_for.format('"9-18"')}` to see them._"
+        "_Pages 3\N{EN DASH}5: **not in this reply yet**. Use "
+        f"`{call_for.format('"3-5"')}` to see them._"
     )
-    assert f"`{call_for.format('"17-18"')}`" in result_text(second)
-    assert len(images(third)) == 2
+    assert "contentId=5001, page=5)` to see it._" in result_text(second)
+    assert len(images(third)) == 1
     assert "not in this reply" not in result_text(third)
     # The next call's pages are drawn while the app looks at the first ones.
-    assert queued == list(range(1, 17))
+    assert queued == [1, 2, 3, 4]
 
 
 def test_a_reply_ends_before_the_image_that_would_make_it_too_large(
@@ -270,6 +276,30 @@ def test_pages_not_drawn_in_time_are_asked_for_again_together(
     assert f"_Pages 1, 3: **not in this reply yet**. Use `{again}" in result_text(some)
     assert error(none, "still_processing").endswith(again)
     assert len(render_jobs(engine)) == 3
+
+
+def test_pages_that_all_failed_are_named_and_the_later_ones_keep_their_call(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 11)])
+    serve(fake_cms, {PDF_URL: lecture})
+    view(fake_cms, engine, store, contentId=5001, page=10, **COURSE)
+    request_renders(engine, 1, "", range(1, 9))
+    with engine.begin() as connection:
+        connection.execute(
+            update(jobs)
+            .where(jobs.c.kind == "render", jobs.c.status == "queued")
+            .values(status="failed", error="Fake reason.")
+        )
+
+    result = view(fake_cms, engine, store, contentId=5001, pages="1-9", **COURSE)
+
+    assert images(result) == []
+    for page in range(1, 9):
+        assert f"_Page {page}: can't be shown as an image. Fake reason._" in (
+            result_text(result)
+        )
+    assert "contentId=5001, page=9)` to see it._" in result_text(result)
 
 
 def test_an_app_that_shows_no_images_gets_an_honest_answer_and_nothing_is_drawn(

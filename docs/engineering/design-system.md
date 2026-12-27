@@ -303,7 +303,7 @@ Clients use the hints for their approval prompts: Claude lists the reading tools
 
 ### Format
 
-- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). A reply also carries a structured copy of its text, except one with images ([Structured copy](#structured-copy)).
+- **Markdown text** for all tools except `view_page`, which returns images. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). A reply also carries a structured copy of its text, except one with images ([Structured copy](#structured-copy)).
 - Start with a one-line heading that says what this is: `## CSEN 401 – Computer Programming Lab (season 70)`.
 - Use tables for row-like data (course lists, notifications, office hours copied from announcements). Use lists for weeks and items.
 - Announcements are converted **as-is** to Markdown, keeping tables, links and emphasis. The server doesn't summarise them; the AI does ([P03](../prd/P03-announcements-notifications.md)).
@@ -415,30 +415,56 @@ Details:
 - Code, `.txt`, `.text` and `.csv` files are returned as written (CSV is not turned into a table; indentation is kept), split between lines into pages of about 3,000 characters. Any encoding is read (UTF-8, UTF-16 or UTF-32 with or without a byte-order mark, otherwise Windows-1252); a file that looks like binary data gives a clear error ([T035](../tasks/T035-plain-text-and-image-files.md)).
 - A PNG or JPG file is one page with images; `view_page` returns the file itself ([T035](../tasks/T035-plain-text-and-image-files.md)). Its text is read by OCR as one large image, with the engine and limits of embedded images (English only; [T074](../tasks/T074-embedded-image-ocr.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md), amended 2026-12-20), and is the page's text under `[Image text]`. `ocr` stays false, so the page gets no `_(text from OCR)_` note. An image over 50 megapixels is not decoded and has no text, with no note, as for embedded images; if the 5-minute OCR limit ran out first, the page's text is `[Image text: not read, OCR reached the 5-minute limit for this file]`. The same applies to a PNG or JPG inside a ZIP.
 - A page with images, or with a drawing, chart, SmartArt or embedded object, is attached or listed ([Images with the text](#images-with-the-text)). Only while lecture images are [switched off](operations.md#lecture-images-switch), it gets a note instead: ``_(this page has images or drawings: use `view_page(course=2617, season=70, contentId=1234, page=7)` to see them)_`` ("slide" for a PowerPoint file; a file inside a ZIP adds its `inner_path`).
-- `view_page` returns only images: the page or slide, the PNG or JPG file, or each picture on a Word page in document order. EMF and WMF pictures on a Word page are left out, after the images, with ``_(1 EMF or WMF picture on this page left out: this format can't be shown as an image)_``. A page not drawn yet is queued and waited for up to 20 seconds; if it still isn't drawn, `still_processing` with the same call to retry ([T040](../tasks/T040-view-page-tool.md)).
+- `view_page` returns images: the page or slide, the PNG or JPG file, or each picture on a Word page in document order. EMF and WMF pictures on a Word page are left out, after the images, with ``_(1 EMF or WMF picture on this page left out: this format can't be shown as an image)_``. A page not drawn yet is queued and waited for up to 20 seconds; if it still isn't drawn, `still_processing` with the same call to retry ([T040](../tasks/T040-view-page-tool.md)).
+- `view_page` with `pages` (`"3, 7, 12-14"`) returns several pages in one reply ([T149](../tasks/T149-fast-page-images.md)). `page` alone replies with just the image, as before.
+  - Each image comes under its label: `_Slide 3 (1 of 4):_`.
+  - A reply has at most 8 images and 4 MB of them. It answers with the pages that are drawn and names the others on one line: ``_Pages 9–16: **not in this reply yet**. Use `view_page(course=2617, season=70, contentId=1234, pages="9-16")` to see them._``
+  - A page that can't be drawn is named with its error, an image over 4 MB with a call for it alone, and pages past the end with the file's page count.
 - OCR'd pages get `_(text from OCR)_`.
-- Pages not read because OCR reached its limit are named on one line where they would be: ``_Pages 2–5: **not read**, OCR reached the 5-minute limit for this file. Use `view_page(…, page=2)` to see them, one page per call._`` The last chunk's footer says so again: ``End of file, but pages 2–5 were not read, OCR reached the 5-minute limit for this file: see them with `view_page(…)`, or tell the student they are missing.`` `outline` and a ZIP's listing name them too ([T144](../tasks/T144-complete-file-reading.md)).
+- Pages not read because OCR reached its limit are named on one line where they would be: ``_Pages 2–5: **not read**, OCR reached the 5-minute limit for this file. Use `view_page(…, pages="2-5")` to see them._`` The last chunk's footer says so again: ``End of file, but pages 2–5 were not read, OCR reached the 5-minute limit for this file: see them with `view_page(…)`, or tell the student they are missing.`` `outline` and a ZIP's listing name them too ([T144](../tasks/T144-complete-file-reading.md)).
 - Text OCR'd from a large embedded image is added at the end of its page or slide under `[Image text, page n]` or `[Image text, slide n]`; in a Word file it appears where the image is, under `[Image text]` ([T074](../tasks/T074-embedded-image-ocr.md)). An image is large when it covers at least 25% of its page or slide, or is at least 300×300 px (pixel size only in Word files). If the OCR time limit ran out before some images were reached, the page says so in their place, for example `[Image text, page 3: 2 images not read, OCR reached the 5-minute limit for this file]` or, in a Word file, `[Image text: not read, OCR reached the 5-minute limit for this file]`.
 - Videos are MP4, MKV or WMV files under `/Uploads/` on the CMS. They return their link only and are never downloaded.
 - `still_processing`: `read_file` and `view_page` wait up to 20 seconds (and `view_page` as long again for a page image); if extraction or rendering still isn't finished, they say so rather than blocking longer. For a file not read yet, the message says it has **not** been read, to read the other ready files first and then call the given call again, and not to answer as if it had been read, naming the missing file if it is still not ready ([T085](../tasks/T085-token-budgeted-chunks.md)).
 
 #### Images with the text
 
-`read_file` attaches the images of the important pages in the part it returns ([T145](../tasks/T145-lecture-images-with-text.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)):
+This is what an app that shows attached images gets; [ChatGPT and Gemini get something else](#what-each-app-gets). `read_file` attaches the images of the important pages in the part it returns ([T145](../tasks/T145-lecture-images-with-text.md), [D07](../tdr/D07-hybrid-file-reading-libreoffice.md)):
 
 - A part ends once it holds 8 of them (`MAX_ATTACHED_IMAGES`), or before the one that would take them over 4 MB together, if its text hasn't reached the limit first ([T147](../tasks/T147-images-per-part.md)). So following the next calls to "End of file" gives every important image once. An image that is ready or queued for drawing counts, so a part ends at the same page whichever is ready; one that can't be drawn, or is over 4 MB alone, doesn't. Each comes right after its page's text, under the label `_Image 1 of 8: page 12_` ("slide" for PowerPoint).
 - Folded build steps count as one page, the one shown, so a build isn't attached step by step.
 - Every other page with something to see is on one line at the end of the part, before the footer, each page on one line only:
 
 ```
-_Pages 14, 17: **image not attached**. Part of the lecture: use `view_page(course=2617, season=70, contentId=1234, page=14)` to see them, one page per call._
+_Pages 14, 17: **image not attached**. Part of the lecture: use `view_page(course=2617, season=70, contentId=1234, pages="14, 17")` to see them._
 _Page 8: may hold a drawing or picture. Use `view_page(course=2617, season=70, contentId=1234, page=8)` to see it._
 _Pages 1–6: not checked for drawings yet; reading this part again in a few minutes attaches the important ones. If the text refers to a figure you don't have, use `view_page(course=2617, season=70, contentId=1234, page=1)` to see its page._
 ```
 
-- The first line is for important pages not drawn yet, that can't be drawn, or whose image is too large. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. A closing slide (at most 200 characters, with a line that only thanks the audience, or nothing but closing phrases and contact lines) is on the second line at most, so it takes no image place.
-- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while any OCR job, another file's extraction or another file's images come first, so a first read of a file that needs OCR gets its text at once.
+- The first line is for important pages not drawn yet, that can't be drawn, or whose image is too large. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. A closing slide (at most 200 characters, with a line that only thanks the audience, or nothing but closing phrases and contact lines) is on the second line at most, so it takes no image place. So is one with only "Questions?" and names, if it is one of the file's last two pages or the names are also on page 1; any other text on it keeps its image ([T149](../tasks/T149-fast-page-images.md)).
+- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while another file's extraction or images come first. A new file's first 8 images are drawn before its OCR, so its first read waits for them too ([T149](../tasks/T149-fast-page-images.md)). A PowerPoint file of 10 MB or more (`LARGE_DECK_BYTES`) takes longer than that to convert, so a read answers at once until its pages have been looked at.
 - Images never change the text. The size line at the top counts text only, an image is about 1,500 tokens more; its number of calls includes the parts that end on images.
+
+#### What each app gets
+
+The app is known by the name it registered its OAuth client with, in any case ([T149](../tasks/T149-fast-page-images.md), `ai_apps.py`). The table comes from the owner's tests in the real apps. An app that isn't listed, and one whose name isn't known, gets the images.
+
+| App | Client name | `read_file` | `view_page` |
+|---|---|---|---|
+| Claude and every other app | any other | Images attached | Images |
+| ChatGPT | `ChatGPT` | Text, and one call for the part's important pages | Images |
+| Gemini's app | `Google` | Text, and the pages it can't see | Text that says so, with the `read_file` call for the page's text |
+
+ChatGPT gets this line at the end of a part, which still ends at 8 important images. It comes at once, unless the worker is about to look at the part's pages (then after at most 8 seconds):
+
+```
+_Slides 14, 17: **important drawings**, part of the lecture, not shown by read_file in this app. Before you explain this part, use `view_page(course=2617, season=70, contentId=1234, pages="14, 17")` to see them._
+```
+
+Gemini's app gets this one, without a wait, and its parts end at the text limit only. Google's public pages don't say whether the app shows images from MCP servers; in the owner's test it didn't.
+
+```
+_Slides 14, 17: **important drawings you can't see**: this app doesn't show you page images from this server. Tell the student which slides to open in the file themselves, and don't guess what they show._
+```
 
 #### Compact text
 
