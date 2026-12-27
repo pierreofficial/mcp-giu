@@ -48,7 +48,7 @@ Not found, on purpose:
 
 ## Acceptance criteria
 
-- [x] In a PDF, text that can't be seen on the page is kept and marked where it stands, in `read_file`, `search` and `outline`. Evidence: `test_white_text_on_white_paper_is_kept_and_marked`, `test_each_hidden_line_has_its_mark_and_the_page_has_one_note`, @E2E@.
+- [x] In a PDF, text that can't be seen on the page is kept and marked where it stands, in `read_file`, `search` and `outline`. Evidence: `test_white_text_on_white_paper_is_kept_and_marked`, `test_each_hidden_line_has_its_mark_and_the_page_has_one_note`, and the real page read through `read_file` and `search` in containers. `outline` shows the start of the same text; no title of the real page is hidden, so it had no mark to show there.
 - [x] The page's text asks the AI to tell the student that hidden text is there and what it says, in neutral words. Evidence: the same tests, and `test_the_completeness_rule_and_guidance_are_in_the_instructions` for the server's line.
 - [x] White or light text on a dark shape, a coloured box, a picture or a dark slide isn't marked, and neither are the text layer of a scan, a watermark or pale readable text. Evidence: `test_what_can_be_seen_or_is_in_doubt_is_not_marked`.
 - [x] No other page changes, on real course files and public samples. Evidence: the measurement below.
