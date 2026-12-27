@@ -35,8 +35,8 @@ page numbers read_file gives, not numbers printed on the page itself.
 - Mark what you add from general knowledge as your own addition, without a page.
 {drawings}
 - If a file is still being read, go on with the others and return to it.
-- If a part says some pages aren't checked for drawings yet, read that part again \
-before finishing.
+- If a part says some pages aren't checked for drawings yet, act on it only where the \
+text refers to a figure you don't have.
 - Say plainly which pages or files you could not read."""
 
 DRAWINGS: dict[ImageMode, str] = {

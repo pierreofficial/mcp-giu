@@ -95,7 +95,8 @@ Measured on 2026-12-27 on the owner's PC. "Shown" means that the 95 % interval o
 - The markers were models of the same kind. They count drawings, and the new text asks for them, so part of the gain is expected.
 - The new-rules side also used the new `search`, so differences on the question skill can't be credited to its text.
 - The files are well-known public lectures that a model may know already.
-- The rules sent with a request grew by up to about 90 tokens (to at most 370), because the shared part grew. Each skill's own text is within 300.
+- The rules sent with a request grew by up to about 100 tokens (to at most 380), because the shared part grew. Each skill's own text is within 300.
+- After the measurement, one shared rule changed because T149's `read_file` stopped waiting for pages without pictures: the AI follows up on "not checked for drawings yet" only where the text refers to a figure it doesn't have, instead of reading the whole part again. That note appeared in none of the measured runs, so neither version of the rule is tested.
 
 ### Search
 
