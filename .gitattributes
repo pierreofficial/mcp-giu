@@ -1,2 +1,4 @@
 # Shell scripts run under bash, including Git Bash on Windows, which rejects CRLF.
 *.sh text eol=lf
+# The OCR models' SHA-256 is checked, so no byte may change on checkout.
+*.onnx binary

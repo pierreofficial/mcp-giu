@@ -31,6 +31,9 @@ COPY src ./src
 COPY tests ./tests
 RUN uv sync --locked
 
+# Fails the build if an OCR model is missing or has the wrong SHA-256 (T155).
+RUN /app/.venv/bin/python -c "from giu_cms_mcp.extract.ocr_models import check_models; check_models()"
+
 RUN useradd --create-home --uid 10001 app
 # The shared file store (T028). A new named volume mounted here copies this owner,
 # so uid 10001 can write to it in both the web and the worker container.

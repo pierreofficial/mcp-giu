@@ -67,6 +67,12 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - Tables without lines, in images or on turned pages are not read as tables.
   - The page's drawings, which were already read for the hints above, decide first whether its words are looked at. The number of lines, cells and words is limited per page, and a file stops looking for tables after 10 seconds.
   - Rejected: PyMuPDF's `find_tables` (it took boxes on slides for tables, dropped letters and changed text inside cells, and was slower), `pymupdf4llm` and MarkItDown (slower, glued words, worse equations, no page numbers).
+- **Amended 2026-12-27: the OCR models are in the repository** ([T155](../tasks/T155-ocr-models.md)). OCR runs PP-OCRv6 instead of the PP-OCRv4 models bundled in the `rapidocr-onnxruntime` wheel, which glue words together and lose numbers.
+  - Scanned pages use the "small" models, because OCR is the only text the AI gets there. Pictures use the faster "tiny" ones, and so does a scanned page on which "small" finds fewer than 3 lines, because "small" can miss a line that is almost alone.
+  - The files (37.5 MB) are in `extract/models/`, so local development, CI and the Docker image use the same ones and nothing is downloaded, at build time or at runtime.
+  - Their SHA-256 are checked in the image build and when a process that uses OCR starts. A missing or changed model stops it. The bundled models are never used instead.
+  - RapidOCR's model for upside-down lines is off, because it also turned some upright lines over and lost them. A line read with low confidence is read again upside down, and the surer reading is kept.
+  - They are made by PaddlePaddle, converted by RapidAI, and licensed under Apache-2.0. The licence and attribution are next to them.
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered

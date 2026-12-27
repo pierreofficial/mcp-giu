@@ -23,7 +23,7 @@ dependencies = [
     "python-docx>=1.2.0",
     "python-pptx>=1.0.2",
     "pyyaml>=6.0.3",
-    # English OCR with the models bundled in the wheel; nothing is downloaded at runtime.
+    # Runs the OCR models in `extract/models/`; nothing is downloaded at runtime (D07).
     "rapidocr-onnxruntime>=1.4.4",
     "requests>=2.34.2",
     "requests-ntlm>=1.3.0",
