@@ -20,6 +20,11 @@ notification read from the CMS (not the cache) is indexed through
 all keyed by the caller, and the `search` tool (T044) queries through
 `UserContext.search`.
 
+A plain query finds the texts with all its words first. When they are fewer than
+one page of hits, the texts with other forms of the words, then with only some of
+them, follow (`_relaxed`, T151, D05). They come from the same `tsv` columns: a
+word's English stem is matched as a prefix.
+
 `SearchIndex.search` unions the caller's `search_docs` with the `file_pages` of
 the files they have a `file_access` row for, ranks them with `ts_rank` (a title
 counts most; a file page's text counts like a document's body) and returns one
@@ -27,10 +32,11 @@ page of hits, each with where it is and a `ts_headline` snippet, plus what the
 index covers so far.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -45,21 +51,31 @@ from sqlalchemy import (
     Index,
     Join,
     PrimaryKeyConstraint,
+    Row,
     Table,
     Text,
     Uuid,
     and_,
+    case,
     cast,
     delete,
     exists,
     func,
     literal,
+    literal_column,
     null,
     select,
     tuple_,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL, TSVECTOR, insert
+from sqlalchemy.dialects.postgresql import (
+    ARRAY,
+    JSONB,
+    REAL,
+    TSQUERY,
+    TSVECTOR,
+    insert,
+)
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
@@ -181,6 +197,9 @@ class SearchResults:
     total: int
     """Every hit, over all pages."""
     coverage: SearchCoverage
+    looser: int = 0
+    """How many of them don't match the query as written, only some of its words or
+    other forms of them; they come last."""
 
 
 @dataclass(frozen=True)
@@ -413,43 +432,38 @@ class SearchIndex:
         with the total and what the index covers. With `course_id`, only that
         course's documents and files (any season) are searched.
 
+        Texts that match the query as written come first. When there are fewer than
+        `HITS_PER_PAGE` of them, looser matches follow (`_relaxed`). That depends
+        only on the query, never on `offset`, so the pages stay consistent.
+
         Documents are the user's own `search_docs` rows. File pages are reached only
         through the user's `file_access` rows (and `readable_by`), so a file they
         can't read never appears. Ties are broken by key, then page, so the pages
         of a result don't overlap.
         """
         row_user = self.row_user(user_id)
-        tsquery = search_query(query)
-        hits = _hits_query(row_user, tsquery, course_id)
-        order = (
-            hits.c.rank.desc(),
-            hits.c.sort_key,
-            hits.c.inner_path,
-            hits.c.page_no,
-        )
+        match = _exact(query)
         with self._engine.connect() as connection:
-            rows = connection.execute(
-                select(hits, func.count().over().label("total"))
-                .order_by(*order)
-                .offset(offset)
-                .limit(limit)
-            ).all()
-            if rows:
-                total = int(rows[0].total)
-            else:
-                total = connection.execute(
-                    select(func.count()).select_from(hits)
-                ).scalar_one()
+            rows, total = _page_of_hits(
+                connection, _hits_query(row_user, match, course_id), offset, limit
+            )
+            exact = total
+            relaxed = _relaxed(connection, query) if exact < HITS_PER_PAGE else None
+            if relaxed is not None:
+                match = relaxed
+                rows, total = _page_of_hits(
+                    connection, _hits_query(row_user, match, course_id), offset, limit
+                )
             docs = _doc_hits(
                 connection,
                 row_user,
-                tsquery,
+                match,
                 [r.doc_key for r in rows if r.doc_key is not None],
             )
             pages = _file_hits(
                 connection,
                 row_user,
-                tsquery,
+                match,
                 [
                     (r.file_id, r.inner_path, r.page_no)
                     for r in rows
@@ -463,7 +477,9 @@ class SearchIndex:
             else pages[(r.file_id, r.inner_path, r.page_no)]
             for r in rows
         ]
-        return SearchResults(hits=found, total=total, coverage=coverage)
+        return SearchResults(
+            hits=found, total=total, coverage=coverage, looser=total - exact
+        )
 
     def row_user(self, user_id: str) -> UUID:
         """The `users.id` the rows of `user_id` are stored under."""
@@ -503,6 +519,127 @@ def headline(
     )
 
 
+type _Tsv = ColumnElement[object]
+
+
+@dataclass(frozen=True)
+class _Match:
+    """Which texts a query finds, and in what order."""
+
+    condition: ColumnElement[object]
+    """The `tsquery` every hit matches."""
+    tier: Callable[[_Tsv], ColumnElement[int]]
+    """Hits of a higher tier come first, whatever their rank."""
+    rank: Callable[[_Tsv], ColumnElement[float]]
+    shown: Callable[[_Tsv], ColumnElement[object]]
+    """The `tsquery` whose words are marked in a hit's snippet."""
+
+
+def _exact(query: str) -> _Match:
+    """The query as written (`search_query`)."""
+    tsquery = search_query(query)
+    return _Match(
+        condition=tsquery,
+        tier=lambda tsv: literal(0),
+        rank=lambda tsv: _rank(tsv, tsquery),
+        shown=lambda tsv: tsquery,
+    )
+
+
+# A quoted phrase, `or` or `-word` says exactly what to find, so it isn't relaxed.
+_OPERATORS = re.compile(r'"|\bor\b|(?:^|\s)-\w', re.IGNORECASE)
+# A shorter stem as a prefix would match too many other words.
+_MIN_PREFIX = 4
+# What another form of a word counts for, beside the word as written.
+_FORM_WEIGHT = 0.5
+
+
+def _relaxed(connection: Connection, query: str) -> _Match | None:
+    """`query` with looser matches after the exact ones: first the texts with all
+    its words in any form, then those with some of them. None for a query with
+    operators or with nothing but English stop words."""
+    if _OPERATORS.search(query):
+        return None
+    lexeme = func.unnest(func.to_tsvector(SEARCH_CONFIG, query)).table_valued(
+        "lexeme", "positions", "weights"
+    )
+    # `english_stem` gives an empty list for a stop word ("the", "of").
+    stems = connection.execute(
+        select(
+            lexeme.c.lexeme,
+            func.ts_lexize(
+                literal_column("'english_stem'"), lexeme.c.lexeme, type_=ARRAY(Text)
+            ),
+        ).order_by(lexeme.c.lexeme)
+    ).all()
+    words = [(word, stem[0]) for word, stem in stems if stem]
+    if not words:
+        return None
+    forms = [_forms(word, stem) for word, stem in words]
+    exact = search_query(query)
+    written = _tsquery(" | ".join(_quoted(word) for word, _ in words))
+    every = _tsquery(" & ".join(forms))
+    some = _tsquery(" | ".join(forms))
+    return _Match(
+        condition=some,
+        tier=lambda tsv: case(
+            (tsv.op("@@")(exact), 2), (tsv.op("@@")(every), 1), else_=0
+        ),
+        rank=lambda tsv: case(
+            (tsv.op("@@")(exact), _rank(tsv, exact)),
+            else_=_rank(tsv, written) + _FORM_WEIGHT * _rank(tsv, some),
+        ),
+        shown=lambda tsv: case((tsv.op("@@")(exact), exact), else_=some),
+    )
+
+
+def _forms(word: str, stem: str) -> str:
+    """`word` or another form of it, in `tsquery` syntax: every word that starts with
+    its stem ("graph", "graphs"), and with "y" for a stem in "i" ("query",
+    "queries"). A short stem only matches itself and its plural."""
+    if not word.isalpha():
+        return _quoted(word)
+    forms = [_quoted(word)]
+    if len(stem) < _MIN_PREFIX:
+        forms += [_quoted(stem), _quoted(f"{stem}s")]
+    else:
+        forms.append(f"{_quoted(stem)}:*")
+        if stem.endswith("i"):
+            forms.append(f"{_quoted(f'{stem[:-1]}y')}:*")
+    return f"({' | '.join(dict.fromkeys(forms))})"
+
+
+def _quoted(lexeme: str) -> str:
+    escaped = lexeme.replace("\\", "\\\\").replace("'", "''")
+    return f"'{escaped}'"
+
+
+def _tsquery(value: str) -> ColumnElement[object]:
+    return cast(literal(value), TSQUERY)
+
+
+def _page_of_hits(
+    connection: Connection, hits: Subquery, offset: int, limit: int
+) -> tuple[Sequence[Row[Any]], int]:
+    """`limit` rows of `hits` from `offset`, best first, and how many there are."""
+    rows = connection.execute(
+        select(hits, func.count().over().label("total"))
+        .order_by(
+            hits.c.tier.desc(),
+            hits.c.rank.desc(),
+            hits.c.sort_key,
+            hits.c.inner_path,
+            hits.c.page_no,
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    if rows:
+        return rows, int(rows[0].total)
+    total = connection.execute(select(func.count()).select_from(hits)).scalar_one()
+    return rows, total
+
+
 def _course_doc(course_id: int) -> ColumnElement[bool]:
     condition: ColumnElement[bool] = search_docs.c.ref["courseId"].astext == str(
         course_id
@@ -515,20 +652,20 @@ def _course_doc(course_id: int) -> ColumnElement[bool]:
 _seen = file_access.alias("seen")
 
 
-def _hits_query(
-    row_user: UUID, tsquery: ColumnElement[object], course_id: int | None
-) -> Subquery:
-    """Every hit of the user, unordered: a document key or a file page, and its rank."""
+def _hits_query(row_user: UUID, match: _Match, course_id: int | None) -> Subquery:
+    """Every hit of the user, unordered: a document key or a file page, its tier
+    and its rank."""
     docs = select(
         search_docs.c.key.label("doc_key"),
         cast(null(), BigInteger).label("file_id"),
         literal("").label("inner_path"),
         literal(0).label("page_no"),
         search_docs.c.key.label("sort_key"),
-        _rank(search_docs.c.tsv, tsquery).label("rank"),
+        match.tier(search_docs.c.tsv).label("tier"),
+        match.rank(search_docs.c.tsv).label("rank"),
     ).where(
         search_docs.c.user_id == row_user,
-        search_docs.c.tsv.op("@@")(tsquery),
+        search_docs.c.tsv.op("@@")(match.condition),
     )
     pages = (
         select(
@@ -537,10 +674,11 @@ def _hits_query(
             file_pages.c.inner_path,
             file_pages.c.page_no,
             files.c.url.label("sort_key"),
-            _rank(file_pages.c.tsv, tsquery).label("rank"),
+            match.tier(file_pages.c.tsv).label("tier"),
+            match.rank(file_pages.c.tsv).label("rank"),
         )
         .select_from(_readable_pages(row_user))
-        .where(file_pages.c.tsv.op("@@")(tsquery), readable_by(row_user))
+        .where(file_pages.c.tsv.op("@@")(match.condition), readable_by(row_user))
     )
     if course_id is not None:
         docs = docs.where(_course_doc(course_id))
@@ -559,7 +697,7 @@ def _readable_pages(row_user: UUID) -> Join:
 def _doc_hits(
     connection: Connection,
     row_user: UUID,
-    tsquery: ColumnElement[object],
+    match: _Match,
     keys: Sequence[str],
 ) -> dict[str, SearchHit]:
     if not keys:
@@ -570,7 +708,9 @@ def _doc_hits(
             search_docs.c.kind,
             search_docs.c.title,
             search_docs.c.ref,
-            headline(search_docs.c.body, tsquery).label("snippet"),
+            headline(search_docs.c.body, match.shown(search_docs.c.tsv)).label(
+                "snippet"
+            ),
         ).where(search_docs.c.user_id == row_user, search_docs.c.key.in_(keys))
     ).all()
     return {
@@ -601,7 +741,7 @@ def _doc_hit(
 def _file_hits(
     connection: Connection,
     row_user: UUID,
-    tsquery: ColumnElement[object],
+    match: _Match,
     pages: Sequence[tuple[int, str, int]],
 ) -> dict[tuple[int, str, int], SearchHit]:
     if not pages:
@@ -620,7 +760,7 @@ def _file_hits(
             file_pages.c.file_id,
             file_pages.c.inner_path,
             file_pages.c.page_no,
-            headline(file_pages.c.text, tsquery).label("snippet"),
+            headline(file_pages.c.text, match.shown(file_pages.c.tsv)).label("snippet"),
             files.c.url,
             files.c.ext,
             _seen.c.content_id,

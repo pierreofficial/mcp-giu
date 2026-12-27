@@ -81,8 +81,10 @@ def register(server: GiuServer) -> None:
 
         `query` is words to find, in any letter case; "quoted words" must
         appear together, `or` between words finds either, and -word leaves
-        out hits with that word. Words are matched exactly (no stemming), so
-        try other forms of a word if nothing is found. `course` (optional)
+        out hits with that word. Use a few key terms in the language of the
+        text, usually English. Hits with all the words come first; when there
+        are few, hits with other forms of the words or only some of them
+        follow, and the reply says so. `course` (optional)
         keeps one course's hits, in any season: a course code ("CSEN 401"),
         part of its name or its courseId (if several courses match, the reply
         lists them: ask the student which one, then call again with its
@@ -210,7 +212,19 @@ def format_results(
         end="End of results.",
     )
     hits = [_hit(offset + n, hit) for n, hit in enumerate(results.hits, start=1)]
-    return compose(title, filters, coverage, notice, *hits, footer=footer)
+    looser = _looser_note(total - results.looser, results.looser)
+    return compose(title, filters, coverage, notice, looser, *hits, footer=footer)
+
+
+def _looser_note(exact: int, looser: int) -> str:
+    """Which hits don't have all the words, so the AI checks them before using them."""
+    if not looser:
+        return ""
+    others = "other forms of them or only some of them, best first"
+    if not exact:
+        return f"_No text has all of these words. The hits have {others}._"
+    first = "Only the first hit has" if exact == 1 else f"The first {exact} hits have"
+    return f"_{first} all of these words. The others have {others}._"
 
 
 def _hit(number: int, hit: SearchHit) -> str:
@@ -365,12 +379,12 @@ def _no_hits(course: ResolvedCourse | None, unread: int = 0) -> str:
     if course is not None and unread:
         return (
             f"No results{where} among what has been read. Read the files not read "
-            "yet (above), then search again, or try other words or other forms of "
-            "a word (matching is exact)."
+            "yet (above), then search again, or try other words, such as a synonym "
+            "or the English term."
         )
     return (
-        f"No results{where}. Try other words or other forms of a word (matching is "
-        "exact), or open the course or file it may be in first."
+        f"No results{where}. Try other words, such as a synonym or the English "
+        "term, or open the course or file it may be in first."
     )
 
 
