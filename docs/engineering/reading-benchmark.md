@@ -733,3 +733,81 @@ The real worker runs beside the call. "Without" is the same version with `--wait
 - All 14 decks need OCR, so their first read doesn't wait: the text comes in 1.6 / 2.9 s and the pages are named as not checked. The images come when the part is read again. With a wait long enough for the OCR they came after 18 to 62 s.
 - A new small file opened while the worker is busy with another file's images: 0.59 / 1.22 s before, 0.59 / 3.11 s after (15 files). The slow ones probably came just as the worker got free and waited for their own check.
 <!-- T147:end -->
+
+<!-- T150:begin -->
+## Tables in PDFs as Markdown tables (T150): before and after
+
+T150 writes a table that a PDF draws with lines as a Markdown table, in its place in the page's text. Everything else on the page is as before.
+
+- **Before:** `main` at `d73ec6c`
+- **After:** T150, `src/` at `8e7cfea` (before the rebase; `src/giu_cms_mcp/extract/tables.py` and `pdf.py` are the same after it)
+- **Date:** 2026-12-27. Both sides ran on the same Windows 11 PC (AMD EPYC, Python 3.12.10), one after the other in changing order, 3 times. Times are the median of the 3 runs. Other work ran on the PC at the same time.
+- **Files:** 85 public PDFs (6,232 pages): lecture notes, papers, books, datasheets, drug labels, financial reports and tax guides from engineering, CS, business, pharmacy and physics. Quality was also checked on 14 more (804 pages). Real course files were not measured.
+
+### Text and tokens
+
+| 85 files, 6,232 pages | Before | After |
+|---|---|---|
+| Pages with a word lost, added or changed | – | **0** |
+| Tables as Markdown | 0 | 596, on 474 pages of 50 files |
+| Tokens per file (characters ÷ 4), p50 / p95 | 18,587 / 165,154 | 18,587 / 165,154 |
+| Tokens, all files | 3,661,820 | 3,692,580 (+0.8%) |
+| Tokens, change per file, p50 / p95 / largest | – | +0.1% / +4.9% / +8.8% |
+
+The word check compares every page's words before and after, without the table marks. The 14 other files had no difference either. Each page's hints (formula, images, OCR) are the same.
+
+### Time
+
+| Extraction of a file | Before | After |
+|---|---|---|
+| All 85 files | 88.3 s | 102.3 s (+16%) |
+| Per file, p50 / p95 | 0.35 / 5.01 s | 0.46 / 5.09 s |
+| Extra per file, p50 / p95 / most | – | 0.08 / 1.02 / 1.82 s |
+| Per page, p50 / p95 | 7.7 / 29.5 ms | 8.8 / 43.1 ms |
+| Worst page | 1.04 s | 1.03 s |
+
+- By set: +9% on the 44 files used while writing it (few tables), +8% on 24 others, and +43% on 17 files that are full of tables.
+- The cheap check lets 2,294 of the 6,232 pages through. Finding the tables, with the check, took at most 0.12 s on a page. On a page made to be slow it took 0.24 s (measured before the last fix).
+- The production worker has 1 CPU and is slower than this PC.
+
+### Are the tables right?
+
+Two kinds of pages were read without having been used to write the rules: 135 random pages of 24 files, labelled by hand (78 real tables), and all 146 tables found in the 14 files kept for the end. One person compared them with the page images, by eye.
+
+| Labelled pages, first run on them | Tables | Found |
+|---|---|---|
+| Lines on all sides | 40 | 36 |
+| Level lines only | 17 | 9 |
+| Shaded rows | 11 | 2 |
+| No lines, or only the header underlined | 8 | 0 |
+| Inside a figure | 2 | 0 |
+| **All** | **78** | **47 (60%)** |
+
+No table was found on a labelled page without one. Over all pages of the same 24 files, that first run found 161 tables: 2 weren't tables, and at least 12 pages had one that was wrong inside or cut off from its labels, header or a column. A run on 17 further files (335 tables) found fewer of these, but still some. The rules were then made stricter, so those files are no longer unseen.
+
+The version in the PR ran once on the 14 files kept for the end, and wasn't changed after:
+
+| 146 tables on 804 unseen pages | Tables |
+|---|---|
+| A value in a wrong column, a column cut off, or a header left outside | 0 |
+| One row written as two (all words kept, in the right columns) | 3 |
+| The table's title takes the header row | 2 |
+| A form heading, two texts side by side, or a list whose first row becomes the header | 3 |
+| Not a table: the pin numbers of a chip drawing, as two small columns | 1 |
+
+How many tables were **missed** in these 14 files was not counted.
+
+### Does a model answer better?
+
+31 questions on the rows and columns of 12 pages, answered 5 times by a small, fast model with each text, and checked against the page images:
+
+| Right answers | Old text | New text |
+|---|---|---|
+| All 31 questions | 122 of 155 (79%) | **139 of 155 (90%)** |
+| Without the 15-column tax table (23 questions) | 97 of 115 (84%) | **112 of 115 (97%)** |
+| The 15-column tax table (8 questions) | 25 of 40 | 27 of 40 |
+
+- With the old text, all 5 runs gave GPT-3's CB accuracy (75.6) when asked for its CB F1 (52.0).
+- The new text was worse on 3 questions: one on the tax table (4 of 5 wrong, none before), one p-value (2 of 5 wrong, none before) and one more (1 of 5, none before).
+- This is a small check: one model, only pages where a table was found, and the 5 runs repeat the same questions, so they aren't independent. Claude, ChatGPT and Gemini were not tried.
+<!-- T150:end -->

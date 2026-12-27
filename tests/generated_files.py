@@ -41,7 +41,7 @@ class FakePage:
     `image` adds a small plain picture. `picture` adds a `picture_px` picture showing
     that text at `picture_rect` (points). `size` is the page's width and height in
     points; A4 portrait if not given. `figure` adds a picture of a plot, another one
-    for each number (T145)."""
+    for each number (T145). `table` is drawn as a ruled table (T150)."""
 
     text: str = ""
     figure: int = 0
@@ -51,6 +51,7 @@ class FakePage:
     picture: str = ""
     picture_px: tuple[int, int] = LARGE_PICTURE_PX
     picture_rect: tuple[float, float, float, float] = PICTURE_RECT
+    table: Sequence[Sequence[str]] = ()
 
 
 def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
@@ -71,6 +72,8 @@ def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
                 page.insert_image(pymupdf.Rect(spec.picture_rect), pixmap=picture)
             if spec.figure:
                 page.insert_image(FIGURE_RECT, pixmap=figure_picture(spec.figure))
+            if spec.table:
+                draw_table(page, spec.table)
         data: bytes
         if password is None:
             data = document.tobytes()
@@ -81,6 +84,28 @@ def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
                 owner_pw=password,
             )
         return data
+
+
+def draw_table(
+    page: pymupdf.Page, rows: Sequence[Sequence[str]], top: float = 100
+) -> None:
+    """A table with lines around cells of 100 by 20 points, from x = 72."""
+    right, bottom = 72 + 100 * len(rows[0]), top + 20 * len(rows)
+    for band in range(len(rows) + 1):
+        page.draw_line((72, top + 20 * band), (right, top + 20 * band))
+    for column in range(len(rows[0]) + 1):
+        page.draw_line((72 + 100 * column, top), (72 + 100 * column, bottom))
+    write_cells(page, rows, top)
+
+
+def write_cells(
+    page: pymupdf.Page, rows: Sequence[Sequence[str]], top: float = 100
+) -> None:
+    """The text of `draw_table` without its lines. An empty cell is left out."""
+    for band, row in enumerate(rows):
+        for column, cell in enumerate(row):
+            if cell:
+                page.insert_text((76 + 100 * column, top + 20 * band + 14), cell)
 
 
 def text_image(text: str) -> pymupdf.Pixmap:

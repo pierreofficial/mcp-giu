@@ -26,7 +26,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 | File type | Text | Images |
 |---|---|---|
-| PDF | `pymupdf` text per page; `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
+| PDF | `pymupdf` text per page, with tables drawn with lines as Markdown tables (amended 2026-12-27, below); `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
 | PowerPoint | `python-pptx` per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
 | Word | `python-docx`: headings, paragraphs, text boxes, equations and tables in order; OCR of large embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
 | Excel | `openpyxl`: each sheet as a Markdown table | None |
@@ -61,6 +61,12 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - It may wait up to 8 seconds for images the worker is about to make. This replaces "never waits" above.
   - A closing slide ("Thank you") is `maybe` at most.
   - A part costs at most about 12,000 tokens of images on top of its text. The whole file costs what its important images cost, about 1,500 tokens each.
+- **Amended 2026-12-27 (owner request): tables drawn with lines in a PDF are Markdown tables** ([T150](../tasks/T150-pdf-tables.md)). A PDF only draws lines and puts words between them, so a table's text arrived as loose cells and the assistant had to guess their rows and columns.
+  - `extract/tables.py` reads the lines the page draws and puts the page's own words in the cells between them. It reads tables with level and upright lines (or filled cells), and tables with level lines only, whose columns are the gaps between their texts.
+  - The page's text stays PyMuPDF's; only a table's words are replaced, in their place. A table is used only when it holds exactly the words it replaces. An area that looks doubtful keeps its text as it was.
+  - Tables without lines, in images or on turned pages are not read as tables.
+  - The page's drawings, which were already read for the hints above, decide first whether its words are looked at. The number of lines, cells and words is limited per page, and a file stops looking for tables after 10 seconds.
+  - Rejected: PyMuPDF's `find_tables` (it took boxes on slides for tables, dropped letters and changed text inside cells, and was slower), `pymupdf4llm` and MarkItDown (slower, glued words, worse equations, no page numbers).
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered

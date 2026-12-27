@@ -76,6 +76,7 @@ We make file reading compact, **lossless** and complete at read time, without ch
      - OCR isn't repeated for a page whose own text didn't change, unless the new version finds large pictures where the old one found none. When it is needed, it runs behind every student's job, and `read_file` names those pages as still being read. The text OCR read from their pictures before stays until the new text replaces it, and for good if OCR fails or runs out of time.
      - A file that had failed (for example a notebook, an unsupported type until now) is queued again behind every student's job.
      - A file that can't be read again keeps its old text.
+   - **Amended 2026-12-27: used for the second time (version 2)**, for the tables in PDFs ([T150](../tasks/T150-pdf-tables.md)). The list of types stays the same, because files of the other types may still have version 0. Their text doesn't change, so they only get the new version.
 5. **Token-budgeted chunks.** `read_file` fills each call up to about **10,000 tokens** of compact text, estimated as **characters ÷ 4**, always ending at a page boundary and returning at least one page. This replaces the fixed 20 pages. A `pages`/`slides` range larger than the budget is cut at the budget, and a smaller one is returned as asked. The footer always says how much was read and whether the file is finished:
    - ``Read pages 1–23 of 60 (38%). Not the end of the file. Next: `read_file(…, pages="24-60")` ``
    - `Read pages 41–60 of 60. End of file: all 60 pages read.`

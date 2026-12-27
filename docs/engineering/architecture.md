@@ -249,7 +249,7 @@ src/giu_cms_mcp/
   cms/          client, session pool (also holds each student's portal session), allow-list, rate limiter, kill switch, error-page detection
   portal/       student portal (M11): allow-list (T089), client (PortalClient: NTLM, bootstrap, User-Agent, closed-service detection; T088), kill switch (PORTAL_PAUSED)
   parsers/      home, all_courses, course_page, notifications, notification, chat; portal: portal_schedule, attendance_warnings, exam_seats, midterm_results, portal_evaluations, portal_service
-  extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, ocr, embedded (large-image OCR), pptx, docx, equations (PowerPoint and Word), xlsx, zip, notebook, text
+  extract/      registry (__init__), base (Page), markdown (shared table helper), pdf, tables (tables drawn with lines in a PDF), ocr, embedded (large-image OCR), pptx, docx, equations (PowerPoint and Word), xlsx, zip, notebook, text
   render/       pdf_page, pptx_slide
   archive/      import, course mapping, change detection (M9)
   store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings, usage (totals for the owner's dashboard)

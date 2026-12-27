@@ -233,6 +233,7 @@ There is no metrics service: these log events are the metrics ([T062](../tasks/T
 | Failed reclaim runs | `job_reclaim_failed` (warning: tried again a minute later) | `error` (only the exception type) |
 | Older files read again in the background ([Files read again](#files-read-again-after-an-extraction-change)) | `reextraction_failed` (warning: the file keeps its old text) | `error` (only the exception type) |
 | PDF pages whose drawing and formula hints failed ([T144](../tasks/T144-complete-file-reading.md)) | `pdf_hints_failed` (warning, once per file: the text is kept, those pages may lack a `view_page` hint) | `pages` (how many), `error` (only the exception types) |
+| PDF pages whose tables weren't looked for ([T150](../tasks/T150-pdf-tables.md)) | `pdf_tables_failed` (warning, once per file: those pages keep their text without Markdown tables) | `pages` (how many), `error` (only the exception types; `TimeoutError` means the file used up its 10 seconds) |
 | Images of important pages ([Images drawn in the background](#images-drawn-in-the-background), [T145](../tasks/T145-lecture-images-with-text.md)) | `lecture_images_done` (info, once per file); `lecture_images_not_chosen` (warning: that file's or slide deck's pages are listed instead), `lecture_image_failed` (warning: one page), `lecture_images_failed` (warning: tried again, at most 3 times), `lecture_images_given_up` (warning); `lecture_image_unreadable` (web, warning: the stored image is missing, the page is listed) | `file_id`, `seconds`, `images` for a finished file; `error` in the worker (without content), `page_no` and `error_type` for the web one. Never a file name |
 | Totals of students and connections ([Owner dashboard](#owner-dashboard)) | `usage_snapshot` (worker, info: every 10 minutes and when it starts), `usage_snapshot_failed` (warning: tried again 10 minutes later) | `students_connected`, `students_active_24h`, `students_active_7d`, `students_sign_in_needed`, `connections_active`, `telegram_linked`, `notifications_on`, `notifications_stopped`: totals only. `error` (only the exception type) for a failure. Every worker logs its own line, so take the latest or the highest, never a sum |
 
@@ -284,15 +285,16 @@ When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-fi
 - It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
 - Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
 - OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
-- Expect the worker's CPU to be busy until the older files are done. How many are left:
+- A file with a changed page is also checked for important images again. The images already drawn are kept.
+- Expect the worker's CPU to be busy until the older files are done. How many are left (version 2, [T150](../tasks/T150-pdf-tables.md)):
 
 ```sql
 SELECT ext, status, count(*) FROM files
-WHERE extraction_version < 1 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
+WHERE extraction_version < 2 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
 GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get version 0 and are read again after the next deploy.
+After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get its own, older version and are read again after the next deploy. To get the old text back too, revert the change and raise `EXTRACTION_VERSION` once more.
 
 ### Owner dashboard
 

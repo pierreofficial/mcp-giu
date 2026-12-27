@@ -10,6 +10,10 @@ formulas lost their layout (`formulas.py`) sets `has_formula`, so both point the
 to `view_page` (T144). These hints are best effort: an error in them never loses the
 page's text. The worker looks at the pictures too once it is idle, and what it finds
 (`file_pages.visual`) is used instead of `has_images` (`pdf_visuals.py`, T145).
+
+A table drawn with lines replaces its loose words as a Markdown table (`tables.py`,
+T150). That is best effort too: a page keeps its plain text after an error, or once a
+file has used up `TABLE_SECONDS`.
 """
 
 import logging
@@ -17,6 +21,7 @@ import re
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import compress
+from time import perf_counter
 from typing import Any
 
 import pymupdf
@@ -31,6 +36,7 @@ from giu_cms_mcp.extract.embedded import (
 )
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
+from giu_cms_mcp.extract.tables import table_lines, text_with_tables
 from giu_cms_mcp.extract.visuals import (
     HEAVY_CONTENT_BYTES,
     PageShapes,
@@ -54,6 +60,9 @@ MAX_STREAM_BYTES = 8_000_000
 SAFE_CONTENT_BYTES = 1_000_000
 # How many paths of a file are kept to find the shapes its pages repeat.
 MAX_KEPT_PATHS = 250_000
+# How long one file can spend on its tables, so that it can't hold up its first read.
+# Far above what a real file needs: the pages after it would lose their tables.
+TABLE_SECONDS = 10.0
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +96,14 @@ def extract_pdf(data: bytes) -> list[Page]:
         kept_paths = 0
         # The pages whose hints failed, with the error's type.
         failed: dict[int, str] = {}
+        failed_tables: dict[int, str] = {}
+        table_seconds = 0.0
         for index in range(document.page_count):
             page = document[index]
             # One text page serves both reads, so the page is interpreted once.
             textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
-            text = clean_text(page.get_text(textpage=textpage))
+            plain = page.get_text(textpage=textpage)
+            text = clean_text(plain)
             # Image XObjects and inline images both count.
             only_tiny = False
             if crowded:
@@ -105,11 +117,22 @@ def extract_pdf(data: bytes) -> list[Page]:
                 images = page.get_image_info()
                 has_images, large = bool(images), len(only_large(page, images))
                 crowded = crowded or len(images) > CROWDED_IMAGES
+            drawings = None
+            hints = Hints()
             try:
-                hints = page_hints(page, textpage, has_images)
+                drawings = read_drawings(page)
+                hints = page_hints(page, textpage, has_images, drawings)
             except Exception as exc:  # noqa: BLE001
                 failed[index] = type(exc).__name__
-                hints = Hints()
+            if drawings and text:
+                started = perf_counter()
+                try:
+                    if table_seconds > TABLE_SECONDS:
+                        raise TimeoutError
+                    text = with_tables(page, textpage, plain, drawings) or text
+                except Exception as exc:  # noqa: BLE001
+                    failed_tables[index] = type(exc).__name__
+                table_seconds += perf_counter() - started
             if hints.shapes is not None:
                 drawn[index] = hints.shapes
                 kept_paths += hints.paths
@@ -128,27 +151,56 @@ def extract_pdf(data: bytes) -> list[Page]:
                 flag_drawings(pages, drawn, failed)
                 drawn, kept_paths = {}, 0
     flag_drawings(pages, drawn, failed)
+    log_failed("pdf_hints_failed", failed)
+    log_failed("pdf_tables_failed", failed_tables)
+    return pages
+
+
+def log_failed(event: str, failed: dict[int, str]) -> None:
+    """Once per file, without the errors' messages: they could quote the file."""
     if failed:
-        # Once per file, without the message: it could quote the file.
         logger.warning(
-            "pdf_hints_failed",
+            event,
             extra={
                 "pages": len(failed),
                 "error": ", ".join(sorted(set(failed.values()))),
             },
         )
-    return pages
+
+
+def with_tables(
+    page: pymupdf.Page,
+    textpage: pymupdf.TextPage,
+    plain: str,
+    drawings: list[dict[str, Any]],
+) -> str | None:
+    """The page's text with its tables as Markdown, or `None` when it has none. `plain`
+    is the page's `get_text()`."""
+    drawn = table_lines(drawings)
+    if drawn is None:
+        return None
+    text = text_with_tables(
+        plain,
+        page.get_text("dict", textpage=textpage)["blocks"],
+        page.get_text("words", textpage=textpage),
+        drawn,
+        (page.rect.width, page.rect.height),
+    )
+    return None if text is None else clean_text(text)
 
 
 def page_hints(
-    page: pymupdf.Page, textpage: pymupdf.TextPage, has_images: bool
+    page: pymupdf.Page,
+    textpage: pymupdf.TextPage,
+    has_images: bool,
+    drawings: list[dict[str, Any]] | None,
 ) -> Hints:
+    """`drawings` is what `read_drawings` gave for the page."""
+    if drawings is None:
+        return Hints(draws_too_much=True)
     math = has_math_font(font[3] for font in page.get_fonts())
     if has_images and not math:
         return Hints()
-    drawings = read_drawings(page)
-    if drawings is None:
-        return Hints(draws_too_much=True)
     shapes = None
     if not has_images:
         shapes = read_shapes(page, drawings)
