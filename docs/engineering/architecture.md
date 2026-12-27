@@ -164,6 +164,8 @@ sequenceDiagram
     end
 ```
 
+The rest of the course is downloaded the same way **after the reply** ([T163](../tasks/T163-load-course-on-open.md)). `loading.py` works out which files of the page aren't stored, downloads them one by one over the student's open session (`cms/background.py`: only while the student has no request of their own running), and queues their extraction behind everything a student waits for. It ends 30 seconds after the student's last call and goes on with the next one. Limits, off switch and log events: [operations](operations.md#course-loading).
+
 Page and slide images come from the kept original, without a CMS request ([D12](../tdr/D12-keep-originals-render-on-demand.md)):
 
 - **Important pages in the background** ([T145](../tasks/T145-lecture-images-with-text.md)). When the worker has no job, `worker/visuals.py` takes one stored file, chooses the pages with a drawing or picture that matters, and draws them. `read_file` attaches the ones that are ready and lists the others. The work is done in a child process (`worker/visual_child.py`) at the lowest CPU priority, in steps short enough that a new job starts almost at once.
@@ -258,6 +260,7 @@ src/giu_cms_mcp/
   archive/      import, course mapping, change detection (M9)
   store/        db, migrations, migrate (and app_role, the DML-only app login), cache, files, volume, download, search, announcements, jobs, settings, usage (totals for the owner's dashboard)
   worker/       job loop and handlers (extract, ocr), reextract (older files, when idle), errors, settings (DATABASE_URL only, refuses GIU_* variables)
+  loading.py    loads the rest of an opened course after the reply (T163)
   config.py     settings (env vars, including the CMS_PAUSED and PORTAL_PAUSED kill switch overrides and PORTAL_USER_AGENT)
   logs.py       JSON log lines (configure_logging), secrets scrubbed
   user_context.py  UserContext: the calling user and their CMS and portal sessions (cms_get, portal_get)

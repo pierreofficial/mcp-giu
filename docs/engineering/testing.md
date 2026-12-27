@@ -212,6 +212,15 @@ A run passes the [P10](../prd/P10-file-reading-quality.md) goals when:
 - the coverage line matches the course;
 - wall time and tool calls are no worse than the baseline.
 
+### Course loading
+
+`tests/benchmark/course_loading.py` ([T163](../tasks/T163-load-course-on-open.md)) measures what a student gets after opening a course with no file read, against a slow fake CMS. It needs `DATABASE_URL`, and a worker that is already running on the same database and file store. The fake CMS is set to bursts from the production logs: 0.15 s per response, 10 MB/s, 2.3 s per login.
+
+- `one FOLDER`: one student and the files of `FOLDER` as a course. Seconds to the first reply, all files downloaded, all text searchable and the text of pictures; an answer from an unread file; the right page in the first 1, 3 and 10 hits; the student's own calls while the course loads.
+- `prepare`, `web` and `crowd`: 50 students who open 10 courses of 30 files at the same moment, each process on its own so that each can have production's limits. Waits, failures and database connections.
+
+It works on older checkouts too, where it calls `sync` again and again as the replies say. Its questions are the rarest words of sampled pages, so they show whether the page can be found, not how a student asks. Real course files stay outside the repo: the output has numbers only. As with the other load tests, decide from a GitHub runner, or a runner and a PC. Results are in [T163](../tasks/T163-load-course-on-open.md).
+
 ## CI
 
 - GitHub Actions on every PR and on `main`: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).

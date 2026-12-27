@@ -31,19 +31,19 @@ All students. Mostly during revision and when looking for a half-remembered deta
 | R2 | Each hit says where it is: course, week, item and `contentId`, page or slide number for files, and a short snippet. The AI can go straight to `read_file` or `view_page` |
 | R3 | Search uses Postgres full-text search (`tsvector`) with the `simple` configuration ([D05](../tdr/D05-postgres-storage-and-search.md)). Hits with all the words as written come first. When there are fewer than 10, hits with other forms of the words (singular, plural, verb endings) or with only some of them follow, and the reply says which is which ([T151](../tasks/T151-skills-and-search.md)). Group-chat messages are never indexed (privacy) |
 | R4 | File text hits come from the shared file cache, but only for files the student has access to by the access rule ([D06](../tdr/D06-shared-file-cache-access-rule.md)). A student never gets a hit from another student's per-user data |
-| R5 | `search` only covers what has been fetched or synced. Its response says how much is covered (for example which courses have been synced, and whether files were included). With a `course` whose page is cached, it also says how many of the course's files are not read yet (not downloaded or still being read) and that results may be incomplete, with hits or without, and gives the `read_file` and `sync(course=…, include_files=true)` calls that fix it ([T086](../tasks/T086-outline-tool.md)) |
+| R5 | `search` only covers what has been fetched or synced. Its response says how much is covered (for example which courses have been synced, and whether files were included). With a `course`, it also says when files of the course are not read yet, names up to 10 of them and says results are incomplete, with hits or without ([T086](../tasks/T086-outline-tool.md), [T163](../tasks/T163-load-course-on-open.md)). It first waits a few seconds for the unread files closest to the question. It never says something isn't there while files are unread, and without a hit it reads the course page again before it says so. File hits come only from files that are on the course page now ([D06](../tdr/D06-shared-file-cache-access-rule.md)) |
 | R6 | `sync(course?, season?, include_files?)` pre-fetches course pages, and optionally file text, so `search` covers everything. By default it syncs all current courses without files |
-| R7 | `sync` returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work. Page fetches and downloads run in short slices inside the student's own requests (the `sync` call and their later tool calls), pausing between them; text extraction runs as worker jobs ([T049](../tasks/T049-sync-tool.md)) |
-| R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS |
+| R7 | `sync` returns progress (courses done, files queued, files processed). Calling it again shows progress; it doesn't start duplicate work. Page fetches and downloads run inside the `sync` call and, for a short time, after the reply to it and to the student's later calls (R10); text extraction runs as worker jobs ([T049](../tasks/T049-sync-tool.md), [T163](../tasks/T163-load-course-on-open.md)) |
+| R8 | CMS page fetches and file downloads for `sync` are done by the web process with the student's own CMS session ([D09](../tdr/D09-web-owns-cms-worker-has-no-credentials.md)). They obey the per-user and global rate limits toward the CMS. File downloads after a reply have their own allowance of 40 a minute per student, inside the unchanged global limit (owner, 2026-12-27, [T163](../tasks/T163-load-course-on-open.md)) |
 | R9 | Long result lists follow the chunking convention ([design-system](../engineering/design-system.md#chunking)). `search` returns 10 hits per page |
-| R10 | `sync` is never triggered automatically in the background. It runs only when the student's assistant calls it |
-| R11 | If the CMS session expires during `sync`, the sync stops and saves its position, then resumes on the student's next tool call. The server never keeps a vault key to continue in the background. The opt-in notifications copy proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) is never used for `sync` either |
+| R10 | Opening a course (`get_course`, `outline`, `search` with a `course`, `read_file`, `view_page`) loads the rest of that course's files after the reply, for a short bounded time, over the CMS session already open for the student (owner, 2026-12-27, [T163](../tasks/T163-load-course-on-open.md); limits in [operations](../engineering/operations.md#course-loading)). Nothing else is loaded without being asked: a `sync` of other courses runs only when the student's assistant calls it. One switch turns the automatic loading off |
+| R11 | If the CMS session expires during `sync` or the loading after a reply, it stops and saves its position, then resumes on the student's next tool call. The server never keeps a vault key to continue in the background. The opt-in notifications copy proposed in [D18](../tdr/D18-opt-in-notifications-key-and-background-checks.md) is never used for `sync` either |
 
 ## Non-goals
 
 - Semantic or embedding-based search (not in the plan; full-text search first). [T151](../tasks/T151-skills-and-search.md)'s measurement left no clear gap for it to fill.
 - Searching other students' data, or any group chat (chat messages are not indexed, for privacy).
-- Continuous background syncing.
+- Continuous background syncing. Loading ends a short time after the student's last call (R10).
 
 ## Acceptance criteria
 
@@ -65,6 +65,13 @@ None.
 | Search language configuration | `simple`, with looser matches when there are few hits (R3) |
 | Hits per page for `search` | 10 (R9) |
 | What happens when the CMS session expires mid-sync | Stop and save the sync position, then resume on the student's next tool call. Never keep a key to continue in the background (R11) |
+
+### Decided (2026-12-27)
+
+| Question | Decision |
+|---|---|
+| May a course load without being asked? | Yes, for a short time after the reply that opened it (R10, owner, [T163](../tasks/T163-load-course-on-open.md)) |
+| How many downloads in a row? | Up to 40 per student; the server-wide limit doesn't change (R8, owner, [T163](../tasks/T163-load-course-on-open.md)) |
 
 ## Related
 

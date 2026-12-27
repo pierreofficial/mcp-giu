@@ -23,6 +23,7 @@ File URLs look like `/Uploads/{seasonId}/{courseId}/{weekId}/GIU_{courseId}_{sea
 2. **Access rule:** a student only receives a cached file if the file's link appeared in a course page fetched **with their own CMS session**. Each course page fetch records the file URLs the student can see.
 3. A request for a file the student has no recorded access to returns "not found", the same as a file that doesn't exist, so the response doesn't reveal that the file is cached.
 4. Search hits from file text ([P05](../prd/P05-search-and-sync.md)) obey the same rule.
+   - **Amended 2026-12-27** ([T163](../tasks/T163-load-course-on-open.md)): search uses only the files that are on the course page now. Each fetch refreshes `last_seen_at` of the links it shows, so a link with an older time than the newest one of its course was replaced or removed, and leaves search. It returns when the link does. A page with no items at all, a failed fetch and a changed layout change nothing. The access rule stays as it is: a removed file can still be read when the student asks for it by name, and the reply says it is no longer on the course page.
 5. ~~Original downloads are deleted after extraction. Only derived text and images are kept.~~ Superseded by [D12](D12-keep-originals-render-on-demand.md): originals are kept once in the shared cache, and pages are rendered on demand (important pages in advance since 2026-12-24).
 6. Per-user data (course pages, notifications, chat, announcement history) is **never shared**.
 
@@ -38,7 +39,7 @@ File URLs look like `/Uploads/{seasonId}/{courseId}/{weekId}/GIU_{courseId}_{sea
 ## Consequences
 
 - **Positive:** Popular lecture files cost one download for the whole cohort. Fewer CMS requests from our IP ([D11](D11-hosting-region-and-provider.md) known risks).
-- **Negative / trade-offs:** Access is "seen at least once in your own page fetch". If an instructor later removes a file, a student who already saw its link can still read the cached text. This matches what they could have downloaded already.
+- **Negative / trade-offs:** Access is "seen at least once in your own page fetch". If an instructor later removes a file, a student who already saw its link can still read the cached text. This matches what they could have downloaded already. Since 2026-12-27 it no longer appears in their searches (decision 4).
 - **Follow-up work:** Isolation tests for read, view and search across two fake users (M5, [testing](../engineering/testing.md#security-and-isolation-tests)).
 
 ## Evidence
