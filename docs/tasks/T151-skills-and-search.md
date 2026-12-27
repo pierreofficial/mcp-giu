@@ -1,7 +1,7 @@
 ---
 id: T151
 title: Stronger study skills and search that finds the right page
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P05, P10]
 related_decisions: [D05, D14]
