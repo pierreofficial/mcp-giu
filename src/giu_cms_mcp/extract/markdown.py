@@ -1,4 +1,4 @@
-"""Text helpers shared by the Office extractors (PPTX, DOCX)."""
+"""Text helpers shared by the extractors that write tables (PPTX, DOCX, PDF)."""
 
 from collections.abc import Sequence
 

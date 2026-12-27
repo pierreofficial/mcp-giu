@@ -30,7 +30,7 @@ __all__ = [
 # Stored with each file it read. Raise it when an extractor's output changes, and set
 # `worker.reextract.CHANGED_TYPES` to the types whose output changed: the worker then
 # reads those stored files again (T144).
-EXTRACTION_VERSION = 1
+EXTRACTION_VERSION = 2
 
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
 EXTRACTORS: dict[str, Extractor] = {

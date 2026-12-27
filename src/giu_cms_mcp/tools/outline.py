@@ -553,7 +553,8 @@ def _body(page: CompactPage) -> list[str]:
 
 def _title(text: str) -> str:
     """The first line of the page's own text (before image text and speaker
-    notes), else of its image text, cut to `TITLE_CHARS`; "" if it has none."""
+    notes), else of its image text, cut to `TITLE_CHARS`; "" if it has none. A
+    table's first row is its cells, without the Markdown marks."""
     own: list[str] = []
     image: list[str] = []
     in_image = False
@@ -569,7 +570,11 @@ def _title(text: str) -> str:
     lines = own or image
     if not lines:
         return ""
-    title = " ".join(lines[0].lstrip("#").split())
+    first = lines[0]
+    if first.startswith("| ") and first.endswith(" |"):
+        cells = [cell.strip() for cell in _CELL_SPLIT.split(first)[1:-1]]
+        first = ", ".join(cell.replace("\\|", "|") for cell in cells if cell) or first
+    title = " ".join(first.lstrip("#").split())
     if len(title) > TITLE_CHARS:
         title = title[: TITLE_CHARS - 1].rstrip() + _ELLIPSIS
     return title

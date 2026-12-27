@@ -39,7 +39,10 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import safe_error
 from giu_cms_mcp.worker.extract import ocr_batches, page_count, read_original
 
-# The types whose text or hints changed in `EXTRACTION_VERSION`.
+# The types whose text or hints changed since version 0. Version 2 changed only PDFs
+# (and ZIPs with PDFs in them), but a file of another type can still be at version 0,
+# and `store.reader` expects lecture images only of files at the current version.
+# Reading an unchanged file again writes nothing but its version.
 CHANGED_TYPES = ("docx", "ipynb", "pdf", "pptx", "text", "zip")
 # With no file left, how long until the next look: the previous image may still add
 # files while a deployment replaces it, and a file may have been busy.

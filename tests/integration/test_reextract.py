@@ -203,6 +203,25 @@ def test_a_ready_file_gets_its_missing_text_and_stays_readable(
     assert job_rows(engine) == []
 
 
+def test_a_stored_table_becomes_a_table_and_its_words_are_still_found(
+    engine: Engine, store: FileStore
+) -> None:
+    rows = [["Drug", "Dose"], ["Fakolol", "5 mg"], ["Mockicin", "250 mg"]]
+    loose = "Drug\nDose\nFakolol\n5 mg\nMockicin\n250 mg"
+    data = make_pdf([FakePage("Fake intro"), FakePage(table=rows)])
+    file_id = stored_before(engine, store, data, "pdf", {2: {"text": loose}})
+
+    assert Reextraction(engine, store).run_next() is True
+
+    assert page_texts(engine, file_id) == [
+        "Fake intro",
+        "| Drug | Dose |\n| --- | --- |\n| Fakolol | 5 mg |\n| Mockicin | 250 mg |",
+    ]
+    assert found_by_search(engine, "Fakolol 5 mg") == [2]
+    assert file_row(engine, file_id).status == "ready"
+    assert job_rows(engine) == []
+
+
 def test_the_fingerprint_follows_the_new_text_so_duplicates_are_hidden(
     engine: Engine, store: FileStore
 ) -> None:

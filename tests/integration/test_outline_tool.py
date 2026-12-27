@@ -361,6 +361,19 @@ def test_a_pdf_outline_has_a_line_per_page_with_build_steps_grouped(
     assert uploads(fake_cms) == []
 
 
+def test_a_page_that_starts_with_a_table_is_named_by_its_header_cells(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    table = [["Drug", "Dose|day"], ["Fakolol", "5 mg"], ["Mockicin", "250 mg"]]
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Intro"), FakePage(table=table)])})
+    tools = server(fake_cms, engine, store)
+    ok(call(tools, "read_file", contentId=5001, **COURSE))
+
+    output = ok(call(tools, "outline", contentId=5001, **COURSE))
+
+    assert "\n- Page 1: Intro\n- Page 2: Drug, Dose|day" in output.replace("\\", "")
+
+
 def test_slides_word_excel_text_and_image_outlines(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
