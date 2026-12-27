@@ -252,6 +252,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T157](T157-no-output-schemas.md) | [#375](https://github.com/pierreofficial/mcp-giu/issues/375) | Tools stop publishing an output schema | In Review | The tool list is smaller, and it is the first of two steps to stop sending each reply's text twice |
 | [T158](T158-wait-for-the-cms-cap.md) | [#385](https://github.com/pierreofficial/mcp-giu/issues/385) | Wait for the CMS cap instead of failing | In Review | When many students use the server at once, a tool call waits for its turn at the CMS, until 40 seconds after it started at most, instead of failing with "try again" |
 | [T160](T160-renew-ocr-text.md) | [#386](https://github.com/pierreofficial/mcp-giu/issues/386) | Read already OCR'd text again with the new models | In Review | Scanned pages and pictures of stored files get their text from the new models in the background, and keep the old text until then |
+| [T161](T161-faster-ci-tests.md) | [#388](https://github.com/pierreofficial/mcp-giu/issues/388) | CI tests finish well before the time limit | In Review | The same tests run in three parts at the same time, so a slow runner no longer cancels a healthy pull request |
 
 ## M10 order
 
