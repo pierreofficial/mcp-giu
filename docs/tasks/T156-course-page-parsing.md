@@ -55,7 +55,7 @@ On the older libxml2 in lxml's Windows package, a NUL character directly after a
 
 ## Measurement
 
-The production image with 0.5 CPU and 1 GiB, and generated pages with fake text. Other tests ran on the same PC, so small differences mean nothing.
+The production image with 0.5 CPU and 1 GiB, and generated pages with fake text. Measured on a PC with Docker Desktop, which makes work spread over many threads slower than on an Azure machine ([T162](T162-web-on-one-core.md)). Other tests ran on the same PC, so small differences mean nothing.
 
 One page, median of nine parses, two rounds:
 

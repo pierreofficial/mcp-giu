@@ -51,7 +51,7 @@ The whole server sends at most 5 requests a second to the CMS. A request that wo
 
 ## Measurement
 
-The production image with 0.5 CPU and 1 GiB, a real Postgres and a made-up CMS that answers in 0.3 s and logs in in 2.3 s. Other tests ran on the same PC. A student whose call fails tries again 5 seconds later, at most 6 times.
+The production image with 0.5 CPU and 1 GiB, a real Postgres and a made-up CMS that answers in 0.3 s and logs in in 2.3 s. Measured on a PC with Docker Desktop while other tests ran on it. A student whose call fails tries again 5 seconds later, at most 6 times.
 
 40 students open a new file each, all at once, three rounds:
 
@@ -96,7 +96,7 @@ The "before" times include students who gave up, so they look better than they w
 
 With 50 students the longest call took 10 seconds, so no app would give up.
 
-**A call can still take longer than 40 seconds.** In the slowest `overview` (88 s), 36 s were the wait for the cap. Most of the rest was the web process using its whole half CPU: the call goes to a worker thread about 40 times, and each time took about a second to come back. That was the same before this change (93 to 125 s).
+**How much longer than 40 seconds a call can take.** In the table above the slowest `overview` took 88 s, of which 36 s were the wait for the cap. Most of the rest was the web process using its whole half CPU. That came from Docker Desktop, where passing work between threads costs much more. On GitHub's Azure machines, with the same limits and [T159](https://github.com/pierreofficial/mcp-giu/pull/384) added, the longest call took 40.1 to 40.3 s and the median total wait was 44.5 s, so there the cap is the limit and not the CPU ([T162](T162-web-on-one-core.md)). The other numbers in this section were not measured again there.
 
 ## Blockers
 
@@ -105,4 +105,3 @@ None.
 ## Open questions
 
 - At a deploy, Container Apps gives a stopping process 30 seconds, so a call that has just started to wait can be cut off. The app shows a connection error and the student asks again. Setting `terminationGracePeriodSeconds` to 60 would avoid it.
-- `overview` and `get_course` store each course page in about five separate transactions. Doing it in one would save most of the time above in a crowd.
