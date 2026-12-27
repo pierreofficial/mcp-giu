@@ -138,8 +138,8 @@ def register(server: GiuServer) -> None:
         skill = skills.find(task)
         if skill is not None and not await reader.study_skills_on():
             skill = None
-        rules = Markdown(skills.rules(skill)) if skill is not None else ""
         mode = await ctx.request_context.lifespan_context.image_mode()
+        rules = Markdown(skills.rules(skill, mode)) if skill is not None else ""
         if contentId is None and url is None and archiveId is None:
             if course is None:
                 raise tool_error(
