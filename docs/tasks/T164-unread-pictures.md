@@ -42,7 +42,8 @@ Owner decision (2026-12-27): fix both. Small pictures are read on condition that
 4. The rule needs the whole file. Extraction and OCR both call `pictures_to_read` with the same pages, so the picture numbers match.
 5. Which pages are important, and so which images come with the text, still depends on large pictures only.
 6. A picture that can't be decoded leaves a `pictures_not_read` line in the log, with a count and the kind of error only.
-7. No new version number. Version 2 of extraction and OCR ([T150](T150-pdf-tables.md), [T160](T160-renew-ocr-text.md)) isn't deployed yet, so every stored file is read again once anyway. **T164 has to ship in the same release as version 2.** If version 2 ships first, both numbers have to go to 3.
+7. The OCR process empties MuPDF's cache (up to 256 MB of decoded pictures and fonts) after each picture and each batch of pages, as the process that draws page images already does. Before, it grew over the pages of a heavy PDF.
+8. No new version number. Version 2 of extraction and OCR ([T150](T150-pdf-tables.md), [T160](T160-renew-ocr-text.md)) isn't deployed yet, so every stored file is read again once anyway. **T164 has to ship in the same release as version 2.** If version 2 ships first, both numbers have to go to 3.
 
 ## Acceptance criteria
 
@@ -98,7 +99,7 @@ The page that no search could find before is now the first result.
 
 ### On top of T149, T151 and T163
 
-The tables above compare with `main`. T164 now ships on top of three other changes, so the most important numbers were measured again there, before (`85a5290`) and after T164 and T165 together.
+The tables above compare with `main`. T164 now ships on top of three other changes, so the most important numbers were measured again there, before (`85a5290`) and after T164 and T165 together. These times were measured before the OCR process emptied its cache (step 7).
 
 | | Before | After |
 |---|---|---|
@@ -116,14 +117,16 @@ First replies take longer than in the tables above because of T149: a reply wait
 
 **Worker memory** (limit 2 GiB), measured per process with production's own entry point. The worker was never killed. Peak of the whole container:
 
-| | Before | After |
-|---|---|---|
-| Heaviest public PDF alone, 160 pages (three runs each) | 1,300 to 1,352 MiB | 1,351 to 1,436 MiB |
-| That PDF while the whole course loads | – | 1,419 MiB |
-| Five heavy files, 5 seconds apart | – | 1,500 MiB |
-| Eight heavy files, timed so that OCR, drawing and LibreOffice overlap | 1,398 MiB | 1,489 and 1,539 MiB |
+| | Before | After, cache kept | After, cache emptied (this PR) |
+|---|---|---|---|
+| Heaviest public PDF alone, 160 pages | 1,300 to 1,352 MiB (three runs) | 1,351 to 1,436 MiB (four runs) | 1,176 to 1,201 MiB (three runs) |
+| Eight heavy files, timed so that OCR, drawing and LibreOffice overlap | 1,398 MiB | 1,445 to 1,539 MiB (three runs) | 1,338 and 1,363 MiB |
+| That PDF while the whole course loads | – | 1,419 MiB | not measured |
+| Five heavy files, 5 seconds apart | – | 1,500 MiB | not measured |
 
-- The peak is the OCR process, which grows over the pages of a heavy PDF. It isn't T164: the same process alone reached 870 and 1,023 MiB before, and 856 and 1,003 MiB after.
+- The peak was the OCR process, which kept MuPDF's cache and grew over the pages of a heavy PDF, with and without T164. In the 160-page PDF it now reaches 718 to 765 MiB instead of 853 to 1,001 MiB.
+- Emptying the cache costs no measurable time: the 160-page PDF took 77 to 80 s, against 77 s in a run without it on the same evening, and the eight files 255 and 266 s, against 258 s. The text of all 1,101 pages is the same.
+- In the run with 1,338 MiB one view failed in the test client, so 8 fewer pages were drawn. The run with 1,363 MiB drew the same pages as the one with 1,445 MiB.
 - The memory numbers in the tables above are too high on both sides: they come from a test script that every child process loaded too, which production doesn't do.
 
 **Still missed:** content smaller than 1.25% of its page, pages with more than 20 pictures, and arrows and multiplicities that OCR can't read. `view_page` shows them.
