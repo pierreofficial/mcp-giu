@@ -260,6 +260,7 @@ def find_tables(
         if not any(overlaps(table.box, other.box) for other in tables):
             check(table, page_size, most_empty)
             check_starts(table, between(table.box[1] - 40, table.box[1]))
+            check_labels(table, between(table.box[1], table.box[3]))
             tables.append(table)
 
     for group in drawn.ruled:
@@ -279,7 +280,7 @@ def find_tables(
             with suppress(Doubtful):
                 box = left, start, right, end
                 table = open_table(box, drawn.loose, nearby)
-                check_not_part(table, box, drawn.loose, around)
+                check_not_part(box, drawn.loose)
                 add(table)
     for group in drawn.filled:
         box = bounds(*group)
@@ -700,6 +701,23 @@ def check_starts(table: Table, above: Iterable[Word]) -> None:
         raise Doubtful("rows above it")
 
 
+def check_labels(table: Table, around: Iterable[Word]) -> None:
+    """Lines or colour under the numbers only leave out what the rows are about."""
+    named = sum(
+        not is_value(row[0]) and row[0] not in ("", *CURRENCY) for row in table.rows
+    )
+    if named * 2 > len(table.rows):
+        return
+    rows = {round(word.middle[1]) for word in table.words}
+    labels = {
+        round(word.middle[1])
+        for word in around
+        if word.box[2] < table.box[0] and sum(map(str.isalpha, word.text)) > 2
+    }
+    if 2 * sum(not labels.isdisjoint((y - 1, y, y + 1)) for y in rows) > len(rows):
+        raise Doubtful("labels beside it")
+
+
 def merged_cells(
     level: Sequence[Rule],
     upright: Sequence[Rule],
@@ -858,10 +876,8 @@ def open_areas(
         start = max(end, start + 1)
 
 
-def check_not_part(
-    table: Table, box: Box, level: Iterable[Rule], around: Iterable[Word]
-) -> None:
-    """Lines with gaps, or lines under the numbers only, hold a part of a table."""
+def check_not_part(box: Box, level: Iterable[Rule]) -> None:
+    """Lines with gaps at the same heights are one table drawn in parts."""
     left, top, right, bottom = box
     beside = [
         rule
@@ -876,16 +892,6 @@ def check_not_part(
     shared = [y for y in heights if any(abs(rule[0] - y) < 1 for rule in beside)]
     if len(shared) > 2:
         raise Doubtful("lines beside it")
-    if sum(is_value(row[0]) for row in table.rows) * 2 < len(table.rows):
-        return
-    rows = {round(word.middle[1]) for word in table.words}
-    labels = {
-        round(word.middle[1])
-        for word in around
-        if word.box[2] < left and top <= word.middle[1] <= bottom
-    }
-    if 2 * sum(not labels.isdisjoint((y - 1, y, y + 1)) for y in rows) > len(rows):
-        raise Doubtful("labels beside it")
 
 
 def boxed_open_table(group: Group, box: Box, nearby: Sequence[Word]) -> Table:
