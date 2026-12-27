@@ -171,7 +171,7 @@ class Student:
 
     def serve(self, home: str = "normal") -> None:
         """Serve every page the tools read. `home` is the home page fixture:
-        "normal" for list_courses, "unseen_normal" for overview."""
+        "unseen_normal" for overview."""
         pages = self.cms.pages
         for path, name, page in (
             (ALL_COURSES_PATH, "normal", "all_courses"),
@@ -449,7 +449,7 @@ def test_list_courses(world: World, pair: tuple[Student, Student]) -> None:
     body = world.own(second, "list_courses")
 
     # Read from the second student's own account, not the first one's cache.
-    assert second.requests_to(HOME_PATH) == 1
+    assert second.requests_to(ALL_COURSES_PATH) == 1
     assert f"| {first.other_course} |" not in body
     assert f"| {second.other_course} |" in body
 

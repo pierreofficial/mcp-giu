@@ -29,7 +29,6 @@ from giu_cms_mcp.cms.session_pool import (
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID, DEV_USER_ID
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH, course_page_path
-from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.store.access import FileAccess, readable_by
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.search import SearchIndex, search_query
@@ -79,10 +78,8 @@ def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def serve(fake_cms: FakeCms, files: dict[str, bytes]) -> None:
-    """The course list, course 2617's page and `files`, plus the home page for
-    `list_courses`, the other tool call that goes on with a paused sync."""
+    """The course list, course 2617's page and `files`."""
     serve_course_page(fake_cms, files)
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
 
 
 def serve_math_page(fake_cms: FakeCms) -> None:

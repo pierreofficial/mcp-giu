@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page, redirect
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page, redirect
 from mcp.client import Client
 
 from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey, seal_copy
@@ -25,6 +25,7 @@ from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.logs import APP_LOGGER, JsonFormatter, configure_logging, scrub
 from giu_cms_mcp.notify import copy_key
 from giu_cms_mcp.notify.copy_key import LocalKeyUnwrapper, UnwrapUnavailable, open_round
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.server import GiuServer
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -32,14 +33,14 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
 )
 
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms" / "home"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms" / "all_courses"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
 WRONG_PASSWORD = "Wrong-Passw0rd!"
 DB_PASSWORD = "fake-db-passw0rd"
 SESSION_COOKIE = "fakesessioncookie0123456789"
 NT_HASH = nt_hash_from_password(Secret(FAKE_PASSWORD)).get_secret_value()
 # Course names from the fixture page: CMS content, which must never be logged.
-COURSE_NAMES = ("Example Programming Lab", "Example Mathematics", "Example Writing")
+COURSE_NAMES = ("Example Programming Lab", "Example Mathematics", "Example Physics")
 
 logger = logging.getLogger(f"{APP_LOGGER}.test")
 
@@ -216,11 +217,13 @@ def test_a_full_fake_session_logs_no_secret_or_content(
     """testing.md: login, tools and a 401 with log capture; nothing secret appears."""
     cms = fake_cms
     server = dev_server(cms, FAKE_PASSWORD)
-    cms.pages[HOME_PATH] = page("normal")
+    cms.pages[ALL_COURSES_PATH] = page("normal")
     list_courses(server)
-    cms.pages[HOME_PATH] = page("layout_changed")
+    cms.pages[ALL_COURSES_PATH] = page("layout_changed")
     list_courses(server)
-    cms.pages[HOME_PATH] = redirect("/signalr/negotiate?access_token=fake-query-token")
+    cms.pages[ALL_COURSES_PATH] = redirect(
+        "/signalr/negotiate?access_token=fake-query-token"
+    )
     list_courses(server)
     rejected = FakeCms(bytes.fromhex(NT_HASH))
     list_courses(dev_server(rejected, WRONG_PASSWORD))

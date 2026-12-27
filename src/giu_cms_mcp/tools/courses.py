@@ -1,7 +1,8 @@
 """Course tools: `list_courses` (P02 R1, R2) and `get_course` (P02 R3, R4).
 
-`list_courses`: `season="current"` (the default) reads the home page, `"all"`
-or a season ID the all-courses page.
+`list_courses` reads the all-courses page, the page (and cache entry) the other
+course tools start with. For `season="current"` (the default) it also reads the
+home page, but only when no season is marked current (T159).
 
 `get_course` resolves its `course` argument (T019), then reads that course's
 page in the resolved season, current or previous, and returns its
@@ -168,10 +169,15 @@ def register(server: GiuServer) -> None:
 
 
 async def read_current_courses(user: UserContext) -> Cached[list[Course]]:
-    """The home page's course list, cached per user for `COURSE_LIST_TTL`.
+    """The courses of the season the all-courses page marks as current, or the home
+    page's course list when it marks none. Cached per user for `COURSE_LIST_TTL`.
 
     Raises `ToolError` for CMS errors (`cms_errors`).
     """
+    seasons = await read_all_courses(user)
+    current = next((s for s in seasons.value if s.current), None)
+    if current is not None:
+        return Cached(list(current.courses), seasons.age)
 
     async def read() -> list[Course]:
         with cms_errors("The CMS home page with the course list was not found."):

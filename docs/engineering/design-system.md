@@ -661,7 +661,7 @@ Never include stack traces, URLs with session data, usernames or secrets in erro
 Tools raise errors as the SDK's `ToolError` (`tool_error(code, message)`; `cms_errors()` maps CMS and parser failures, `portal_errors()` student portal failures). The SDK puts its own prefix in front, so the AI receives:
 
 ```text
-Error executing tool list_courses: **Error `not_found`:** The CMS home page with the course list was not found.
+Error executing tool list_courses: **Error `not_found`:** The CMS page with all your courses was not found.
 ```
 
 The prefix can't be turned off for a raised error, and the SDK adds it to argument-validation errors too, so the server keeps the form above unchanged after it: the AI should act on the `` **Error `code`:** `` marker wherever it appears. The original exception is dropped (`raise … from None`), so its text and traceback never reach the client. Any other exception is a crash: the SDK returns only `Error executing tool <name>` (no code, nothing from the exception) and logs the traceback on the server.

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from fake_cms import HOME_PATH, FakeCms, Page
+from fake_cms import FakeCms, Page
 from mcp.client import Client
 from tool_harness import HTML, FakeCredentialSource, fixture, text
 
@@ -24,6 +24,7 @@ from giu_cms_mcp.notify.messages import (
     password_expiry_warning,
 )
 from giu_cms_mcp.notify.password_expiry import warning_stage
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.server import create_server
 
 CYCLE = PasswordCycle()
@@ -182,7 +183,9 @@ def test_no_note_without_an_estimate() -> None:
 def test_tool_replies_carry_the_note_and_a_failure_changes_nothing(
     fake_cms: FakeCms,
 ) -> None:
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
     user = uuid4()
     clock = Clock()
 

@@ -29,6 +29,7 @@ from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, Sessi
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
 from giu_cms_mcp.logs import APP_LOGGER, configure_logging
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.portal.allow_list import BlockedPortalRequestError
 from giu_cms_mcp.portal.allow_list import check_request as check_portal_request
 from giu_cms_mcp.server import GiuServer
@@ -37,7 +38,7 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore::requests_ntlm.requests_ntlm.NoCertificateRetrievedWarning"
 )
 
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms" / "home"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "cms" / "all_courses"
 WRONG_PASSWORD = "Wrong-Passw0rd!"
 
 logger = logging.getLogger(f"{APP_LOGGER}.test")
@@ -124,7 +125,7 @@ def test_a_layout_change_in_a_tool_alerts_and_is_counted_as_a_tool_outcome(
     log_stream: io.StringIO, fake_cms: FakeCms
 ) -> None:
     body = (FIXTURES / "layout_changed.html").read_text(encoding="utf-8")
-    fake_cms.pages[HOME_PATH] = Page(body=body)
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=body)
 
     call_tool(dev_server(fake_cms), "list_courses")
 
@@ -147,7 +148,7 @@ def test_tool_calls_are_logged_with_their_outcome(
     log_stream: io.StringIO, fake_cms: FakeCms
 ) -> None:
     body = (FIXTURES / "normal.html").read_text(encoding="utf-8")
-    fake_cms.pages[HOME_PATH] = Page(body=body)
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=body)
     server = dev_server(fake_cms)
 
     call_tool(server, "list_courses")

@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from fake_cms import HOME_PATH, FakeCms, Page
+from fake_cms import FakeCms, Page
 from sqlalchemy.exc import OperationalError
 from tool_harness import (
     CMS,
@@ -36,7 +36,7 @@ from giu_cms_mcp.store.cache import (
     CHAT_TTL,
     COURSE_LIST_TTL,
     COURSE_PAGE_TTL,
-    COURSES_CURRENT_KEY,
+    COURSES_ALL_KEY,
     NOTIFICATION_TTL,
     NOTIFICATIONS_TTL,
     PAST_COURSE_PAGE_TTL,
@@ -74,7 +74,6 @@ def serve_everything(fake_cms: FakeCms) -> None:
         body = (FIXTURES / "chat" / f"{name}.json").read_text(encoding="utf-8")
         fake_cms.pages[path] = Page(body=body, headers=JSON)
 
-    html(HOME_PATH, fixture("normal"))
     html(ALL_COURSES_PATH, fixture("normal", page="all_courses"))
     html(course_page_path(2617, 70), course_page(2617, 70))
     html(course_page_path(2618, 70), course_page(2618, 70))
@@ -88,7 +87,7 @@ def serve_everything(fake_cms: FakeCms) -> None:
 
 # (tool, arguments, TTL, the request the cache saves)
 CASES: list[tuple[str, dict[str, Any], timedelta, str]] = [
-    ("list_courses", {}, COURSE_LIST_TTL, HOME_PATH),
+    ("list_courses", {}, COURSE_LIST_TTL, ALL_COURSES_PATH),
     ("list_courses", {"season": "all"}, COURSE_LIST_TTL, ALL_COURSES_PATH),
     ("list_courses", {"season": 65}, COURSE_LIST_TTL, ALL_COURSES_PATH),
     (
@@ -181,19 +180,18 @@ def test_refresh_reads_the_cms_again_and_restarts_the_ttl(fake_cms: FakeCms) -> 
 
 def test_one_users_entry_is_never_returned_to_another(fake_cms: FakeCms) -> None:
     cache = MemoryCache()
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
+    page = fixture("normal", page="all_courses")
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=page, headers=HTML)
     a_first = asyncio.run(read_current_courses(fake_user(fake_cms, "a", cache=cache)))
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("edge"), headers=HTML)
+    other = page.replace("2617", "3001")
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=other, headers=HTML)
 
     b = asyncio.run(read_current_courses(fake_user(fake_cms, "b", cache=cache)))
     a_again = asyncio.run(read_current_courses(fake_user(fake_cms, "a", cache=cache)))
 
     assert b.age is None and b.value != a_first.value
     assert a_again.age is not None and a_again.value == a_first.value
-    assert set(cache.entries) == {
-        ("a", COURSES_CURRENT_KEY),
-        ("b", COURSES_CURRENT_KEY),
-    }
+    assert set(cache.entries) == {("a", COURSES_ALL_KEY), ("b", COURSES_ALL_KEY)}
     assert len(page_requests(fake_cms)) == 2
 
 
@@ -253,13 +251,13 @@ def test_an_unreadable_entry_is_read_again(
 ) -> None:
     serve_everything(fake_cms)
     cache = MemoryCache()
-    cache.put("dev", COURSES_CURRENT_KEY, [{"code": 401}], COURSE_LIST_TTL)
+    cache.put("dev", COURSES_ALL_KEY, [{"code": 401}], COURSE_LIST_TTL)
     caplog.set_level(logging.WARNING)
 
     result = call(dev_server(fake_cms, cache=cache), "list_courses")
 
     assert "CSEN 401" in text(result) and "_Cached" not in text(result)
-    assert requests_to(fake_cms, HOME_PATH) == 1
+    assert requests_to(fake_cms, ALL_COURSES_PATH) == 1
     assert "cache_entry_unreadable" in caplog.text
-    stored = cache.entries["dev", COURSES_CURRENT_KEY][0]
-    assert isinstance(stored, list) and json.dumps(stored).count("course_id") == 3
+    stored = cache.entries["dev", COURSES_ALL_KEY][0]
+    assert isinstance(stored, list) and json.dumps(stored).count("course_id") == 5
