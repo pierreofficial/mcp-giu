@@ -28,6 +28,7 @@ from giu_cms_mcp.render.pptx_slide import (
     CONVERT_TIMEOUT_SECONDS,
     NO_IMAGES,
     ConversionError,
+    ConversionInterrupted,
     ConversionTimeout,
     convert_pptx_to_pdf,
     render_slide,
@@ -48,7 +49,7 @@ folder = pathlib.Path(sys.argv[1])
 if folder.joinpath("keep-deck").exists():
     folder.joinpath("converted.pptx").write_bytes(pathlib.Path(sys.argv[-1]).read_bytes())
 if folder.joinpath("exit-now").exists():
-    sys.exit(0)
+    sys.exit(int(folder.joinpath("exit-now").read_text() or 0))
 child = (
     "import pathlib, sys, time; folder = pathlib.Path(sys.argv[1]); "
     "(folder / 'child-started').touch(); time.sleep(4); "
@@ -225,12 +226,17 @@ def test_conversion_past_the_time_limit_is_killed_with_its_children(
     assert any('"ExportHiddenSlides"' in arg for arg in args)
 
 
-def test_conversion_without_a_pdf_fails(tmp_path: Path) -> None:
-    (tmp_path / "exit-now").touch()
+@pytest.mark.parametrize(("exit_code", "interrupted"), [(0, False), (137, True)])
+def test_conversion_without_a_pdf_fails(
+    tmp_path: Path, exit_code: int, interrupted: bool
+) -> None:
+    # 137: LibreOffice was killed, as the container does when its memory is used up.
+    (tmp_path / "exit-now").write_text(str(exit_code))
     deck = make_pptx([FakeSlide(title="Fake")])
 
-    with pytest.raises(ConversionError, match=CONVERSION_FAILED):
+    with pytest.raises(ConversionError, match=CONVERSION_FAILED) as raised:
         convert_pptx_to_pdf(deck, soffice=fake_soffice(tmp_path))
+    assert isinstance(raised.value, ConversionInterrupted) is interrupted
     with pytest.raises(ConversionError, match=CONVERSION_FAILED):
         convert_pptx_to_pdf(deck, soffice=(str(tmp_path / "no-such-soffice"),))
 

@@ -243,6 +243,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T146](T146-website-deploys-and-previews.md) | [#356](https://github.com/pierreofficial/mcp-giu/issues/356) | Website merges always deploy, Dependabot gets no previews | In Review | Closing a PR no longer cancels the production deploy of the website, Dependabot's PRs run the checks without a preview, and TypeScript 7 waits for `@astrojs/check`. |
 | [T147](T147-images-per-part.md) | [#360](https://github.com/pierreofficial/mcp-giu/issues/360) | Every important image reaches the AI while it reads | In Review | A `read_file` part ends at the text limit or at 8 important images, so reading to "End of file" gives them all, and the footer says how many are still to come. |
 | [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
+| [T149](T149-fast-page-images.md) | [#373](https://github.com/pierreofficial/mcp-giu/issues/373) | Page images arrive fast, and only where the app can show them | In Review | A page no longer waits behind OCR, `view_page` opens several pages in one call, and `read_file` gives each AI app the images it can see or says which drawings it can't. |
 | [T150](T150-pdf-tables.md) | [#372](https://github.com/pierreofficial/mcp-giu/issues/372) | Tables in PDFs reach the AI as tables | In Review | A table drawn with lines in a PDF arrives as a Markdown table with exactly the page's words; doubtful ones keep the plain text, and stored files are read again in the background. |
 | [T152](T152-small-fixes.md) | [#365](https://github.com/pierreofficial/mcp-giu/issues/365) | Small infrastructure, typing and lockfile fixes | In Review | An Infra run keeps the redirect from `unimcp.online`, types-openpyxl is updated, and the website's lockfile uses only the public npm registry. |
 | [T153](T153-download-without-connection.md) | [#368](https://github.com/pierreofficial/mcp-giu/issues/368) | Download files without holding a database connection | In Review | A new file's download no longer keeps a database connection, so 16 or more students opening new files at once don't freeze the server for everyone |
@@ -269,6 +270,7 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
 6. **Images:** [T145](T145-lecture-images-with-text.md) after T144: the images of important pages come with the text (owner request).
 7. **Every image:** [T147](T147-images-per-part.md) after T145: parts end on images too, so a full read gives them all (owner request).
 8. **Study skills:** [T148](T148-study-skills.md) after T147: the reading rules fit the kind of request (owner request).
+9. **Fast images:** [T149](T149-fast-page-images.md) after T147: pages are drawn at once, and each app gets the images it can see (owner request).
 
 ## M13 order
 

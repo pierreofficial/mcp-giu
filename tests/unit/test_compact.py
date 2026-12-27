@@ -7,12 +7,13 @@ from collections.abc import Sequence
 
 import pytest
 
-from giu_cms_mcp.store.reader import StoredPage
+from giu_cms_mcp.store.reader import StoredPage, Visual
 from giu_cms_mcp.tools.compact import (
     TOKEN_BUDGET,
     Kind,
     chunk_units,
     compact,
+    ends_with_questions,
     estimate_tokens,
     fits_budget,
     is_closing_slide,
@@ -188,12 +189,27 @@ def test_a_page_with_an_image_the_next_lacks_is_not_folded() -> None:
     assert "### Page 1\n\nStack\n- push" in output
 
 
-def test_build_steps_fold_with_their_image_text() -> None:
-    pages = pdf(
-        "Graph\n\n[Image text, page 1]\nA B",
-        "Graph\nEdges\n\n[Image text, page 2]\nA B",
-        images=[1, 2],
-    )
+@pytest.mark.parametrize("visual", ["unchecked", "maybe", "important", "off"])
+@pytest.mark.parametrize("words", ["", "\n\n[Image text, page {}]\nA B"])
+def test_pages_with_a_picture_never_fold_even_with_the_same_words(
+    visual: Visual, words: str
+) -> None:
+    # Two diagrams can hold the same words, or none that OCR can read.
+    pages = [
+        StoredPage(n, "Graph" + words.format(n), False, has_images=True, visual=visual)
+        for n in (1, 2, 3)
+    ]
+    output = read(pages, "pdf")
+    assert "build steps" not in output
+    assert re.findall(r"^### Page (\d)$", output, re.MULTILINE) == ["1", "2", "3"]
+    assert chunk_units(compact(pages, "pdf"), 1, 3) == [(1, 1), (2, 2), (3, 3)]
+
+
+def test_build_steps_fold_when_their_picture_is_not_worth_showing() -> None:
+    pages = [
+        StoredPage(1, "Stack\n- push", False, has_images=True, visual="none"),
+        StoredPage(2, "Stack\n- push\n- pop", False, has_images=True, visual="none"),
+    ]
     output = read(pages, "pdf")
     assert output.startswith("### Pages 1\N{EN DASH}2 (build steps, fullest shown)")
 
@@ -374,3 +390,27 @@ def test_only_a_slide_that_says_goodbye_is_a_closing_slide(
     text: str, closing: bool
 ) -> None:
     assert is_closing_slide(text) is closing
+
+
+OPENING = "Fake Course\nDr. Fake Name\nEng. O. Other"
+
+
+@pytest.mark.parametrize(
+    ("text", "near_end", "closing"),
+    [
+        ("Questions?\nDr. Fake Name\nEng. O. Other", True, True),
+        ("Any Questions?\nDr. Fake Name\nfake@example.com", False, True),
+        # Names that aren't on the first page, in the middle: could be a figure's labels.
+        ("Questions?\nOther Person", False, False),
+        ("Questions?\nOther Person", True, True),
+        ("Questions?\nWhich gate is this?", True, False),
+        ("Questions?\nCircuit A\nCircuit B", True, False),
+        ("Questions?\nR1 = 5 kOhm", True, False),
+        ("Dr. Fake Name", True, False),
+        ("Questions?\n" + "Fake Name\n" * 30, True, False),
+    ],
+)
+def test_a_page_that_asks_for_questions_beside_names_only_is_a_closing_slide(
+    text: str, near_end: bool, closing: bool
+) -> None:
+    assert ends_with_questions(text, OPENING, near_end) is closing

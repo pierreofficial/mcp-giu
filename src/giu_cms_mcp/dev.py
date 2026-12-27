@@ -25,6 +25,7 @@ from uuid import UUID
 
 from mcp.server.mcpserver import Context
 
+from giu_cms_mcp.ai_apps import ClientName
 from giu_cms_mcp.cms.kill_switch import KillSwitch, configure_kill_switch
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
@@ -124,6 +125,7 @@ def create_dev_server(
     sync_state: SyncStore | None = None,
     archive_search: ArchiveSearchStore | None = None,
     grade_access: GradeAccessStore | None = None,
+    client_name: ClientName | None = None,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
@@ -132,7 +134,8 @@ def create_dev_server(
     history (T045), `search_index` is the full-text index (T043) and `sync_state`
     keeps where a sync stopped (T049) and `archive_search` searches the student
     archive (T081); `main` passes all seven on the database, and
-    `grade_access` from `GIU_GRADE_ACCESS` (T093, off by default).
+    `grade_access` from `GIU_GRADE_ACCESS` (T093, off by default). `client_name` is
+    for tests of what one AI app gets (T149).
     Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
@@ -148,6 +151,7 @@ def create_dev_server(
         sync_state=sync_state,
         archive_search=archive_search,
         grade_access=grade_access,
+        client_name=client_name,
     )
 
 

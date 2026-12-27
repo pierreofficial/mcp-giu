@@ -38,7 +38,7 @@ from tool_harness import text as result_text
 
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.store.download import FileDownloader
-from giu_cms_mcp.store.reader import FileReader
+from giu_cms_mcp.store.reader import POLL_SECONDS, FileReader
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
 from giu_cms_mcp.worker.loop import run_one
@@ -68,9 +68,14 @@ def store(tmp_path: Path) -> FileStore:
 
 
 def read(
-    fake_cms: FakeCms, engine: Engine, store: FileStore, **arguments: object
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    clock: FakeClock | None = None,
+    /,
+    **arguments: object,
 ) -> tuple[CallToolResult, FakeClock]:
-    clock = FakeClock(engine, store)
+    clock = clock or FakeClock(engine, store)
     server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
     return call(server, "read_file", **arguments), clock
 
@@ -280,7 +285,8 @@ def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
     serve(fake_cms, {PDF_URL: pdf})
 
     # Extraction is done, so the typed pages come back without waiting for OCR.
-    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    partial_read, _ = read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
     run_remaining_jobs(engine, store)
     complete, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 
@@ -317,7 +323,8 @@ def test_pages_ocr_did_not_reach_are_named_and_never_counted_as_read(
         ]
     )
     serve(fake_cms, {PDF_URL: pdf})
-    read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
     handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
     assert run_one(engine, "worker-a", handlers)
 
@@ -325,23 +332,24 @@ def test_pages_ocr_did_not_reach_are_named_and_never_counted_as_read(
     unread_page, _ = read(fake_cms, engine, store, contentId=5001, pages=3, **COURSE)
     last_page, _ = read(fake_cms, engine, store, contentId=5001, pages=6, **COURSE)
 
-    view = "view_page(course=2617, season=70, contentId=5001, page={})"
+    view = "view_page(course=2617, season=70, contentId=5001, {})"
+    unread = view.format('pages="2-5"')
     end = (
         "End of file, but pages 2\N{EN DASH}5 were not read, OCR reached the "
-        f"5-minute limit for this file: see them with `{view.format(2)}`, or tell "
+        f"5-minute limit for this file: see them with `{unread}`, or tell "
         "the student they are missing."
     )
     assert ok(whole).endswith(
         "### Page 1\n\nTyped page\n\n### Page 6\n\nTyped answer\n\n"
         "_Pages 2\N{EN DASH}5: **not read**, OCR reached the 5-minute limit for "
-        f"this file. Use `{view.format(2)}` to see them, one page per call._\n\n"
-        f"_Pages 1, 6: {UNCHECKED}`{view.format(1)}` to see its page._\n\n"
+        f"this file. Use `{unread}` to see them._\n\n"
+        f"_Pages 1, 6: {UNCHECKED}`{view.format('page=1')}` to see its page._\n\n"
         f"---\nRead pages 1\N{EN DASH}6 of 6. {end}"
     )
     assert "### Page 3" not in ok(unread_page)
     assert (
         "_Page 3: **not read**, OCR reached the 5-minute limit for this file. Use "
-        f"`{view.format(3)}` to see it._"
+        f"`{view.format('page=3')}` to see it._"
     ) in ok(unread_page)
     # Only page 6 is loaded, and its footer still doesn't call the file complete.
     assert ok(last_page).endswith(f"Read page 6 of 6. {end}")
@@ -355,8 +363,9 @@ def test_a_pending_embedded_image_is_named_by_its_page(
     )
     serve(fake_cms, {PDF_URL: pdf})
 
-    result, _ = read(fake_cms, engine, store, contentId=5001, pages=2, **COURSE)
-    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    result, _ = read(fake_cms, engine, store, clock, contentId=5001, pages=2, **COURSE)
+    partial_read, _ = read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
 
     again = "read_file(course=2617, season=70, contentId=5001, pages=1)"
     # The pending page is outside the chunk, so only the footer mentions it.
@@ -378,9 +387,11 @@ def test_a_zip_with_ocr_pending_names_its_files_to_read_again(
     # Stored: the generated scans are raw pixels, which compress too well to be read.
     serve(fake_cms, {ZIP_URL: make_zip([("lab5/scan.pdf", inner)], ZIP_STORED)})
 
-    listing, _ = read(fake_cms, engine, store, contentId=5002, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    zipped: dict[str, object] = {"contentId": 5002, **COURSE}
+    listing, _ = read(fake_cms, engine, store, clock, **zipped)
     inner_file, _ = read(
-        fake_cms, engine, store, contentId=5002, inner_path="lab5/scan.pdf", **COURSE
+        fake_cms, engine, store, clock, inner_path="lab5/scan.pdf", **zipped
     )
 
     again = (
@@ -647,7 +658,7 @@ def test_a_file_not_extracted_in_20_seconds_is_still_processing(
     ) in message
     assert "Don't answer as if this file had been read" in message
     assert clock.now == 20
-    assert set(clock.waits) == {0.5}
+    assert set(clock.waits) == {POLL_SECONDS}
 
 
 def test_a_file_that_failed_extraction_is_unsupported(

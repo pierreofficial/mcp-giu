@@ -16,6 +16,10 @@ order. Those not reached within the limit are skipped: the page's text says so
 (`store.files.PAGE_NOT_READ` is the whole text of a page not read), and the file still
 becomes `ready` with the pages that were read (T144).
 
+OCR gives way (T149): the child is paused while a page is drawn that a student waits
+for, and between two pages the worker reads other students' new files and draws a new
+file's first images (`between`). Neither counts in the limit.
+
 Each batch stores its pages' text when it is done, so they can be read at once. The
 OCR'd text of a page replaces its empty text with `ocr = true`. An image's text is
 added to its page's text (`extract.embedded`) and `ocr` stays false. The file becomes
@@ -26,7 +30,6 @@ file `failed` with a message that is safe to store. The original stays on the vo
 
 import hashlib
 import multiprocessing
-import time
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache, partial
@@ -64,6 +67,7 @@ from giu_cms_mcp.store.files import (
 )
 from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
+from giu_cms_mcp.worker.background import background
 from giu_cms_mcp.worker.errors import JobError, safe_error
 
 OCR_TIMEOUT_SECONDS = 5 * 60
@@ -93,10 +97,12 @@ def handle_ocr(
     job: Job,
     timeout: float = OCR_TIMEOUT_SECONDS,
     process: "OcrProcess | None" = None,
+    between: Callable[[], None] | None = None,
 ) -> None:
     """Read one batch of a file's pages and images. `timeout` caps the file's whole
     OCR time; the batch gets what is left of it (`ocr_seconds_left`). With `process`,
-    the batch runs in its child kept for the file; otherwise in a child of its own."""
+    the batch runs in its child kept for the file; otherwise in a child of its own.
+    `between` is called before each page and image, for work that can't wait."""
     with engine.begin() as connection:
         file = connection.execute(
             select(files.c.ext, files.c.original_path).where(files.c.id == job.file_id)
@@ -131,6 +137,8 @@ def handle_ocr(
             else process.child(job.file_id, documents, seconds_left)
         )
         with child:
+            if between is not None:
+                child.between = between
             page_texts = read_page_texts(child, pages)
             image_texts = read_images(child, images)
         save_ocr_text(
@@ -322,9 +330,10 @@ class OcrChild:
         self.process = process
         self.file_id = file_id
         self.seconds_used = 0.0
+        self.between: Callable[[], None] | None = None
 
     def __enter__(self) -> Self:
-        self.started = time.monotonic()
+        self.started = background.running_time()
         self.deadline = self.started + self.timeout
         self.pool: Pool | None = None
         self.unsent: dict[str, tuple[str, bytes]] = {}
@@ -333,6 +342,7 @@ class OcrChild:
             self.pool, self.unsent = self.process.pool_for(self.file_id, self.documents)
         elif self.timeout > 0:
             self.pool = new_pool(self.documents)
+            background.add(self.pool)
         return self
 
     def __exit__(
@@ -346,29 +356,38 @@ class OcrChild:
             if exc_type is not None or self.timed_out:
                 self.process.close()
         elif self.pool is not None:
+            background.remove(self.pool)
             self.pool.terminate()
             self.pool.join()
-        self.seconds_used = time.monotonic() - self.started
+        self.seconds_used = background.running_time() - self.started
 
     def call[T](self, function: Callable[..., T], *args: Any) -> T:
         """`function(*args)` in the child. Exceptions in the child are raised here."""
+        if self.between is not None:
+            began = background.running_time()
+            self.between()
+            aside = background.running_time() - began
+            self.started += aside
+            self.deadline += aside
         if self.unsent:
             unsent, self.unsent = self.unsent, {}
             self._call(add_documents, unsent)
         return self._call(function, *args)
 
     def _call[T](self, function: Callable[..., T], *args: Any) -> T:
-        remaining = self.deadline - time.monotonic()
+        remaining = self.deadline - background.running_time()
         if remaining <= 0 or self.pool is None:
             self.timed_out = True
             raise OcrTimeout
         result = self.pool.apply_async(function, args)
-        try:
-            value: T = result.get(remaining)
-        except multiprocessing.TimeoutError:
-            self.timed_out = True
-            raise OcrTimeout from None
-        return value
+        while remaining > 0:
+            result.wait(max(remaining, 0.1))
+            if result.ready():
+                return result.get()
+            # Some time is left if the child was paused.
+            remaining = self.deadline - background.running_time()
+        self.timed_out = True
+        raise OcrTimeout
 
 
 def new_pool(documents: Mapping[str, tuple[str, bytes]]) -> Pool:
@@ -423,12 +442,14 @@ class OcrProcess:
         else:
             self.close()
             self.pool, unsent = new_pool(documents), {}
+            background.add(self.pool)
             self.file_id = file_id
         self.held.update(digests)
         return self.pool, unsent
 
     def close(self) -> None:
         if self.pool is not None:
+            background.remove(self.pool)
             self.pool.terminate()
             self.pool.join()
         self.pool, self.file_id = None, None
@@ -493,22 +514,6 @@ def document_pictures(inner_path: str) -> Callable[[int], list[EmbeddedPicture]]
 @cache
 def page_pictures(inner_path: str, page_no: int) -> list[EmbeddedPicture]:
     return document_pictures(inner_path)(page_no)
-
-
-def run_with_timeout[T](
-    function: Callable[..., T], args: tuple[Any, ...], timeout: float
-) -> T:
-    """`function(*args)` in a fresh child process, which is killed after `timeout`
-    seconds (`OcrTimeout`). Exceptions in the child are raised here."""
-    # `spawn`, not `fork`: the child must not inherit the database connections.
-    with multiprocessing.get_context("spawn").Pool(1) as pool:
-        result = pool.apply_async(function, args)
-        try:
-            value: T = result.get(timeout)
-        except multiprocessing.TimeoutError:
-            raise OcrTimeout from None
-    # Leaving the `with` block terminates the child, finished or not.
-    return value
 
 
 # Builds a page's new text from `(inner_path, page_no, stored text, image texts)`.

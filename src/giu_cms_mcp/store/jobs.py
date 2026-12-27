@@ -4,13 +4,16 @@ The payload holds volume paths and page ranges, never credentials. A job is clai
 with `SELECT ... FOR UPDATE SKIP LOCKED`, so two workers never get the same job.
 Jobs are claimed by `priority` first (lower first: extraction, then rendering for a
 waiting `view_page`, then OCR batches; T101), then by due time, then by id.
+The worker has a lane of its own for `render` jobs, which takes the queued pages of one
+document together (`claim_page_jobs`, T149). Queueing a job also sends a Postgres
+notification, so a waiting worker starts at once; polling still finds every job.
 
 While a worker runs a job it renews the job's lease (`heartbeat_at`). A `running`
 job whose lease expired was left by a worker that died: `reclaim_stale_jobs` queues
 it again, or fails it after too many claims (T110).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Literal
@@ -59,11 +62,18 @@ jobs = Table(
 
 JobKind = Literal["extract", "render", "ocr"]
 
-# Lower is claimed first (T101 Q4, Q5). Every render job today comes from a waiting
-# `view_page`, so it runs before OCR batches: `view_page` waits at most one batch.
+# Lower is claimed first (T101 Q4, Q5). Every render job comes from a waiting
+# `view_page`, so without the render lane (T149) it still runs before OCR batches.
 JOB_PRIORITY: dict[JobKind, int] = {"extract": 0, "render": 1, "ocr": 2}
 # Work no student waits for: old files read again (T144).
 BACKGROUND_PRIORITY = 3
+# The Postgres channel that tells workers about a new job; its payload is the kind.
+JOBS_CHANNEL = "giu_jobs"
+# Most pages of one document drawn together.
+MAX_PAGE_JOBS = 16
+
+
+DUE = (jobs.c.status == "queued", jobs.c.run_after <= func.now())
 
 
 @dataclass(frozen=True)
@@ -98,28 +108,87 @@ def queue_job(
         )
         .returning(jobs.c.id)
     ).scalar_one()
+    # Delivered when the caller's transaction commits.
+    connection.execute(select(func.pg_notify(JOBS_CHANNEL, kind)))
     return job_id
 
 
-def claim_job(engine: Engine, worker_id: str) -> Job | None:
+def claim_job(
+    engine: Engine,
+    worker_id: str,
+    *,
+    skip_kinds: Collection[JobKind] = (),
+    max_priority: int | None = None,
+    skip_file: int | None = None,
+) -> Job | None:
     """Mark the first due `queued` job `running` for `worker_id` and return it.
 
     The first job is the one with the lowest priority, then the oldest `run_after`,
     then the lowest id. Rows locked by another worker's claim are skipped, not waited
     for. Returns `None` when no job is due. The claim commits at once, so the job's
-    work runs outside it.
+    work runs outside it. Jobs of `skip_kinds`, above `max_priority` or of the file
+    `skip_file` are left alone.
     """
+    wanted = [*DUE]
+    if skip_kinds:
+        wanted.append(jobs.c.kind.not_in(skip_kinds))
+    if max_priority is not None:
+        wanted.append(jobs.c.priority <= max_priority)
+    if skip_file is not None:
+        wanted.append(jobs.c.file_id != skip_file)
     candidate = (
         select(jobs.c.id)
-        .where(jobs.c.status == "queued", jobs.c.run_after <= func.now())
+        .where(*wanted)
         .order_by(jobs.c.priority, jobs.c.run_after, jobs.c.id)
         .limit(1)
         .with_for_update(skip_locked=True)
         .scalar_subquery()
     )
-    claim = (
+    with engine.begin() as connection:
+        claimed = _claim(connection, jobs.c.id == candidate, worker_id)
+    return claimed[0] if claimed else None
+
+
+def claim_page_jobs(
+    engine: Engine, worker_id: str, limit: int = MAX_PAGE_JOBS
+) -> list[Job]:
+    """Claim the first due `render` job, as `claim_job` does, with the other due ones
+    of the same document, at most `limit` in all, so its pages are drawn together
+    (T149)."""
+    inner_path = func.coalesce(jobs.c.payload["inner_path"].as_string(), "")
+    render = (*DUE, jobs.c.kind == "render")
+    order = (jobs.c.priority, jobs.c.run_after, jobs.c.id)
+    with engine.begin() as connection:
+        first = connection.execute(
+            select(jobs.c.id, jobs.c.file_id, inner_path.label("inner_path"))
+            .where(*render)
+            .order_by(*order)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        ).one_or_none()
+        if first is None:
+            return []
+        ids = connection.execute(
+            select(jobs.c.id)
+            .where(
+                *render,
+                jobs.c.file_id == first.file_id,
+                inner_path == first.inner_path,
+            )
+            .order_by(*order)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        ).scalars()
+        claimed = _claim(connection, jobs.c.id.in_(list(ids)), worker_id)
+    return sorted(claimed, key=lambda job: job.id)
+
+
+def _claim(
+    connection: Connection, chosen: ColumnElement[bool], worker_id: str
+) -> list[Job]:
+    rows = connection.execute(
         update(jobs)
-        .where(jobs.c.id == candidate)
+        .where(chosen)
         .values(
             status="running",
             attempts=jobs.c.attempts + 1,
@@ -131,18 +200,8 @@ def claim_job(engine: Engine, worker_id: str) -> Job | None:
         .returning(
             jobs.c.id, jobs.c.kind, jobs.c.file_id, jobs.c.payload, jobs.c.attempts
         )
-    )
-    with engine.begin() as connection:
-        row = connection.execute(claim).one_or_none()
-    if row is None:
-        return None
-    return Job(
-        id=row.id,
-        kind=row.kind,
-        file_id=row.file_id,
-        payload=row.payload,
-        attempts=row.attempts,
-    )
+    ).all()
+    return [Job(*row) for row in rows]
 
 
 def _held_by(job: Job, worker_id: str) -> tuple[ColumnElement[bool], ...]:

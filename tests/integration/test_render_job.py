@@ -2,6 +2,7 @@
 Postgres named by DATABASE_URL."""
 
 import hashlib
+import json
 import logging
 import socket
 import threading
@@ -32,17 +33,27 @@ from giu_cms_mcp.render.pptx_slide import (
     CONVERT_TIMEOUT_SECONDS,
     NO_IMAGES,
     ConversionError,
+    ConversionInterrupted,
     ConversionTimeout,
     render_slide,
     render_slide_images,
 )
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs
-from giu_cms_mcp.store.render import RenderRequest, request_render
+from giu_cms_mcp.store.render import (
+    CONVERT_LATER,
+    CONVERT_LATER_AFTER,
+    RenderRequest,
+    request_render,
+)
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker import render
 from giu_cms_mcp.worker.loop import job_handlers, run_one
-from giu_cms_mcp.worker.render import TIMEOUT_ERROR, handle_render
+from giu_cms_mcp.worker.render import (
+    MAX_INTERRUPTIONS,
+    TIMEOUT_ERROR,
+    handle_render,
+)
 
 ORIGINAL = "originals/fake-lecture.pdf"
 LECTURE = [FakePage("Fake page one"), FakePage("Fake page two", image=True)]
@@ -438,27 +449,79 @@ def test_conversion_failure_falls_back_to_embedded_images(
     )
 
 
-def test_conversion_past_the_time_limit_is_reported(
+def ten_minutes_later(engine: Engine, store: FileStore, deck: bytes) -> None:
+    """As if the jobs and the interrupted conversion were 10 minutes older."""
+    with engine.begin() as connection:
+        connection.execute(
+            update(jobs).values(locked_at=jobs.c.locked_at - CONVERT_LATER_AFTER)
+        )
+    times, last, error = json.loads(store.read(converted(deck, "retry")))
+    earlier = [times, last - CONVERT_LATER_AFTER.total_seconds(), error]
+    store.write(converted(deck, "retry"), json.dumps(earlier).encode())
+
+
+@pytest.mark.parametrize(
+    "interrupted",
+    [ConversionTimeout(CONVERSION_TIMEOUT), ConversionInterrupted(CONVERSION_FAILED)],
+    ids=["timeout", "killed"],
+)
+def test_an_interrupted_conversion_is_tried_again_later(
     engine: Engine,
     store: FileStore,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    interrupted: ConversionInterrupted,
 ) -> None:
-    use_converter(monkeypatch, FakeConverter(ConversionTimeout(CONVERSION_TIMEOUT)))
-    file_id = extracted_file(engine, store, make_pptx(DECK), ext="pptx")
-    request_render(engine, file_id, "", 3)
+    converter = FakeConverter(interrupted)
+    use_converter(monkeypatch, converter)
+    deck = make_pptx(DECK)
+    file_id = extracted_file(engine, store, deck, ext="pptx")
+    request_render(engine, file_id, "", 1)
 
     with caplog.at_level(logging.WARNING, logger=render.__name__):
         run_next_job(engine, store)
 
-    assert CONVERSION_TIMEOUT in caplog.text
-    error = f"{CONVERSION_TIMEOUT} {NO_IMAGES}"
-    assert [(row[1], row[3]) for row in job_rows(engine)] == [("failed", error)]
-    assert request_render(engine, file_id, "", 3) == RenderRequest(
-        "failed", error=error
-    )
+    assert str(interrupted) in caplog.text
+    later = RenderRequest("failed", error=CONVERT_LATER)
+    assert request_render(engine, file_id, "", 1) == later
+    # Another slide doesn't convert the deck again at once.
+    request_render(engine, file_id, "", 2)
+    run_next_job(engine, store)
+    assert request_render(engine, file_id, "", 2) == later
+    assert len(converter.calls) == 1
+
+    converter.error = None
+    ten_minutes_later(engine, store, deck)
+    assert request_render(engine, file_id, "", 2) == RenderRequest("queued")
+    run_next_job(engine, store)
+
+    # The real slide, not the pictures on it.
+    assert store.read(f"pages/{file_id}/2.png") == render_slide(converter.pdf, 2)
     with engine.connect() as connection:
         status = connection.execute(
             select(files.c.status).where(files.c.id == file_id)
         ).scalar_one()
     assert status == "ready"
+
+
+def test_a_deck_whose_conversion_is_always_interrupted_is_given_up(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    converter = FakeConverter(ConversionTimeout(CONVERSION_TIMEOUT))
+    use_converter(monkeypatch, converter)
+    deck = make_pptx(DECK)
+    file_id = extracted_file(engine, store, deck, ext="pptx")
+
+    for _ in range(MAX_INTERRUPTIONS):
+        assert request_render(engine, file_id, "", 1) == RenderRequest("queued")
+        run_next_job(engine, store)
+        ten_minutes_later(engine, store, deck)
+
+    # The slide's pictures instead, and no more conversions.
+    assert store.read(f"pages/{file_id}/1.png") == render_slide_images(deck, 1)
+    request_render(engine, file_id, "", 3)
+    run_next_job(engine, store)
+    assert request_render(engine, file_id, "", 3) == RenderRequest(
+        "failed", error=f"{CONVERSION_TIMEOUT} {NO_IMAGES}"
+    )
+    assert len(converter.calls) == MAX_INTERRUPTIONS

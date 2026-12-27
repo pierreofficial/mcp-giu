@@ -36,6 +36,10 @@ We **keep each original download** on the shared volume and **render page and sl
 - Limits: 200 images a file, 5 minutes to choose a file's pages, 60 seconds for one page, 3 attempts a file without progress. What a limit leaves out is listed by `read_file`, not dropped.
 - Files stored before this change are done the same way, newest first, without CMS requests, and stay readable meanwhile.
 - **Amended 2026-12-25** ([T147](../tasks/T147-images-per-part.md)): `read_file` waits up to 8 seconds when the worker is about to choose or draw the pages it returns. It queues nothing and changes no order.
+- **Amended 2026-12-27 (owner request): pages a student waits for are drawn first** ([T149](../tasks/T149-fast-page-images.md)). In production a `view_page` call took 7.9 s (p50) and 20.7 s (p95): a page waited for the running OCR batch, and each page then started its own process.
+  - The worker has a **page lane**: a thread that takes only `render` jobs, all queued pages of one document together, and draws them in a child process that is already started. OCR and the images drawn in advance are paused meanwhile, because the container has one CPU.
+  - A new file's first 8 important images are drawn **before its OCR**, or between two of its OCR pages, once its text is stored. This applies to a file a student opened in the last 15 minutes. The other images are still drawn when the worker has no job.
+  - The web process tells the worker about a new job with a Postgres notification, so neither side waits for the next poll. Polling every second stays as the fallback.
 
 ## Options considered
 

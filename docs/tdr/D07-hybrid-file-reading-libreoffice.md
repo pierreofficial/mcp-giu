@@ -73,6 +73,13 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - Their SHA-256 are checked in the image build and when a process that uses OCR starts. A missing or changed model stops it. The bundled models are never used instead.
   - RapidOCR's model for upside-down lines is off, because it also turned some upright lines over and lost them. A line read with low confidence is read again upside down, and the surer reading is kept.
   - They are made by PaddlePaddle, converted by RapidAI, and licensed under Apache-2.0. The licence and attribution are next to them.
+- **Amended 2026-12-27 (owner request): each app gets what it can see** ([T149](../tasks/T149-fast-page-images.md)). The owner's tests in the real apps: Claude and ChatGPT see a page opened with `view_page`; ChatGPT doesn't see the images `read_file` attaches; Gemini's app sees neither.
+  - The app is known from the name it registered with ([design-system](../engineering/design-system.md#what-each-app-gets)). ChatGPT gets text from `read_file`, with one `view_page` call for the part's important pages. Gemini's app gets no images: it is told which pages hold drawings, and to say so to the student instead of guessing. Every other app, Claude included, gets the images attached as before.
+  - Google's public documentation doesn't say whether the Gemini app passes images in tool results to the model. This rests on the owner's test, so it is one line to change (`ai_apps.py`) if the app changes.
+  - `view_page` opens several pages in one call, at most 8 images and 4 MB a reply.
+  - While a file is in OCR, text that is ready doesn't wait for images. A part with only scanned pages does, and gets the images of its important pages before their text.
+  - A first read of a PowerPoint file of 10 MB or more doesn't wait for images: converting it takes longer than the 8 seconds. A part where the extraction saw no picture or drawing doesn't wait either.
+  - A closing slide with only "Questions?" and the presenters' names is `maybe` at most, like "Thank you".
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered
@@ -102,7 +109,7 @@ None.
 
 Resolved (2026-12-19):
 - Rendering is on demand, and in advance for important pages since 2026-12-24; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
-- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
+- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file. A conversion that timed out or was killed (out of memory) is tried again when a slide is asked for some minutes later, and counts as the deck's own failure after the third time ([T149](../tasks/T149-fast-page-images.md)).
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.
 - `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)

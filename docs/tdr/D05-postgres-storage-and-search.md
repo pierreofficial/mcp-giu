@@ -33,7 +33,7 @@ We use **one Postgres database** for all of it:
 | Shared file cache | Rows keyed by file URL (text per page, OCR flag, image paths) |
 | Announcement history | Versions and diffs per user and course, kept |
 | Full-text search | `tsvector` columns with GIN indexes |
-| Job queue | A job table read by the worker with `SELECT ... FOR UPDATE SKIP LOCKED` (no extra queue service) |
+| Job queue | A job table read by the worker with `SELECT ... FOR UPDATE SKIP LOCKED` (no extra queue service). A new job wakes it with `NOTIFY`; it also looks every second, in case a notification is lost (**Amended 2026-12-27**, [T149](../tasks/T149-fast-page-images.md)) |
 
 Rendered page images go on a **disk volume** (object storage later if needed). Original downloads are also kept on the volume, once per file URL (this sentence was changed by [D12](D12-keep-originals-render-on-demand.md); originally they were deleted after extraction).
 

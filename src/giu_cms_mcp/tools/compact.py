@@ -10,9 +10,10 @@ Only true noise is removed, per file type (`kind_of`):
 
 - PDF and PowerPoint: lines repeated among the first or last 2 lines of most pages
   (`HEADER_LINES`, `MIN_SHARE`, `MIN_PAGES`) are removed and shown once per chunk;
-  animation build steps are folded into their fullest page; pages with no text left
-  and no images (closing pages included, their phrase quoted) are listed on one line;
-  PDF pages that look like broken math get a `view_page` pointer.
+  animation build steps with nothing to see but text are folded into their fullest
+  page; pages with no text left and no images (closing pages included, their phrase
+  quoted) are listed on one line; PDF pages that look like broken math get a
+  `view_page` pointer.
 - Word: empty pages and whitespace. Word headers and footers aren't extracted.
 - Excel: consecutive pages of one sheet are joined, with the sheet heading and header
   row once per chunk, and trailing empty cells of a row are dropped.
@@ -41,7 +42,6 @@ from giu_cms_mcp.tools.output import Markdown, code, compose, escape_markdown, h
 type Kind = Literal["pdf", "slides", "word", "sheet", "text", "plain"]
 type Level = Literal["none", "maybe", "important"]
 """What there is to see on a page (T145): `important` pages are attached as images."""
-LEVELS: tuple[Level, ...] = ("none", "maybe", "important")
 
 HEADER_LINES = 2
 """A header or footer is among the first or last this many non-empty lines (Q1)."""
@@ -54,6 +54,9 @@ THANKS = re.compile(
     r"(?: (?:any )?questions)?"
 )
 """A whole line that only thanks the audience."""
+NAME_MAX_WORDS = 8
+NAME_PARTICLES = frozenset({"and", "al", "el", "von", "van", "de", "bin", "ibn"})
+_NAME_WORD = re.compile(r"[^\W\d_a-z](?:[^\W\d_]|[.'\u2019-])+")
 _CONTACT = re.compile(r"\S+@\S+\.\S+|https?://|www\.|^\W*\d+\W*$")
 """A line with an email or web address, or only a page number."""
 CLOSING_MAX_CHARS = 200
@@ -173,13 +176,16 @@ class Block:
     page: int | None = None
 
 
-def page_level(page: StoredPage, kind: Kind, text: str) -> Level:
+def page_level(
+    page: StoredPage, kind: Kind, text: str, *, closing: bool = False
+) -> Level:
     """`page.visual`, or what the extraction saw while the worker hasn't looked at the
     page or lecture images are off. A page with a picture but no text is never `none`:
     it would read as an empty page. A closing slide (`text` is its text without headers
-    and footers) is at most `maybe`: listed, but its image isn't attached (T147)."""
+    and footers) is at most `maybe`: listed, but its image isn't attached (T147).
+    `closing` says the rest of the file shows that it is one (`ends_with_questions`)."""
     if page.visual in ("maybe", "important"):
-        if kind in ("pdf", "slides") and is_closing_slide(text):
+        if kind in ("pdf", "slides") and (closing or is_closing_slide(text)):
             return "maybe"
         return page.visual
     if not page.has_images or (page.visual == "none" and page.text.strip()):
@@ -217,13 +223,16 @@ def compact(pages: Sequence[StoredPage], kind: Kind) -> CompactFile:
     if kind == "sheet":
         texts = {number: drop_trailing_cells(text) for number, text in texts.items()}
     compacted = {}
+    last = max(texts, default=0)
+    opening = whole.get(1, "") if last > 1 else ""
     for page in pages:
         text = texts[page.page_no]
+        closing = ends_with_questions(text, opening, 1 < last - 1 <= page.page_no)
         compacted[page.page_no] = CompactPage(
             page_no=page.page_no,
             text=text,
             ocr=page.ocr,
-            level=page_level(page, kind, text),
+            level=page_level(page, kind, text, closing=closing),
             visual=page.visual,
             removed=removed.get(page.page_no, ()),
             kind=kind,
@@ -403,6 +412,36 @@ def is_closing_slide(text: str) -> bool:
     )
 
 
+def ends_with_questions(text: str, opening: str, near_end: bool) -> bool:
+    """Whether a short page asks for questions and otherwise holds only names, such as
+    the lecturers' (T149). Labels of a quiz figure can look like names, so the page must
+    also be one of the last two of its file, or its names be on `opening`, the first
+    page's text."""
+    if len(text) > CLOSING_MAX_CHARS:
+        return False
+    lines = [
+        line
+        for line in text.split("\n")
+        if plain_words(line) and not _CONTACT.search(line)
+    ]
+    names = [line for line in lines if plain_words(line) not in CLOSING_PHRASES]
+    if not names or len(names) == len(lines) or not all(map(looks_like_names, names)):
+        return False
+    first = {plain_words(line) for line in opening.split("\n")}
+    return near_end or all(plain_words(name) in first for name in names)
+
+
+def looks_like_names(line: str) -> bool:
+    """Whether every word of a short line could be part of a person's name or title.
+    A letter alone, as in "Circuit A", is a label unless a dot makes it an initial."""
+    words = [
+        word for word in re.split(r"[\s,&/|]+", line.strip("#*-_ \t\u2022")) if word
+    ]
+    return 0 < len(words) <= NAME_MAX_WORDS and all(
+        word in NAME_PARTICLES or _NAME_WORD.fullmatch(word) for word in words
+    )
+
+
 def plain_words(line: str) -> str:
     """`line` in lower case, without punctuation or extra spaces."""
     return " ".join(re.sub(r"[^\w\s]", " ", line).casefold().split())
@@ -457,7 +496,7 @@ def render_chunk(
     file: CompactFile,
     first: int,
     last: int,
-    view_call: Callable[[int], str],
+    view_call: Callable[[int], str] | None,
     slides: bool,
 ) -> list[Block]:
     """The blocks of pages `first` to `last`: the shown-once line, the pages (build
@@ -522,7 +561,7 @@ def page_block(
     text: str,
     ocr: bool,
     has_images: bool,
-    view_call: Callable[[int], str],
+    view_call: Callable[[int], str] | None,
     slides: bool,
     *,
     formula: bool = False,
@@ -531,7 +570,7 @@ def page_block(
 ) -> str:
     """One page (or build group) under its `### Page n` heading, with its notes.
     `shown` is the page the image and formula notes point at; `has_images` adds the
-    image note."""
+    image note. Without `view_call`, the app shows no page image (T149)."""
     unit = "slide" if slides else "page"
     marker = heading(title or f"{unit.title()} {page_no}", level=3)
     target = page_no if shown is None else shown
@@ -542,24 +581,31 @@ def page_block(
         notes.append(
             f"_(this {unit} has images or drawings: use {code(view_call(target))} to "
             "see them)_"
+            if view_call is not None
+            else f"_(this {unit} has images or drawings this app doesn't show you: "
+            "say so)_"
         )
-    pointer = (
-        f"_Formula \N{EM DASH} use {code(view_call(target))} for the exact form._"
-        if formula
-        else ""
-    )
+    pointer = ""
+    if formula:
+        pointer = (
+            f"_Formula \N{EM DASH} use {code(view_call(target))} for the exact form._"
+            if view_call is not None
+            else "_Formula \N{EM DASH} its layout may be lost here: say so if it matters._"
+        )
     body = text.strip("\n") if text.strip() else f"_(no text on this {unit})_"
     return compose(marker, pointer, body, *notes)
 
 
 def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
     """Whether `earlier` is a build step of `later`: every line of it is on `later`,
-    and it has no image `later` lacks (D14 decision 3)."""
-    if earlier.page_no + 1 != later.page_no or not earlier.text.strip():
-        return False
-    if LEVELS.index(earlier.level) > LEVELS.index(later.level):
-        return False
-    return earlier.lines <= later.lines
+    and it has nothing else to see. Nothing stored tells the same drawing from another
+    one under the same title, so a page with one is never hidden (D14 decision 3)."""
+    return (
+        earlier.page_no + 1 == later.page_no
+        and bool(earlier.text.strip())
+        and not earlier.has_images
+        and earlier.lines <= later.lines
+    )
 
 
 def build_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:
@@ -574,7 +620,9 @@ def build_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:
 
 
 def build_block(
-    group: Sequence[CompactPage], view_call: Callable[[int], str], slides: bool
+    group: Sequence[CompactPage],
+    view_call: Callable[[int], str] | None,
+    slides: bool,
 ) -> str:
     shown = group[-1]
     units = "Slides" if slides else "Pages"

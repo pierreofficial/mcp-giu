@@ -32,17 +32,23 @@ from generated_files import (
 )
 from mcp.client import Client
 from mcp.types import CallToolResult, ImageContent, TextContent
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, func, select, text, update
 from tool_harness import call, dev_server
 from tool_harness import text as result_text
 
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.reader import IMAGE_WAIT_SECONDS, POLL_SECONDS
+from giu_cms_mcp.store.first_images import FIRST_IMAGES
+from giu_cms_mcp.store.reader import (
+    IMAGE_WAIT_SECONDS,
+    NO_PROGRESS_SECONDS,
+    POLL_SECONDS,
+)
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
-from giu_cms_mcp.worker.visuals import LectureImages
+from giu_cms_mcp.tools.files import LARGE_DECK_BYTES, MAX_ATTACHED_IMAGES
+from giu_cms_mcp.worker.visuals import FirstImages, LectureImages
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -83,10 +89,13 @@ def read(
     store: FileStore,
     content_id: int = 5001,
     clock: FakeClock | None = None,
+    app: str | None = None,
     **arguments: object,
 ) -> CallToolResult:
     clock = clock or FakeClock(engine, store)
-    server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
+    server = dev_server(
+        fake_cms, file_reader=reader(engine, store, clock), client_name=app
+    )
     result = call(server, "read_file", contentId=content_id, **COURSE, **arguments)
     assert not result.is_error, result_text(result)
     return result
@@ -109,7 +118,7 @@ def parts(result: CallToolResult) -> list[str | bytes]:
     shown: list[str | bytes] = []
     for part in result.content:
         if isinstance(part, ImageContent):
-            assert part.mime_type == "image/png"
+            assert part.mime_type in ("image/png", "image/jpeg")
             shown.append(base64.b64decode(part.data))
         else:
             assert isinstance(part, TextContent)
@@ -399,7 +408,9 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     # A newer file is looked at first, unless the worker has started on this one.
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE jobs"))
-        connection.execute(update(file_pages).values(visual=None, visual_queued=False))
+        connection.execute(
+            update(file_pages).values(visual=None, visual_queued=False, has_images=True)
+        )
         connection.execute(
             text(
                 "INSERT INTO files (url, ext, size_bytes, sha256, status,"
@@ -447,6 +458,290 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     assert clock.waits == []
 
 
+def test_a_scan_s_images_come_before_its_text(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    scan = [FakePage(f"Fake scan {n}", scanned=True) for n in range(1, 11)]
+    serve(fake_cms, {PDF_URL: make_pdf(scan)})
+    clock = FakeClock(engine, store, ocr=False)
+    read(fake_cms, engine, store, clock=clock)
+    looked_at(engine, store, dict.fromkeys(range(1, 11), "important"))
+
+    shown = parts(read(fake_cms, engine, store, clock=clock))
+    [chatgpt] = parts(read(fake_cms, engine, store, app="ChatGPT", clock=clock))
+
+    assert shown.count(IMAGE) == MAX_ATTACHED_IMAGES
+    running = "_Pages 1\N{EN DASH}10: OCR still running"
+    assert running in str(shown[0])
+    assert str(shown[0]).endswith("_Image 1 of 8: page 1_")
+    assert "_Image 8 of 8: page 8_" in str(shown[-3])
+    rest = view(9).replace("page=9", 'pages="9-10"')
+    assert f"_Pages 9, 10: {NOT_ATTACHED} `{rest}` to see them._" in str(shown[-1])
+    assert running in str(chatgpt)
+    assert 'pages="1-10")` to see them._' in str(chatgpt)
+
+
+class FirstImagesClock(FakeClock):
+    """A `FakeClock` whose worker makes a new file's first images and never reaches its
+    OCR, as when the OCR takes longer than a read may wait."""
+
+    def __init__(self, engine: Engine, store: FileStore) -> None:
+        super().__init__(engine, store, ocr=False)
+        self.images = FirstImages(engine, store)
+
+    async def sleep(self, seconds: float) -> None:
+        await super().sleep(seconds)
+        await asyncio.to_thread(self.images.run_next)
+
+
+@pytest.mark.parametrize(
+    ("app", "images"), [("Claude", 2), ("ChatGPT", 0), ("Google", 0)]
+)
+def test_the_first_read_of_a_file_still_in_ocr_waits_for_what_the_app_can_use(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, app: str, images: int
+) -> None:
+    lecture = [
+        FakePage("Fake intro"),
+        FakePage("Fake figure", figure=1),
+        FakePage("Fake plot", figure=2),
+        FakePage("Fake scan", scanned=True),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    clock = FirstImagesClock(engine, store)
+
+    try:
+        shown = parts(read(fake_cms, engine, store, app=app, clock=clock))
+    finally:
+        clock.images.close()
+
+    words = "".join(part for part in shown if isinstance(part, str))
+    assert "OCR still running" in words
+    assert sum(isinstance(part, bytes) for part in shown) == images
+    with engine.connect() as connection:
+        looked = connection.execute(
+            select(func.count(file_pages.c.visual))
+        ).scalar_one()
+        last_drawn = connection.execute(
+            select(file_pages.c.image_path).where(file_pages.c.page_no == 3)
+        ).scalar_one()
+    if app == "Claude":
+        assert "Image 1 of " in words and "image not attached" not in words
+    elif app == "ChatGPT":
+        # The numbers are enough for the call: it doesn't wait for the drawing.
+        assert looked == 4 and last_drawn is None
+        assert re.search(r'view_page\([^)]*pages="2-3', words)
+    else:
+        assert looked == 0
+
+
+def test_a_later_part_of_a_file_in_ocr_does_not_wait_once_the_first_images_are_made(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = [FakePage(f"Fake page {n}", figure=n) for n in range(1, 11)]
+    serve(
+        fake_cms, {PDF_URL: make_pdf([*lecture, FakePage("Fake scan", scanned=True)])}
+    )
+    read(fake_cms, engine, store, clock=FakeClock(engine, store, ocr=False))
+    pages = range(1, 11)
+    drawn = {n: IMAGE for n in pages if n <= FIRST_IMAGES}
+    levels = dict.fromkeys(pages, "important")
+    looked_at(engine, store, levels, drawn, queued=[9, 10])
+    clock = FakeClock(engine, store, worker=False)
+
+    [later] = parts(read(fake_cms, engine, store, pages="9-10", clock=clock))
+
+    assert clock.waits == []
+    assert f"_Pages 9, 10: {NOT_ATTACHED}" in str(later)
+
+
+def test_a_wait_that_was_no_use_is_not_repeated_until_the_worker_does_something(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Fake figure", figure=1)] * 3)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+    clock = FakeClock(engine, store, worker=False)
+    server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
+
+    def waited() -> float:
+        before = clock.now
+        result = call(server, "read_file", contentId=5001, **COURSE)
+        assert not result.is_error, result_text(result)
+        return clock.now - before
+
+    def attempts(count: int) -> None:
+        with engine.begin() as connection:
+            connection.execute(update(files).values(visual_attempts=count))
+
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == 0
+    # It starts on the file, which may take longer than one read waits.
+    attempts(1)
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == IMAGE_WAIT_SECONDS
+    # It has looked at the pages, then stops again.
+    looked_at(engine, store, {2: "important"}, {}, queued=[2])
+    attempts(0)
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == 0
+    clock.now += NO_PROGRESS_SECONDS
+    assert waited() == IMAGE_WAIT_SECONDS
+
+
+def test_a_scan_read_again_in_the_background_is_shown_like_a_finished_one(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    scan = [FakePage(f"Fake scan {n}", scanned=True) for n in (1, 2)]
+    serve(fake_cms, {PDF_URL: make_pdf(scan)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+    looked_at(engine, store, {1: "important"})
+    page = {"inner_path": "", "page_no": 1, "renew": True}
+    with engine.begin() as connection:
+        unchecked = update(file_pages).where(file_pages.c.page_no == 2)
+        connection.execute(unchecked.values(visual=None))
+        connection.execute(text("UPDATE jobs SET run_after = now() - interval '1 day'"))
+        connection.execute(
+            text(
+                "INSERT INTO jobs (kind, priority, file_id, payload)"
+                " SELECT 'ocr', 9, id, CAST(:payload AS jsonb) FROM files"
+            ),
+            {"payload": json.dumps({"pages": [page], "images": []})},
+        )
+    clock = FakeClock(engine, store, worker=False)
+
+    shown = parts(read(fake_cms, engine, store, clock=clock))
+
+    assert shown.count(IMAGE) == 1
+    assert "Fake scan 1" in str(shown[0])
+    assert "OCR still running" not in "".join(map(str, shown))
+    assert clock.waits == []
+
+
+def test_only_a_part_with_a_picture_or_drawing_waits_for_the_look_at_its_pages(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = [
+        FakePage("Fake intro"),
+        FakePage("Fake text"),
+        FakePage("Fake figure", figure=1),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+
+    def waits(pages: str) -> bool:
+        clock = FakeClock(engine, store, worker=False)
+        read(fake_cms, engine, store, pages=pages, clock=clock)
+        return bool(clock.waits)
+
+    assert not waits("1-2")
+    assert waits("1-3")
+
+
+def test_a_large_deck_answers_before_the_worker_has_converted_it(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    slide = FakeSlide(title="Fake slide", image=True)
+    serve(fake_cms, {PPTX_URL: make_pptx([slide])})
+    read(fake_cms, engine, store, 4990)
+
+    def waits(size: int) -> list[float]:
+        with engine.begin() as connection:
+            connection.execute(update(files).values(size_bytes=size))
+        clock = FakeClock(engine, store, worker=False)
+        read(fake_cms, engine, store, 4990, clock=clock)
+        return clock.waits
+
+    assert waits(LARGE_DECK_BYTES - 1) != []
+    assert waits(LARGE_DECK_BYTES) == []
+    # Once it is converted, its images follow soon.
+    looked_at(engine, store, {1: "important"}, {}, queued=[1])
+    assert waits(LARGE_DECK_BYTES) != []
+
+
+@pytest.mark.parametrize("app", ["ChatGPT", " chatgpt "])
+def test_an_app_that_drops_attached_images_gets_one_call_that_shows_them(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, app: str
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(6)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important", 4: "important", 5: "maybe"})
+
+    result = read(fake_cms, engine, store, app=app)
+    server = dev_server(
+        fake_cms,
+        file_reader=reader(engine, store, FakeClock(engine, store)),
+        client_name=app,
+    )
+    shown = call(server, "view_page", contentId=5001, pages="2, 4", **COURSE)
+
+    [text] = parts(result)
+    assert result.structured_content == {"result": text}
+    show = view(2).replace("page=2", 'pages="2, 4"')
+    assert "_Pages 2, 4: **important drawings**, part of the lecture" in str(text)
+    assert f"Before you explain this part, use `{show}` to see them._" in str(text)
+    assert f"_Page 5: may hold a drawing or picture. Use `{view(5)}`" in str(text)
+    assert parts(shown).count(IMAGE) == 2
+
+
+def test_an_app_that_shows_no_images_is_told_which_pages_the_student_must_open(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(20)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys(range(2, 14), "important") | {15: "maybe"})
+    clock = FakeClock(engine, store)
+
+    [text] = parts(read(fake_cms, engine, store, app="Google", clock=clock))
+
+    # A part isn't shortened for images that aren't in it.
+    assert str(text).endswith("End of file: all 20 pages read.")
+    assert (
+        "_Pages 2\N{EN DASH}13: **important drawings you can't see**: this app doesn't"
+        " show you page images from this server. Tell the student which pages to open"
+        in str(text)
+    )
+    assert "_Page 15: may hold a drawing or picture you can't see." in str(text)
+    assert "view_page" not in str(text)
+    assert clock.waits == []
+
+
+def test_an_app_not_known_gets_what_claude_gets(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(3)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important"})
+
+    unknown, claude, other = (
+        parts(read(fake_cms, engine, store, app=app))
+        for app in (None, "Claude", "Google Chat Fake")
+    )
+
+    assert unknown == claude == other
+    assert unknown.count(IMAGE) == 1
+
+
+def test_a_questions_slide_with_names_takes_no_image_place_and_a_quiz_keeps_it(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pages = [
+        FakePage("Fake Course\nDr. Fake Name"),
+        FakePage("Questions?\nWhich gate is this?"),
+        FakePage("Questions?\nDr. Fake Name\nEng. Other Name"),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(pages)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important", 3: "important"})
+
+    before, image, after = parts(read(fake_cms, engine, store))
+
+    assert str(before).endswith("_Image 1 of 1: page 2_")
+    assert image == IMAGE
+    assert f"_Page 3: may hold a drawing or picture. Use `{view(3)}`" in str(after)
+
+
 def test_a_closing_slide_is_listed_and_takes_no_image_place(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
@@ -481,7 +776,8 @@ def test_an_image_that_is_missing_or_too_large_is_listed(
 
     assert str(before).endswith("_Image 1 of 1: page 3_")
     assert image == IMAGE
-    assert f"_Pages 1, 2: {NOT_ATTACHED} `{view(1)}`" in str(after)
+    call = view(1).replace("page=1", 'pages="1-2"')
+    assert f"_Pages 1, 2: {NOT_ATTACHED} `{call}` to see them._" in str(after)
 
 
 def test_switched_off_no_image_is_attached_and_pages_say_what_they_have(
@@ -551,27 +847,49 @@ def test_one_page_read_alone_has_its_image(
     assert NOT_ATTACHED not in str(after)
 
 
-def test_build_steps_share_the_image_of_the_step_shown(
+def test_diagrams_under_one_title_are_each_attached_or_named(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
-    steps = ["Fake title\nOne", "Fake title\nOne\nTwo", "Fake title\nOne\nTwo\nThree"]
-    others = [f"Fake topic {n * 7}" for n in range(4)]
-    pages = [FakePage(words) for words in steps + others]
-    serve(fake_cms, {PDF_URL: make_pdf(pages)})
-    read(fake_cms, engine, store)
-    looked_at(engine, store, dict.fromkeys([1, 2, 3], "important"))
+    diagrams = [
+        FakePage("Fake title", figure=n, picture="FAKE LABEL") for n in (1, 2, 3)
+    ]
+    steps = [FakePage("Fake list\nOne"), FakePage("Fake list\nOne\nTwo")]
+    serve(fake_cms, {PDF_URL: make_pdf([*diagrams, *steps])})
+    all_three = view(1).replace("page=1", 'pages="1-3"')
 
-    before, _, after = parts(read(fake_cms, engine, store))
-    # A step that shows more than the next one isn't folded into it.
-    looked_at(engine, store, {1: "important"})
-    apart = parts(read(fake_cms, engine, store))
+    def by_app(clock: FakeClock) -> list[list[str | bytes]]:
+        """What Claude, ChatGPT and Gemini get."""
+        replies = [
+            parts(read(fake_cms, engine, store, app=app, clock=clock))
+            for app in ("Claude", "ChatGPT", "Google")
+        ]
+        for reply in replies:
+            text = "\n".join(part for part in reply if isinstance(part, str))
+            assert re.findall(r"^### (.+)$", text, re.MULTILINE) == [
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Pages 4\N{EN DASH}5 (build steps, fullest shown)",
+            ]
+        return replies
 
-    assert "### Pages 1\N{EN DASH}3 (build steps, fullest shown)" in str(before)
-    assert str(before).endswith("_Image 1 of 1: page 3_")
-    assert NOT_ATTACHED not in str(after)
-    assert str(apart[0]).endswith(
-        "### Page 1\n\nFake title\nOne\n\n_Image 1 of 1: page 1_"
+    # Before OCR and before the worker looked at the pages.
+    [claude], [chatgpt], [gemini] = by_app(FakeClock(engine, store, ocr=False))
+    assert f"`{all_three}`" in str(claude)
+    assert f"`{all_three}`" in str(chatgpt)
+    assert "Pages 1\N{EN DASH}3" in str(gemini)
+
+    run_remaining_jobs(engine, store)
+    drawn = {1: IMAGE + b"1", 3: IMAGE + b"3"}
+    looked_at(engine, store, dict.fromkeys([1, 2, 3], "important"), drawn)
+    attached, [chatgpt], [gemini] = by_app(FakeClock(engine, store))
+
+    assert images_in([attached]) == [list(drawn.values())]
+    assert f"_Page 2: {NOT_ATTACHED} `{view(2)}` to see it._" in "\n".join(
+        part for part in attached if isinstance(part, str)
     )
+    assert f"`{all_three}`" in str(chatgpt)
+    assert "Pages 1\N{EN DASH}3" in str(gemini)
 
 
 def test_slides_and_files_in_a_zip_have_their_images(

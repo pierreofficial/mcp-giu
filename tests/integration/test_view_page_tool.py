@@ -23,13 +23,16 @@ from generated_files import (
     text_image_file,
 )
 from mcp.types import CallToolResult, ImageContent
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, select, text, update
 from tool_harness import call, dev_server, page_requests
 from tool_harness import text as result_text
 
 from giu_cms_mcp.extract.docx import docx_page_images
 from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.reader import POLL_SECONDS
+from giu_cms_mcp.store.render import request_renders
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.worker import render
 from giu_cms_mcp.worker.loop import job_handlers, run_one
 
@@ -61,10 +64,17 @@ def store(tmp_path: Path) -> FileStore:
 
 
 def view(
-    fake_cms: FakeCms, engine: Engine, store: FileStore, **arguments: object
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    app: str | None = None,
+    /,
+    **arguments: object,
 ) -> CallToolResult:
     server = dev_server(
-        fake_cms, file_reader=reader(engine, store, FakeClock(engine, store))
+        fake_cms,
+        file_reader=reader(engine, store, FakeClock(engine, store)),
+        client_name=app,
     )
     return call(server, "view_page", **arguments)
 
@@ -173,7 +183,7 @@ def test_a_page_not_drawn_in_20_seconds_is_still_processing(
             "`view_page(course=2617, season=70, contentId=5001, page=2)`"
         )
     assert idle.now == 40.0
-    assert set(idle.waits) == {0.5}
+    assert set(idle.waits) == {POLL_SECONDS}
     assert render_jobs(engine) == [{"inner_path": "", "page_no": 2}]
 
     run_jobs(engine, store)
@@ -181,6 +191,138 @@ def test_a_page_not_drawn_in_20_seconds_is_still_processing(
 
     assert images(drawn) == [("image/png", store.read("pages/1/2.png"))]
     assert render_jobs(engine) == [{"inner_path": "", "page_no": 2}]
+
+
+def test_several_pages_come_in_one_reply_each_after_its_number(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+
+    result = view(fake_cms, engine, store, contentId=5001, pages="4, 1-2, 9", **COURSE)
+
+    assert images(result) == [
+        ("image/png", store.read(f"pages/1/{page}.png")) for page in (4, 1, 2)
+    ]
+    assert [getattr(part, "text", "image") for part in result.content] == [
+        "_Page 4 (1 of 3):_",
+        "image",
+        "_Page 1 (2 of 3):_",
+        "image",
+        "_Page 2 (3 of 3):_",
+        "image",
+        "_This file has only 5 pages._",
+    ]
+
+
+def test_pages_over_the_limit_are_named_with_the_call_that_shows_them(
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(file_tools, "MAX_ATTACHED_IMAGES", 2)
+    monkeypatch.setattr(file_tools, "MAX_PAGES_QUEUED", 4)
+    lecture = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 6)])
+    serve(fake_cms, {PDF_URL: lecture})
+
+    first = view(fake_cms, engine, store, contentId=5001, pages="1-5", **COURSE)
+    queued = [job["page_no"] for job in render_jobs(engine)]
+    second = view(fake_cms, engine, store, contentId=5001, pages="3-5", **COURSE)
+    third = view(fake_cms, engine, store, contentId=5001, pages="5", **COURSE)
+
+    call_for = "view_page(course=2617, season=70, contentId=5001, pages={})"
+    assert len(images(first)) == len(images(second)) == 2
+    assert result_text(first).endswith(
+        "_Pages 3\N{EN DASH}5: **not in this reply yet**. Use "
+        f"`{call_for.format('"3-5"')}` to see them._"
+    )
+    assert "contentId=5001, page=5)` to see it._" in result_text(second)
+    assert len(images(third)) == 1
+    assert "not in this reply" not in result_text(third)
+    # The next call's pages are drawn while the app looks at the first ones.
+    assert queued == [1, 2, 3, 4]
+
+
+def test_a_reply_ends_before_the_image_that_would_make_it_too_large(
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+    whole = images(view(fake_cms, engine, store, contentId=5001, pages="1-5", **COURSE))
+    sizes = [len(data) for _, data in whole]
+    monkeypatch.setattr(file_tools, "MAX_ATTACHED_BYTES", sum(sizes[:3]))
+
+    cut = view(fake_cms, engine, store, contentId=5001, pages="1-5", **COURSE)
+
+    assert images(cut) == whole[:3]
+    assert 'pages="4-5")` to see them._' in result_text(cut)
+
+
+def test_pages_not_drawn_in_time_are_asked_for_again_together(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+    view(fake_cms, engine, store, contentId=5001, page=2, **COURSE)
+    idle = FakeClock(engine, store, worker=False)
+    server = dev_server(fake_cms, file_reader=reader(engine, store, idle))
+
+    some = call(server, "view_page", contentId=5001, pages="1-3", **COURSE)
+    none = call(server, "view_page", contentId=5001, pages="1, 3", **COURSE)
+
+    again = 'view_page(course=2617, season=70, contentId=5001, pages="1, 3")`'
+    assert images(some) == [("image/png", store.read("pages/1/2.png"))]
+    assert result_text(some).startswith("_Page 2:_")
+    assert f"_Pages 1, 3: **not in this reply yet**. Use `{again}" in result_text(some)
+    assert error(none, "still_processing").endswith(again)
+    assert len(render_jobs(engine)) == 3
+
+
+def test_pages_that_all_failed_are_named_and_the_later_ones_keep_their_call(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = make_pdf([FakePage(f"Fake page {n}") for n in range(1, 11)])
+    serve(fake_cms, {PDF_URL: lecture})
+    view(fake_cms, engine, store, contentId=5001, page=10, **COURSE)
+    request_renders(engine, 1, "", range(1, 9))
+    with engine.begin() as connection:
+        connection.execute(
+            update(jobs)
+            .where(jobs.c.kind == "render", jobs.c.status == "queued")
+            .values(status="failed", error="Fake reason.")
+        )
+
+    result = view(fake_cms, engine, store, contentId=5001, pages="1-9", **COURSE)
+
+    assert images(result) == []
+    for page in range(1, 9):
+        assert f"_Page {page}: can't be shown as an image. Fake reason._" in (
+            result_text(result)
+        )
+    assert "contentId=5001, page=9)` to see it._" in result_text(result)
+
+
+def test_an_app_that_shows_no_images_gets_an_honest_answer_and_nothing_is_drawn(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: five_page_pdf()})
+
+    one = view(fake_cms, engine, store, "Google", contentId=5001, page=2, **COURSE)
+    many = view(
+        fake_cms, engine, store, "Google", contentId=5001, pages="2-3", **COURSE
+    )
+    other = view(fake_cms, engine, store, "Google", contentId=9999, page=2, **COURSE)
+
+    for result, pages in ((one, "2"), (many, '"2-3"')):
+        assert images(result) == []
+        assert "Tell the student you can't see it" in result_text(result)
+        assert (
+            f"`read_file(course=2617, season=70, contentId=5001, pages={pages})`"
+            in result_text(result)
+        )
+    error(other, "not_found")
+    assert render_jobs(engine) == []
 
 
 def test_a_pptx_slide_is_returned_as_an_image(
