@@ -61,7 +61,20 @@ None.
 
 ## Results
 
-Being measured.
+Before is `main` at `6e45c70`, after is this branch at `c87210c`. The real worker ran in a container with 1 CPU and 2 GB. All numbers, the setup and the reply sizes are in the [reading benchmark](../engineering/reading-benchmark.md#page-images-t149-before-and-after).
+
+| Median, seconds | Before | After |
+|---|---|---|
+| `view_page`, 1 page | 1.56 | **0.29** |
+| `view_page`, 1 page while OCR runs | 7.91 | **0.56** |
+| 8 one-page calls at once while OCR runs, until the last | 11.88 | **3.38** |
+| New deck: text / first image / eighth image | 1.10 / 11.77 / 12.97 | **0.34 / 5.25 / 6.52** |
+| New scan: first image | 162 | **6.70** |
+| New text PDF with nothing to see: first read | 3.65 | **0.32** |
+| Worker's peak memory, GiB | 1.58 | 1.42 |
+
+- **The cost:** the first images now go before OCR, so the text inside a new file's pictures is complete 6 to 18 s later. The file's own text comes sooner than before.
+- **Not checked in the real apps:** how many images ChatGPT shows from one `view_page` call, whether Claude sees attached images, and the notice in Gemini's app. The closing-slide rule was tried on made-up slides only.
 
 ## Open questions
 

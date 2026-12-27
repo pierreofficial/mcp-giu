@@ -811,3 +811,91 @@ How many tables were **missed** in these 14 files was not counted.
 - The new text was worse on 3 questions: one on the tax table (4 of 5 wrong, none before), one p-value (2 of 5 wrong, none before) and one more (1 of 5, none before).
 - This is a small check: one model, only pages where a table was found, and the 5 runs repeat the same questions, so they aren't independent. Claude, ChatGPT and Gemini were not tried.
 <!-- T150:end -->
+
+<!-- T149:begin -->
+## Page images (T149): before and after
+
+T149 draws a page that a student waits for at once, whatever else the worker is doing, and makes a new file's first images before its OCR.
+
+- **Before:** `main` at `6e45c70` (T160)
+- **After:** T149, `src/` at `c87210c`
+- **Date:** 2026-12-27. The real worker ran in a Docker container with 1 CPU and 2 GB, as in production, on a Windows 11 PC (AMD EPYC). Both sides took turns in 3 iterations of about 30 minutes. Other work ran on the PC at the same time.
+- **Files:** public lecture slides, papers and a scan: a deck, a 22 MB deck, a 22-page and a 67-page PDF, and a 15-page scan. The 4 files without important pages are made up: two have only text, two have a logo on every page.
+- **Command:** `python tests/benchmark/page_images.py FOLDER --parts idle,ocr,new,reply`. Times are what an AI app waits for, without the network and the CMS.
+
+### Pages asked for at once
+
+Seconds until the last page arrived, median / slowest. "Idle" is 12 runs, "during OCR" is 6 runs started while an OCR batch was running.
+
+| | Before | After, one-page calls | After, one `pages` call |
+|---|---|---|---|
+| Idle, 1 page | 1.56 / 1.57 | **0.29 / 0.56** | 0.30 / 0.81 |
+| Idle, 8 pages | 6.28 / 7.70 | **2.51 / 3.10** | 2.12 / 2.38 |
+| Idle, 16 pages | 12.50 / 13.35 | **4.48 / 5.43** | 2.13 / 2.16 |
+| During OCR, 1 page | 7.91 / 13.71 | **0.56 / 0.57** | 0.56 / 0.56 |
+| During OCR, 8 pages | 11.88 / 14.25 | **3.38 / 3.70** | 3.40 / 3.43 |
+| During OCR, 16 pages | 17.67 / 26.18 | **5.74 / 6.35** | 3.31 / 3.96 |
+
+Seconds per page over the same runs, p50 / p95:
+
+| | Before | After, one-page calls |
+|---|---|---|
+| Idle, 8 pages | 3.92 / 6.64 | 1.68 / 2.71 |
+| Idle, 16 pages | 7.37 / 12.54 | 2.90 / 4.62 |
+| During OCR, 8 pages | 9.65 / 13.23 | 2.27 / 3.56 |
+| During OCR, 16 pages | 15.00 / 24.76 | 3.79 / 5.70 |
+
+- One `pages` call returned 7 of the 8 or 16 pages: the images of this file are large and reach the 4 MB limit. It names the others with the next call, so compare its times with those of 8 pages at most.
+
+### A new file
+
+Median of 3 reads, in seconds after the first call.
+
+| File | | First reply | First image | Eighth image | OCR complete | Everything |
+|---|---|---|---|---|---|---|
+| Deck, 12 important slides | Before | 1.10 | 11.77 | 12.97 | 6.67 | 13.63 |
+| | After | **0.34** | **5.25** | **6.52** | 12.79 | 16.53 |
+| 67-page PDF, 25 important | Before | 3.87 | 12.28 | 14.26 | 7.44 | 18.92 |
+| | After | **2.85** | **7.65** | **9.63** | 13.78 | 21.69 |
+| 22 MB deck, 6 important | Before | 1.72 | 35.72 | – | 19.88 | 36.77 |
+| | After | **0.97** | **17.31** | – | 38.26 | 38.26 |
+| 22-page PDF without OCR, 3 important | Before | 6.31 | 5.57 | – | – | 6.14 |
+| | After | **5.76** | **4.91** | – | – | 5.52 |
+| 15-page scan, 5 important | Before | 1.16 (nothing to read yet) | 162.28 | – | 155.89 | 163.32 |
+| | After | 7.82 (with 3 to 5 images) | **6.70** | – | 161.84 | 161.84 |
+
+- The first images go before OCR on the same CPU, so the text inside pictures is complete 6 to 18 s later. The page's own text is in the first reply, sooner than before.
+- The first reply of the two decks and the 67-page PDF has no images on either side; the next call has them. The 22-page PDF's first reply has its 3 images on both sides.
+- A scan's first reply waits up to 8 s, because it has no text to give without its images.
+
+### A new file without important pages
+
+First reply in seconds, median / slowest of 12 reads.
+
+| File | Before | After |
+|---|---|---|
+| PDF, text only | 3.65 / 4.16 | **0.32 / 0.35** |
+| PowerPoint, text only | 1.07 / 1.08 | **0.31 / 0.33** |
+| PDF, 20 pages with a logo | 3.64 / 4.17 | **2.72 / 3.25** |
+| PowerPoint, 12 slides with a logo | 4.64 / 5.18 | **4.00 / 4.60** |
+
+- A logo is a picture, so the reader waits to learn whether the page matters. Files whose pages do matter get their images in the first reply this way.
+
+### What each app gets
+
+First part of each file once all its images are drawn. Tokens are estimated: characters ÷ 4, and 1,500 an image. Before, every app got what Claude gets.
+
+| File | Claude and unknown apps | ChatGPT | Gemini's app |
+|---|---|---|---|
+| Deck | 8 images, 14,163 tokens, 1.7 MB | 2,177 tokens, 23 KB | 3,004 tokens, 29 KB |
+| 67-page PDF | 2 images, 12,660 tokens, 1.1 MB | 9,701 tokens, 85 KB | 9,645 tokens, 84 KB |
+| 22 MB deck | 6 images, 14,838 tokens, 1.5 MB | 5,862 tokens, 53 KB | 5,856 tokens, 53 KB |
+| 22-page PDF | 3 images, 14,087 tokens, 2.3 MB | 9,623 tokens, 83 KB | 9,588 tokens, 83 KB |
+| Scan | 3 images, 14,261 tokens, 0.7 MB | 9,797 tokens, 85 KB | 9,966 tokens, 86 KB |
+
+- ChatGPT's text ends with one `view_page` call for the important pages. Their images cost the same tokens there, but arrive where it can see them.
+
+### Memory
+
+The worker's peak over the whole run was 1.58 GiB before and 1.42 GiB after, of 2 GiB.
+<!-- T149:end -->
