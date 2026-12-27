@@ -26,7 +26,9 @@ CMS and one for the portal. Requests are counted the same way as for the per-use
 limit, and only after the per-user limit let them through. `GlobalRateLimiter`
 enforces it within one process; `SharedRateBudget` (`cms/rate_budget.py`, T116)
 enforces it across `web` and the notifier through Postgres, with the same rules
-(`next_slot`, `take_slot`).
+(`next_slot`, `take_slot`). A request waits up to 2 seconds for a slot of a global
+cap. Only the CMS requests of a tool call wait longer, if their slot comes within
+`CALL_MAX_CAP_WAIT_SECONDS` of the call's start (T158).
 """
 
 import asyncio
@@ -56,6 +58,8 @@ _MIN_PAUSE_SECONDS = 0.01
 
 GLOBAL_REQUESTS_PER_SECOND = 5.0
 GLOBAL_MAX_WAIT_SECONDS = 2.0
+CALL_MAX_CAP_WAIT_SECONDS = 40.0
+"""A tool call waits for slots of the CMS cap until this long after it started."""
 GLOBAL_WINDOW_SECONDS = 1.0
 
 
@@ -82,17 +86,19 @@ class WaitStopped(Exception):
 
 
 class WaitBudget:
-    """How much longer the requests of one tool call may wait for the allowance.
+    """How much longer the requests of one tool call may wait.
 
-    Only `RateLimiter` counts in it, with its lock held. The time is measured on the
-    time the student had a request waiting (`RateLimiter._blocked`), so requests of the call
-    that wait side by side count once.
+    For the student's allowance, only `RateLimiter` counts in it, with its lock held.
+    The time is measured on the time the student had a request waiting
+    (`RateLimiter._blocked`), so requests of the call that wait side by side count
+    once. For the CMS cap it is a deadline (`cap_wait`).
     """
 
     def __init__(self, seconds: float | None = None) -> None:
         self._seconds = CALL_MAX_WAIT_SECONDS if seconds is None else seconds
         self._waiting = 0
         self._since = 0.0
+        self._cap_until = time.monotonic() + CALL_MAX_CAP_WAIT_SECONDS
 
     def start(self, at: float) -> None:
         if not self._waiting:
@@ -108,9 +114,16 @@ class WaitBudget:
         waited = at - self._since if self._waiting else 0.0
         return max(0.0, self._seconds - waited)
 
+    def cap_wait(self) -> float:
+        """How many seconds the call's next request may wait for the CMS cap: until
+        `CALL_MAX_CAP_WAIT_SECONDS` after the call started, and at least what any other
+        request may."""
+        return max(GLOBAL_MAX_WAIT_SECONDS, self._cap_until - time.monotonic())
+
     def close(self) -> None:
         """The call is over: nothing it left behind may wait any more."""
         self._seconds = 0.0
+        self._cap_until = 0.0
 
 
 _budget: ContextVar[WaitBudget | None] = ContextVar("rate_limit_budget", default=None)
@@ -397,12 +410,13 @@ class GlobalLimiter(Protocol):
     """What `SessionPool` needs from a global cap: one live slot per request hop.
 
     `GlobalRateLimiter` (in-process) and `SharedRateBudget` (Postgres, T116) both
-    provide it.
+    provide it. `max_wait` replaces the limiter's own longest wait for one request;
+    `aacquire` says whether the request waited.
     """
 
     def acquire(self) -> None: ...
 
-    async def aacquire(self) -> None: ...
+    async def aacquire(self, *, max_wait: float | None = None) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -502,17 +516,18 @@ class GlobalRateLimiter:
         """The cap, in requests per second."""
         return self._per_second
 
-    def reserve(self) -> float:
+    def reserve(self, max_wait: float | None = None) -> float:
         """Take the next free slot and return how many seconds to wait for it.
 
         Raises `RateLimitedError`, taking nothing, when that is more than
-        `max_wait` seconds away.
+        `max_wait` seconds away (the limiter's own by default).
         """
+        longest = self._max_wait if max_wait is None else max_wait
         with self._lock:
             now = self._clock()
             ready = next_slot(self._state, now, self._per_second)
             wait = ready - now
-            if wait > self._max_wait:
+            if wait > longest:
                 self._refused += 1
                 # No user or path: the cap is the server's, not a student's.
                 logger.warning(
@@ -529,11 +544,13 @@ class GlobalRateLimiter:
         if wait > 0:
             self._sleep(wait)
 
-    async def aacquire(self) -> None:
-        """Wait on the event loop for a slot (`reserve`)."""
-        wait = self.reserve()
-        if wait > 0:
-            await self._async_sleep(wait)
+    async def aacquire(self, *, max_wait: float | None = None) -> bool:
+        """Wait on the event loop for a slot (`reserve`). True if it waited."""
+        wait = self.reserve(max_wait)
+        if wait <= 0:
+            return False
+        await self._async_sleep(wait)
+        return True
 
     def __repr__(self) -> str:
         return (

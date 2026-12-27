@@ -356,7 +356,9 @@ def test_a_file_over_the_limit_is_refused_and_leaves_nothing(
 def test_a_download_over_the_time_limit_is_stopped_and_leaves_nothing(
     engine: Engine, store: FileStore, cms: FakeCms
 ) -> None:
-    cms.pages[URL] = Page(body=BODY, read_delay=0.2)
+    cms.pages[URL] = Page(
+        body=BODY, headers={"Content-Type": "application/pdf"}, read_delay=0.2
+    )
     downloader = FileDownloader(engine, store, DownloadLimits(timeout_seconds=0.3))
 
     with pytest.raises(DownloadTimedOut):

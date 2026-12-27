@@ -38,10 +38,12 @@ from tool_harness import (
     text,
 )
 
+from giu_cms_mcp.cms import rate_limiter
 from giu_cms_mcp.cms.client import CmsAuthError, CmsClient
 from giu_cms_mcp.cms.kill_switch import KillSwitch
 from giu_cms_mcp.cms.rate_limiter import (
     CALL_MAX_WAIT_SECONDS,
+    GlobalLimiter,
     GlobalRateLimiter,
     RateLimitedError,
     RateLimiter,
@@ -134,6 +136,7 @@ def make_pool(
     cms: StubCms | None = None,
     portal: FakePortal | None = None,
     source: CredentialSource | None = None,
+    cap: GlobalLimiter | None = None,
 ) -> SessionPool:
     def portal_client(credentials: CmsCredentials) -> PortalClient:
         assert portal is not None
@@ -150,7 +153,7 @@ def make_pool(
         client_factory=lambda _: cast(CmsClient, cms or StubCms()),
         portal_client_factory=portal_client,
         rate_limiter=limiter,
-        global_limiter=no_cap(),
+        global_limiter=cap or no_cap(),
         portal_global_limiter=no_cap(),
     )
 
@@ -488,6 +491,79 @@ def test_a_student_disconnected_during_the_wait_sends_nothing() -> None:
 
     assert cms.sent == []
     assert limiter.available(A) == 1
+
+
+def many(pool: SessionPool, count: int) -> list[Coroutine[Any, Any, requests.Response]]:
+    """One request each for `count` students."""
+    return [pool.get(f"user-{number}", "/page") for number in range(count)]
+
+
+def test_a_tool_call_waits_for_the_cms_cap_until_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rate_limiter, "CALL_MAX_CAP_WAIT_SECONDS", 3.9)
+    waits: list[float] = []
+
+    async def record(seconds: float) -> None:
+        waits.append(seconds)
+
+    cms = StubCms()
+    cap = GlobalRateLimiter(clock=lambda: 1000.0, async_sleep=record)
+    pool = make_pool(RateLimiter(), cms=cms, cap=cap)
+
+    async def run() -> list[requests.Response | BaseException]:
+        return await asyncio.gather(*many(pool, 21), return_exceptions=True)
+
+    results = asyncio.run(in_call(run()))
+
+    # The first 5 go now, then 5 a second for 3 seconds. The next would wait 4.
+    assert [type(result) for result in results] == [requests.Response] * 20 + [
+        RateLimitedError
+    ]
+    assert waits == [1] * 5 + [2] * 5 + [3] * 5
+    assert len(cms.sent) == 20
+    # Outside a tool call (`sync`, the notifier's process) it stays 2 seconds.
+    with pytest.raises(RateLimitedError):
+        asyncio.run(pool.get(A, "/page"))
+
+
+def test_the_cap_limit_counts_from_the_start_of_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr("giu_cms_mcp.cms.rate_limiter.time.monotonic", lambda: now[0])
+    budget = WaitBudget()
+
+    assert budget.cap_wait() == 40
+    now[0] += 30
+    assert budget.cap_wait() == 10
+    # Never less than any other request may wait.
+    now[0] += 9
+    assert budget.cap_wait() == 2
+    now[0] -= 39
+    budget.close()
+    assert budget.cap_wait() == 2
+
+
+def test_a_student_disconnected_during_the_cap_wait_sends_nothing() -> None:
+    source = FakeCredentialSource()
+
+    async def disconnect(_: float) -> None:
+        async def refuse(user_id: str) -> CmsCredentials:
+            raise CmsAuthError()
+
+        source.credentials = refuse  # type: ignore[method-assign]
+
+    cms = StubCms()
+    cap = GlobalRateLimiter(clock=lambda: 1000.0, async_sleep=disconnect)
+    for _ in range(5):
+        cap.reserve()
+    pool = make_pool(RateLimiter(), cms=cms, source=source, cap=cap)
+
+    with pytest.raises(CmsAuthError):
+        asyncio.run(in_call(pool.get(A, "/page")))
+
+    assert cms.sent == []
 
 
 def test_an_allowance_taken_ahead_is_used_once_or_given_back() -> None:

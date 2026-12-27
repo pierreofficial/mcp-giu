@@ -270,7 +270,8 @@ class SessionPool:
         without sending anything until `reset`. A request over the per-user rate
         limit waits as long as the tool call's budget allows; `RateLimitedError`
         is raised, without sending anything, when that isn't enough or when the
-        server-wide CMS cap has no slot within 2 seconds. Raises `NotFound` when
+        server-wide CMS cap has no slot in time (`WaitBudget.cap_wait` in a tool
+        call, else 2 seconds). Raises `NotFound` when
         the CMS answers with its error page. With `stream`, the caller reads the
         body and closes the response (`CmsClient.get`). `allowance` is a request
         taken before with `allowance()`.
@@ -387,15 +388,20 @@ class SessionPool:
     async def _cms_client(self, user_id: str, allowance: Allowance | None) -> CmsClient:
         """The user's CMS session, once a request may be sent with it."""
         client = await self.session(user_id)
+        budget = current_wait_budget()
         if allowance is not None and not allowance.used:
             allowance.used = True
-        elif await self._rate_limiter.wait(user_id, current_wait_budget()):
+        elif await self._rate_limiter.wait(user_id, budget):
             try:
                 client = await self.session(user_id)
             except BaseException:
                 self._rate_limiter.give_back(user_id)
                 raise
-        await self._global_limiter.aacquire()
+        if await self._global_limiter.aacquire(
+            max_wait=None if budget is None else budget.cap_wait()
+        ):
+            # The student may have disconnected or signed in again meanwhile.
+            client = await self.session(user_id)
         return client
 
     async def _portal_call(
