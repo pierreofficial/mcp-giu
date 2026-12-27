@@ -1,12 +1,12 @@
 ---
 id: T161
 title: CI tests finish well before the time limit
-status: In Progress
+status: In Review
 milestone: M7
 related_prds: [P01]
 related_decisions: [D03]
 depends_on: [T005]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/390"
 issue: 388
 ---
 
@@ -37,12 +37,12 @@ Owner request (2026-12-27): fix all the known problems.
 
 ## Acceptance criteria
 
-- [ ] The parts together run exactly the tests that one `pytest` run collects, each once, with the same passed and skipped counts as `main`.
-- [ ] A new test file runs without changing the workflow.
-- [ ] `Tests with Postgres` reports on every PR and fails if any part fails, is cancelled or is skipped; `publish` still needs it.
-- [ ] On at least three real runs, `Tests with Postgres` is done in under about 8 minutes.
-- [ ] The workflow still uses no artifacts and no Actions cache, pins its actions by SHA, and has no new permissions.
-- [ ] The docs that describe the job say so.
+- [x] The parts together run exactly the tests that one `pytest` run collects, each once, with the same passed and skipped counts as `main`: run [52088760262](https://github.com/pierreofficial/mcp-giu/actions/runs/52088760262) (three attempts) passed 3,538 and skipped 33 each time, and every test file had the same results as in `main` run [52080460385](https://github.com/pierreofficial/mcp-giu/actions/runs/52080460385).
+- [x] A new test file runs without changing the workflow: a temporary one ran in "everything else" (run [52087759013](https://github.com/pierreofficial/mcp-giu/actions/runs/52087759013)).
+- [x] `Tests with Postgres` reports on every PR and fails if any part fails, is cancelled or is skipped; `publish` still needs it: it failed when a part failed (run [52087759013](https://github.com/pierreofficial/mcp-giu/actions/runs/52087759013)) and when the parts were cancelled (run [52087665588](https://github.com/pierreofficial/mcp-giu/actions/runs/52087665588)). A skipped part was not seen on a run; the job passes only on the result `success`.
+- [x] On at least three real runs, `Tests with Postgres` is done in under about 8 minutes: 5m49s, 5m37s and 5m31s after the first part started (run [52088760262](https://github.com/pierreofficial/mcp-giu/actions/runs/52088760262), attempts 1 to 3).
+- [x] The workflow still uses no artifacts and no Actions cache, pins its actions by SHA, and has no new permissions.
+- [x] The docs that describe the job say so.
 
 ## Blockers
 
