@@ -221,7 +221,7 @@ All of it lives in one resource group per environment. Production, the only envi
 - **worker: min 1, max 1 replica, 1 vCPU and 2 GiB.**
   - Min 1 because tool calls wait for extraction ([P04](../prd/P04-file-reading.md)) and because the hourly retention sweep must run.
   - A worker that scales to zero would save about 20 USD a month, but nothing wakes an app with no ingress: it would need a KEDA PostgreSQL scale rule on queued jobs, the sweep moved to a scheduled ACA job, and a cold start of tens of seconds on the first file read. **Decided (owner, 2026-12-21): the worker stays on** (min 1), so queued jobs start at once and the sweep keeps running in the worker. `workerMinReplicas` stays a Bicep parameter.
-  - Peak memory of OCR plus a LibreOffice conversion is measured on the first deployment. The next sizes on the Consumption profile are 1.5 vCPU / 3 GiB and 2 vCPU / 4 GiB.
+  - Peak memory of OCR plus a LibreOffice conversion is measured on the first deployment. The next sizes on the Consumption profile are 1.5 vCPU / 3 GiB and 2 vCPU / 4 GiB. OCR runs on one thread to fit 1 vCPU, so with 2 vCPU measure two threads ([T154](../tasks/T154-ocr-threads.md)).
 - **Idle billing.** A replica that serves no request, uses under 0.01 vCPU and receives under 1,000 bytes/s is billed at the lower idle CPU rate ([billing](https://learn.microsoft.com/en-us/azure/container-apps/billing)). Memory costs the same idle or active. Our replicas are idle most of the day.
 
 ### Caches and state across deploys
