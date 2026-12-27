@@ -30,6 +30,7 @@ from mcp.server.mcpserver import Context
 from pydantic import Field
 
 from giu_cms_mcp import skills
+from giu_cms_mcp.ai_apps import ImageMode
 from giu_cms_mcp.extract.embedded import LIMIT_REACHED
 from giu_cms_mcp.extract.pptx import NOTES_HEADING
 from giu_cms_mcp.extract.zip import is_zip
@@ -138,6 +139,7 @@ def register(server: GiuServer) -> None:
         if skill is not None and not await reader.study_skills_on():
             skill = None
         rules = Markdown(skills.rules(skill)) if skill is not None else ""
+        mode = await ctx.request_context.lifespan_context.image_mode()
         if contentId is None and url is None and archiveId is None:
             if course is None:
                 raise tool_error(
@@ -150,13 +152,15 @@ def register(server: GiuServer) -> None:
                     "not_found",
                     "inner_path names a file inside a ZIP: give the ZIP too.",
                 )
-            return compose(rules, await _course_outline(reader, user, course, season))
+            return compose(
+                rules, await _course_outline(reader, user, course, season, mode)
+            )
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
             return format_video(target)
-        return compose(rules, await _file_outline(reader, target, inner_path))
+        return compose(rules, await _file_outline(reader, target, inner_path, mode))
 
     description = f"{inspect.getdoc(outline)}\n\n{skills.TASK_HELP}"
     server.tool(annotations=READ_ONLY, description=description)(outline)
@@ -170,6 +174,7 @@ async def _course_outline(
     user: UserContext,
     course: str | int,
     season: str | int | None,
+    mode: ImageMode,
 ) -> str:
     resolved = await resolve_course(user, course, season)
     with cms_errors(course_not_found(resolved.course, resolved.season)):
@@ -196,7 +201,7 @@ async def _course_outline(
         for item in (item for item in week.items if item in readable):
             file = stored.get(item.file_url or "") if readable[item] else None
             state, details = await _item_state(
-                reader, Target(resolved, page, item), file
+                reader, Target(resolved, page, item), file, mode
             )
             states[state] += 1
             types[_type_noun(item)] += 1
@@ -249,7 +254,7 @@ async def _readable_items(
 
 
 async def _item_state(
-    reader: FileReader, target: Target, stored: StoredFile | None
+    reader: FileReader, target: Target, stored: StoredFile | None, mode: ImageMode
 ) -> tuple[str, str]:
     """The item's state (one of the four above) and the words shown for it."""
     if stored is None:
@@ -263,7 +268,7 @@ async def _item_state(
     total = await reader.page_count(stored.id)
     if total == 0:
         return _READY, "ready, no text"
-    text = await FileText.load(reader, target, stored, None, total)
+    text = await FileText.load(reader, target, stored, None, total, mode=mode)
     tokens, calls = await asyncio.to_thread(text.size)
     size, calls_text = size_parts(total, tokens, calls, text.slides)
     if is_zip(stored.ext):
@@ -359,7 +364,7 @@ def _read_hint(resolved: ResolvedCourse, example: ContentItem | None) -> str:
 
 
 async def _file_outline(
-    reader: FileReader, target: AnyTarget, inner_path: str | None
+    reader: FileReader, target: AnyTarget, inner_path: str | None, mode: ImageMode
 ) -> str:
     title = heading_of(target, inner_path)
     stored = await _stored(reader, target)
@@ -398,7 +403,7 @@ async def _file_outline(
         if inner_path is not None:
             raise missing_inner_file(target)
         return compose(title, "_(this file has no text)_")
-    text = await FileText.load(reader, target, stored, inner_path, total)
+    text = await FileText.load(reader, target, stored, inner_path, total, mode=mode)
     if inner_path is None and is_zip(stored.ext):
         unread = await reader.unread_pages(stored.id)
         return compose(title, *_zip_lines(text, unread))

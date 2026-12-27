@@ -13,6 +13,7 @@ from giu_cms_mcp.tools.compact import (
     Kind,
     chunk_units,
     compact,
+    ends_with_questions,
     estimate_tokens,
     fits_budget,
     is_closing_slide,
@@ -374,3 +375,27 @@ def test_only_a_slide_that_says_goodbye_is_a_closing_slide(
     text: str, closing: bool
 ) -> None:
     assert is_closing_slide(text) is closing
+
+
+OPENING = "Fake Course\nDr. Fake Name\nEng. O. Other"
+
+
+@pytest.mark.parametrize(
+    ("text", "near_end", "closing"),
+    [
+        ("Questions?\nDr. Fake Name\nEng. O. Other", True, True),
+        ("Any Questions?\nDr. Fake Name\nfake@example.com", False, True),
+        # Names that aren't on the first page, in the middle: could be a figure's labels.
+        ("Questions?\nOther Person", False, False),
+        ("Questions?\nOther Person", True, True),
+        ("Questions?\nWhich gate is this?", True, False),
+        ("Questions?\nCircuit A\nCircuit B", True, False),
+        ("Questions?\nR1 = 5 kOhm", True, False),
+        ("Dr. Fake Name", True, False),
+        ("Questions?\n" + "Fake Name\n" * 30, True, False),
+    ],
+)
+def test_a_page_that_asks_for_questions_beside_names_only_is_a_closing_slide(
+    text: str, near_end: bool, closing: bool
+) -> None:
+    assert ends_with_questions(text, OPENING, near_end) is closing

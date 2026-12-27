@@ -34,6 +34,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent, Tool
 
+from giu_cms_mcp.ai_apps import ClientName, ImageMode, image_mode
 from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.cms.rate_limiter import waiting_allowed
@@ -75,7 +76,7 @@ READING_GUIDANCE = (
     "To read course files: call `outline` first, read each file with `read_file` "
     'until its footer says "End of file", use the images it attaches (they are part '
     "of the lecture), cite page or slide numbers, and call `view_page` for the pages "
-    "it names as having drawings or formulas that matter."
+    "it names as having drawings or formulas that matter, together in one call."
 )
 COMPLETENESS_RULE = (
     "Completeness rule, for any answer that covers several files: don't write the "
@@ -126,6 +127,11 @@ class ServerState:
     """The pool's credential source, for sealing the notifications copy (T115)."""
     password_notes: PasswordNotes | None = None
     """The password expiry note on tool replies (T123), in hosted mode."""
+    client_name: ClientName | None = None
+    """The student's AI app, which decides how page images are sent (T149)."""
+
+    async def image_mode(self) -> ImageMode:
+        return image_mode(await self.client_name() if self.client_name else None)
 
 
 type GiuServer = MCPServer[ServerState]
@@ -313,6 +319,7 @@ def create_server(
     grade_access: GradeAccessStore | None = None,
     notifications: TelegramNotifications | None = None,
     password_notes: PasswordNotes | None = None,
+    client_name: ClientName | None = None,
     public_url: str | None = None,
     website_url: str | None = None,
 ) -> GiuServer:
@@ -368,6 +375,9 @@ def create_server(
 
     `password_notes` adds the password expiry note to successful tool replies
     (`auth.password_expiry.PasswordNotes`, T123), in hosted mode only.
+
+    `client_name` tells which AI app sent a request (`ai_apps`, T149). Without it,
+    page images are sent as to an unknown app.
     """
     # The tool and prompt modules import this module, so they are imported here.
     from giu_cms_mcp.prompts import register_prompts
@@ -391,6 +401,7 @@ def create_server(
                 notifications=notifications,
                 credentials=source,
                 password_notes=password_notes,
+                client_name=client_name,
             )
         finally:
             pool.close()

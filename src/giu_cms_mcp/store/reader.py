@@ -6,14 +6,15 @@ It doesn't wait for OCR batches (T101): once extraction is done, the pages alrea
 stored are read, and the pages still in OCR are found from the file's `ocr` jobs.
 The clock and sleep are injectable so the wait can be tested without waiting.
 
-For `view_page` it asks for a page image (`request_render`, which queues a `render`
-job for the worker when the page has none yet, D12) and waits for it the same bounded
-time, reads a page image from the volume, and reads a Word page's pictures from the
+For `view_page` it asks for page images (`request_renders`, which queues a `render` job
+for the worker for each page without one, D12) and waits for them the same bounded time,
+reads a page image from the volume, and reads a Word page's pictures from the
 kept original (`docx_page_images`).
 
 For the images `read_file` attaches (T145) it never asks for one: the pages come with
 their level and image path, and `read_images` reads the images there are. When the
-worker is about to draw them, `wait_for_images` gives it a few seconds (T147).
+worker is about to draw them, `wait_for_images` gives it a few seconds (T147), also
+while OCR runs when they are the first images of a new file (T149).
 
 Student archive files (T082) are already stored by the import: `archive_file` finds
 one by its `archiveId` instead of downloading it, then the same waits and reads apply.
@@ -22,7 +23,7 @@ one by its `archiveId` instead of downloading it, then the same waits and reads 
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Literal, NamedTuple
@@ -53,8 +54,9 @@ from giu_cms_mcp.store.files import (
     file_pages,
     files,
 )
-from giu_cms_mcp.store.jobs import jobs
-from giu_cms_mcp.store.render import RenderRequest, request_render
+from giu_cms_mcp.store.first_images import ACTIVE_JOB, needs_first_images
+from giu_cms_mcp.store.jobs import JOB_PRIORITY, jobs
+from giu_cms_mcp.store.render import RenderRequest, request_renders
 from giu_cms_mcp.store.settings import (
     LECTURE_IMAGES_PAUSED,
     STUDY_SKILLS_PAUSED,
@@ -72,9 +74,8 @@ EXTRACTION_WAIT_SECONDS = 20.0
 (T039 Q1; `view_page` waits as long again for a page image, T040)."""
 IMAGE_WAIT_SECONDS = 8.0
 """How long one `read_file` call waits for its pages to be looked at and drawn (T147)."""
-POLL_SECONDS = 0.5
+POLL_SECONDS = 0.25
 FINISHED = frozenset({"ready", "failed"})
-ACTIVE_JOB = ("queued", "running")
 
 logger = logging.getLogger(__name__)
 
@@ -249,16 +250,24 @@ class FileReader:
         return await asyncio.to_thread(self._unread_pages, file_id)
 
     async def wait_until_rendered(
-        self, file_id: int, inner_path: str, page_no: int
-    ) -> RenderRequest:
-        """The page's image if it has one, otherwise a `render` job queued for it
-        (once) and waited for like extraction: the request's state once it is no
-        longer `queued`, or when `wait_seconds` have passed."""
-        return await self._wait(
-            partial(request_render, self.engine, file_id, inner_path, page_no),
-            lambda request: request.status != "queued",
+        self,
+        file_id: int,
+        inner_path: str,
+        page_nos: Sequence[int],
+        soon: Sequence[int] = (),
+    ) -> dict[int, RenderRequest]:
+        """The images of pages `page_nos` that have one, otherwise a `render` job queued
+        for each (once) and waited for like extraction: every page's request once none
+        is `queued`, or when `wait_seconds` have passed. Pages `soon` are queued too, so
+        the next call finds them, but not waited for."""
+        requests = await self._wait(
+            partial(
+                request_renders, self.engine, file_id, inner_path, [*page_nos, *soon]
+            ),
+            lambda found: all(found[page].status != "queued" for page in page_nos),
             self.clock() + self.wait_seconds,
         )
+        return {page_no: requests[page_no] for page_no in page_nos}
 
     async def wait_for_images(
         self, file_id: int, inner_path: str, first: int, last: int, deadline: float
@@ -372,8 +381,38 @@ class FileReader:
             file_pages.c.inner_path == inner_path,
             file_pages.c.page_no.between(first, last),
         )
-        # Images are made when no job is left (`worker.loop`). OCR takes longer than a
-        # read may wait; the file's own `extract` job ends right after it set `ready`.
+        # The worker finishes the file it started, then takes the newest one
+        # (`worker.visuals.take_file`).
+        other = files.alias()
+        unfinished = (
+            select(file_pages.c.page_no)
+            .where(file_pages.c.file_id == other.c.id, UNFINISHED)
+            .exists()
+        )
+        # The first images of a new file come before every OCR job, but after the files
+        # students are waiting to read (`worker.loop`).
+        reading = (
+            select(jobs.c.id)
+            .where(
+                jobs.c.kind == "extract",
+                jobs.c.priority == JOB_PRIORITY["extract"],
+                jobs.c.file_id != file_id,
+                jobs.c.status.in_(ACTIVE_JOB),
+            )
+            .exists()
+        )
+        other_new = (
+            select(other.c.id)
+            .where(
+                other.c.id != file_id,
+                or_(other.c.id > file_id, _started(other)),
+                needs_first_images(other),
+                unfinished,
+            )
+            .exists()
+        )
+        # The other images are made when no job is left. OCR takes longer than a read
+        # may wait; the file's own `extract` job ends right after it set `ready`.
         busy = (
             select(jobs.c.id)
             .where(
@@ -385,18 +424,13 @@ class FileReader:
             )
             .exists()
         )
-        # The worker finishes the file it started, then takes the newest one
-        # (`worker.visuals.take_file`).
-        other = files.alias()
         other_first = (
             select(other.c.id)
             .where(
                 other.c.id != file_id,
                 other.c.status == "ready",
                 or_(other.c.id > file_id, _started(other)),
-                select(file_pages.c.page_no)
-                .where(file_pages.c.file_id == other.c.id, UNFINISHED)
-                .exists(),
+                unfinished,
             )
             .exists()
         )
@@ -408,10 +442,19 @@ class FileReader:
                     .where(*pages, file_pages.c.visual_queued)
                     .exists(),
                     and_(
-                        files.c.status == "ready",
                         files.c.extraction_version >= EXTRACTION_VERSION,
-                        or_(_started(files), ~other_first),
-                        ~busy,
+                        or_(
+                            and_(
+                                needs_first_images(files),
+                                or_(_started(files), ~other_new),
+                                ~reading,
+                            ),
+                            and_(
+                                files.c.status == "ready",
+                                or_(_started(files), ~other_first),
+                                ~busy,
+                            ),
+                        ),
                     ),
                 ).where(files.c.id == file_id)
             ).one()

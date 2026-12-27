@@ -390,6 +390,11 @@ def create_hosted_server(
         grade_access=grade_access,
         notifications=notifications,
         password_notes=password_notes,
+        client_name=(
+            auth_server_provider.current_client_name
+            if isinstance(auth_server_provider, GiuOAuthProvider)
+            else None
+        ),
         public_url=settings.public_url,
         website_url=home_url(settings.site_url) if settings.site_url else None,
     )

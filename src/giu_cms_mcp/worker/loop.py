@@ -9,6 +9,13 @@ dashboard (T142). With no job to run it chooses and draws the important pages of
 stored files (`worker.visuals`, T145), then reads files stored before the extraction
 changed again (`worker.reextract`, T144). While a job runs, a thread renews its lease,
 so a live job is never reclaimed however long it takes.
+
+What a student waits for comes first (T149):
+
+- Pages for `view_page` are drawn by a thread of their own (`worker.page_lane`).
+- New files are read before anything else here, also between two pages of an OCR batch.
+- A new file's first important images are drawn next, before its OCR goes on.
+- A new job wakes the worker (`worker.listen`); it also looks every second.
 """
 
 import logging
@@ -17,11 +24,11 @@ import signal
 import socket
 import sys
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from types import FrameType, TracebackType
+from types import FrameType
 
 from sqlalchemy import Engine
 
@@ -30,12 +37,13 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.cache import delete_expired_entries
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.jobs import (
+    JOB_PRIORITY,
     Job,
+    JobKind,
     Reclaim,
     claim_job,
     finish_job,
     reclaim_stale_jobs,
-    renew_job_lease,
 )
 from giu_cms_mcp.store.notifications import (
     delete_expired_link_codes,
@@ -46,11 +54,14 @@ from giu_cms_mcp.store.vault import delete_expired_connections
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
+from giu_cms_mcp.worker.lease import LeaseRenewal
+from giu_cms_mcp.worker.listen import JobListener
 from giu_cms_mcp.worker.ocr import OcrProcess, handle_ocr
+from giu_cms_mcp.worker.page_lane import PageLane
 from giu_cms_mcp.worker.reextract import START_DELAY_SECONDS, Reextraction
-from giu_cms_mcp.worker.render import handle_render
+from giu_cms_mcp.worker.render import PageDrawer, handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
-from giu_cms_mcp.worker.visuals import LectureImages
+from giu_cms_mcp.worker.visuals import FirstImages, LectureImages
 
 Handler = Callable[[Job], None]
 Clock = Callable[[], datetime]
@@ -61,17 +72,29 @@ RECLAIM_INTERVAL = timedelta(seconds=60)
 USAGE_SNAPSHOT_INTERVAL = timedelta(minutes=10)
 DEFAULT_JOB_LEASE = JobLease()
 
+# Drawn by the page lane, not by the main loop.
+LANE_KINDS: tuple[JobKind, ...] = ("render",)
+
 logger = logging.getLogger(__name__)
 
 
 def job_handlers(
-    engine: Engine, store: FileStore, ocr_process: OcrProcess | None = None
+    engine: Engine,
+    store: FileStore,
+    ocr_process: OcrProcess | None = None,
+    between_ocr: Callable[[Job], None] | None = None,
 ) -> dict[str, Handler]:
     """The handler for each job kind, bound to the database and the file store. With
-    `ocr_process`, a file's OCR batches share its child (T101)."""
+    `ocr_process`, a file's OCR batches share its child (T101). `between_ocr` is called
+    with the running job before each page and image an OCR batch reads (T149)."""
+
+    def run_ocr(job: Job) -> None:
+        between = None if between_ocr is None else partial(between_ocr, job)
+        handle_ocr(engine, store, job, process=ocr_process, between=between)
+
     return {
         "extract": partial(handle_extract, engine, store),
-        "ocr": partial(handle_ocr, engine, store, process=ocr_process),
+        "ocr": run_ocr,
         "render": partial(handle_render, engine, store),
     }
 
@@ -85,17 +108,27 @@ def run_one(
     worker: str,
     handlers: Mapping[str, Handler],
     lease: JobLease = DEFAULT_JOB_LEASE,
+    *,
+    skip_kinds: Collection[JobKind] = (),
+    max_priority: int | None = None,
+    skip_file: int | None = None,
 ) -> bool:
     """Claim one due job and run it, renewing its lease meanwhile. Returns `False`
-    when there was no job to claim."""
-    job = claim_job(engine, worker)
+    when there was no job to claim. The last arguments are `claim_job`'s."""
+    job = claim_job(
+        engine,
+        worker,
+        skip_kinds=skip_kinds,
+        max_priority=max_priority,
+        skip_file=skip_file,
+    )
     if job is None:
         return False
     try:
         handler = handlers.get(job.kind)
         if handler is None:
             raise JobError(f"No handler for job kind {job.kind!r}")
-        with LeaseRenewal(engine, job, worker, lease.heartbeat_seconds):
+        with LeaseRenewal(engine, [job], worker, lease.heartbeat_seconds):
             handler(job)
     # A handler failure of any type must mark the job failed, not stop the worker.
     except Exception as exc:  # noqa: BLE001
@@ -107,60 +140,6 @@ def run_one(
     else:
         finish_job(engine, job, worker, "done")
     return True
-
-
-class LeaseRenewal:
-    """Renews a running job's lease every `interval` seconds in a daemon thread, from
-    entering the block until it ends (T110).
-
-    The handler is not interrupted if the lease is lost (the job was reclaimed): the
-    renewal stops, and `finish_job` then changes nothing.
-    """
-
-    def __init__(self, engine: Engine, job: Job, worker: str, interval: float) -> None:
-        self._engine = engine
-        self._job = job
-        self._worker = worker
-        self._interval = interval
-        self._stop = threading.Event()
-        self._thread = threading.Thread(
-            target=self._renew, name=f"job-lease-{job.id}", daemon=True
-        )
-
-    def __enter__(self) -> None:
-        self._thread.start()
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        self._stop.set()
-        self._thread.join()
-
-    def _renew(self) -> None:
-        job = self._job
-        while not self._stop.wait(self._interval):
-            try:
-                renewed = renew_job_lease(self._engine, job, self._worker)
-            # A failed renewal is tried again at the next interval; the lease has
-            # room for several.
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "job_lease_renewal_failed",
-                    extra={
-                        "job_id": job.id,
-                        "kind": job.kind,
-                        "error": safe_error(exc),
-                    },
-                )
-                continue
-            if not renewed:
-                logger.warning(
-                    "job_lease_lost", extra={"job_id": job.id, "kind": job.kind}
-                )
-                return
 
 
 def utc_now() -> datetime:
@@ -311,22 +290,48 @@ def run(
     clock: Clock = utc_now,
     on_idle: Callable[[], bool] | None = None,
     lease: JobLease = DEFAULT_JOB_LEASE,
+    *,
+    skip_kinds: Collection[JobKind] = (),
+    first_images: Callable[[], bool] | None = None,
+    wake: threading.Event | None = None,
 ) -> None:
     """Run jobs, and the retention sweep, the stale job reclaim and the usage snapshot
     when due, until `stop` is set. The job in progress is finished first. `on_idle`
     runs each time there is no job to claim, and returns whether it has more to do:
-    then the next job is looked for at once."""
+    then the next job is looked for at once.
+
+    `skip_kinds` are left to another thread. `first_images` runs like `on_idle`, but
+    after the new files' extraction and before every other job. `wake` ends a wait
+    early."""
     sweep = RetentionSweep(engine, clock)
     reclaim = StaleJobReclaim(engine, lease, clock)
     snapshot = UsageSnapshot(engine, clock)
+    waiting = stop if wake is None else wake
     while not stop.is_set():
+        if wake is not None:
+            wake.clear()
+            # Set by the signal handler just before `clear`.
+            if stop.is_set():
+                return
         sweep.run_if_due()
         reclaim.run_if_due()
         snapshot.run_if_due()
-        if run_one(engine, worker, handlers, lease):
+        if first_images is not None:
+            if run_one(
+                engine,
+                worker,
+                handlers,
+                lease,
+                skip_kinds=skip_kinds,
+                max_priority=JOB_PRIORITY["extract"],
+            ):
+                continue
+            if first_images():
+                continue
+        if run_one(engine, worker, handlers, lease, skip_kinds=skip_kinds):
             continue
         if on_idle is None or not on_idle():
-            stop.wait(poll_interval)
+            waiting.wait(poll_interval)
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
@@ -339,10 +344,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         return 1
     configure_logging("worker")
 
-    stop = threading.Event()
+    stop, wake = threading.Event(), threading.Event()
 
     def request_stop(signum: int, frame: FrameType | None) -> None:
         stop.set()
+        wake.set()
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
@@ -352,6 +358,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     worker = worker_id()
     logger.info("worker_started", extra={"worker": worker})
     ocr_process = OcrProcess()
+    first_images = FirstImages(engine, store)
     lecture_images = LectureImages(engine, store)
     reextraction = Reextraction(engine, store, start_delay=START_DELAY_SECONDS)
 
@@ -359,16 +366,52 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         ocr_process.close()
         return lecture_images.run_next() or reextraction.run_next()
 
+    def between_ocr(job: Job) -> None:
+        """The work that goes before a page of the OCR batch `job`. Another version of
+        the file it reads waits for the batch."""
+        while not stop.is_set() and (
+            run_one(
+                engine,
+                worker,
+                handlers,
+                lease,
+                skip_kinds=LANE_KINDS,
+                max_priority=JOB_PRIORITY["extract"],
+                skip_file=job.file_id,
+            )
+            or first_images.run_next()
+        ):
+            pass
+
+    handlers = job_handlers(engine, store, ocr_process, between_ocr)
+    drawer = PageDrawer(engine, store, keep_spare=True)
+    page_lane = PageLane(engine, worker, drawer, lease)
+
+    def on_job(kind: str) -> None:
+        if kind == "render":
+            page_lane.wake()
+        else:
+            wake.set()
+
+    listener = JobListener(engine, on_job)
+    page_lane.start()
+    listener.start()
     try:
         run(
             engine,
             worker,
             stop,
-            job_handlers(engine, store, ocr_process),
+            handlers,
             on_idle=on_idle,
             lease=lease,
+            skip_kinds=LANE_KINDS,
+            first_images=first_images.run_next,
+            wake=wake,
         )
     finally:
+        listener.close()
+        page_lane.close()
+        first_images.close()
         ocr_process.close()
         lecture_images.close()
         engine.dispose()

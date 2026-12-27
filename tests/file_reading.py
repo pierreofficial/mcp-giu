@@ -27,8 +27,9 @@ COURSE = {"course": 2617, "season": 70}
 
 class FakeClock:
     """The time the file tools see. Each wait runs the next worker job, if any, so
-    extraction happens while a tool waits, as with a real worker. With
-    `ocr_process`, a file's OCR batches share one child, as in the worker (T101)."""
+    extraction happens while a tool waits, as with a real worker. OCR doesn't: the
+    worker makes a new file's first images before it (T149). With `ocr_process`, a
+    file's OCR batches share one child, as in the worker (T101)."""
 
     def __init__(
         self,
@@ -53,7 +54,9 @@ class FakeClock:
     async def sleep(self, seconds: float) -> None:
         self.waits.append(seconds)
         if self._worker:
-            await asyncio.to_thread(run_one, self._engine, "worker-a", self._handlers)
+            await asyncio.to_thread(
+                run_one, self._engine, "worker-a", self._handlers, skip_kinds=["ocr"]
+            )
         self.now += seconds
 
 

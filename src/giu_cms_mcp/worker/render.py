@@ -3,8 +3,8 @@
 Queued by `store.render.request_render` when `view_page` asks for a page with no image
 yet; the payload names the page (`{"inner_path": "", "page_no": 3}`). Only that page is
 rendered, from the original on the volume (a PDF or PPTX inside a ZIP is read from the
-kept ZIP by its `inner_path`), with no CMS request. The PNG is written to the volume and
-the page's `image_path` is set. A page that already has an image is left as it is; the
+kept ZIP by its `inner_path`), with no CMS request. The image is written to the volume
+and the page's `image_path` is set. A page that already has an image is left as it is; the
 worker draws the important pages in advance (`worker.visuals`, T145).
 
 A PPTX slide is drawn from the deck converted to PDF by LibreOffice (T038). The deck is
@@ -16,26 +16,31 @@ or takes longer than 2 minutes, the failure is logged and kept
 pictures are drawn instead; if the slide has none, the job fails with the conversion's
 error.
 
-Rendering runs in a child process stopped after `RENDER_TIMEOUT_SECONDS`. A failure
-fails the job only: the file's text stays readable, so `files.status` is not changed.
+`PageDrawer` draws the pages of one document in one child process, which opens the
+document once (T149). A page that takes longer than `RENDER_TIMEOUT_SECONDS` stops the
+child and the other pages go on in a new one. A failure fails that page's job only: the
+file's text stays readable, so `files.status` is not changed. The worker's render lane
+(`worker.page_lane`) keeps the last document's child, and a spare one, for the next page.
 """
 
 import contextlib
 import hashlib
 import logging
-from collections.abc import Callable, Sequence
-from typing import Any
+import time
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from sqlalchemy import Engine, func, select, update
 
-from giu_cms_mcp.render.pdf_page import RenderError, render_pdf_page
+from giu_cms_mcp.render.pdf_page import TARGET_DPI, RenderError
 from giu_cms_mcp.render.pptx_slide import (
     CONVERT_TIMEOUT_SECONDS,
+    SLIDE_DPI,
     SOFFICE,
     ConversionError,
     ConversionTimeout,
     convert_pptx_to_pdf,
-    render_slide,
     render_slide_images,
 )
 from giu_cms_mcp.store.files import file_pages, files
@@ -43,7 +48,8 @@ from giu_cms_mcp.store.jobs import Job
 from giu_cms_mcp.store.render import RENDERABLE, render_type
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError
-from giu_cms_mcp.worker.ocr import OcrTimeout, inner_file, run_with_timeout
+from giu_cms_mcp.worker.ocr import inner_file
+from giu_cms_mcp.worker.visual_child import ChildTimeout, PageChild, draw, load_pages
 
 RENDER_TIMEOUT_SECONDS = 60
 TIMEOUT_ERROR = (
@@ -51,6 +57,9 @@ TIMEOUT_ERROR = (
 )
 NO_PAGE = "The page to render does not exist."
 UNSUPPORTED = "Page images are not supported for this file type."
+NO_ORIGINAL = "The original file is missing from the file store."
+# Pages of one request that may take too long, before the rest are given up.
+MAX_TIMEOUTS = 2
 
 logger = logging.getLogger(__name__)
 
@@ -63,66 +72,255 @@ def handle_render(
     convert_timeout: float = CONVERT_TIMEOUT_SECONDS,
 ) -> None:
     inner_path, page_no = render_target(job.payload)
-    with engine.connect() as connection:
-        page = connection.execute(
-            select(files.c.ext, files.c.original_path, file_pages.c.image_path)
-            .join(files, files.c.id == file_pages.c.file_id)
-            .where(
-                file_pages.c.file_id == job.file_id,
-                file_pages.c.inner_path == inner_path,
-                file_pages.c.page_no == page_no,
-            )
-        ).one_or_none()
-    if page is None:
-        raise JobError(NO_PAGE)
-    if page.image_path is not None:
-        return
-    file_type = render_type(page.ext, inner_path)
-    if file_type not in RENDERABLE:
-        raise JobError(UNSUPPORTED)
+    drawer = PageDrawer(engine, store, timeout, convert_timeout)
     try:
-        data = store.read(page.original_path)
-    except (FileNotFoundError, InvalidStorePath):
-        raise JobError("The original file is missing from the file store.") from None
-    document = inner_file(data, inner_path)
-    if file_type == "pptx":
-        png = slide_png(engine, store, document, page_no, timeout, convert_timeout)
-    else:
-        png = render_in_child(render_pdf_page, document, page_no, timeout)
-    path = page_image_path(job.file_id, inner_path, page_no)
-    store.write(path, png)
-    with engine.begin() as connection:
-        connection.execute(
-            update(file_pages)
-            .where(
-                file_pages.c.file_id == job.file_id,
-                file_pages.c.inner_path == inner_path,
-                file_pages.c.page_no == page_no,
-                file_pages.c.image_path.is_(None),
-            )
-            .values(image_path=path)
-        )
+        for _, error in drawer.draw(job.file_id, inner_path, [page_no]):
+            if error is not None:
+                raise error
+    finally:
+        drawer.close()
 
 
-def slide_png(
-    engine: Engine,
-    store: FileStore,
-    deck: bytes,
-    slide_no: int,
-    timeout: float,
-    convert_timeout: float,
-) -> bytes:
-    """Slide `slide_no` of the PPTX `deck`, from its converted PDF, or its embedded
-    pictures when the deck can't be converted."""
-    try:
-        pdf = converted_pdf(engine, store, deck, convert_timeout)
-    except ConversionError as exc:
-        logger.warning("Slide conversion failed, using embedded images: %s", exc)
+class StoredDocument(NamedTuple):
+    """The document whose pages are asked for, with their `image_path`."""
+
+    ext: str
+    original_path: str
+    extracted_at: datetime | None
+    images: dict[int, str | None]
+
+
+class PageDrawer:
+    """Draws the pages of one document at a time, in a child that holds only that
+    document. With `keep_spare`, a child is started ahead for the next document, since
+    starting one takes longer than drawing several pages."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        store: FileStore,
+        timeout: float = RENDER_TIMEOUT_SECONDS,
+        convert_timeout: float = CONVERT_TIMEOUT_SECONDS,
+        *,
+        keep_spare: bool = False,
+    ) -> None:
+        self._engine = engine
+        self._store = store
+        self._timeout = timeout
+        self._convert_timeout = convert_timeout
+        self._keep_spare = keep_spare
+        self._spare: PageChild | None = None
+        self._child: PageChild | None = None
+        # The document the child holds: file, inner path, extraction time.
+        self._held: tuple[int, str, datetime | None] | None = None
+        self._dpi = TARGET_DPI
+        # A deck that can't be converted: its slides are drawn from their pictures.
+        self._deck: bytes | None = None
+        self._deck_error = ""
+        self._used = time.monotonic()
+
+    def draw(
+        self, file_id: int, inner_path: str, page_nos: Sequence[int]
+    ) -> Iterator[tuple[int, Exception | None]]:
+        """Draw and store each page that has no image yet. Yields each page number as
+        soon as it is done, with its error if it failed."""
+        document = self._stored(file_id, inner_path, page_nos)
+        failure: Exception | None = None
+        timeouts = 0
+        for page_no in page_nos:
+            error = failure
+            if document is None or page_no not in document.images:
+                error = JobError(NO_PAGE)
+            elif document.images[page_no] is not None:
+                error = None
+            elif render_type(document.ext, inner_path) not in RENDERABLE:
+                error = JobError(UNSUPPORTED)
+            elif error is None:
+                try:
+                    self._hold(file_id, inner_path, document)
+                except Exception as exc:  # noqa: BLE001
+                    self._drop_document()
+                    error = failure = as_job_error(exc)
+                else:
+                    try:
+                        image = self._draw_page(page_no)
+                        self._save(file_id, inner_path, page_no, document, image)
+                    except Exception as exc:  # noqa: BLE001
+                        error = as_job_error(exc)
+                        if isinstance(exc, ChildTimeout):
+                            self._drop_document()
+                            timeouts += 1
+                            if timeouts == MAX_TIMEOUTS:
+                                failure = error
+            yield page_no, error
+        self._used = time.monotonic()
+
+    def deck_to_convert(
+        self, file_id: int, inner_path: str, page_nos: Sequence[int]
+    ) -> bytes | None:
+        """The PowerPoint deck these pages need converted first, which takes seconds."""
+        document = self._stored(file_id, inner_path, page_nos)
+        if (
+            document is None
+            or None not in document.images.values()
+            or render_type(document.ext, inner_path) != "pptx"
+            or self._held == (file_id, inner_path, document.extracted_at)
+        ):
+            return None
         try:
-            return render_in_child(render_slide_images, deck, slide_no, timeout)
-        except JobError as fallback:
-            raise JobError(f"{exc} {fallback}") from None
-    return render_in_child(render_slide, pdf, slide_no, timeout)
+            deck = inner_file(self._store.read(document.original_path), inner_path)
+            return None if converted(self._store, deck) is not None else deck
+        except Exception:  # noqa: BLE001
+            # `draw` meets the same error and reports it for each page.
+            return None
+
+    def convert(self, deck: bytes) -> None:
+        """Convert the deck for the `draw` that follows, which reports a failure."""
+        with contextlib.suppress(ConversionError, JobError):
+            converted_pdf(self._engine, self._store, deck, self._convert_timeout)
+
+    def start_spare(self) -> None:
+        if self._keep_spare and self._spare is None:
+            self._spare = PageChild(self._timeout, waited_for=True)
+            self._spare.start()
+
+    def drop_unused(self, seconds: float) -> None:
+        """Stop the document's child once no page was asked for in `seconds`."""
+        if self._held is not None and time.monotonic() - self._used > seconds:
+            self._drop_document()
+
+    def close(self) -> None:
+        self._drop_document()
+        if self._spare is not None:
+            self._spare.close()
+            self._spare = None
+
+    def _stored(
+        self, file_id: int, inner_path: str, page_nos: Sequence[int]
+    ) -> StoredDocument | None:
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(
+                    files.c.ext,
+                    files.c.original_path,
+                    files.c.extracted_at,
+                    file_pages.c.page_no,
+                    file_pages.c.image_path,
+                )
+                .join(files, files.c.id == file_pages.c.file_id)
+                .where(
+                    file_pages.c.file_id == file_id,
+                    file_pages.c.inner_path == inner_path,
+                    file_pages.c.page_no.in_(page_nos),
+                )
+            ).all()
+        if not rows:
+            return None
+        images = {row.page_no: row.image_path for row in rows}
+        return StoredDocument(*rows[0][:3], images)
+
+    def _hold(self, file_id: int, inner_path: str, document: StoredDocument) -> None:
+        """Load the document into a child, unless the current one holds it."""
+        key = (file_id, inner_path, document.extracted_at)
+        if self._held == key:
+            return
+        self._drop_document()
+        try:
+            data = self._store.read(document.original_path)
+        except (FileNotFoundError, InvalidStorePath):
+            raise JobError(NO_ORIGINAL) from None
+        data = inner_file(data, inner_path)
+        self._dpi = TARGET_DPI
+        if render_type(document.ext, inner_path) == "pptx":
+            self._dpi = SLIDE_DPI
+            try:
+                data = converted_pdf(
+                    self._engine, self._store, data, self._convert_timeout
+                )
+            except ConversionError as exc:
+                logger.warning(
+                    "Slide conversion failed, using embedded images: %s", exc
+                )
+                self._deck, self._deck_error = data, str(exc)
+        self._child = self._spare or PageChild(self._timeout, waited_for=True)
+        self._spare = None
+        if self._deck is None:
+            self._ask(load_pages, data)
+        self._held = key
+
+    def _draw_page(self, page_no: int) -> bytes:
+        if self._deck is None:
+            return self._ask(draw, page_no, self._dpi)
+        try:
+            return self._ask(render_slide_images, self._deck, page_no)
+        except RenderError as exc:
+            raise JobError(f"{self._deck_error} {exc}") from None
+
+    def _ask[T](self, function: Callable[..., T], *args: Any) -> T:
+        assert self._child is not None
+        steps = self._child.call(function, *args)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                value: T = done.value
+                return value
+
+    def _save(
+        self,
+        file_id: int,
+        inner_path: str,
+        page_no: int,
+        document: StoredDocument,
+        image: bytes,
+    ) -> None:
+        path = page_image_path(file_id, inner_path, page_no)
+        with self._engine.begin() as connection:
+            # Not when the file was extracted again meanwhile: its page may be another
+            # one now, and `view_page` asks again.
+            unchanged = (
+                select(files.c.id)
+                .where(
+                    files.c.id == file_id,
+                    files.c.extracted_at.is_not_distinct_from(document.extracted_at),
+                )
+                .exists()
+            )
+            saved = connection.execute(
+                update(file_pages)
+                .where(
+                    file_pages.c.file_id == file_id,
+                    file_pages.c.inner_path == inner_path,
+                    file_pages.c.page_no == page_no,
+                    file_pages.c.image_path.is_(None),
+                    unchanged,
+                )
+                .values(image_path=path)
+            )
+            if saved.rowcount:
+                self._store.write(path, image)
+
+    def _drop_document(self) -> None:
+        if self._child is not None:
+            self._child.close()
+        self._child = self._held = self._deck = None
+
+
+def as_job_error(exc: Exception) -> Exception:
+    if isinstance(exc, ChildTimeout):
+        return JobError(TIMEOUT_ERROR)
+    return JobError(str(exc)) if isinstance(exc, RenderError) else exc
+
+
+def converted(store: FileStore, deck: bytes) -> bytes | None:
+    """The deck's PDF if it was converted before, `None` if it wasn't tried. Raises
+    `ConversionError` if it failed."""
+    digest = hashlib.sha256(deck).hexdigest()
+    with contextlib.suppress(FileNotFoundError):
+        return store.read(f"converted/{digest}.pdf")
+    with contextlib.suppress(FileNotFoundError):
+        raise ConversionError(store.read(f"converted/{digest}.error").decode())
+    return None
 
 
 def converted_pdf(
@@ -139,15 +337,7 @@ def converted_pdf(
     background conversion (T145) gives way to other work, so it may just be slow."""
     digest = hashlib.sha256(deck).hexdigest()
     pdf_path, error_path = f"converted/{digest}.pdf", f"converted/{digest}.error"
-
-    def cached() -> bytes | None:
-        with contextlib.suppress(FileNotFoundError):
-            return store.read(pdf_path)
-        with contextlib.suppress(FileNotFoundError):
-            raise ConversionError(store.read(error_path).decode())
-        return None
-
-    pdf = cached()
+    pdf = converted(store, deck)
     if pdf is not None:
         return pdf
     with engine.begin() as connection:
@@ -157,7 +347,7 @@ def converted_pdf(
         connection.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
         )
-        pdf = cached()
+        pdf = converted(store, deck)
         if pdf is not None:
             return pdf
         try:
@@ -171,17 +361,6 @@ def converted_pdf(
             raise JobError(str(exc)) from None
         store.write(pdf_path, pdf)
     return pdf
-
-
-def render_in_child(
-    render: Callable[[bytes, int], bytes], data: bytes, page_no: int, timeout: float
-) -> bytes:
-    try:
-        return run_with_timeout(render, (data, page_no), timeout)
-    except OcrTimeout:
-        raise JobError(TIMEOUT_ERROR) from None
-    except RenderError as exc:
-        raise JobError(str(exc)) from None
 
 
 def render_target(payload: dict[str, Any]) -> tuple[str, int]:

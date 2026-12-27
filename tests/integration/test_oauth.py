@@ -25,6 +25,8 @@ from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
 from hosted_app import NoCredentials, serve
 from mcp.client import Client
 from mcp.client.oauth import BearerAuth
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AuthorizationParams, AuthorizeError, TokenError
 from mcp.server.mcpserver import Context
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -142,9 +144,12 @@ def provider(
     )
 
 
-def register(provider: GiuOAuthProvider) -> OAuthClientInformationFull:
+def register(
+    provider: GiuOAuthProvider, name: str | None = None
+) -> OAuthClientInformationFull:
     client = OAuthClientInformationFull(
         client_id=secrets.token_hex(8),
+        client_name=name,
         client_secret=secrets.token_hex(32),
         redirect_uris=[AnyUrl(REDIRECT_URI)],
         token_endpoint_auth_method="client_secret_post",
@@ -293,6 +298,31 @@ def test_a_registered_client_is_found_again_without_its_secret(
         assert client.client_secret not in row.scalar_one()
     assert asyncio.run(provider.get_client("unknown")) is None
     assert asyncio.run(provider.load_client("unknown")) is None
+
+
+def test_the_calling_app_is_known_by_the_name_it_registered_with(
+    provider: GiuOAuthProvider, grants: Grants
+) -> None:
+    async def name_for(tokens: OAuthToken | None) -> str | None:
+        user = None
+        if tokens is not None:
+            access = await provider.load_access_token(tokens.access_token)
+            assert access is not None
+            user = AuthenticatedUser(access)
+        reset = auth_context_var.set(user)
+        try:
+            return await provider.current_client_name()
+        finally:
+            auth_context_var.reset(reset)
+
+    named, unnamed = (
+        connect(provider, client, grants(client))
+        for client in (register(provider, "ChatGPT"), register(provider))
+    )
+
+    assert asyncio.run(name_for(named)) == "ChatGPT"
+    assert asyncio.run(name_for(unnamed)) is None
+    assert asyncio.run(name_for(None)) is None
 
 
 def test_a_public_client_has_no_secret_hash(provider: GiuOAuthProvider) -> None:

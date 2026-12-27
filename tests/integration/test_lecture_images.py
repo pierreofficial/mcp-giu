@@ -20,7 +20,7 @@ from generated_files import (
     make_zip,
     text_image_file,
 )
-from sqlalchemy import Engine, insert, select, text, update
+from sqlalchemy import Engine, func, insert, select, text, update
 
 from giu_cms_mcp.render.pdf_page import render_pdf_page
 from giu_cms_mcp.render.pptx_slide import CONVERSION_FAILED, ConversionError
@@ -385,7 +385,9 @@ def test_a_file_extracted_again_meanwhile_is_not_touched(
     file_id = stored_file(engine, store, make_pdf(LECTURE), "pdf")
     assert images.run_next()
     with engine.begin() as connection:
-        connection.execute(update(files).values(status="processing"))
+        connection.execute(
+            update(files).values(status="processing", extracted_at=func.now())
+        )
 
     finish(images)
 

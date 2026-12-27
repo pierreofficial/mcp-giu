@@ -45,6 +45,7 @@ from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
@@ -58,6 +59,7 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl, ConfigDict, Field
 from sqlalchemy import Engine, Row, delete, insert, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.store.oauth import oauth_clients, oauth_tokens
@@ -76,6 +78,7 @@ REFRESH_TOKEN_LIFETIME = 90 * 24 * 60 * 60
 PENDING_AUTHORIZATION_LIFETIME = 10 * 60
 """How long the student has to sign in on the login page."""
 MAX_PENDING_AUTHORIZATIONS = 1000
+MAX_CLIENT_NAMES = 1000
 
 CONNECTION_KEY_BYTES = 32
 _SECRET_BYTES = 32
@@ -232,6 +235,7 @@ class GiuOAuthProvider(
         self._clock = clock
         self._on_connection_revoked = on_connection_revoked
         self._pending: dict[str, PendingAuthorization] = {}
+        self._client_names: dict[str, str | None] = {}
 
     # Clients
 
@@ -258,6 +262,27 @@ class GiuOAuthProvider(
             info=OAuthClientInformationFull.model_validate(row.metadata),
             secret_hash=row.client_secret_hash,
         )
+
+    async def current_client_name(self) -> str | None:
+        """The name the app that sent this request registered with (T149). It is kept in
+        memory: a registration never changes. `None` if it can't be read, so a tool
+        answers as it does for an unknown app."""
+        token = get_access_token()
+        if token is None:
+            return None
+        if token.client_id not in self._client_names:
+            try:
+                client = await self.get_client(token.client_id)
+            except SQLAlchemyError as error:
+                logger.warning(
+                    "client_name_unread", extra={"error_type": type(error).__name__}
+                )
+                return None
+            if len(self._client_names) >= MAX_CLIENT_NAMES:
+                self._client_names.clear()
+            name = client.client_name if client is not None else None
+            self._client_names[token.client_id] = name
+        return self._client_names[token.client_id]
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         """Store the client; its secret only as a hash.

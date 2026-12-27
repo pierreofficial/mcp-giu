@@ -4,8 +4,8 @@ The page is rendered at about 150 DPI, scaled down so its long side is at most a
 1600 px (T037 Q2); small pages are not scaled up. The pixel count is capped, so a
 damaged or oddly sized page can't make a huge image.
 
-The images the worker draws in advance (T145) are the same, except that a page of photos
-or scans is a JPEG (`page_image`): about half the size of its PNG, or less. Drawings and
+The worker stores a page of photos or scans as a JPEG (`page_image`), whether it draws it
+in advance (T145) or for `view_page` (T149): about half the size of its PNG, or less. Drawings and
 text stay PNG, where thin lines and small labels are exact and the JPEG saves little.
 """
 
@@ -36,19 +36,28 @@ def render_pdf_page(
 ) -> bytes:
     """The PNG of page `page_no` (1-based) of the PDF `data`. Only that page is
     rendered."""
+    with open_pdf(data) as document:
+        pixmap = draw_page(pdf_page(document, page_no), dpi, max_long_side)
+        png: bytes = pixmap.tobytes("png")
+    return png
+
+
+def open_pdf(data: bytes) -> pymupdf.Document:
     try:
         document = pymupdf.open(stream=data, filetype="pdf")
     except RuntimeError:
         # PyMuPDF's errors for empty or damaged files are RuntimeErrors.
         raise RenderError("The file is not a readable PDF.") from None
-    with document:
-        if document.needs_pass:
-            raise RenderError("The PDF is password-protected.")
-        if not 1 <= page_no <= document.page_count:
-            raise RenderError("The PDF has no such page.")
-        pixmap = draw_page(document[page_no - 1], dpi, max_long_side)
-        png: bytes = pixmap.tobytes("png")
-    return png
+    if document.needs_pass:
+        document.close()
+        raise RenderError("The PDF is password-protected.")
+    return document
+
+
+def pdf_page(document: pymupdf.Document, page_no: int) -> pymupdf.Page:
+    if not 1 <= page_no <= document.page_count:
+        raise RenderError("The PDF has no such page.")
+    return document[page_no - 1]
 
 
 def draw_page(

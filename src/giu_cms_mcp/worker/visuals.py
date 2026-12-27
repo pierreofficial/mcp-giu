@@ -38,7 +38,15 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sqlalchemy import Connection, Engine, case, func, or_, select, update
+from sqlalchemy import (
+    Connection,
+    Engine,
+    case,
+    func,
+    or_,
+    select,
+    update,
+)
 
 from giu_cms_mcp.extract import EXTRACTION_VERSION, is_image
 from giu_cms_mcp.extract.pptx import look_at_slides
@@ -46,7 +54,11 @@ from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import TARGET_DPI
 from giu_cms_mcp.render.pptx_slide import CONVERT_TIMEOUT_SECONDS, SLIDE_DPI, SOFFICE
 from giu_cms_mcp.store.files import UNCHECKED, UNFINISHED, file_pages, files
-from giu_cms_mcp.store.jobs import jobs
+from giu_cms_mcp.store.first_images import (
+    FIRST_IMAGES,
+    has_job,
+    needs_first_images,
+)
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, read_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import safe_error
@@ -101,6 +113,9 @@ class FileChanged(Exception):
 class LectureImages:
     """Does one step of the work per call of `run_next`."""
 
+    # Most images a file gets from this work; `None` draws all its queued pages.
+    limit: int | None = None
+
     def __init__(
         self,
         engine: Engine,
@@ -121,7 +136,7 @@ class LectureImages:
                 self.close()
                 return False
             if self._work is None:
-                file = take_file(self._engine)
+                file = self._take()
                 if file is None:
                     return False
                 self._work = self._file(file)
@@ -143,11 +158,16 @@ class LectureImages:
             self._work.close()
             self._work = None
 
+    def _take(self) -> WaitingFile | None:
+        return take_file(self._engine)
+
     def _file(self, file: WaitingFile) -> Steps[None]:
         started = time.monotonic()
         settle_undrawn(self._engine, file)
         data: bytes | None = None
         for inner_path in waiting_documents(self._engine, file.id):
+            if self._has_enough(file):
+                break
             if data is None:
                 data = self._store.read(file.original_path)
             kind = document_kind(file.ext, inner_path)
@@ -196,6 +216,8 @@ class LectureImages:
             dpi = SLIDE_DPI if kind == "pptx" else TARGET_DPI
             timeouts = 0
             for page_no in queued_pages(self._engine, file.id, inner_path):
+                if self._has_enough(file):
+                    return
                 try:
                     image = yield from child.call(draw, page_no, dpi)
                 except Exception as exc:  # noqa: BLE001
@@ -212,6 +234,11 @@ class LectureImages:
                 yield
         finally:
             child.close()
+
+    def _has_enough(self, file: WaitingFile) -> bool:
+        return (
+            self.limit is not None and count_images(self._engine, file.id) >= self.limit
+        )
 
     def _convert(self, deck: bytes) -> Steps[bytes]:
         """The deck as a PDF. LibreOffice runs in its own process; the thread only
@@ -237,6 +264,26 @@ class LectureImages:
         while not wait([result], WAIT_SECONDS).done:
             yield
         return result.result()
+
+
+class FirstImages(LectureImages):
+    """The same for the first images of files a student has just opened, before their
+    OCR is done (T149). The student may be waiting, so LibreOffice runs at the normal
+    priority. `LectureImages` draws the rest once the OCR is done."""
+
+    limit = FIRST_IMAGES
+
+    def __init__(
+        self,
+        engine: Engine,
+        store: FileStore,
+        soffice: Sequence[str] = SOFFICE,
+        call_seconds: float = CALL_SECONDS,
+    ) -> None:
+        super().__init__(engine, store, soffice, call_seconds)
+
+    def _take(self) -> WaitingFile | None:
+        return take_file(self._engine, new_only=True)
 
 
 def choose_pages(child: PageChild) -> Steps[dict[int, Level]]:
@@ -271,17 +318,14 @@ def log_failure(event: str, file: WaitingFile, exc: Exception) -> None:
 HINTED_LEVEL = case((file_pages.c.has_images, "maybe"), else_="none")
 
 
-def take_file(engine: Engine) -> WaitingFile | None:
+def take_file(engine: Engine, *, new_only: bool = False) -> WaitingFile | None:
     """The newest file with pages to check or draw. A file `worker.reextract` will read
-    again waits for that, so its pages are looked at once."""
-    busy = (
-        select(jobs.c.id)
-        .where(
-            jobs.c.file_id == files.c.id,
-            jobs.c.kind.in_(("extract", "ocr")),
-            jobs.c.status.in_(("queued", "running")),
-        )
-        .exists()
+    again waits for that, so its pages are looked at once. `new_only` takes only the
+    files that need their first images, also while they wait for OCR."""
+    ready = (
+        [needs_first_images(files)]
+        if new_only
+        else [files.c.status == "ready", ~has_job(files, ["extract", "ocr"])]
     )
     unfinished = (
         select(file_pages.c.page_no)
@@ -298,13 +342,12 @@ def take_file(engine: Engine) -> WaitingFile | None:
                 files.c.visual_attempts,
             )
             .where(
-                files.c.status == "ready",
+                *ready,
                 or_(
                     files.c.extraction_version >= EXTRACTION_VERSION,
                     files.c.ext.not_in(CHANGED_TYPES),
                 ),
                 unfinished,
-                ~busy,
             )
             .order_by(files.c.id.desc())
             .limit(1)
@@ -338,7 +381,7 @@ def saving(
             .where(
                 files.c.id == file.id,
                 files.c.extracted_at.is_not_distinct_from(file.extracted_at),
-                files.c.status == "ready",
+                files.c.status.in_(("processing", "ready")),
             )
             .values(visual_attempts=0 if progress else files.c.visual_attempts)
             .returning(files.c.id)

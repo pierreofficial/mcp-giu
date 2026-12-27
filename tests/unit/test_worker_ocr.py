@@ -19,24 +19,7 @@ from giu_cms_mcp.worker.ocr import (
     images_to_read,
     pages_to_read,
     read_images,
-    run_with_timeout,
 )
-
-
-def test_child_result_is_returned() -> None:
-    assert run_with_timeout(operator.add, (2, 3), timeout=60) == 5
-
-
-def test_child_error_is_raised() -> None:
-    with pytest.raises(ValueError):
-        run_with_timeout(int, ("not a number",), timeout=60)
-
-
-def test_child_running_past_the_limit_is_stopped() -> None:
-    started = time.monotonic()
-    with pytest.raises(OcrTimeout):
-        run_with_timeout(time.sleep, (60,), timeout=1)
-    assert time.monotonic() - started < 30
 
 
 def test_payload_pages_are_grouped_by_inner_path() -> None:

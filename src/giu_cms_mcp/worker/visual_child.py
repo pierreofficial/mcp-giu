@@ -6,7 +6,8 @@ document once and then asks for small pieces of work. `PageChild.call` is a gene
 so the worker can serve a waiting job between two looks at the result.
 
 The child runs at the lowest CPU priority: a student's new file is read at full speed
-while it finishes the page it is on.
+while it finishes the page it is on. The render lane's children (`worker.render`, T149)
+draw for a waiting student, so they keep the normal priority.
 """
 
 import math
@@ -25,7 +26,8 @@ from giu_cms_mcp.extract.embedded import is_large, is_read_on
 from giu_cms_mcp.extract.pdf_visuals import pdf_levels
 from giu_cms_mcp.extract.pptx import PicturesRead
 from giu_cms_mcp.extract.visuals import Level
-from giu_cms_mcp.render.pdf_page import page_image
+from giu_cms_mcp.render.pdf_page import open_pdf, page_image, pdf_page
+from giu_cms_mcp.worker.background import background, child_ids
 
 LOWEST_PRIORITY = 19
 # How long `call` waits for a result before it lets the worker look for a job.
@@ -45,35 +47,50 @@ class ChildTimeout(Exception):
 
 
 class PageChild:
-    """The child, started by its first call. Use it for one document only."""
+    """The child, started by `start` or its first call. Use it for one document only.
+    A child that isn't `waited_for` runs at the lowest priority, and is paused while a
+    page is drawn that a student waits for (`worker.background`)."""
 
-    def __init__(self, call_seconds: float = CALL_SECONDS) -> None:
+    def __init__(
+        self, call_seconds: float = CALL_SECONDS, *, waited_for: bool = False
+    ) -> None:
         self._call_seconds = call_seconds
+        self._waited_for = waited_for
         self._pool: Pool | None = None
+
+    def start(self) -> Pool:
+        if self._pool is None:
+            # `spawn`, not `fork`: the child must not inherit database connections.
+            self._pool = multiprocessing.get_context("spawn").Pool(
+                1, initializer=get_ready if self._waited_for else lower_priority
+            )
+            if not self._waited_for:
+                background.add(self._pool)
+        return self._pool
 
     def call[T](
         self, function: Callable[..., T], *args: Any
     ) -> Generator[None, None, T]:
         """`function(*args)` in the child. Yields while it waits, and raises what the
         function raised, or `ChildTimeout`, which also stops the child."""
-        if self._pool is None:
-            # `spawn`, not `fork`: the child must not inherit database connections.
-            self._pool = multiprocessing.get_context("spawn").Pool(
-                1, initializer=lower_priority
-            )
-        result = self._pool.apply_async(function, args)
-        deadline = time.monotonic() + self._call_seconds
+        pool = self.start()
+        clock = time.monotonic if self._waited_for else background.running_time
+        started = child_ids(pool)
+        result = pool.apply_async(function, args)
+        deadline = clock() + self._call_seconds
         while True:
             result.wait(WAIT_SECONDS)
             if result.ready():
                 return result.get()
-            if time.monotonic() > deadline:
+            # A child that crashed is replaced, and its answer never comes.
+            if clock() > deadline or child_ids(pool) != started:
                 self.close()
                 raise ChildTimeout("The page took too long.")
             yield
 
     def close(self) -> None:
         if self._pool is not None:
+            background.remove(self._pool)
             self._pool.terminate()
             self._pool.join()
             self._pool = None
@@ -89,6 +106,16 @@ def lower_priority() -> None:
     # Not on Windows, which only development uses.
     if hasattr(os, "nice"):
         os.nice(LOWEST_PRIORITY)
+
+
+def get_ready() -> None:
+    """Nothing to do: finding this function has imported everything drawing needs."""
+
+
+def load_pages(data: bytes) -> None:
+    """A PDF whose pages are only drawn."""
+    global _document
+    _document = open_pdf(data)
 
 
 def load_pdf(data: bytes) -> None:
@@ -184,7 +211,7 @@ def draw(page_no: int, dpi: int) -> bytes:
         # The child died and its pool started a new one.
         raise ExtractError("The document is not loaded.")
     try:
-        return page_image(_document[page_no - 1], dpi)
+        return page_image(pdf_page(_document, page_no), dpi)
     finally:
         free_memory()
 

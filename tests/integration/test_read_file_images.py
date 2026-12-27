@@ -83,10 +83,13 @@ def read(
     store: FileStore,
     content_id: int = 5001,
     clock: FakeClock | None = None,
+    app: str | None = None,
     **arguments: object,
 ) -> CallToolResult:
     clock = clock or FakeClock(engine, store)
-    server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
+    server = dev_server(
+        fake_cms, file_reader=reader(engine, store, clock), client_name=app
+    )
     result = call(server, "read_file", contentId=content_id, **COURSE, **arguments)
     assert not result.is_error, result_text(result)
     return result
@@ -447,6 +450,88 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     assert clock.waits == []
 
 
+@pytest.mark.parametrize("app", ["ChatGPT", " chatgpt "])
+def test_an_app_that_drops_attached_images_gets_one_call_that_shows_them(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, app: str
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(6)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important", 4: "important", 5: "maybe"})
+
+    result = read(fake_cms, engine, store, app=app)
+    server = dev_server(
+        fake_cms,
+        file_reader=reader(engine, store, FakeClock(engine, store)),
+        client_name=app,
+    )
+    shown = call(server, "view_page", contentId=5001, pages="2, 4", **COURSE)
+
+    [text] = parts(result)
+    assert result.structured_content == {"result": text}
+    show = view(2).replace("page=2", 'pages="2, 4"')
+    assert "_Pages 2, 4: **important drawings**, part of the lecture" in str(text)
+    assert f"Before you explain this part, use `{show}` to see them._" in str(text)
+    assert f"_Page 5: may hold a drawing or picture. Use `{view(5)}`" in str(text)
+    assert parts(shown).count(IMAGE) == 2
+
+
+def test_an_app_that_shows_no_images_is_told_which_pages_the_student_must_open(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(20)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys(range(2, 14), "important") | {15: "maybe"})
+    clock = FakeClock(engine, store)
+
+    [text] = parts(read(fake_cms, engine, store, app="Google", clock=clock))
+
+    # A part isn't shortened for images that aren't in it.
+    assert str(text).endswith("End of file: all 20 pages read.")
+    assert (
+        "_Pages 2\N{EN DASH}13: **important drawings you can't see**: this app doesn't"
+        " show you page images from this server. Tell the student which pages to open"
+        in str(text)
+    )
+    assert "_Page 15: may hold a drawing or picture you can't see." in str(text)
+    assert "view_page" not in str(text)
+    assert clock.waits == []
+
+
+def test_an_app_not_known_gets_what_claude_gets(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: fake_lecture(3)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important"})
+
+    unknown, claude, other = (
+        parts(read(fake_cms, engine, store, app=app))
+        for app in (None, "Claude", "Google Chat Fake")
+    )
+
+    assert unknown == claude == other
+    assert unknown.count(IMAGE) == 1
+
+
+def test_a_questions_slide_with_names_takes_no_image_place_and_a_quiz_keeps_it(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    pages = [
+        FakePage("Fake Course\nDr. Fake Name"),
+        FakePage("Questions?\nWhich gate is this?"),
+        FakePage("Questions?\nDr. Fake Name\nEng. Other Name"),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(pages)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, {2: "important", 3: "important"})
+
+    before, image, after = parts(read(fake_cms, engine, store))
+
+    assert str(before).endswith("_Image 1 of 1: page 2_")
+    assert image == IMAGE
+    assert f"_Page 3: may hold a drawing or picture. Use `{view(3)}`" in str(after)
+
+
 def test_a_closing_slide_is_listed_and_takes_no_image_place(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
@@ -481,7 +566,8 @@ def test_an_image_that_is_missing_or_too_large_is_listed(
 
     assert str(before).endswith("_Image 1 of 1: page 3_")
     assert image == IMAGE
-    assert f"_Pages 1, 2: {NOT_ATTACHED} `{view(1)}`" in str(after)
+    call = view(1).replace("page=1", 'pages="1-2"')
+    assert f"_Pages 1, 2: {NOT_ATTACHED} `{call}` to see them._" in str(after)
 
 
 def test_switched_off_no_image_is_attached_and_pages_say_what_they_have(

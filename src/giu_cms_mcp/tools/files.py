@@ -23,13 +23,17 @@ gives them all (T147). They are the pages the worker chose and drew while it was
 (`worker.visuals`); when it is about to do that for the part, `read_file` waits a few
 seconds (`FileReader.wait_for_images`), then answers with what is ready. The other pages
 with something to see are listed at the end with their `view_page` call.
+What an app does with images decides how they are sent (`ai_apps`, T149): one that
+doesn't show `read_file`'s images to its AI gets text with one `view_page` call for the
+part's important pages, and one that shows no images gets none, and is told so.
 With `lecture_images_paused` set, no image is attached and each page with images says so
 under its text. A reply without images also has its text as structured output, for apps
 that still hold the definition from before T145, which promised it (`_reply`).
 
-`view_page` returns a PDF page or PowerPoint slide drawn by the worker (T037, T038;
+`view_page` returns PDF pages or PowerPoint slides drawn by the worker (T037, T038;
 a page not drawn yet queues a `render` job for that page only and waits up to 20
-seconds for it, like extraction, before answering `still_processing`), a PNG or JPG
+seconds for it, like extraction, before answering `still_processing`; `pages` asks for
+several at once, T149), a PNG or JPG
 file as it is, and every picture on a Word page
 in document order (T033), leaving out EMF and WMF pictures with a note.
 
@@ -44,6 +48,7 @@ semester (P09 R7).
 """
 
 import base64
+import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -56,6 +61,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent
 
+from giu_cms_mcp.ai_apps import ImageMode
 from giu_cms_mcp.archive.mapping import SEMESTER_UNKNOWN
 from giu_cms_mcp.cms.client import CMS_BASE_URL
 from giu_cms_mcp.extract.base import ExtractError
@@ -79,7 +85,7 @@ from giu_cms_mcp.store.download import (
 )
 from giu_cms_mcp.store.files import PAGE_NOT_READ
 from giu_cms_mcp.store.reader import FileReader, PendingOcr, StoredPage
-from giu_cms_mcp.store.render import render_type
+from giu_cms_mcp.store.render import RenderRequest, render_type
 from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.compact import (
     Block,
@@ -127,10 +133,14 @@ MAX_ATTACHED_IMAGES = 8
 MAX_ATTACHED_BYTES = 4_000_000
 """Most bytes of images in one part, before base64. It ends before the image that would
 go over."""
+MAX_PAGES_QUEUED = 16
+"""Pages one `view_page` call has drawn: those it returns and the next ones, which the
+following call then finds ready (T149)."""
 UNCHECKED = (
-    "not checked for drawings yet; reading this part again in a few minutes attaches"
+    "not checked for drawings yet; reading this part again in a few minutes {gives}"
     " the important ones. If the text refers to a figure you don't have, use"
 )
+NOT_SHOWN = "this app doesn't show you page images from this server"
 LABEL_CHARS = 40
 """Room for one image's label and the blank lines around it."""
 METAFILE_TYPES = frozenset({"image/x-emf", "image/emf", "image/x-wmf", "image/wmf"})
@@ -139,6 +149,8 @@ NAME_ONE_FILE = (
     "Name the file by exactly one of: contentId (with its course), its CMS file "
     "link url, or archiveId (from search_archive)."
 )
+_PAGES = re.compile(r"([0-9]{1,6})(?:-([0-9]{1,6}))?")
+"""One page or range in `view_page`'s `pages`."""
 _DOT = " \N{MIDDLE DOT} "
 _DASH = " \N{EM DASH} "
 
@@ -185,7 +197,7 @@ def register(server: GiuServer) -> None:
         your answer. A call with many images ends sooner, and the next one
         continues. Pages whose image isn't attached, and pages that may hold a
         drawing, are named, at the end or under their text, with the view_page
-        call that shows them: call it before explaining such a page. Pages
+        call that shows them: call it before explaining such pages. Pages
         that OCR didn't reach are named as not read: see them with view_page,
         or tell the student they are missing.
         Nothing is left out, but lines repeated at the top or bottom of most
@@ -222,12 +234,13 @@ def register(server: GiuServer) -> None:
         )
         if isinstance(target, Target) and is_video(target.item):
             return _reply([_text(format_video(target))])
-        return _reply(await _read(reader, user, target, wanted, inner_path))
+        mode = await ctx.request_context.lifespan_context.image_mode()
+        return _reply(await _read(reader, user, target, wanted, inner_path, mode))
 
     @server.tool(annotations=READ_ONLY)
     async def view_page(
         ctx: Context[ServerState, Any],
-        page: int,
+        page: int | None = None,
         contentId: int | None = None,
         url: str | None = None,
         archiveId: int | None = None,
@@ -235,10 +248,14 @@ def register(server: GiuServer) -> None:
         season: str | int | None = None,
         inner_path: str | None = None,
         refresh: bool = False,
+        pages: str | int | None = None,
     ) -> list[TextContent | ImageContent]:
-        """See one page of a course file as an image: a PDF page or a PowerPoint
+        """See pages of a course file as images: a PDF page or a PowerPoint
         slide (`page` is the slide number), or a PNG or JPG file (page 1).
         For a Word file, returns every picture on that page as a separate image.
+        For several pages use one call with `pages` ("3, 7, 12-14"), not one
+        call per page: up to 8 images come back, each after its page number,
+        and the call for any left out.
 
         Name the file as in read_file: by `contentId` with its `course` (and,
         if needed, `season`), by its CMS file link `url`, or by the `archiveId`
@@ -256,15 +273,18 @@ def register(server: GiuServer) -> None:
             raise tool_error(
                 "unsupported", "Reading files isn't set up on this server."
             )
-        if isinstance(page, bool) or page < 1:
-            raise tool_error("not_found", "page must be a page number such as 7.")
+        asked = _asked_pages(page, pages)
         user = user_context(ctx, refresh=refresh)
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
         if isinstance(target, Target) and is_video(target.item):
             return [_text(format_video(target))]
-        return await _view(reader, user, target, page, inner_path)
+        if await ctx.request_context.lifespan_context.image_mode() == "none":
+            return [_text(_images_not_shown(target, inner_path, asked))]
+        if pages is None and page is not None:
+            return await _view(reader, user, target, page, inner_path)
+        return await _view_pages(reader, user, target, asked, inner_path)
 
 
 @dataclass(frozen=True)
@@ -543,6 +563,7 @@ async def _read(
     target: AnyTarget,
     wanted: tuple[int, int] | None,
     inner_path: str | None,
+    mode: ImageMode,
 ) -> list[TextContent | ImageContent]:
     retry = target.call("read_file", **_retry_arguments(wanted, inner_path))
     stored = await _extracted(reader, user, target, retry)
@@ -568,7 +589,13 @@ async def _read(
     deadline = reader.clock() + reader.image_wait_seconds
     while True:
         text = await FileText.load(
-            reader, target, stored, inner_path, total, only=first if single else None
+            reader,
+            target,
+            stored,
+            inner_path,
+            total,
+            only=first if single else None,
+            mode=mode,
         )
         size = text.size_line() if first == 1 else ""
         units = [(first, first)]
@@ -608,6 +635,8 @@ class FileText:
     compacted: CompactFile
     pending_ocr: Mapping[str, PendingOcr] = field(default_factory=dict)
     unread: frozenset[int] = frozenset()
+    mode: ImageMode = "attached"
+    """What the student's AI app does with images (T149)."""
 
     @classmethod
     async def load(
@@ -619,6 +648,7 @@ class FileText:
         total: int,
         *,
         only: int | None = None,
+        mode: ImageMode = "attached",
     ) -> "FileText":
         """The file's `total` pages, or only page `only` (for a read of one page
         after the first, which is shown as stored)."""
@@ -643,6 +673,7 @@ class FileText:
             compact(shown, kind),
             pending_ocr,
             unread,
+            mode,
         )
 
     @cached_property
@@ -678,9 +709,16 @@ class FileText:
         return {row.page_no: row for row in self.rows}
 
     def view_call(self, page_no: int) -> str:
-        return self.target.call(
-            "view_page", **inner_arguments(self.inner_path), page=page_no
-        )
+        return self.view_calls([page_no])
+
+    def view_calls(self, numbers: Sequence[int]) -> str:
+        """The one `view_page` call that opens pages `numbers`."""
+        return _view_call(self.target, self.inner_path, numbers)
+
+    @cached_property
+    def page_call(self) -> Callable[[int], str] | None:
+        """`view_call`, unless the app shows no page image."""
+        return self.view_call if self.mode != "none" else None
 
     @cached_property
     def images_on(self) -> bool:
@@ -690,15 +728,20 @@ class FileText:
     def image_paths(self, start: int, end: int) -> dict[int, str]:
         """The images to attach to pages `start` to `end`, in reading order: those of
         the important pages already drawn. A build group's is the page it shows."""
-        if not self.images_on:
+        if not self.images_on or self.mode != "attached":
             return {}
         paths = {n: self.by_number[n].image_path for n in self.important(start, end)}
         return {number: path for number, path in paths.items() if path is not None}
 
     def unfinished(self, start: int, end: int) -> bool:
-        """Whether the worker still has to look at, or draw, one of these pages."""
+        """Whether it is worth waiting for the worker to look at, or draw, one of these
+        pages: only their numbers matter to an app that opens them with `view_page`,
+        and one that shows no images gets its text at once."""
+        if self.mode == "none":
+            return False
         return self.images_on and any(
-            row.visual_queued or (self.drawn_type and row.visual == "unchecked")
+            (row.visual_queued and self.mode == "attached")
+            or (self.drawn_type and row.visual == "unchecked")
             for row in self.rows
             if start <= row.page_no <= end
         )
@@ -711,8 +754,9 @@ class FileText:
     def image_count(self, start: int, end: int) -> int:
         """How many images pages `start` to `end` count for in a part: the important
         pages with an image or about to get one, so a part ends at the same page
-        whichever is ready."""
-        if not self.images_on:
+        whichever is ready. The same for an app that opens them with one `view_page`
+        call, which returns as many."""
+        if not self.images_on or self.mode == "none":
             return 0
         rows = (self.by_number[number] for number in self.important(start, end))
         return sum(row.image_path is not None or row.visual_queued for row in rows)
@@ -740,7 +784,7 @@ class FileText:
     def to_come(self, last: int) -> str:
         """What an unfinished part says about the images after page `last` (T147).
         Nothing in a read of one later page, which loads only that page."""
-        if not self.images_on or len(self.rows) < self.total:
+        if self.mode == "none" or not self.images_on or len(self.rows) < self.total:
             return ""
         noun = "slide" if self.slides else "page"
         count = len(self.all_important) - bisect_right(self.all_important, last)
@@ -808,10 +852,10 @@ class FileText:
             blocks = (
                 []
                 if row is None or start in self.waiting | self.unread
-                else [Block(_page(row, slides, self.view_call), start)]
+                else [Block(_page(row, slides, self.page_call), start)]
             )
         else:
-            blocks = render_chunk(self.compacted, start, end, self.view_call, slides)
+            blocks = render_chunk(self.compacted, start, end, self.page_call, slides)
         unit = "slide" if slides else "page"
         segments = [[self.title, size if start == 1 else ""]]
         for block in blocks:
@@ -855,22 +899,38 @@ class FileText:
                 if page.visual == "unchecked" and page.level == "none"
             ]
         noun = "Slide" if self.slides else "Page"
+        if self.mode == "none":
+            return _not_shown_lines(noun, important, maybe, unchecked)
+        if self.mode == "on_request":
+            state = (
+                "**important drawings**, part of the lecture, not shown by "
+                "read_file in this app. Before you explain this part, use"
+            )
+            gives = "names"
+        else:
+            state = "**image not attached**. Part of the lecture: use"
+            gives = "attaches"
         lines: list[str] = []
-        for numbers, state, them in (
-            (important, "**image not attached**. Part of the lecture: use", ""),
-            (maybe, "may hold a drawing or picture. Use", ""),
-            (unchecked, UNCHECKED, f"its {noun.lower()}"),
+        for numbers, about in (
+            (important, state),
+            (maybe, "may hold a drawing or picture. Use"),
         ):
             if numbers:
-                them = them or (
-                    "it" if len(numbers) == 1 else "them, one page per call"
-                )
                 lines.append(
                     Markdown(
-                        f"_{numbers_text(noun, numbers)}: {state} "
-                        f"{code(self.view_call(numbers[0]))} to see {them}._"
+                        f"_{numbers_text(noun, numbers)}: {about} "
+                        f"{code(self.view_calls(numbers))} to see "
+                        f"{'it' if len(numbers) == 1 else 'them'}._"
                     )
                 )
+        if unchecked:
+            lines.append(
+                Markdown(
+                    f"_{numbers_text(noun, unchecked)}: "
+                    f"{UNCHECKED.format(gives=gives)} "
+                    f"{code(self.view_call(unchecked[0]))} to see its {noun.lower()}._"
+                )
+            )
         return lines
 
     def fits(self, until: int, size: str) -> Callable[[int, int], bool]:
@@ -947,10 +1007,12 @@ class FileText:
         if not shown:
             return ""
         noun = "Slide" if self.slides else "Page"
-        them = "it" if len(shown) == 1 else "them, one page per call"
+        them = "it" if len(shown) == 1 else "them"
+        action = f"Use {code(self.view_calls(shown))} to see {them}"
+        if self.mode == "none":
+            action = f"Tell the student you can't read {them}"
         return Markdown(
-            f"_{numbers_text(noun, shown)}: **not read**, {LIMIT_REACHED}. Use "
-            f"{code(self.view_call(shown[0]))} to see {them}._"
+            f"_{numbers_text(noun, shown)}: **not read**, {LIMIT_REACHED}. {action}._"
         )
 
     def unread_end(self) -> str | None:
@@ -964,11 +1026,35 @@ class FileText:
             if len(numbers) == 1
             else ("were", "them", "they are")
         )
+        see = f"see {them} with {code(self.view_calls(numbers))}, or "
         return (
-            f"End of file, but {listed} {verb} not read, {LIMIT_REACHED}: see "
-            f"{them} with {code(self.view_call(numbers[0]))}, or tell the "
-            f"student {missing} missing."
+            f"End of file, but {listed} {verb} not read, {LIMIT_REACHED}: "
+            f"{see if self.mode != 'none' else ''}tell the student {missing} missing."
         )
+
+
+def _not_shown_lines(
+    noun: str, important: Sequence[int], maybe: Sequence[int], unchecked: Sequence[int]
+) -> list[str]:
+    """The same pages as `FileText.image_lines`, for an app that shows no images."""
+    lines = []
+    if important:
+        lines.append(
+            f"_{numbers_text(noun, important)}: **important drawings you can't see**: "
+            f"{NOT_SHOWN}. Tell the student which {noun.lower()}s to open in the file "
+            "themselves, and don't guess what they show._"
+        )
+    if maybe:
+        lines.append(
+            f"_{numbers_text(noun, maybe)}: may hold a drawing or picture you can't "
+            "see. If the text refers to one, say so._"
+        )
+    if unchecked:
+        lines.append(
+            f"_{numbers_text(noun, unchecked)}: not checked for drawings yet. If the "
+            "text refers to a figure, say you can't see it._"
+        )
+    return [Markdown(line) for line in lines]
 
 
 def _waiting(rows: Sequence[StoredPage], pending: PendingOcr) -> frozenset[int]:
@@ -1060,54 +1146,133 @@ def _pending_lines(
     return lines
 
 
+def _runs(numbers: Sequence[int]) -> list[tuple[int, int]]:
+    """`numbers` as `(first, last)` runs of consecutive ones, in order."""
+    runs: list[tuple[int, int]] = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], number)
+        else:
+            runs.append((number, number))
+    return runs
+
+
 def numbers_text(noun: str, numbers: Sequence[int]) -> str:
     """`Page 4`, `pages 7, 9` or `pages 6\N{EN DASH}40, 42`: runs of three or
     more as ranges. `noun` is plural or capitalised singular."""
     singular = noun.removesuffix("s")
     plural = singular + "s"
-    runs: list[list[int]] = []
-    for number in sorted(numbers):
-        if runs and number == runs[-1][-1] + 1:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
     parts = []
-    for run in runs:
-        if len(run) >= 3:
-            parts.append(f"{run[0]}\N{EN DASH}{run[-1]}")
+    for first, last in _runs(numbers):
+        if last - first >= 2:
+            parts.append(f"{first}\N{EN DASH}{last}")
         else:
-            parts.extend(str(number) for number in run)
+            parts.extend(str(number) for number in range(first, last + 1))
     return f"{singular if len(numbers) == 1 else plural} {', '.join(parts)}"
 
 
-async def _view(
+def _asked_pages(page: int | None, pages: str | int | None) -> list[tuple[int, int]]:
+    """The pages a `view_page` call asks for, as ranges in the order given: `page`,
+    then those of `pages`, such as "3, 7, 12-14" (T149)."""
+    asked = [] if page is None else [str(page)]
+    if pages is not None:
+        text = re.sub(r"\s*[-\N{EN DASH}]\s*", "-", str(pages).strip(" []"))
+        asked += [part for part in re.split(r"[,;\s]+", text) if part]
+    ranges = []
+    for part in asked:
+        found = _PAGES.fullmatch(part)
+        first = int(found[1]) if found else 0
+        last = int(found[2] or found[1]) if found else 0
+        if first < 1 or last < first:
+            raise tool_error(
+                "not_found",
+                "page must be a page number such as 7, and pages a list such as "
+                '"3, 7, 12-14".',
+            )
+        ranges.append((first, last))
+    if not ranges:
+        raise tool_error(
+            "not_found",
+            'Give page, such as 7, or pages for several, such as "3, 7, 12-14".',
+        )
+    return ranges
+
+
+def _pages_argument(numbers: Sequence[int]) -> str:
+    """`numbers` as `view_page` takes them in `pages`: `3, 7, 12-14`."""
+    return ", ".join(
+        str(first) if first == last else f"{first}-{last}"
+        for first, last in _runs(numbers)
+    )
+
+
+def _view_call(
+    target: AnyTarget, inner_path: str | None, numbers: Sequence[int]
+) -> str:
+    inner = inner_arguments(inner_path)
+    if len(numbers) == 1:
+        return target.call("view_page", **inner, page=numbers[0])
+    return target.call("view_page", **inner, pages=_pages_argument(numbers))
+
+
+def _images_not_shown(
+    target: AnyTarget, inner_path: str | None, asked: Sequence[tuple[int, int]]
+) -> str:
+    """`view_page`'s reply to an app that shows no images (T149)."""
+    first = min(start for start, _ in asked)
+    last = max(end for _, end in asked)
+    read = target.call(
+        "read_file",
+        **inner_arguments(inner_path),
+        pages=first if first == last else f"{first}-{last}",
+    )
+    return compose(
+        heading_of(target, inner_path),
+        f"_No image: {NOT_SHOWN}. Tell the student you can't see it, and which page or "
+        "slide to open in the file themselves; don't guess what it shows._",
+        f"Its text: {code(read)}",
+    )
+
+
+@dataclass(frozen=True)
+class Viewed:
+    """A file `view_page` can show pages of."""
+
+    stored: StoredFile
+    inner_path: str | None
+    file_type: str
+    total: int
+
+    @property
+    def noun(self) -> str:
+        return "slide" if self.file_type in SLIDE_EXTENSIONS else "page"
+
+    @property
+    def word(self) -> bool:
+        return self.file_type in WORD_EXTENSIONS
+
+    def no_page(self) -> ToolError:
+        noun, total = self.noun, self.total
+        ask = (
+            f"1 {noun}; ask for {noun} 1"
+            if total == 1
+            else f"{total} {noun}s; ask for one of {noun}s 1\N{EN DASH}{total}"
+        )
+        return tool_error("not_found", f"This file has {ask}.")
+
+
+async def _viewed(
     reader: FileReader,
     user: UserContext,
     target: AnyTarget,
-    page_no: int,
     inner_path: str | None,
-) -> list[TextContent | ImageContent]:
-    content = await _view_content(reader, user, target, page_no, inner_path)
-    if isinstance(target, ArchiveTarget):
-        label = _archive_view_label(target, inner_path, page_no)
-        content.insert(0, TextContent(type="text", text=label))
-    return content
-
-
-async def _view_content(
-    reader: FileReader,
-    user: UserContext,
-    target: AnyTarget,
-    page_no: int,
-    inner_path: str | None,
-) -> list[TextContent | ImageContent]:
-    retry = target.call("view_page", **inner_arguments(inner_path), page=page_no)
+    retry: str,
+) -> Viewed:
     stored = await _extracted(reader, user, target, retry)
     check_inner_path(stored, inner_path)
     inner = inner_path or ""
-    file_type = render_type(stored.ext, inner)
-    noun = "slide" if file_type in SLIDE_EXTENSIONS else "page"
     total = await reader.page_count(stored.id, inner)
+    viewed = Viewed(stored, inner_path, render_type(stored.ext, inner), total)
     if total == 0 and inner_path is not None:
         raise missing_inner_file(target)
     if inner_path is None and is_zip(stored.ext):
@@ -1118,41 +1283,185 @@ async def _view_content(
             f"using the paths in its listing: {code(listing)}",
         )
     if total == 0:
-        raise tool_error("not_found", f"This file has no {noun}s to show.")
-    if page_no > total:
-        ask = (
-            f"1 {noun}; ask for {noun} 1"
-            if total == 1
-            else f"{total} {noun}s; ask for one of {noun}s 1\N{EN DASH}{total}"
-        )
-        raise tool_error("not_found", f"This file has {ask}.")
-    if file_type in WORD_EXTENSIONS:
-        return await _word_page(reader, target, stored, inner_path, page_no)
+        raise tool_error("not_found", f"This file has no {viewed.noun}s to show.")
+    return viewed
 
-    request = await reader.wait_until_rendered(stored.id, inner, page_no)
+
+async def _view(
+    reader: FileReader,
+    user: UserContext,
+    target: AnyTarget,
+    page_no: int,
+    inner_path: str | None,
+) -> list[TextContent | ImageContent]:
+    """`view_page` for one `page`: its image alone, as before `pages` existed."""
+    content = await _view_content(reader, user, target, page_no, inner_path)
+    if isinstance(target, ArchiveTarget):
+        content.insert(0, _text(_archive_view_label(target, inner_path, [page_no])))
+    return content
+
+
+async def _view_content(
+    reader: FileReader,
+    user: UserContext,
+    target: AnyTarget,
+    page_no: int,
+    inner_path: str | None,
+) -> list[TextContent | ImageContent]:
+    retry = _view_call(target, inner_path, [page_no])
+    viewed = await _viewed(reader, user, target, inner_path, retry)
+    if page_no > viewed.total:
+        raise viewed.no_page()
+    if viewed.word:
+        return await _word_page(reader, target, viewed.stored, inner_path, page_no)
+    found = await reader.wait_until_rendered(
+        viewed.stored.id, inner_path or "", [page_no]
+    )
+    request = found[page_no]
     if request.status == "ready":
         assert request.image_path is not None
         data = await reader.read_image(request.image_path)
         return [_image(data, _image_mime_type(data))]
+    raise _no_image(target, viewed, request, page_no, retry)
+
+
+def _no_image(
+    target: AnyTarget, viewed: Viewed, request: RenderRequest, page_no: int, retry: str
+) -> ToolError:
+    """Why a page has no image to show."""
+    noun = viewed.noun
     if request.status == "queued":
-        raise tool_error(
+        return tool_error(
             "still_processing",
             f"This {noun} is being drawn as an image. Try again in a few seconds: "
             f"{code(retry)}",
         )
     if request.status == "failed":
-        raise tool_error(
+        return tool_error(
             "unsupported",
             f"This {noun} can't be shown as an image. {request.error or ''}".strip(),
         )
     if request.status == "not_found":
-        raise tool_error("not_found", f"This file has no {noun} {page_no}.")
-    read = target.call("read_file", **inner_arguments(inner_path))
-    raise tool_error(
+        return tool_error("not_found", f"This file has no {noun} {page_no}.")
+    read = target.call("read_file", **inner_arguments(viewed.inner_path))
+    return tool_error(
         "unsupported",
         "This file has no page images: only PDF pages, PowerPoint slides, Word "
         f"pictures and PNG or JPG files can be shown. Read its text with {code(read)}.",
     )
+
+
+async def _view_pages(
+    reader: FileReader,
+    user: UserContext,
+    target: AnyTarget,
+    asked: Sequence[tuple[int, int]],
+    inner_path: str | None,
+) -> list[TextContent | ImageContent]:
+    """`view_page` for several `pages` (T149): each image after its page number, as
+    many as `read_file` attaches to a part. The pages without one are named at the end,
+    with one call for those that are still to come."""
+    listed = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in asked)
+    retry = target.call("view_page", **inner_arguments(inner_path), pages=listed)
+    viewed = await _viewed(reader, user, target, inner_path, retry)
+    total = viewed.total
+    numbers = list(
+        dict.fromkeys(n for a, b in asked for n in range(a, min(b, total) + 1))
+    )
+    if not numbers:
+        raise viewed.no_page()
+    show = _word_pages if viewed.word else _drawn_pages
+    shown, later, notes = await show(reader, target, viewed, numbers)
+    noun = viewed.noun
+    content: list[TextContent | ImageContent] = []
+    if isinstance(target, ArchiveTarget):
+        label = _archive_view_label(target, inner_path, sorted(shown) or numbers)
+        content.append(_text(label))
+    for index, (number, parts) in enumerate(shown.items(), start=1):
+        of = f" ({index} of {len(shown)})" if len(shown) > 1 else ""
+        content += [_text(Markdown(f"_{noun.title()} {number}{of}:_")), *parts]
+    if later:
+        them = "it" if len(later) == 1 else "them"
+        notes.append(
+            f"_{numbers_text(noun.title(), later)}: **not in this reply yet**. Use "
+            f"{code(_view_call(target, inner_path, later))} to see {them}._"
+        )
+    if any(end > total for _, end in asked):
+        has = f"{total} {noun}{'' if total == 1 else 's'}"
+        notes.append(f"_This file has only {has}._")
+    if notes:
+        content.append(_text(compose(*(Markdown(note) for note in notes))))
+    return content
+
+
+type Shown = tuple[
+    dict[int, Sequence[TextContent | ImageContent]], list[int], list[str]
+]
+"""What each shown page gives, the pages to ask for again, and notes on the others."""
+
+
+async def _drawn_pages(
+    reader: FileReader, target: AnyTarget, viewed: Viewed, numbers: Sequence[int]
+) -> Shown:
+    now = numbers[:MAX_ATTACHED_IMAGES]
+    later = list(numbers[MAX_ATTACHED_IMAGES:])
+    soon = numbers[MAX_ATTACHED_IMAGES:MAX_PAGES_QUEUED]
+    found = await reader.wait_until_rendered(
+        viewed.stored.id, viewed.inner_path or "", now, soon
+    )
+    paths = {n: found[n].image_path for n in now if found[n].status == "ready"}
+    queued = [n for n in now if found[n].status == "queued"]
+    if not paths:
+        first = queued[0] if queued else now[0]
+        retry = _view_call(target, viewed.inner_path, numbers)
+        raise _no_image(target, viewed, found[first], first, retry)
+    images, stop = await reader.read_images(
+        {n: path for n, path in paths.items() if path is not None}, MAX_ATTACHED_BYTES
+    )
+    ready = list(paths)
+    over = ready[ready.index(stop) :] if stop is not None else []
+    later = sorted([*queued, *over, *later])
+    noun = viewed.noun.title()
+    notes = [
+        f"_{noun} {n}: can't be shown as an image. {found[n].error or ''}".rstrip()
+        + "_"
+        for n in now
+        if found[n].status not in ("ready", "queued")
+    ]
+    # An image over the limit by itself, or one that can't be read: alone, as `page`.
+    notes += [
+        f"_{noun} {n}: use {code(_view_call(target, viewed.inner_path, [n]))} to see "
+        "it by itself._"
+        for n in ready
+        if n not in images and n not in over
+    ]
+    return (
+        {n: [_image(data, _image_mime_type(data))] for n, data in images.items()},
+        later,
+        notes,
+    )
+
+
+async def _word_pages(
+    reader: FileReader, target: AnyTarget, viewed: Viewed, numbers: Sequence[int]
+) -> Shown:
+    """The pictures of each page, until the next page's would go over a limit. The
+    first page has all of its own, as with `page`."""
+    shown: dict[int, Sequence[TextContent | ImageContent]] = {}
+    count = size = 0
+    for index, number in enumerate(numbers):
+        if index == MAX_PAGES_QUEUED:
+            return shown, list(numbers[index:]), []
+        parts = await _word_page(
+            reader, target, viewed.stored, viewed.inner_path, number
+        )
+        images = [part for part in parts if isinstance(part, ImageContent)]
+        count += len(images)
+        size += sum(len(image.data) * 3 // 4 for image in images)
+        if shown and (count > MAX_ATTACHED_IMAGES or size > MAX_ATTACHED_BYTES):
+            return shown, list(numbers[index:]), []
+        shown[number] = parts
+    return shown, [], []
 
 
 async def _word_page(
@@ -1298,18 +1607,18 @@ def _archive_heading(target: ArchiveTarget, inner_path: str | None) -> str:
 
 
 def _archive_view_label(
-    target: ArchiveTarget, inner_path: str | None, page_no: int
+    target: ArchiveTarget, inner_path: str | None, numbers: Sequence[int]
 ) -> str:
     entry = target.entry
     slides = render_type(target.stored.ext, inner_path or "") in SLIDE_EXTENSIONS
     return (
         f"{_archive_label(entry)}{_DOT}**{_archive_name(entry)}**{_DOT}"
-        f"{'slide' if slides else 'page'} {page_no} "
+        f"{numbers_text('slides' if slides else 'pages', numbers)} "
         f"({_archive_ids(target, inner_path)})"
     )
 
 
-def _page(row: StoredPage, slides: bool, view_call: Callable[[int], str]) -> str:
+def _page(row: StoredPage, slides: bool, view_call: Callable[[int], str] | None) -> str:
     """One page as stored: a read of a single page is never compacted (T084)."""
     return page_block(
         row.page_no,
