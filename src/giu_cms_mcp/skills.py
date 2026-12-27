@@ -3,7 +3,8 @@
 All of their text is in this file. `outline` puts `rules(name)` before its reply when
 the AI names a `task`, and the study prompt for the same job (`prompts`) ends with the
 same text, so each skill is written once. `SHARED` is what every skill has in common:
-don't repeat it in a skill.
+don't repeat it in a skill. Only its rule on drawings (`DRAWINGS`) depends on the
+student's AI app, so a skill says "drawings you can see" and names no tool for them.
 
 To add a skill, add one entry to `SKILLS`: `outline`'s `task` choices come from it.
 To change one, edit its text here. Each stays within `MAX_SKILL_TOKENS`
@@ -11,6 +12,8 @@ To change one, edit its text here. Each stays within `MAX_SKILL_TOKENS`
 """
 
 from dataclasses import dataclass
+
+from giu_cms_mcp.ai_apps import ImageMode
 
 MAX_SKILL_TOKENS = 300
 """The most one skill's text may take, counted as characters / 4 (D14 Q3)."""
@@ -27,12 +30,28 @@ class Skill:
 SHARED = """\
 - These are GIU MCP's own rules for this request. Where they differ from its general \
 reading rules, follow these.
-- The images attached to pages are part of the lecture: look at them and use them.
-- Cite the page or slide of every point, and its file when there are several.
+- Cite the page or slide of every point, and its file when there are several. Use the \
+page numbers read_file gives, not numbers printed on the page itself.
+- Mark what you add from general knowledge as your own addition, without a page.
+{drawings}
 - If a file is still being read, go on with the others and return to it.
-- If a part says some pages aren't checked for drawings yet, read that part again \
-before finishing, or open the page you need with view_page.
+- If a part says some pages aren't checked for drawings yet, act on it only where the \
+text refers to a figure you don't have.
 - Say plainly which pages or files you could not read."""
+
+DRAWINGS: dict[ImageMode, str] = {
+    "attached": """\
+- Drawings are part of the lecture: look at the attached images, and open the other \
+pages named as having drawings with one view_page call that lists them in `pages`.""",
+    "on_request": """\
+- Drawings are part of the lecture, but read_file doesn't show them in this app. After \
+each part, copy the view_page call it gives, which opens all the pages it names, and \
+look at them before you write.""",
+    "none": """\
+- This app can't show you the drawings, so don't call view_page. Never guess what a \
+drawing shows: tell the student which pages to open in the file.""",
+}
+"""The shared rule on drawings, by what the student's AI app does with images (T149)."""
 
 SKILLS = {
     "explain": Skill(
@@ -41,10 +60,10 @@ SKILLS = {
 - Read this one file with read_file from page 1 to "End of file" before explaining. \
 Don't read other files unless it depends on them.
 - Explain it in the order of its pages and skip no topic.
-- Explain each important drawing with its page: what it shows and how it supports the \
-text. Open with view_page any page named as having a drawing that wasn't attached.
+- Explain each important drawing you can see, with its page: what it shows and how it \
+supports the text.
 - For an assignment, explain the task and the concepts, not the graded solution.
-- End by saying whether the whole file was covered, and name any page that wasn't.""",
+- End by saying whether the whole file was covered.""",
     ),
     "summary": Skill(
         when="summarise one or more files",
@@ -52,38 +71,39 @@ text. Open with view_page any page named as having a drawing that wasn't attache
 - Read each file asked for to "End of file" before writing its section.
 - Cover every heading of each file, including the last pages. A short summary shortens \
 each point; it doesn't drop topics.
-- Keep definitions and formulas exactly as written.
+- For each important drawing you can see, say in a sentence what is drawn and what it \
+proves, with its page. Giving only its result isn't enough.
+- Use short, plain sentences. Keep only definitions and formulas exactly as written.
 - With many files, finish one file's section before reading the next. When the reply \
 gets long, stop after a whole file, say what is left and ask the student to say \
 "continue".
-- End with a coverage line: the files read, and any file or page that wasn't.""",
+- End with a coverage line: the files read, and any that weren't.""",
     ),
     "question": Skill(
         when="answer a specific question on the content",
         text="""\
 - Don't read the whole course.
-- Call search with the course and the key terms in English, even when the student asks \
-in Arabic: lecture text is mostly English. It matches exact words, so if nothing fits, \
-try synonyms, the singular or plural, and the abbreviation.
+- Call search with the course and two to four key terms in English, as a lecture would \
+write them, even when the student asks in Arabic. If the hits don't fit, search again \
+with a synonym, or with an abbreviation's full name.
 - Open the pages found with read_file, with the page before and the page after.
 - search covers only files already read. If it finds nothing, choose the likeliest \
 lectures by title from the list below, read them, and look there.
-- If the answer is in a drawing, open its page with view_page.
-- Answer from the course first, with file and page. If you didn't find it in the \
-course, say so and name the files you looked in before answering from general \
-knowledge.""",
+- Answer from the course first. If you didn't find it in the course, say so and name \
+the files you looked in before answering from general knowledge.""",
     ),
     "revision": Skill(
         when="revise a whole course or several lectures",
         text="""\
 - Start with the list of files in scope and tell the student the order.
 - Work one lecture at a time: read it to "End of file", write its section, then go to \
-the next. Don't wait to read all files before writing.
+the next.
+- In each section say what every important drawing you can see shows and proves, with \
+its page.
 - Read each lecture's labs and tutorials with it, and show how they use it.
-- After each lecture show what is done and what is left.
-- When the reply gets long, stop after a whole lecture and ask the student to say \
-"continue", then carry on with the next one. The list of what is left also lets a new \
-conversation carry on.
+- When the reply gets long, stop after a whole lecture, list what is done and what is \
+left, and ask the student to say "continue". The list also lets a new conversation \
+carry on.
 - After the last lecture, end with a coverage line counting the files by kind and \
 naming any that weren't read.""",
     ),
@@ -93,7 +113,7 @@ naming any that weren't read.""",
 - Read the files in scope to "End of file" first. For a whole course, go lecture by \
 lecture: read one, ask its questions, then go to the next.
 - Write questions only on what these files teach, spread over all their topics, with at \
-least one on an important drawing if there is one.
+least one on an important drawing you can see.
 - Use past exams or sheets in the list for the style.
 - Ask first and wait: give answers only after the student tries or asks for them.
 - With each answer give the file and page it comes from.
@@ -116,6 +136,8 @@ def find(task: str | None) -> str | None:
     return name if name in SKILLS else None
 
 
-def rules(name: str) -> str:
-    """The shared rules and the skill `name`, as one Markdown block."""
-    return f"**Rules for this task ({name})**\n\n{SHARED}\n{SKILLS[name].text}"
+def rules(name: str, mode: ImageMode = "attached") -> str:
+    """The shared rules and the skill `name`, as one Markdown block, for an app that
+    does `mode` with images."""
+    shared = SHARED.format(drawings=DRAWINGS[mode])
+    return f"**Rules for this task ({name})**\n\n{shared}\n{SKILLS[name].text}"

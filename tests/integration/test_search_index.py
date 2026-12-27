@@ -277,3 +277,117 @@ def test_a_very_long_page_is_indexed_up_to_the_limit(engine: Engine) -> None:
 
     assert file_hits(engine, a, "start") == [PDF_URL]
     assert file_hits(engine, a, "finish") == []
+
+
+def found(engine: Engine, user_id: str, query: str, **options: int) -> list[int | None]:
+    """The content IDs `SearchIndex.search` returns, best first."""
+    results = SearchIndex(engine).search(user_id, query, **options)
+    return [hit.content_id for hit in results.hits]
+
+
+def test_a_few_exact_hits_are_followed_by_other_forms_then_by_some_words(
+    engine: Engine,
+) -> None:
+    a = add_user(engine)
+    SearchIndex(engine).add(
+        a,
+        [
+            item(1, "Coloring", "Only coloring, coloring and coloring"),
+            item(2, "Unrelated", "Sorting arrays"),
+            item(3, "Lecture", "The colored graphs of the exam"),
+            item(4, "Lecture", "Graph and coloring"),
+        ],
+    )
+
+    results = SearchIndex(engine).search(a, "graph coloring")
+
+    assert [hit.content_id for hit in results.hits] == [4, 3, 1]
+    assert (results.total, results.looser) == (3, 2)
+    assert "<b>" not in results.hits[1].title
+    assert found(engine, a, "the coloring of a graph")[0] == 4
+
+
+@pytest.mark.parametrize(
+    ("query", "body"),
+    [
+        ("queries", "One query"),
+        ("query", "Many queries"),
+        ("trees", "A tree"),
+        ("set", "Two sets"),
+        ("scheduling", "The scheduler schedules"),
+    ],
+)
+def test_another_form_of_a_word_is_found(engine: Engine, query: str, body: str) -> None:
+    a = add_user(engine)
+    SearchIndex(engine).add(a, [item(1, "Lecture", body)])
+
+    assert found(engine, a, query) == [1]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        '"graph coloring"',
+        "graph coloring -exam",
+        "kruskal or prim",
+        "set",  # a short word isn't a prefix: "settings"
+        "lab 5",  # nor is a number: "lab 50"
+        "the of and",
+    ],
+)
+def test_a_query_that_says_exactly_what_to_find_stays_exact(
+    engine: Engine, query: str
+) -> None:
+    a = add_user(engine)
+    SearchIndex(engine).add(a, [item(1, "Graphs", "Colored graphs, settings 50")])
+
+    assert found(engine, a, query) == []
+
+
+@pytest.mark.parametrize(
+    "query", ["it's o'reilly", "back\\slash & (paren", "a:* | !b <-> c", "x' | 'y"]
+)
+def test_a_query_with_tsquery_syntax_is_only_words(engine: Engine, query: str) -> None:
+    a = add_user(engine)
+    SearchIndex(engine).add(a, [item(1, "Lecture", "Nothing about that")])
+
+    assert found(engine, a, query) == []
+
+
+def test_ten_exact_hits_need_no_looser_ones(engine: Engine) -> None:
+    a = add_user(engine)
+    index = SearchIndex(engine)
+    index.add(a, [item(n, "Lecture", "graph coloring") for n in range(1, 11)])
+    index.add(a, [item(11, "Lecture", "graphs")])
+
+    results = index.search(a, "graph coloring")
+
+    assert (results.total, results.looser) == (10, 0)
+
+
+def test_the_pages_of_looser_hits_dont_overlap(engine: Engine) -> None:
+    a = add_user(engine)
+    index = SearchIndex(engine)
+    index.add(a, [item(n, "Lecture", "graph coloring") for n in range(1, 4)])
+    index.add(a, [item(n, "Lecture", "graphs") for n in range(4, 16)])
+
+    first = found(engine, a, "graph coloring")
+    second = found(engine, a, "graph coloring", offset=10)
+
+    assert sorted(first[:3], key=str) == [1, 2, 3]
+    assert len(first) == 10
+    assert {*first, *second} == set(range(1, 16))
+    past = index.search(a, "graph coloring", offset=20)
+    assert (past.hits, past.total, past.looser) == ([], 15, 12)
+
+
+def test_looser_hits_follow_the_access_rule(engine: Engine) -> None:
+    a, b = add_user(engine), add_user(engine)
+    add_file_page(engine, PDF_URL, "Shortest paths in graphs.")
+    add_file_page(engine, ZIP_URL, "More graphs.")
+    FileAccess(engine).record(a, [FileLink(PDF_URL, 5001, 2617, 70, "2026-11-30")])
+    SearchIndex(engine).add(b, [item(9, "Another student's graphs")])
+
+    assert found(engine, a, "graph coloring") == [5001]
+    assert found(engine, b, "graph coloring") == [9]
+    assert found(engine, a, "graph coloring", course_id=1) == []

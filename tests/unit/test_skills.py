@@ -2,7 +2,8 @@
 
 import pytest
 
-from giu_cms_mcp.skills import MAX_SKILL_TOKENS, SHARED, SKILLS
+from giu_cms_mcp.ai_apps import ImageMode
+from giu_cms_mcp.skills import MAX_SKILL_TOKENS, SHARED, SKILLS, rules
 from giu_cms_mcp.tools.compact import estimate_tokens
 
 
@@ -12,3 +13,23 @@ def test_a_skill_is_short_and_repeats_no_shared_rule(name: str) -> None:
 
     assert estimate_tokens(text) <= MAX_SKILL_TOKENS
     assert not set(SHARED.splitlines()) & set(text.splitlines())
+    assert "view_page" not in text
+
+
+@pytest.mark.parametrize("name", SKILLS)
+@pytest.mark.parametrize(
+    ("mode", "present", "absent"),
+    [
+        ("attached", "look at the attached images", "copy the view_page call"),
+        ("on_request", "copy the view_page call", "attached images"),
+        ("none", "don't call view_page", "attached images"),
+    ],
+)
+def test_the_rule_on_drawings_fits_what_the_app_shows(
+    name: str, mode: ImageMode, present: str, absent: str
+) -> None:
+    text = rules(name, mode)
+
+    assert present in text
+    assert absent not in text
+    assert "{" not in text

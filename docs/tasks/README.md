@@ -245,6 +245,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
 | [T149](T149-fast-page-images.md) | [#373](https://github.com/pierreofficial/mcp-giu/issues/373) | Page images arrive fast, and only where the app can show them | In Review | A page no longer waits behind OCR, `view_page` opens several pages in one call, and `read_file` gives each AI app the images it can see or says which drawings it can't. |
 | [T150](T150-pdf-tables.md) | [#372](https://github.com/pierreofficial/mcp-giu/issues/372) | Tables in PDFs reach the AI as tables | In Review | A table drawn with lines in a PDF arrives as a Markdown table with exactly the page's words; doubtful ones keep the plain text, and stored files are read again in the background. |
+| [T151](T151-skills-and-search.md) | [#379](https://github.com/pierreofficial/mcp-giu/issues/379) | Stronger study skills and search that finds the right page | In Review | The study skills make the AI explain a lecture's drawings, and fit each app. `search` also finds other forms of the words and pages with only some of them, after the exact matches. |
 | [T152](T152-small-fixes.md) | [#365](https://github.com/pierreofficial/mcp-giu/issues/365) | Small infrastructure, typing and lockfile fixes | In Review | An Infra run keeps the redirect from `unimcp.online`, types-openpyxl is updated, and the website's lockfile uses only the public npm registry. |
 | [T153](T153-download-without-connection.md) | [#368](https://github.com/pierreofficial/mcp-giu/issues/368) | Download files without holding a database connection | In Review | A new file's download no longer keeps a database connection, so 16 or more students opening new files at once don't freeze the server for everyone |
 | [T154](T154-ocr-threads.md) | [#370](https://github.com/pierreofficial/mcp-giu/issues/370) | Run OCR on one thread | In Review | Scanned pages and pictures are read faster: OCR no longer runs two threads on the worker's one CPU |
@@ -271,6 +272,7 @@ M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-compact-complet
 7. **Every image:** [T147](T147-images-per-part.md) after T145: parts end on images too, so a full read gives them all (owner request).
 8. **Study skills:** [T148](T148-study-skills.md) after T147: the reading rules fit the kind of request (owner request).
 9. **Fast images:** [T149](T149-fast-page-images.md) after T147: pages are drawn at once, and each app gets the images it can see (owner request).
+10. **Skills and search:** [T151](T151-skills-and-search.md) after T149: the skills are measured and rewritten, and search finds the right page more often (owner request).
 
 ## M13 order
 

@@ -39,6 +39,7 @@ from sqlalchemy import Engine, text
 from tool_harness import MemoryCache, call, dev_server, page_requests
 from tool_harness import text as result_text
 
+from giu_cms_mcp.ai_apps import ImageMode
 from giu_cms_mcp.cms.rate_limiter import RateLimiter
 from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.skills import SKILLS, rules
@@ -81,6 +82,7 @@ def server(
     worker: bool = True,
     cache: MemoryCache | None = None,
     ocr: bool = True,
+    app: str | None = None,
 ) -> GiuServer:
     clock = FakeClock(engine, store, worker=worker, ocr=ocr)
     return dev_server(
@@ -89,6 +91,7 @@ def server(
         cache=cache,
         archive_search=ArchiveSearch(engine),
         rate_limiter=RateLimiter(per_minute=UNLIMITED, burst=UNLIMITED),
+        client_name=app,
     )
 
 
@@ -222,6 +225,28 @@ def test_a_task_puts_only_its_rules_before_the_file_list(
     file = ok(call(tools, "outline", contentId=5001, **COURSE))
     with_task = ok(call(tools, "outline", contentId=5001, task=task, **COURSE))
     assert with_task == f"{rules(task)}\n\n{file}"
+
+
+@pytest.mark.parametrize(
+    ("app", "mode"), [("ChatGPT", "on_request"), ("Google", "none")]
+)
+def test_the_rules_fit_the_students_app(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, app: str, mode: ImageMode
+) -> None:
+    serve(fake_cms, {})
+    tools = server(fake_cms, engine, store, app=app)
+
+    async def prompt() -> str:
+        async with Client(tools) as client:
+            result = await client.get_prompt("exam_prep", {"course": "CSEN 401"})
+        content = result.messages[0].content
+        assert content.type == "text"
+        return content.text
+
+    output = ok(call(tools, "outline", task="revision", **COURSE))
+
+    assert output.startswith(rules("revision", mode))
+    assert rules("revision", mode) in asyncio.run(prompt())
 
 
 def test_an_unknown_task_gives_the_plain_outline(

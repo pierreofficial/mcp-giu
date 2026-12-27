@@ -116,6 +116,10 @@ We make file reading compact, **lossless** and complete at read time, without ch
    - **Switch:** `study_skills_paused` in `settings` returns to the earlier behaviour from the next call ([operations](../engineering/operations.md#study-skills-switch)).
    - **Rejected:** a prompt per skill only (students must pick it from a menu, and some apps have no prompts), a tool that returns a skill (an extra call), and every skill in the server instructions (all of them in every conversation).
 
+   **Amended 2026-12-27: skills measured and rewritten** ([T151](../tasks/T151-skills-and-search.md), which has the numbers). Answers with and without the rules were marked without knowing which was which. The first rules helped a little, and the summary and revision answers left out most drawings.
+   - **Drawings:** those two skills now ask for each important drawing in words. The shared rule on drawings fits what the app can show.
+   - **Shorter:** the question skill made no measurable difference to accuracy, so it keeps only what limits the reading.
+
 ### Worker autoscale plan
 
 This is a plan only. Nothing here is implemented or enabled by M10. Production stays at one `web` and one `worker` replica ([D15: scale and sizing](D15-azure-container-apps-hosting.md#scale-and-sizing)) until the owner decides otherwise.

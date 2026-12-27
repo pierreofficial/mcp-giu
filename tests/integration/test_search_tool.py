@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fake_cms import FakeCms, Page
@@ -309,8 +309,8 @@ def test_a_course_with_files_not_read_yet_says_results_may_be_incomplete(
         UNREAD,
         (
             "No results in this course among what has been read. Read the files "
-            "not read yet (above), then search again, or try other words or other "
-            "forms of a word (matching is exact)."
+            "not read yet (above), then search again, or try other words, such as a "
+            "synonym or the English term."
         ),
     ]
     assert [r.url for r in fake_cms.requests if "CourseViewStn" in r.url] == []
@@ -339,6 +339,28 @@ def test_the_notice_is_absent_when_every_file_is_read_or_the_page_is_not_cached(
     for output in (every_file_read, no_hits, page_not_cached):
         assert "not read yet" not in output
     assert no_hits.endswith(
-        "No results in this course. Try other words or other forms of a word "
-        "(matching is exact), or open the course or file it may be in first."
+        "No results in this course. Try other words, such as a synonym or the "
+        "English term, or open the course or file it may be in first."
     )
+
+
+def test_the_reply_says_which_hits_dont_have_all_the_words(
+    fake_cms: FakeCms, engine: Engine
+) -> None:
+    user = add_user(engine)
+    index = SearchIndex(engine)
+    index.add(user, [item(1, "Lecture", "graphs"), item(2, "Lecture", "graph colors")])
+    server = dev_server(
+        fake_cms, search_index=SearchIndex(engine, local_user=UUID(user))
+    )
+
+    some = ok(call(server, "search", query="graph colors"))
+    none = ok(call(server, "search", query="graph coloring"))
+    every = ok(call(server, "search", query='"graph colors"'))
+
+    others = "other forms of them or only some of them, best first._"
+    assert (
+        f"_Only the first hit has all of these words. The others have {others}" in some
+    )
+    assert f"_No text has all of these words. The hits have {others}" in none
+    assert "all of these words" not in every

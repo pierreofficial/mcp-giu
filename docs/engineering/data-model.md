@@ -252,6 +252,7 @@ Rules:
 
 A `search` query unions `search_docs` (filtered by `user_id`) with `file_pages` joined through `file_access` (filtered by `user_id`, `store.access.readable_by`), so a file the student can't read never appears. Queries go through `websearch_to_tsquery('simple', ...)` (`store.search.search_query`). `SearchIndex.search` ([T044](../tasks/T044-search-tool.md)):
 
+- Runs the query as written first. If it has fewer than 10 hits, and no quotes, `or` or `-word`, it runs a looser one (`_relaxed`, [T151](../tasks/T151-skills-and-search.md)) that puts the exact matches first, then texts with all the words in any form, then texts with some of them. English stop words don't count. A word's other forms are found with its English stem as a prefix (`'trees' | 'tree':*`), so the index stays the same; words in other scripts match exactly. The access rule is the same in both.
 - Ranks with `ts_rank` (weights: title `A` 1.0, body `B` and file text 0.4; length normalization 1), so a title match comes first. Ties are broken by document key, then page, so pages of results never overlap.
 - Builds each snippet with `ts_headline` on the first 100,000 characters (up to 2 fragments of 12–30 words).
 - With a `course`, keeps that `courseId`'s documents (from `ref`) and the files whose `file_access` row names it, in any season.
