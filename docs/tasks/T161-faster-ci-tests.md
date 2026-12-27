@@ -28,7 +28,7 @@ Owner request (2026-12-27): fix all the known problems.
 
 ## How
 
-1. In `.github/workflows/ci.yml`, split the job into three parts that run at the same time: `tests/unit`, the three slowest files, and everything else. Each part has its own runner and its own Postgres, so the tests that measure time never share a machine with another part.
+1. In `.github/workflows/ci.yml`, split the job into three parts that run at the same time: the two benchmarks, `tests/unit` with the next slowest file (`test_reextract.py`), and everything else. Each part has its own runner and its own Postgres, so the tests that measure time never share a machine with another part.
 2. "Everything else" is `tests` without the files the other parts name, so a new test file always runs.
 3. Keep the name `Tests with Postgres` on a small final job that always runs and passes only if every part passed. The ruleset on `main` and the `publish` job need that job, so neither changes.
 4. Update [testing](../engineering/testing.md#ci).

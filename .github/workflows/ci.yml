@@ -43,12 +43,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: unit
-            paths: tests/unit
-          - part: slowest files
+          - part: benchmarks
             paths: >-
               tests/integration/test_load_benchmark.py
               tests/integration/test_reading_benchmark.py
+          # The slowest file after the benchmarks, next to the quick unit tests.
+          - part: unit and re-extract
+            paths: >-
+              tests/unit
               tests/integration/test_reextract.py
           # Everything the other parts don't name, so a new test file always runs. A file
           # ignored here must be named in another part.
