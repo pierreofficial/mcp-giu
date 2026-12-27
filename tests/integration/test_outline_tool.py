@@ -80,8 +80,9 @@ def server(
     store: FileStore,
     worker: bool = True,
     cache: MemoryCache | None = None,
+    ocr: bool = True,
 ) -> GiuServer:
-    clock = FakeClock(engine, store, worker=worker)
+    clock = FakeClock(engine, store, worker=worker, ocr=ocr)
     return dev_server(
         fake_cms,
         file_reader=reader(engine, store, clock),
@@ -426,7 +427,7 @@ def test_a_file_with_ocr_pending_is_outlined_in_part(
         ]
     )
     serve(fake_cms, {PDF_URL: pdf})
-    tools = server(fake_cms, engine, store)
+    tools = server(fake_cms, engine, store, ocr=False)
     ok(call(tools, "read_file", contentId=5001, **COURSE))
 
     course = ok(call(tools, "outline", **COURSE))
@@ -464,7 +465,7 @@ def test_outlines_name_the_pages_ocr_did_not_reach(
     # Stored: the generated scans are raw pixels, which compress too well to be read.
     archive = make_zip([("lab5/scan.pdf", pdf)], ZIP_STORED)
     serve(fake_cms, {PDF_URL: pdf, ZIP_URL: archive})
-    tools = server(fake_cms, engine, store)
+    tools = server(fake_cms, engine, store, ocr=False)
     handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
     for content_id in (5001, 5002):
         ok(call(tools, "read_file", contentId=content_id, **COURSE))
