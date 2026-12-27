@@ -59,6 +59,7 @@ from giu_cms_mcp.extract.ocr import ocr_image, ocr_pdf_pages
 from giu_cms_mcp.extract.pdf import pdf_page_pictures
 from giu_cms_mcp.extract.pptx import open_presentation, slide_pictures
 from giu_cms_mcp.extract.zip import extension, is_zip, read_member
+from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.files import (
     PAGE_NOT_READ,
     file_pages,
@@ -69,6 +70,7 @@ from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.background import background
 from giu_cms_mcp.worker.errors import JobError, safe_error
+from giu_cms_mcp.worker.visual_child import free_memory
 
 OCR_TIMEOUT_SECONDS = 5 * 60
 NOT_PDF = "OCR is only supported for PDF files."
@@ -393,7 +395,7 @@ class OcrChild:
 def new_pool(documents: Mapping[str, tuple[str, bytes]]) -> Pool:
     # `spawn`, not `fork`: the child must not inherit the database connections.
     return multiprocessing.get_context("spawn").Pool(
-        1, initializer=open_documents, initargs=(dict(documents),)
+        1, initializer=start_child, initargs=(dict(documents),)
     )
 
 
@@ -462,6 +464,13 @@ child_documents: dict[str, tuple[str, bytes]] = {}
 read_pictures: dict[tuple[str, Hashable], str] = {}
 
 
+def start_child(documents: Mapping[str, tuple[str, bytes]]) -> None:
+    # A spawned process has no logging set up, so a picture that can't be read would
+    # leave a line without its details.
+    configure_logging("worker")
+    open_documents(documents)
+
+
 def open_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
     child_documents.clear()
     child_documents.update(documents)
@@ -477,11 +486,14 @@ def add_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
 
 def ocr_document_pages(inner_path: str, page_nos: list[int]) -> dict[int, str]:
     """The OCR'd text of the PDF's pages `page_nos`. Runs in the child process."""
-    return ocr_pdf_pages(child_documents[inner_path][1], page_nos)
+    try:
+        return ocr_pdf_pages(child_documents[inner_path][1], page_nos)
+    finally:
+        free_memory()
 
 
 def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
-    """The OCR'd text of the `index`-th large image of the page; `""` when it can't be
+    """The OCR'd text of the `index`-th image read on the page; `""` when it can't be
     read, so that one bad image doesn't fail the file. Runs in the child process."""
     try:
         picture = page_pictures(inner_path, page_no)[index]
@@ -493,6 +505,8 @@ def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
     # The file is untrusted, and its images are decoded by several libraries.
     except Exception:  # noqa: BLE001
         return ""
+    finally:
+        free_memory()
     if picture.key is not None:
         read_pictures[key] = text
     return text
@@ -500,7 +514,7 @@ def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
 
 @cache
 def document_pictures(inner_path: str) -> Callable[[int], list[EmbeddedPicture]]:
-    """The large pictures of a page by its number, with the document opened once."""
+    """The pictures to read on a page by its number, with the document opened once."""
     kind, data = child_documents[inner_path]
     if kind == "pdf":
         return partial(pdf_page_pictures, pymupdf.open(stream=data, filetype="pdf"))

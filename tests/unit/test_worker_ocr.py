@@ -7,6 +7,8 @@ from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
+from generated_files import FakePage, make_pdf
+from pymupdf import mupdf
 
 from giu_cms_mcp.extract.base import Page
 from giu_cms_mcp.worker.extract import ocr_batches
@@ -17,6 +19,9 @@ from giu_cms_mcp.worker.ocr import (
     OcrProcess,
     OcrTimeout,
     images_to_read,
+    ocr_document_pages,
+    ocr_embedded_picture,
+    open_documents,
     pages_to_read,
     read_images,
 )
@@ -50,6 +55,29 @@ def test_payload_images_keep_their_page_order() -> None:
         ImageRequest("lab/slides.pptx", 1, 2),
     ]
     assert images_to_read({"pages": [{"inner_path": "", "page_no": 1}]}) == []
+
+
+def mupdf_cache() -> bytes:
+    """What MuPDF keeps in memory. PyMuPDF's `store_size` isn't implemented."""
+    buffer = mupdf.FzBuffer(1024)
+    output = mupdf.FzOutput(buffer)
+    mupdf.fz_debug_store(output)
+    output.fz_close_output()
+    return cast(bytes, buffer.fz_buffer_extract())
+
+
+def test_memory_of_a_picture_or_page_is_given_back_after_its_ocr() -> None:
+    data = make_pdf(
+        [FakePage("Lecture", picture="Cache"), FakePage("Memory", scanned=True)]
+    )
+    open_documents({"": ("pdf", data)})
+    try:
+        assert "Cache" in ocr_embedded_picture("", 1, 0)
+        assert b"(image" not in mupdf_cache()
+        assert "Memory" in ocr_document_pages("", [2])[2]
+        assert b"(image" not in mupdf_cache()
+    finally:
+        open_documents({})
 
 
 def test_ocr_child_runs_calls_and_raises_their_errors() -> None:

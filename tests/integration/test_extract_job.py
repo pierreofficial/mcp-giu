@@ -11,6 +11,7 @@ from typing import Any, Self
 
 import pytest
 from generated_files import (
+    ICON_RECT,
     FakeHeading,
     FakeImage,
     FakePage,
@@ -704,22 +705,39 @@ def test_large_word_picture_text_is_placed_where_the_picture_is(
         (make_pdf([FakePage("Fake lecture", image=True)]), "pdf"),
         (
             make_pdf(
-                [FakePage("Fake lecture", picture=PICTURE_TEXT, picture_px=(240, 160))]
+                [
+                    FakePage(
+                        "Fake lecture",
+                        picture=PICTURE_TEXT,
+                        picture_px=(240, 160),
+                        picture_rect=ICON_RECT,
+                    )
+                ]
             ),
             "pdf",
         ),
         (make_pptx([FakeSlide("Fake lab", image=True)]), "pptx"),
         (
             make_pptx(
-                [FakeSlide("Fake lab", picture=PICTURE_TEXT, picture_px=(240, 160))]
+                [
+                    FakeSlide(
+                        "Fake lab",
+                        picture=PICTURE_TEXT,
+                        picture_px=(240, 160),
+                        picture_inches=(0.6, 0.4),
+                    )
+                ]
             ),
             "pptx",
         ),
         (make_docx(["Fake lab", FakeImage()]), "docx"),
-        (make_docx(["Fake lab", FakeImage(PICTURE_TEXT, px=(240, 160))]), "docx"),
+        (
+            make_docx(["Fake lab", FakeImage(PICTURE_TEXT, px=(240, 160), inches=0.6)]),
+            "docx",
+        ),
     ],
 )
-def test_images_below_both_thresholds_are_not_ocrd(
+def test_icons_are_not_ocrd(
     engine: Engine, store: FileStore, data: bytes, ext: str
 ) -> None:
     file_id = queue_extract(engine, store, data, ext=ext)

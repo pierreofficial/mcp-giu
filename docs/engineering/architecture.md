@@ -56,7 +56,7 @@ flowchart LR
 | `cms/` | Per-user NTLM session pool, the request allow-list, no-retry-on-401, per-user and global rate limits, kill switch, error-page detection |
 | `portal/` | M11: the student portal client (`PortalClient`, [T088](../tasks/T088-portal-client.md)), its deny-by-default GET-only allow-list ([T089](../tasks/T089-portal-allow-list.md)) and its own kill switch (`PORTAL_PAUSED`). Uses the student's vault credentials; the portal session lives in the `cms/` session pool |
 | `parsers/` | One module per CMS page: home (unseen), all courses, course page, notifications, notification detail, group chat. Each checks the structure it expects |
-| `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, Jupyter notebooks, text → text with page/slide markers; OCR of large embedded images ([T074](../tasks/T074-embedded-image-ocr.md)) and of PNG and JPG files, with the same limits |
+| `extract/` (worker) | PDF (+OCR), PPTX, DOCX, XLSX, ZIP, Jupyter notebooks, text → text with page/slide markers; OCR of embedded images, without logos and icons ([T074](../tasks/T074-embedded-image-ocr.md), [T164](../tasks/T164-unread-pictures.md)), and of PNG and JPG files, with the same limits |
 | `render/` (worker) | PDF page → PNG (PyMuPDF); PPTX → PDF (LibreOffice) → PNG |
 | `store/` | Postgres access: users, vault, OAuth, per-user cache, shared file cache with access rule, full-text search, announcement history, jobs |
 | `archive/` | M9: imports the owner's archive folder, reads the course mapping, detects new or changed files and queues them for the worker. Runs as a CLI command (`mcp-giu archive import <folder>`) inside the server container, with no web admin page ([T077](../tasks/T077-archive-import.md)). Never talks to the CMS |

@@ -22,11 +22,14 @@ from pptx.slide import Slide
 from pptx.util import Inches
 
 TEXT_POSITION = pymupdf.Point(72, 72)
-IMAGE_RECT = pymupdf.Rect(72, 300, 272, 500)
+IMAGE_RECT = pymupdf.Rect(72, 300, 112, 340)
 # Pictures of text, as in a pasted screenshot: large by their pixels (T074).
 LARGE_PICTURE_PX = (600, 400)
 # About 5% of an A4 page, so only the pixel size makes a picture large.
 PICTURE_RECT = (72, 560, 272, 693)
+# 1.9% and 0.1% of an A4 page: a small diagram next to its text, and an icon (T164).
+SMALL_RECT = (72, 300, 192, 380)
+ICON_RECT = (500, 20, 530, 40)
 FIGURE_RECT = pymupdf.Rect(72, 200, 522, 500)
 
 # Slide layouts of python-pptx's default template.
@@ -39,7 +42,8 @@ class FakePage:
     """`text` goes in the text layer, unless `scanned`: then it is only drawn inside
     an image of the page, like a scan, and the page has no text layer.
     `image` adds a small plain picture. `picture` adds a `picture_px` picture showing
-    that text at `picture_rect` (points). `size` is the page's width and height in
+    that text at `picture_rect` (points); `transparent` gives it a mask that names a
+    `Matte` colour, as in the pictures PowerPoint exports (T164). `size` is the page's width and height in
     points; A4 portrait if not given. `figure` adds a picture of a plot, another one
     for each number (T145). `table` is drawn as a ruled table (T150)."""
 
@@ -51,6 +55,7 @@ class FakePage:
     picture: str = ""
     picture_px: tuple[int, int] = LARGE_PICTURE_PX
     picture_rect: tuple[float, float, float, float] = PICTURE_RECT
+    transparent: bool = False
     table: Sequence[Sequence[str]] = ()
 
 
@@ -69,7 +74,14 @@ def make_pdf(pages: Sequence[FakePage], password: str | None = None) -> bytes:
                 page.insert_image(IMAGE_RECT, pixmap=plain_image())
             if spec.picture:
                 picture = text_picture(spec.picture, spec.picture_px)
-                page.insert_image(pymupdf.Rect(spec.picture_rect), pixmap=picture)
+                if spec.transparent:
+                    picture = pymupdf.Pixmap(picture, 1)
+                xref = page.insert_image(
+                    pymupdf.Rect(spec.picture_rect), pixmap=picture
+                )
+                if spec.transparent:
+                    mask = document.xref_get_key(xref, "SMask")[1]
+                    document.xref_set_key(int(mask.split()[0]), "Matte", "[0 0 0]")
             if spec.figure:
                 page.insert_image(FIGURE_RECT, pixmap=figure_picture(spec.figure))
             if spec.table:
@@ -199,7 +211,7 @@ def make_pptx(slides: Sequence[FakeSlide]) -> bytes:
             box.text_frame.text = text
         if spec.image:
             png = BytesIO(plain_image().tobytes("png"))
-            shapes.add_picture(png, Inches(7), Inches(2), Inches(2), Inches(2))
+            shapes.add_picture(png, Inches(7), Inches(2), Inches(0.5), Inches(0.5))
         if spec.picture:
             width, height = spec.picture_inches
             shapes.add_picture(
@@ -262,10 +274,11 @@ class FakeTable:
 @dataclass(frozen=True)
 class FakeImage:
     """A picture in its own Word paragraph: small and plain, or of `px` pixels showing
-    `text` if given, or the plot of `figure` (as in `FakePage`)."""
+    `text` if given, `inches` wide, or the plot of `figure` (as in `FakePage`)."""
 
     text: str = ""
     px: tuple[int, int] = LARGE_PICTURE_PX
+    inches: float = 3
     figure: int = 0
 
 
@@ -294,7 +307,7 @@ def make_docx(blocks: Sequence[FakeBlock]) -> bytes:
             document.add_picture(figure, width=docx.shared.Inches(3))
         elif block.text:
             png = text_png(block.text, block.px)
-            document.add_picture(png, width=docx.shared.Inches(3))
+            document.add_picture(png, width=docx.shared.Inches(block.inches))
         else:
             document.add_picture(plain_png(), width=docx.shared.Inches(1))
     output = BytesIO()

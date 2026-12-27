@@ -160,10 +160,10 @@ def test_fallback_draws_the_slide_pictures_where_they_sit() -> None:
 
     png = render_slide_images(deck, 2)
 
-    # The picture is 2 x 2 inches at (7, 2) on a 10 x 7.5 inch slide: 160 px an inch.
+    # The picture is 0.5 x 0.5 inches at (7, 2) on a 10 x 7.5 inch slide: 160 px an inch.
     pixmap = pymupdf.Pixmap(png)
     assert (pixmap.width, pixmap.height) == (1600, 1200)
-    assert pixmap.pixel(8 * 160, 3 * 160) == GRAY
+    assert pixmap.pixel(1160, 360) == GRAY
     assert pixmap.pixel(4 * 160, 3 * 160) == WHITE
     with pytest.raises(RenderError, match=NO_IMAGES):
         render_slide_images(deck, 1)
