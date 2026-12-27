@@ -68,9 +68,14 @@ def store(tmp_path: Path) -> FileStore:
 
 
 def read(
-    fake_cms: FakeCms, engine: Engine, store: FileStore, **arguments: object
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    clock: FakeClock | None = None,
+    /,
+    **arguments: object,
 ) -> tuple[CallToolResult, FakeClock]:
-    clock = FakeClock(engine, store)
+    clock = clock or FakeClock(engine, store)
     server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
     return call(server, "read_file", **arguments), clock
 
@@ -379,9 +384,11 @@ def test_a_zip_with_ocr_pending_names_its_files_to_read_again(
     # Stored: the generated scans are raw pixels, which compress too well to be read.
     serve(fake_cms, {ZIP_URL: make_zip([("lab5/scan.pdf", inner)], ZIP_STORED)})
 
-    listing, _ = read(fake_cms, engine, store, contentId=5002, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    zipped: dict[str, object] = {"contentId": 5002, **COURSE}
+    listing, _ = read(fake_cms, engine, store, clock, **zipped)
     inner_file, _ = read(
-        fake_cms, engine, store, contentId=5002, inner_path="lab5/scan.pdf", **COURSE
+        fake_cms, engine, store, clock, inner_path="lab5/scan.pdf", **zipped
     )
 
     again = (

@@ -499,6 +499,36 @@ def test_only_a_read_with_no_text_yet_waits_for_images_during_ocr(
     assert bool(clock.waits) == waits
 
 
+def test_a_scan_read_again_in_the_background_is_shown_like_a_finished_one(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    scan = [FakePage(f"Fake scan {n}", scanned=True) for n in (1, 2)]
+    serve(fake_cms, {PDF_URL: make_pdf(scan)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+    looked_at(engine, store, {1: "important"})
+    page = {"inner_path": "", "page_no": 1, "renew": True}
+    with engine.begin() as connection:
+        unchecked = update(file_pages).where(file_pages.c.page_no == 2)
+        connection.execute(unchecked.values(visual=None))
+        connection.execute(text("UPDATE jobs SET run_after = now() - interval '1 day'"))
+        connection.execute(
+            text(
+                "INSERT INTO jobs (kind, priority, file_id, payload)"
+                " SELECT 'ocr', 9, id, CAST(:payload AS jsonb) FROM files"
+            ),
+            {"payload": json.dumps({"pages": [page], "images": []})},
+        )
+    clock = FakeClock(engine, store, worker=False)
+
+    shown = parts(read(fake_cms, engine, store, clock=clock))
+
+    assert shown.count(IMAGE) == 1
+    assert "Fake scan 1" in str(shown[0])
+    assert "OCR still running" not in "".join(map(str, shown))
+    assert clock.waits == []
+
+
 def test_only_a_part_with_a_picture_or_drawing_waits_for_the_look_at_its_pages(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
