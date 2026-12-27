@@ -70,6 +70,7 @@ from giu_cms_mcp.store.jobs import Job, jobs
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.background import background
 from giu_cms_mcp.worker.errors import JobError, safe_error
+from giu_cms_mcp.worker.visual_child import free_memory
 
 OCR_TIMEOUT_SECONDS = 5 * 60
 NOT_PDF = "OCR is only supported for PDF files."
@@ -485,7 +486,10 @@ def add_documents(documents: Mapping[str, tuple[str, bytes]]) -> None:
 
 def ocr_document_pages(inner_path: str, page_nos: list[int]) -> dict[int, str]:
     """The OCR'd text of the PDF's pages `page_nos`. Runs in the child process."""
-    return ocr_pdf_pages(child_documents[inner_path][1], page_nos)
+    try:
+        return ocr_pdf_pages(child_documents[inner_path][1], page_nos)
+    finally:
+        free_memory()
 
 
 def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
@@ -501,6 +505,8 @@ def ocr_embedded_picture(inner_path: str, page_no: int, index: int) -> str:
     # The file is untrusted, and its images are decoded by several libraries.
     except Exception:  # noqa: BLE001
         return ""
+    finally:
+        free_memory()
     if picture.key is not None:
         read_pictures[key] = text
     return text
