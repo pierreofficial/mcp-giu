@@ -2,7 +2,7 @@
 id: P04
 title: File reading
 status: Approved
-last_updated: 2026-12-24
+last_updated: 2026-12-27
 related_tdrs: [D06, D07, D09, D14]
 ---
 
@@ -32,7 +32,7 @@ All students. Especially students revising a lecture, doing a lab, or reading an
 | # | Requirement |
 |---|---|
 | R1 | `read_file(contentId \| url, course?, season?, pages?/slides?, inner_path?)` returns the file's text with page or slide markers (`Page n`, `Slide n`) with the images of the important pages next to their text and the other pages that hold, or may hold, a drawing listed at the end ([P10](P10-file-reading-quality.md) R15, [T145](../tasks/T145-lecture-images-with-text.md)) |
-| R2 | Supported formats: PDF (text per page; OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes), Word (headings, paragraphs, text boxes, equations and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is), Jupyter notebooks (code, markdown and text outputs in cell order; [T144](../tasks/T144-complete-file-reading.md)) |
+| R2 | Supported formats: PDF (text per page, with the tables drawn with lines as Markdown tables, [T150](../tasks/T150-pdf-tables.md); OCR on pages with no text layer), PowerPoint (per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes), Word (headings, paragraphs, text boxes, equations and tables in order), Excel (each sheet as a Markdown table), ZIP (listing, or the text of `inner_path` read by its own type), code, txt and csv (as-is), Jupyter notebooks (code, markdown and text outputs in cell order; [T144](../tasks/T144-complete-file-reading.md)) |
 | R3 | `view_page(contentId \| url, course?, season?, page, inner_path?)` (the file named as in `read_file`) returns one PDF page or one PPTX slide as an **image**. PNG and JPG files are returned as images directly. A Word page returns every picture on it as a separate image; EMF and WMF pictures are left out with a note saying so ([T040](../tasks/T040-view-page-tool.md)). Page and slide images are at about 150 DPI with the long side about 1600 px, as PNG, or as JPEG when that is much smaller; slides are scaled to the same long side |
 | R4 | Text first: the AI always gets the whole text (about 300–500 tokens a page). The images of the important pages (about 1,500 tokens each) come with the part they are in, at most 8 a part ([T147](../tasks/T147-images-per-part.md)); it asks for any other image only when a diagram, chart or equation matters ([D07](../tdr/D07-hybrid-file-reading-libreoffice.md)) |
 | R5 | Videos are files under `/Uploads/` on the CMS (MP4, MKV or WMV). They are returned as links only and never downloaded |
