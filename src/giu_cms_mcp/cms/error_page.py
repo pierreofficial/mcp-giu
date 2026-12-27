@@ -34,7 +34,8 @@ def is_error_page(html: str) -> bool:
     `#lasterror2` block that holds the exception. Text alone could appear in a
     course announcement.
     """
-    return bool(_DETAILS.search(html)) and bool(_HEADING.search(html))
+    # The heading first: it is the cheaper search, and almost no page has it.
+    return bool(_HEADING.search(html)) and bool(_DETAILS.search(html))
 
 
 def check_response(response: requests.Response) -> None:

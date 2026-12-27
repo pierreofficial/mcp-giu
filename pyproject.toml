@@ -71,8 +71,8 @@ strict = true
 untyped_calls_exclude = ["pymupdf"]
 
 [[tool.mypy.overrides]]
-# rapidocr-onnxruntime and psutil ship no type information.
-module = ["psutil", "rapidocr_onnxruntime"]
+# lxml, rapidocr-onnxruntime and psutil ship no type information.
+module = ["lxml.*", "psutil", "rapidocr_onnxruntime"]
 ignore_missing_imports = true
 
 [dependency-groups]
