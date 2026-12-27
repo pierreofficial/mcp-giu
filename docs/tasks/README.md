@@ -245,6 +245,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
 | [T152](T152-small-fixes.md) | [#365](https://github.com/pierreofficial/mcp-giu/issues/365) | Small infrastructure, typing and lockfile fixes | In Review | An Infra run keeps the redirect from `unimcp.online`, types-openpyxl is updated, and the website's lockfile uses only the public npm registry. |
 | [T153](T153-download-without-connection.md) | [#368](https://github.com/pierreofficial/mcp-giu/issues/368) | Download files without holding a database connection | In Review | A new file's download no longer keeps a database connection, so 16 or more students opening new files at once don't freeze the server for everyone |
+| [T154](T154-ocr-threads.md) | [#370](https://github.com/pierreofficial/mcp-giu/issues/370) | Run OCR on one thread | In Review | Scanned pages and pictures are read faster: OCR no longer runs two threads on the worker's one CPU |
 
 ## M10 order
 
