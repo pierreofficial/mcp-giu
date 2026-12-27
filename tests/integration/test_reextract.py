@@ -26,8 +26,9 @@ from generated_files import (
 )
 from sqlalchemy import Engine, func, insert, select, text, update
 
-from giu_cms_mcp.extract import EXTRACTION_VERSION
+from giu_cms_mcp.extract import EXTRACTION_VERSION, OCR_VERSION
 from giu_cms_mcp.store.archive import is_hidden_duplicate
+from giu_cms_mcp.store.download import FileDownloader
 from giu_cms_mcp.store.files import PAGE_NOT_READ, file_pages, files
 from giu_cms_mcp.store.jobs import (
     BACKGROUND_PRIORITY,
@@ -35,8 +36,11 @@ from giu_cms_mcp.store.jobs import (
     queue_job,
     reclaim_stale_jobs,
 )
+from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.worker import reextract
 from giu_cms_mcp.worker.loop import job_handlers, run_one
+from giu_cms_mcp.worker.ocr import OcrChild, ocr_document_pages, text_with_images
 from giu_cms_mcp.worker.reextract import RECHECK_SECONDS, Reextraction
 
 PICTURE_TEXT = "Quarterly lab marks"
@@ -96,6 +100,7 @@ def stored_before(
     ext: str,
     old_pages: dict[int, dict[str, Any]] | None = None,
     source: str = "cms",
+    version: int = OCR_VERSION - 1,
 ) -> int:
     """A `ready` file read by the version before, which stored `old_pages` (column
     values by page number) instead of today's."""
@@ -111,7 +116,7 @@ def stored_before(
         connection.execute(
             update(files)
             .where(files.c.id == file_id)
-            .values(extraction_version=0, text_sha256="old", error=None)
+            .values(extraction_version=version, text_sha256="old", error=None)
         )
         connection.execute(text("DELETE FROM jobs"))
     return file_id
@@ -243,34 +248,218 @@ def test_the_fingerprint_follows_the_new_text_so_duplicates_are_hidden(
         assert is_hidden_duplicate(connection, archive_id) is True
 
 
-def test_ocr_is_not_repeated_for_pages_whose_text_did_not_change(
+SCANS = make_pdf(
+    [
+        FakePage("Typed page"),
+        FakePage("Fake scanned question", scanned=True),
+        FakePage("Fake chart", picture=PICTURE_TEXT),
+    ]
+)
+OLD_SCANS: dict[int, dict[str, Any]] = {
+    2: {"text": "Fakescannedquestion"},
+    3: {"text": "Fake chart\n\n[Image text, page 3]\nQuarterlylabmarks"},
+}
+
+
+def test_ocr_text_from_before_the_ocr_version_is_renewed(
     engine: Engine, store: FileStore
 ) -> None:
-    scans = make_pdf(
-        [
-            FakePage("Typed page"),
-            FakePage("Fake scanned question", scanned=True),
-            FakePage("Fake chart", picture=PICTURE_TEXT),
-        ]
+    pdf_id = stored_before(engine, store, SCANS, "pdf", OLD_SCANS)
+    photo = text_image_file(PICTURE_TEXT, "png")
+    png_id = stored_before(
+        engine, store, photo, "png", {1: {"text": "[Image text]\nQuarterlylabmarks"}}
     )
-    pdf_id = stored_before(engine, store, scans, "pdf")
-    photo_id = stored_before(
-        engine,
-        store,
-        make_zip([("photo.png", text_image_file(PICTURE_TEXT, "png"))]),
-        "zip",
-    )
-    before = page_texts(engine, pdf_id), page_texts(engine, photo_id)
-    assert PICTURE_TEXT in before[0][2]
-    assert PICTURE_TEXT in before[1][1]
-    read_at = file_row(engine, pdf_id).extracted_at
+    zip_id = stored_before(engine, store, make_zip([("photo.png", photo)]), "zip")
+    with engine.begin() as connection:
+        connection.execute(
+            update(file_pages)
+            .where(file_pages.c.inner_path == "photo.png")
+            .values(text="[Image text]\nQuarterlylabmarks")
+        )
+        connection.execute(
+            update(file_pages).values(
+                visual="important", visual_queued=True, image_path="rendered/1.png"
+            )
+        )
+    old_texts = page_texts(engine, pdf_id)
+    old_file = file_row(engine, pdf_id)
 
     reextraction = Reextraction(engine, store)
-    assert [reextraction.run_next() for _ in range(3)] == [True, True, False]
+    assert [reextraction.run_next() for _ in range(4)] == [True, True, True, False]
 
-    assert (page_texts(engine, pdf_id), page_texts(engine, photo_id)) == before
+    # Until OCR ends the pages are complete, as they were.
+    assert page_texts(engine, pdf_id) == old_texts
+    assert file_row(engine, pdf_id).text_sha256 == "old"
+    assert job_rows(engine) == [("ocr", "queued", BACKGROUND_PRIORITY)] * 3
+    reader = FileReader(FileDownloader(engine, store), engine)
+    assert reader._pending_ocr(pdf_id) == {}
+
+    run_all_jobs(engine, store)
+
+    assert page_texts(engine, pdf_id) == [
+        "Typed page",
+        "Fake scanned question",
+        f"Fake chart\n\n[Image text, page 3]\n{PICTURE_TEXT}",
+    ]
+    assert page_texts(engine, png_id) == [f"[Image text]\n{PICTURE_TEXT}"]
+    assert page_texts(engine, zip_id)[1] == f"[Image text]\n{PICTURE_TEXT}"
+    file = file_row(engine, pdf_id)
+    assert (file.status, file.extracted_at) == ("ready", old_file.extracted_at)
+    assert len(file.text_sha256) == 64
+    with engine.connect() as connection:
+        images = connection.execute(
+            select(
+                file_pages.c.visual, file_pages.c.visual_queued, file_pages.c.image_path
+            ).distinct()
+        ).all()
+    assert [tuple(row) for row in images] == [("important", True, "rendered/1.png")]
+
+
+def test_ocr_is_not_repeated_after_a_version_that_did_not_change_it(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = stored_before(engine, store, SCANS, "pdf", OLD_SCANS, version=OCR_VERSION)
+    before = page_texts(engine, file_id)
+    monkeypatch.setattr(reextract, "EXTRACTION_VERSION", OCR_VERSION + 1)
+
+    reextraction = Reextraction(engine, store)
+    assert [reextraction.run_next() for _ in range(2)] == [True, False]
+
     assert job_rows(engine) == []
-    assert file_row(engine, pdf_id).extracted_at == read_at
+    assert page_texts(engine, file_id) == before
+
+
+def test_pages_with_the_same_ocr_text_are_not_written(
+    engine: Engine, store: FileStore
+) -> None:
+    file_id = stored_before(engine, store, SCANS, "pdf")
+
+    def row_versions() -> list[str]:
+        with engine.connect() as connection:
+            query = text("SELECT ctid::text FROM file_pages ORDER BY page_no")
+            return list(connection.execute(query).scalars())
+
+    before = row_versions()
+
+    Reextraction(engine, store).run_next()
+    run_all_jobs(engine, store)
+
+    assert row_versions() == before
+    assert len(file_row(engine, file_id).text_sha256) == 64
+
+
+@pytest.mark.parametrize("ending", ["finds nothing", "timed out", "failed"])
+def test_ocr_text_stays_when_it_is_not_renewed(
+    engine: Engine,
+    store: FileStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ending: str,
+) -> None:
+    file_id = stored_before(engine, store, SCANS, "pdf", OLD_SCANS)
+    before = page_texts(engine, file_id)
+    Reextraction(engine, store).run_next()
+
+    if ending == "finds nothing":
+        monkeypatch.setattr(OcrChild, "call", nothing_found)
+    elif ending == "timed out":
+        with engine.begin() as connection:
+            no_time = func.jsonb_build_object("ocr_seconds_left", 0)
+            connection.execute(
+                update(jobs).values(payload=jobs.c.payload.op("||")(no_time))
+            )
+    else:
+        (tmp_path / file_row(engine, file_id).original_path).unlink()
+    run_all_jobs(engine, store)
+
+    assert page_texts(engine, file_id) == before
+    with engine.connect() as connection:
+        ocr = connection.execute(
+            select(file_pages.c.ocr).where(file_pages.c.page_no == 2)
+        ).scalar_one()
+    assert ocr is True
+    assert file_row(engine, file_id).status == "ready"
+
+
+def nothing_found(child: OcrChild, function: Any, *args: Any) -> Any:
+    if function is ocr_document_pages:
+        return dict.fromkeys(args[1], "")
+    return ""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        pytest.param(
+            ["old one", "old two", "old three"],
+            ["new one", "", "new three"],
+            ["new one", "old two", "new three"],
+            id="each image had text",
+        ),
+        pytest.param(
+            ["old one", "old two"],
+            ["new one", "", ""],
+            ["old one", "old two"],
+            id="fewer images have text now",
+        ),
+        pytest.param(
+            ["old one"],
+            ["new one", "", "new three"],
+            ["new one", "new three"],
+            id="more images have text now",
+        ),
+        pytest.param(["old one"], [""], ["old one"], id="nothing found"),
+    ],
+)
+def test_no_image_loses_its_text_when_a_page_is_read_again(
+    old: list[str], new: list[str], expected: list[str]
+) -> None:
+    header = "Own text\n\n[Image text, page 1]\n"
+
+    text_now = text_with_images(
+        {"": ("pdf", b"")}, "", 1, header + "\n\n".join(old), new
+    )
+
+    assert text_now == header + "\n\n".join(expected)
+
+
+def test_what_ocr_never_reached_is_read_first_and_named(
+    engine: Engine, store: FileStore
+) -> None:
+    pages = [FakePage(f"Question {number}", scanned=True) for number in range(1, 8)]
+    file_id = stored_before(
+        engine,
+        store,
+        make_pdf(pages),
+        "pdf",
+        {7: {"text": PAGE_NOT_READ, "ocr": False}},
+    )
+
+    Reextraction(engine, store).run_next()
+
+    with engine.connect() as connection:
+        payloads = connection.execute(
+            select(jobs.c.payload).order_by(jobs.c.id)
+        ).scalars()
+        first = next(iter(payloads))
+    assert first["pages"] == [{"inner_path": "", "page_no": 7}]
+    reader = FileReader(FileDownloader(engine, store), engine)
+    assert reader._pending_ocr(file_id)[""].pages == {7}
+
+    run_all_jobs(engine, store)
+    assert page_texts(engine, file_id)[6] == "Question 7"
+
+
+def test_the_first_look_waits_for_the_previous_worker_to_stop(
+    engine: Engine, store: FileStore
+) -> None:
+    stored_before(engine, store, SCANS, "pdf")
+    now = [1000.0]
+    reextraction = Reextraction(engine, store, clock=lambda: now[0], start_delay=120)
+
+    assert reextraction.run_next() is False
+    now[0] += 120
+    assert reextraction.run_next() is True
 
 
 def test_a_changed_page_with_a_large_image_is_readable_while_its_ocr_waits(
@@ -444,11 +633,19 @@ def test_unchanged_types_and_busy_files_are_left_alone(
     assert file_row(engine, busy_id).extraction_version == EXTRACTION_VERSION
 
 
-def test_pages_ocr_did_not_reach_stay_named(engine: Engine, store: FileStore) -> None:
+def test_pages_ocr_did_not_reach_stay_named(
+    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     scan = make_pdf([FakePage("Fake scanned question", scanned=True)])
     file_id = stored_before(
-        engine, store, scan, "pdf", {1: {"text": PAGE_NOT_READ, "ocr": False}}
+        engine,
+        store,
+        scan,
+        "pdf",
+        {1: {"text": PAGE_NOT_READ, "ocr": False}},
+        version=OCR_VERSION,
     )
+    monkeypatch.setattr(reextract, "EXTRACTION_VERSION", OCR_VERSION + 1)
 
     Reextraction(engine, store).run_next()
 

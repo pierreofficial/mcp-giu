@@ -401,6 +401,9 @@ def test_a_file_stored_before_is_looked_at_after_its_text_is_read_again(
     assert images.run_next() is False
 
     assert Reextraction(engine, store).run_next()
+    # The renewed OCR text comes first: its jobs are over here.
+    with engine.begin() as connection:
+        connection.execute(update(jobs).values(status="done"))
     finish(images)
 
     assert pages(engine, file_id)[("", 2)] == ("important", True)

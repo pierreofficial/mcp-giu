@@ -281,18 +281,25 @@ AzureDiagnostics
 
 ### Files read again after an extraction change
 
-When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4, [T144](../tasks/T144-complete-file-reading.md)), the worker reads the older PDF, PowerPoint, Word, notebook, `.text` and ZIP files again from their kept originals:
+When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-file-reading.md) decision 4, [T144](../tasks/T144-complete-file-reading.md)), the worker reads the older PDF, PowerPoint, Word, notebook, `.text`, ZIP and image files again from their kept originals:
 
-- It starts by itself after the deploy and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
+- It starts by itself 2 minutes after the worker starts, so that the previous version's worker is gone, and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
 - Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
-- OCR is repeated only for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. Until it finishes, a page keeps the text read from its pictures before. Those jobs have priority 3, behind every other job.
+- OCR is repeated for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. If the file was read before `OCR_VERSION`, the version OCR itself last changed in, the scanned pages and pictures OCR had read are read again too ([T160](../tasks/T160-renew-ocr-text.md)). Those jobs have priority 3, behind every other job.
+- Until OCR finishes, a page keeps the text it had, and it keeps it for good if OCR fails, finds nothing or runs out of time (5 minutes for a file). `read_file` names only pages that are missing text as still being read.
+- Raise `OCR_VERSION` to the new `EXTRACTION_VERSION` only when a release changes what OCR reads. Otherwise a new version doesn't repeat OCR.
 - A file with a changed page is also checked for important images again. The images already drawn are kept.
-- Expect the worker's CPU to be busy until the older files are done. How many are left (version 2, [T150](../tasks/T150-pdf-tables.md)):
+- Expect the worker's CPU to be busy until the older files are done. For version 2 ([T150](../tasks/T150-pdf-tables.md) and T160), OCR of about 25 scanned pages and 511 pictures should take 10 to 20 minutes. This is an estimate from 6 minutes for 27 pages and 310 pictures on a PC limited to 1 CPU. How many files are left:
 
 ```sql
 SELECT ext, status, count(*) FROM files
-WHERE extraction_version < 2 AND ext IN ('docx', 'ipynb', 'pdf', 'pptx', 'text', 'zip')
+WHERE extraction_version < 2 AND ext IN ('docx', 'ipynb', 'jpeg', 'jpg', 'pdf', 'png', 'pptx', 'text', 'zip')
 GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- Files whose OCR isn't finished. Everything is done when both queries return nothing.
+SELECT count(DISTINCT file_id) FROM jobs
+WHERE kind = 'ocr' AND status IN ('queued', 'running') AND priority = 3
+HAVING count(*) > 0;
 ```
 
 After a rollback the previous image ignores the version and keeps serving the new text. Files it stores get its own, older version and are read again after the next deploy. To get the old text back too, revert the change and raise `EXTRACTION_VERSION` once more.

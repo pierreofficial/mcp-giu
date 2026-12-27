@@ -7,10 +7,15 @@ CMS is never asked.
 
 - A `ready` file stays `ready` and readable: its pages are read in memory, and those
   that changed are replaced in one transaction with the search index (a generated
-  column) and `text_sha256`. A page whose text didn't change keeps its OCR'd text and
-  its rendered image, so no OCR is repeated for it. OCR for the other pages runs as
-  `ocr` jobs after everything else (`BACKGROUND_PRIORITY`), and `read_file` names
-  those pages as still being read.
+  column) and `text_sha256`. A page whose text didn't change keeps its rendered image.
+  OCR for the other pages runs as `ocr` jobs after everything else
+  (`BACKGROUND_PRIORITY`), and `read_file` names those pages as still being read.
+- A page whose text didn't change keeps its OCR'd text too, and OCR isn't repeated for
+  it, unless the file was read before `OCR_VERSION`. Then its scanned pages and
+  pictures are read again by the same kind of jobs (T160).
+- OCR text a page already has stays until there is a new one, and for good if OCR fails,
+  finds nothing or runs out of time. The jobs' entries for these pages are marked
+  `renew`, and `read_file` doesn't name them.
 - A `failed` file has nothing to keep: it gets a normal `extract` job, also last in
   the queue.
 
@@ -21,13 +26,20 @@ the worker, it keeps the text it has and isn't tried again in a loop.
 import logging
 import time
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, Engine, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from giu_cms_mcp.extract import EXTRACTION_VERSION, Page
-from giu_cms_mcp.extract.embedded import IMAGE_TEXT, stored_image_text, with_section
+from giu_cms_mcp.extract import EXTRACTION_VERSION, OCR_VERSION, Page
+from giu_cms_mcp.extract.embedded import (
+    IMAGE_TEXT,
+    LIMIT_REACHED,
+    picture_texts,
+    stored_image_text,
+    with_section,
+)
+from giu_cms_mcp.extract.image import IMAGE_EXTENSIONS
 from giu_cms_mcp.store.files import (
     PAGE_NOT_READ,
     file_pages,
@@ -42,11 +54,23 @@ from giu_cms_mcp.worker.extract import ocr_batches, page_count, read_original
 # The types whose text or hints changed since version 0. Version 2 changed only PDFs
 # (and ZIPs with PDFs in them), but a file of another type can still be at version 0,
 # and `store.reader` expects lecture images only of files at the current version.
-# Reading an unchanged file again writes nothing but its version.
-CHANGED_TYPES = ("docx", "ipynb", "pdf", "pptx", "text", "zip")
+# Reading an unchanged file again writes nothing but its version. Image files are here
+# for their OCR text (`OCR_VERSION`).
+CHANGED_TYPES = (
+    "docx",
+    "ipynb",
+    "pdf",
+    "pptx",
+    "text",
+    "zip",
+    *sorted(IMAGE_EXTENSIONS),
+)
 # With no file left, how long until the next look: the previous image may still add
 # files while a deployment replaces it, and a file may have been busy.
 RECHECK_SECONDS = 10 * 60
+# How long after the worker starts: during a deployment the previous image still runs
+# for a short time, and would read some of the queued pages with its own, older OCR.
+START_DELAY_SECONDS = 2 * 60
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +80,7 @@ class OutdatedFile(NamedTuple):
     ext: str
     original_path: str
     status: str
+    extraction_version: int
 
 
 class Reextraction:
@@ -66,11 +91,12 @@ class Reextraction:
         engine: Engine,
         store: FileStore,
         clock: Callable[[], float] = time.monotonic,
+        start_delay: float = 0,
     ) -> None:
         self._engine = engine
         self._store = store
         self._clock = clock
-        self._next_check: float | None = None
+        self._next_check: float | None = clock() + start_delay
 
     def run_next(self) -> bool:
         """Returns whether there was a file to read or queue."""
@@ -102,7 +128,13 @@ def take_outdated(engine: Engine) -> OutdatedFile | None:
     )
     with engine.begin() as connection:
         row = connection.execute(
-            select(files.c.id, files.c.ext, files.c.original_path, files.c.status)
+            select(
+                files.c.id,
+                files.c.ext,
+                files.c.original_path,
+                files.c.status,
+                files.c.extraction_version,
+            )
             .where(
                 files.c.extraction_version < EXTRACTION_VERSION,
                 files.c.ext.in_(CHANGED_TYPES),
@@ -138,7 +170,9 @@ def take_outdated(engine: Engine) -> OutdatedFile | None:
 
 def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
     """Replace the pages of a `ready` file that its kept original now gives other text
-    or hints for."""
+    or hints for, and queue OCR for them. The OCR text of the other pages is renewed if
+    the file was read before `OCR_VERSION`."""
+    renew_ocr = file.extraction_version < OCR_VERSION
     pages, image_paths = read_original(store, file.ext, file.original_path)
     with engine.begin() as connection:
         connection.execute(
@@ -157,7 +191,10 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
                 ).where(file_pages.c.file_id == file.id)
             )
         }
-        changed: list[Page] = []
+        # What has text missing is read first: a file's batches share one time limit.
+        missing: list[Page] = []
+        complete: list[Page] = []
+        read_before: set[tuple[str, int]] = set()
         rows = []
         for page in pages:
             key = (page.inner_path, page.page_no)
@@ -169,13 +206,22 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
                 and (old.has_images or not page.large_images)
             )
             if old is None or not kept:
-                changed.append(page)
+                missing.append(page)
                 text, ocr = page.text, False
-                if old is not None and page.large_images:
+                image_text = stored_image_text(old.text) if old is not None else ""
+                if image_text and page.large_images:
                     # Until OCR replaces it, and for good if OCR fails.
-                    text = with_section(text, stored_image_text(old.text))
+                    text = with_section(text, image_text)
+                    if picture_texts(image_text):
+                        read_before.add(key)
             else:
                 text, ocr = old.text, old.ocr
+                if renew_ocr:
+                    image_text = stored_image_text(text)
+                    skipped = text == PAGE_NOT_READ or LIMIT_REACHED in image_text
+                    (missing if skipped else complete).append(page)
+                    if not skipped or picture_texts(image_text):
+                        read_before.add(key)
             if (
                 old is None
                 or not kept
@@ -194,6 +240,17 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
                         "image_path": image_paths.get(key),
                     }
                 )
+        missing_batches = ocr_batches(missing)
+        for batch in missing_batches + ocr_batches(complete):
+            mark_renewals(batch, read_before)
+            queue_job(
+                connection,
+                kind="ocr",
+                file_id=file.id,
+                payload=batch,
+                priority=BACKGROUND_PRIORITY,
+            )
+        # With new OCR only, the fingerprint and the images' state stay as they are.
         if not rows and not stored:
             return
         replace_pages(connection, file.id, rows, list(stored))
@@ -203,26 +260,25 @@ def read_again(engine: Engine, store: FileStore, file: OutdatedFile) -> None:
             .where(file_pages.c.file_id == file.id)
             .values(visual=None, visual_queued=False)
         )
-        batches = ocr_batches(changed)
-        for batch in batches:
-            queue_job(
-                connection,
-                kind="ocr",
-                file_id=file.id,
-                payload=batch,
-                priority=BACKGROUND_PRIORITY,
-            )
         connection.execute(
             update(files)
             .where(files.c.id == file.id)
             .values(
                 # The last OCR batch sets it, as after a first extraction.
-                text_sha256=None if batches else page_text_sha256(file.id),
+                text_sha256=None if missing_batches else page_text_sha256(file.id),
                 page_count=page_count(pages),
                 extracted_at=func.now(),
                 visual_attempts=0,
             )
         )
+
+
+def mark_renewals(batch: dict[str, Any], read_before: set[tuple[str, int]]) -> None:
+    """Mark the batch's entries for pages that already have their OCR text."""
+    for key in ("pages", "images"):
+        for entry in batch.get(key, ()):
+            if (entry["inner_path"], entry["page_no"]) in read_before:
+                entry["renew"] = True
 
 
 def replace_pages(
@@ -257,7 +313,7 @@ def replace_pages(
 
 def same_text(page: Page, stored: str, ocr: bool) -> bool:
     """Whether the stored text is what `page` gives, with or without the text of its
-    images (`extract.embedded`), so its OCR needn't run again."""
+    images (`extract.embedded`), so the OCR text it has still belongs to it."""
     if page.needs_ocr:
         return ocr or stored == PAGE_NOT_READ
     if ocr:
