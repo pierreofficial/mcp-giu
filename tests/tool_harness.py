@@ -133,6 +133,7 @@ def fake_user(
     search: SearchStore | None = None,
     refresh: bool = False,
     rate_limiter: RateLimiter | None = None,
+    source: CredentialSource | None = None,
 ) -> UserContext:
     """A student whose CMS session goes to `fake_cms`."""
 
@@ -142,7 +143,9 @@ def fake_user(
     return UserContext(
         user_id,
         SessionPool(
-            FakeCredentialSource(), client_factory=client, rate_limiter=rate_limiter
+            source or FakeCredentialSource(),
+            client_factory=client,
+            rate_limiter=rate_limiter,
         ),
         cache=cache,
         access=access,
