@@ -27,12 +27,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from typing import Protocol
 
 import requests
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from giu_cms_mcp.cms.background import BackgroundSession, CmsTurn
 from giu_cms_mcp.cms.session_pool import Allowance, SessionPool
 from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.parsers.notification import NotificationDetail
@@ -72,6 +74,16 @@ class AccessStore(Protocol):
     def record(self, user_id: str, links: Sequence[FileLink]) -> None: ...
 
     def has_access(self, user_id: str, url: str) -> bool: ...
+
+    def last_link(
+        self,
+        user_id: str,
+        course_id: int,
+        season_id: int,
+        *,
+        content_id: int | None = None,
+        url: str | None = None,
+    ) -> str | None: ...
 
 
 class AnnouncementHistoryStore(Protocol):
@@ -149,6 +161,7 @@ class UserContext:
 
     __slots__ = (
         "_access",
+        "_background",
         "_cache",
         "_history",
         "_pool",
@@ -167,7 +180,10 @@ class UserContext:
         history: AnnouncementHistoryStore | None = None,
         search: SearchStore | None = None,
         refresh: bool = False,
+        background: BackgroundSession | None = None,
     ) -> None:
+        """`background` sends this user's CMS requests as course loading's (T163):
+        over the open session, behind the student's own requests."""
         self._user_id = user_id
         self._pool = pool
         self._cache = cache
@@ -175,6 +191,7 @@ class UserContext:
         self._history = history
         self._search = search
         self._refresh = refresh
+        self._background = background
 
     @property
     def user_id(self) -> str:
@@ -191,6 +208,7 @@ class UserContext:
             history=self._history,
             search=self._search,
             refresh=True,
+            background=self._background,
         )
 
     async def cached[T](
@@ -280,6 +298,26 @@ class UserContext:
         if access is None:
             return False
         return await asyncio.to_thread(access.has_access, self._user_id, url)
+
+    async def last_file_link(
+        self,
+        course_id: int,
+        season_id: int,
+        *,
+        content_id: int | None = None,
+        url: str | None = None,
+    ) -> str | None:
+        """The file link this user last saw on a course page for the content
+        `content_id` or with this `url`, also when it is no longer there."""
+        access = self._access
+        if access is None:
+            return None
+        return await asyncio.to_thread(
+            partial(access.last_link, content_id=content_id, url=url),
+            self._user_id,
+            course_id,
+            season_id,
+        )
 
     async def record_announcements(
         self, course_id: int, season_id: int, markdown: str
@@ -392,6 +430,16 @@ class UserContext:
         With `stream` (file downloads), the caller reads the body and closes the
         response. `allowance` comes from `cms_allowance`.
         """
+        if self._background is not None:
+            async with self._background.turn() as turn:
+                if allowance is None:
+                    self._pool.take_request(self._user_id)
+                return await turn.get(
+                    path,
+                    allow_redirects=allow_redirects,
+                    stream=stream,
+                    allowance=allowance,
+                )
         return await self._pool.get(
             self._user_id,
             path,
@@ -404,6 +452,18 @@ class UserContext:
         """Take one CMS request from the user's rate limit for a `cms_get` in the
         block (`SessionPool.allowance`), for a caller that must not wait later."""
         return self._pool.allowance(self._user_id)
+
+    def loading_allowance(self) -> AbstractAsyncContextManager[Allowance]:
+        """`cms_allowance` for a file of a whole course being loaded (T163), from the
+        allowance kept for that (`SessionPool.loading_allowance`)."""
+        return self._pool.loading_allowance(self._user_id)
+
+    def cms_turn(self) -> AbstractAsyncContextManager[CmsTurn]:
+        """The user's CMS connection for one request whose body is read in the block
+        (a file download)."""
+        if self._background is not None:
+            return self._background.turn()
+        return self._pool.turn(self._user_id)
 
     async def portal_get(self, path: str) -> requests.Response:
         """GET `path` on the student portal with this user's portal session (T088).

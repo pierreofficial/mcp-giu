@@ -357,6 +357,7 @@ def create_hosted_server(
     grade_access: GradeAccessStore | None = None,
     notifications: TelegramNotifications | None = None,
     password_notes: PasswordNotes | None = None,
+    load_courses: bool = False,
 ) -> GiuServer:
     """The MCP server for hosted mode: bearer tokens required, one user per token.
 
@@ -369,7 +370,8 @@ def create_hosted_server(
     `archive_search` searches the shared student archive (T081);
     `grade_access` says which students turned grade access on (T093);
     `notifications` is Telegram notifications (T115), when they are enabled;
-    `password_notes` adds the password expiry note to tool replies (T123).
+    `password_notes` adds the password expiry note to tool replies (T123);
+    `load_courses` loads the files of a course after a student opens it (T163).
     """
     if (auth_server_provider is None) == (token_verifier is None):
         raise ValueError("Pass exactly one of auth_server_provider and token_verifier.")
@@ -390,6 +392,7 @@ def create_hosted_server(
         grade_access=grade_access,
         notifications=notifications,
         password_notes=password_notes,
+        load_courses=load_courses,
         client_name=(
             auth_server_provider.current_client_name
             if isinstance(auth_server_provider, GiuOAuthProvider)
@@ -540,6 +543,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         grade_access=GradeAccess(engine),
         notifications=notifications,
         password_notes=PasswordNotes.from_engine(engine, password_cycle),
+        load_courses=True,
     )
     limiter = PostgresLoginLimiter(engine, hasher)
     client_ip = ClientIp(settings.trusted_proxies)

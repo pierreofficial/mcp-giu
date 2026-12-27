@@ -15,6 +15,7 @@ from file_reading import (
     PPTX_URL,
     ZIP_URL,
     FakeClock,
+    forget_seen_files,
     reader,
     run_remaining_jobs,
     serve,
@@ -738,6 +739,7 @@ def test_a_stored_file_is_read_only_when_it_is_on_the_callers_course_page(
     assert "Fake private lecture" in ok(first)
 
     serve(fake_cms, {}, swap=PDF_URL.replace(".pdf", "_other.pdf"))
+    forget_seen_files(engine)
     by_link, _ = read(fake_cms, engine, store, url=PDF_URL)
     by_id, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 

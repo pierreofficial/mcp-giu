@@ -55,6 +55,7 @@ from giu_cms_mcp.cms.rate_limiter import (
     SlotState,
     next_slot,
     slot_burst,
+    spare_retry_at,
     take_slot,
 )
 from giu_cms_mcp.config import ConfigError, Settings
@@ -227,6 +228,13 @@ _LOCK_ROW = (
 _TAKE_LIVE = (
     "UPDATE rate_budget SET tokens = %(tokens)s, tokens_at = %(tokens_at)s,"
     " sends = %(sends)s, live_sends = %(live_sends)s, live_sent = live_sent + 1"
+    " WHERE upstream = %(upstream)s"
+)
+# Course loading (T163). Not in `live_sends`: those are students' requests, which the
+# notifier gives way to.
+_TAKE_SPARE = (
+    "UPDATE rate_budget SET tokens = %(tokens)s, tokens_at = %(tokens_at)s,"
+    " sends = %(sends)s, live_sent = live_sent + 1"
     " WHERE upstream = %(upstream)s"
 )
 _REFUSE_LIVE = (
@@ -463,6 +471,24 @@ class SharedRateBudget:
             waited = True
             await self._async_sleep(min(max(retry, MIN_RETRY_SECONDS), remaining))
 
+    async def atry_spare(self) -> float | None:
+        """Take a slot students don't need now (T163, `spare_retry_at`): None if
+        taken, else how many seconds until it is worth trying again.
+
+        Raises `RateBudgetUnavailable` while the database can't be reached: course
+        loading then stops instead of using the in-process fallback.
+        """
+        return await asyncio.to_thread(self._try_spare)
+
+    def _try_spare(self) -> float | None:
+        if self._database_down():
+            raise RateBudgetUnavailable()
+        try:
+            return self._run(self._take_spare)
+        except _DATABASE_ERRORS as exc:
+            self._went_down(exc)
+            raise RateBudgetUnavailable() from None
+
     # Database
 
     def _run[T](self, decide: Callable[[_Row], tuple[T, _Update]]) -> T:
@@ -530,6 +556,20 @@ class SharedRateBudget:
                 "tokens_at": taken.updated,
                 "sends": list(taken.sends),
                 "live_sends": [*row.live_sends, ready][-burst:],
+            },
+        )
+
+    def _take_spare(self, row: _Row) -> tuple[float | None, _Update]:
+        retry_at = spare_retry_at(row.total, row.now, self._per_second)
+        if retry_at is not None:
+            return retry_at - row.now, None
+        taken = take_slot(row.total, row.now, self._per_second)
+        return None, (
+            _TAKE_SPARE,
+            {
+                "tokens": taken.tokens,
+                "tokens_at": taken.updated,
+                "sends": list(taken.sends),
             },
         )
 

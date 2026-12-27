@@ -21,6 +21,13 @@ No database connection is held during a download (T153). `cms_get` needs one its
 read the student's credentials, so downloads that kept theirs could use up the pool and
 then all wait for each other.
 
+`load_file` is the same for a file of a whole course being loaded (T163): it uses the
+student's allowance for loading, skips a file another request is downloading, and its
+extraction runs after everything students wait for. A failed download is remembered in
+this process (`DownloadFailure`), so loading tries a temporary one again only
+`MAX_ATTEMPTS` times, `RETRY_SECONDS` apart, and a permanent one never. A student's own
+`read_file` always tries.
+
 Videos (`/Uploads/` MP4, MKV, WMV...) are never downloaded: `read_file` returns their
 link only (T039, user decision). Asked for one, the downloader raises `UnsupportedFile`.
 """
@@ -32,18 +39,29 @@ import logging
 import re
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
 
 import requests
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from giu_cms_mcp.cms.background import CmsTurn
+from giu_cms_mcp.cms.error_page import NotFound
 from giu_cms_mcp.cms.session_pool import Allowance
 from giu_cms_mcp.config import DownloadLimits
 from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.store.files import files
-from giu_cms_mcp.store.jobs import queue_job
+from giu_cms_mcp.store.jobs import (
+    JOB_PRIORITY,
+    LOADING_OCR_PRIORITY,
+    LOADING_PRIORITY,
+    jobs,
+    queue_job,
+    raise_loading_job,
+)
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.user_context import UserContext
 
@@ -60,6 +78,15 @@ VIDEO_EXTENSIONS = frozenset(
 _UPLOAD_IDS = re.compile(r"^/Uploads/([0-9]{1,9})/([0-9]{1,9})/([0-9]{1,9})/")
 _EXTENSION = re.compile(r"[a-z0-9]{1,10}")
 _MEGABYTE = 1024 * 1024
+
+MAX_ATTEMPTS = 3
+"""How often loading tries a file whose download fails for a temporary reason."""
+RETRY_SECONDS = 300.0
+"""How long loading waits before it tries such a file again."""
+LARGE_FILE_BYTES = 10 * _MEGABYTE
+"""Loading leaves a larger file until the course's other files are stored."""
+MAX_REMEMBERED = 2000
+"""Failed downloads kept in memory; the oldest are dropped."""
 
 
 class FileDownloadError(Exception):
@@ -91,6 +118,26 @@ class DownloadTimedOut(FileDownloadError):
     code = "cms_unavailable"
 
 
+class FileBusy(Exception):
+    """Another request is downloading the file."""
+
+
+class LargeFilePutOff(Exception):
+    """The file is over `LARGE_FILE_BYTES`: load the smaller ones first."""
+
+
+@dataclass(frozen=True)
+class DownloadFailure:
+    """Why a file couldn't be downloaded, as far as this process remembers."""
+
+    message: str
+    permanent: bool
+    """Trying again won't help: no such file, or too large."""
+    attempts: int
+    retry_at: float
+    """When loading may try again, on the downloader's clock."""
+
+
 @dataclass(frozen=True)
 class StoredFile:
     """A file's row in `files`."""
@@ -106,6 +153,8 @@ class StoredFile:
     """`queued`, `processing`, `ready` or `failed`."""
     downloaded: bool
     """True if this call downloaded the file, False if it was already stored."""
+    error: str | None = None
+    """Why its text couldn't be read; only set by `FileReader.stored_files`."""
 
 
 def find_item(page: CoursePage, content_id: int) -> ContentItem:
@@ -158,6 +207,8 @@ def upload_ids(url: str) -> tuple[int | None, int | None, int | None]:
     return course, season, week
 
 
+_PERMANENT = (FileNotFound, UnsupportedFile, FileTooLarge)
+_NOT_FOUND_MESSAGE = "The CMS doesn't have this file."
 _VIDEO_MESSAGE = (
     "Videos aren't downloaded or read; open the video's link in the CMS instead."
 )
@@ -188,11 +239,17 @@ class FileDownloader:
         engine: Engine,
         store: FileStore,
         limits: DownloadLimits | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._engine = engine
         self._store = store
         self._limits = limits or DownloadLimits()
         self._locks: dict[str, _UrlLock] = {}
+        self._clock = clock
+        self._failures: dict[str, DownloadFailure] = {}
+        self._large: set[str] = set()
+        self._claimed: set[str] = set()
 
     @property
     def limits(self) -> DownloadLimits:
@@ -224,19 +281,144 @@ class FileDownloader:
             raise ValueError("url must be an /Uploads/ path without a query")
         if file_extension(url) in VIDEO_EXTENSIONS:
             raise UnsupportedFile(_VIDEO_MESSAGE)
-        stored = await asyncio.to_thread(self._lookup, url)
+        stored = await asyncio.to_thread(self._lookup, url, asked=True)
         if stored is not None:
             return stored
         # The student's rate limit comes first (T143): waiting for it under the lock
         # would keep other students waiting for this file.
         async with user.cms_allowance() as allowance, self._url_lock(url):
-            stored = await asyncio.to_thread(self._lookup, url)
+            stored = await asyncio.to_thread(self._lookup, url, asked=True)
             if stored is not None:
                 return stored
-            original = await download_original(
-                user, url, self._store, self._limits, allowance=allowance
-            )
+            with self._remember(url):
+                original = await download_original(
+                    user, url, self._store, self._limits, allowance=allowance
+                )
             return await asyncio.to_thread(self._insert, url, original)
+
+    async def load_file(
+        self,
+        user: UserContext,
+        url: str,
+        *,
+        asked: bool = False,
+        put_off_large: bool = False,
+    ) -> StoredFile:
+        """`ensure_file` for a file of a whole course being loaded (T163).
+
+        `asked` says a student is waiting for its text. Also raises `FileBusy` when
+        another request is downloading it, `LargeFilePutOff` (once per file, with
+        `put_off_large`), and what `UserContext.cms_turn` raises.
+        """
+        async with user.loading_allowance() as allowance:
+            if self.is_busy(url):
+                raise FileBusy()
+            # Claimed while it waits for its turn, so classmates load other files. A
+            # student's own read doesn't look at the claim: it goes first.
+            self._claimed.add(url)
+            try:
+                stored = await asyncio.to_thread(self._lookup, url, asked=asked)
+                if stored is not None:
+                    return stored
+                async with user.cms_turn() as turn:
+                    if url in self._locks:
+                        raise FileBusy()
+                    async with self._url_lock(url):
+                        return await self._load(
+                            turn, url, allowance, asked, put_off_large
+                        )
+            finally:
+                self._claimed.discard(url)
+
+    async def _load(
+        self,
+        turn: CmsTurn,
+        url: str,
+        allowance: Allowance,
+        asked: bool,
+        put_off_large: bool,
+    ) -> StoredFile:
+        stored = await asyncio.to_thread(self._lookup, url, asked=asked)
+        if stored is not None:
+            return stored
+        with self._remember(url):
+            try:
+                original = await _download(
+                    turn,
+                    url,
+                    self._store,
+                    self._limits,
+                    allowance=allowance,
+                    put_off_over=LARGE_FILE_BYTES if put_off_large else None,
+                )
+            except LargeFilePutOff:
+                self._large.add(url)
+                raise
+        return await asyncio.to_thread(self._insert, url, original, loading=not asked)
+
+    def raise_stored(self, urls: Collection[str]) -> None:
+        """Read these stored files before the others of a course being loaded: a
+        student asks about them (T163). Synchronous, like `retry_failed`."""
+        with self._engine.begin() as connection:
+            ids = connection.scalars(
+                select(files.c.id).where(
+                    files.c.url.in_(urls), files.c.status.in_(("queued", "processing"))
+                )
+            ).all()
+            for file_id in ids:
+                raise_loading_job(connection, file_id)
+
+    def retry_failed(self, urls: Collection[str]) -> int:
+        """Queue the files of `urls` again whose extraction failed for a reason that
+        may pass (T163). Synchronous: callers run it in a thread."""
+        with self._engine.begin() as connection:
+            return _requeue_failed(connection, urls)
+
+    def is_busy(self, url: str) -> bool:
+        """Whether a request of this process is downloading `url`, or about to."""
+        return url in self._locks or url in self._claimed
+
+    def is_large(self, url: str) -> bool:
+        """Whether loading put `url` off because of its size."""
+        return url in self._large
+
+    def failure(self, url: str) -> DownloadFailure | None:
+        """Why `url` couldn't be downloaded the last time, if it couldn't."""
+        return self._failures.get(url)
+
+    def may_load(self, url: str) -> bool:
+        """Whether loading may try `url` now, after what happened to it before."""
+        failure = self._failures.get(url)
+        return failure is None or (
+            not failure.permanent
+            and failure.attempts < MAX_ATTEMPTS
+            and self._clock() >= failure.retry_at
+        )
+
+    @contextlib.contextmanager
+    def _remember(self, url: str) -> Iterator[None]:
+        """Record why the download in the block failed, or that it worked."""
+        try:
+            yield
+        except FileDownloadError as error:
+            self._failed(url, str(error), isinstance(error, _PERMANENT))
+            raise
+        except requests.RequestException:
+            self._failed(url, "The CMS didn't answer.", False)
+            raise
+        self._failures.pop(url, None)
+        self._large.discard(url)
+
+    def _failed(self, url: str, message: str, permanent: bool) -> None:
+        before = self._failures.pop(url, None)
+        self._failures[url] = DownloadFailure(
+            message=message,
+            permanent=permanent,
+            attempts=1 if before is None else before.attempts + 1,
+            retry_at=self._clock() + RETRY_SECONDS,
+        )
+        if len(self._failures) > MAX_REMEMBERED:
+            del self._failures[next(iter(self._failures))]
 
     @contextlib.asynccontextmanager
     async def _url_lock(self, url: str) -> AsyncIterator[None]:
@@ -250,13 +432,18 @@ class FileDownloader:
             if entry.users == 0:
                 del self._locks[url]
 
-    def _lookup(self, url: str) -> StoredFile | None:
-        with self._engine.connect() as connection:
-            return _select_file(connection, url)
-
-    def _insert(self, url: str, original: Original) -> StoredFile:
+    def _lookup(self, url: str, *, asked: bool) -> StoredFile | None:
         with self._engine.begin() as connection:
-            stored = _insert_file(connection, url, original)
+            stored = _select_file(connection, url)
+            if stored is not None and asked:
+                raise_loading_job(connection, stored.id)
+        return stored
+
+    def _insert(
+        self, url: str, original: Original, *, loading: bool = False
+    ) -> StoredFile:
+        with self._engine.begin() as connection:
+            stored = _insert_file(connection, url, original, loading=loading)
         if stored.downloaded:
             logger.info(
                 "Downloaded file %d (%d bytes); extract job queued",
@@ -284,9 +471,25 @@ async def download_original(
     nothing is left on the volume. This doesn't touch the database; use
     `FileDownloader.ensure_file`.
     """
-    response = await user.cms_get(url, stream=True, allowance=allowance)
+    async with user.cms_turn() as turn:
+        return await _download(turn, url, store, limits, allowance=allowance)
+
+
+async def _download(
+    turn: CmsTurn,
+    url: str,
+    store: FileStore,
+    limits: DownloadLimits,
+    *,
+    allowance: Allowance | None = None,
+    put_off_over: int | None = None,
+) -> Original:
+    try:
+        response = await turn.get(url, stream=True, allowance=allowance)
+    except NotFound:
+        raise FileNotFound(_NOT_FOUND_MESSAGE) from None
     deadline = time.monotonic() + limits.timeout_seconds
-    return await asyncio.to_thread(_save, response, url, store, limits, deadline)
+    return await turn.run(_save, response, url, store, limits, deadline, put_off_over)
 
 
 def _save(
@@ -295,15 +498,18 @@ def _save(
     store: FileStore,
     limits: DownloadLimits,
     deadline: float,
+    put_off_over: int | None = None,
 ) -> Original:
     with contextlib.closing(response):
         if response.status_code == 404:
-            raise FileNotFound("The CMS doesn't have this file.")
+            raise FileNotFound(_NOT_FOUND_MESSAGE)
         if response.status_code != 200:
             raise FileDownloadError("The CMS didn't send the file. Try again later.")
         length = _content_length(response)
         if length is not None and length > limits.max_bytes:
             raise FileTooLarge(_too_large_message(limits))
+        if length is not None and put_off_over is not None and length > put_off_over:
+            raise LargeFilePutOff()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise DownloadTimedOut(_timeout_message(limits))
@@ -379,7 +585,9 @@ def _select_file(connection: Connection, url: str) -> StoredFile | None:
     return StoredFile(**row._asdict(), downloaded=False)
 
 
-def _insert_file(connection: Connection, url: str, original: Original) -> StoredFile:
+def _insert_file(
+    connection: Connection, url: str, original: Original, *, loading: bool = False
+) -> StoredFile:
     course_id, season_id, week_id = upload_ids(url)
     ext = file_extension(url)
     row = connection.execute(
@@ -402,8 +610,15 @@ def _insert_file(connection: Connection, url: str, original: Original) -> Stored
         existing = _select_file(connection, url)
         assert existing is not None
         return existing
+    payload: dict[str, Any] = {"path": original.path}
+    if loading:
+        payload["ocr_priority"] = LOADING_OCR_PRIORITY
     queue_job(
-        connection, kind="extract", file_id=row.id, payload={"path": original.path}
+        connection,
+        kind="extract",
+        file_id=row.id,
+        payload=payload,
+        priority=LOADING_PRIORITY if loading else JOB_PRIORITY["extract"],
     )
     return StoredFile(
         id=row.id,
@@ -415,6 +630,58 @@ def _insert_file(connection: Connection, url: str, original: Original) -> Stored
         status=row.status,
         downloaded=True,
     )
+
+
+# Failures of an extraction that may not happen again. The others name a fault of the
+# file itself, or a file that stopped the worker several times.
+_MAY_PASS = or_(
+    files.c.error.like("Unexpected error (%"),
+    files.c.error == "The original file is missing from the file store.",
+)
+
+
+def _requeue_failed(connection: Connection, urls: Collection[str]) -> int:
+    """Queue an extraction again for each file of `urls` whose extraction or OCR failed
+    fewer than `MAX_ATTEMPTS` times, the last time `RETRY_SECONDS` ago or longer."""
+    if not urls:
+        return 0
+    failures = (
+        select(
+            jobs.c.file_id,
+            func.count().label("count"),
+            func.max(jobs.c.locked_at).label("last"),
+        )
+        .where(
+            jobs.c.kind.in_(("extract", "ocr")),
+            jobs.c.status == "failed",
+            # A failed OCR batch fails the file's other batches, which never ran.
+            jobs.c.locked_at.is_not(None),
+        )
+        .group_by(jobs.c.file_id)
+        .subquery()
+    )
+    rows = connection.execute(
+        update(files)
+        .where(
+            files.c.url.in_(urls),
+            files.c.status == "failed",
+            _MAY_PASS,
+            files.c.id == failures.c.file_id,
+            failures.c.count < MAX_ATTEMPTS,
+            failures.c.last < func.now() - timedelta(seconds=RETRY_SECONDS),
+        )
+        .values(status="queued", error=None)
+        .returning(files.c.id, files.c.original_path)
+    ).all()
+    for row in rows:
+        queue_job(
+            connection,
+            kind="extract",
+            file_id=row.id,
+            payload={"path": row.original_path, "ocr_priority": LOADING_OCR_PRIORITY},
+            priority=LOADING_PRIORITY,
+        )
+    return len(rows)
 
 
 def _content_length(response: requests.Response) -> int | None:

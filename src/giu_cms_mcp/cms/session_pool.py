@@ -48,6 +48,10 @@ after reading the student's 401 flags in Postgres, so a password one process saw
 refused is never sent again by the other. A login the gate blocks returns the
 401 challenge unsent; the pool treats it as a 401 and its hooks run again, which
 is harmless since they are idempotent.
+
+Course loading (T163) sends its requests through `background`, over the session kept
+here; `background.py` has its rules. Its file downloads have their own per-user
+allowance (`loading_allowance`), and take only server-wide slots students don't need.
 """
 
 import asyncio
@@ -63,7 +67,18 @@ from typing import Protocol
 
 import requests
 
-from giu_cms_mcp.cms.client import CmsAuthError, CmsClient, LoginGate
+from giu_cms_mcp.cms.background import (
+    MAX_BACKGROUND_REQUESTS,
+    BackgroundSession,
+    CmsTurn,
+    Traffic,
+)
+from giu_cms_mcp.cms.client import (
+    CmsAuthError,
+    CmsClient,
+    CmsSessionEnded,
+    LoginGate,
+)
 from giu_cms_mcp.cms.rate_limiter import (
     POLL_SECONDS,
     GlobalLimiter,
@@ -86,6 +101,11 @@ logger = logging.getLogger(__name__)
 
 LoginGuardFactory = Callable[[str, str], LoginGate]
 """`(user_id, upstream)` to the gate of a new client; upstream is "cms" or "portal"."""
+
+LOADING_FILES_PER_MINUTE = 40
+"""Files course loading and `sync` may download for one student in any 60 seconds,
+all of them in a row (T163). Next to the student's 30 requests a minute; both stay
+under the server-wide cap."""
 
 PORTAL_THREADS = 64
 """Students whose portal requests can run or wait at the same time."""
@@ -198,6 +218,7 @@ class SessionPool:
         portal_global_limiter: GlobalLimiter | None = None,
         on_portal_refused: Callable[[str], Awaitable[object]] | None = None,
         login_guard: LoginGuardFactory | None = None,
+        loading_limiter: RateLimiter | None = None,
     ) -> None:
         self._source = source
         self._on_portal_refused = on_portal_refused
@@ -205,6 +226,9 @@ class SessionPool:
         self._client_factory = client_factory
         self._portal_client_factory = portal_client_factory
         self._rate_limiter = rate_limiter or RateLimiter()
+        self._loading_limiter = loading_limiter or RateLimiter(
+            per_minute=LOADING_FILES_PER_MINUTE, burst=LOADING_FILES_PER_MINUTE
+        )
         self._global_limiter: GlobalLimiter = global_limiter or GlobalRateLimiter(
             upstream="cms"
         )
@@ -219,6 +243,9 @@ class SessionPool:
         self._portal_threads: ThreadPoolExecutor | None = None
         self._refused: set[str] = set()
         self._portal_refused: set[str] = set()
+        self._traffic: dict[str, Traffic] = {}
+        self.background_slots = asyncio.Semaphore(MAX_BACKGROUND_REQUESTS)
+        self.spare_slot_lock = asyncio.Lock()
 
     async def session(self, user_id: str) -> CmsClient:
         """The user's CMS session, logged in with the caller's credentials when needed.
@@ -277,13 +304,15 @@ class SessionPool:
         taken before with `allowance()`.
         """
         client = await self._cms_client(user_id, allowance)
-        try:
-            return await client.aget(
-                path, allow_redirects=allow_redirects, stream=stream
-            )
-        except CmsAuthError:
-            await self._refuse(user_id, client)
-            raise
+        async with self.traffic(user_id).own_request():
+            client = await self._take_slot(user_id, client)
+            try:
+                return await client.aget(
+                    path, allow_redirects=allow_redirects, stream=stream
+                )
+            except CmsAuthError:
+                await self._refuse(user_id, client)
+                raise
 
     async def post(
         self, user_id: str, path: str, json_body: Mapping[str, object]
@@ -294,11 +323,13 @@ class SessionPool:
         rate limit, 401 handling and errors are those of `get`.
         """
         client = await self._cms_client(user_id, None)
-        try:
-            return await client.apost(path, json_body)
-        except CmsAuthError:
-            await self._refuse(user_id, client)
-            raise
+        async with self.traffic(user_id).own_request():
+            client = await self._take_slot(user_id, client)
+            try:
+                return await client.apost(path, json_body)
+            except CmsAuthError:
+                await self._refuse(user_id, client)
+                raise
 
     @contextlib.asynccontextmanager
     async def allowance(self, user_id: str) -> AsyncIterator[Allowance]:
@@ -318,6 +349,57 @@ class SessionPool:
         finally:
             if not allowance.used:
                 self._rate_limiter.give_back(user_id)
+
+    @contextlib.asynccontextmanager
+    async def loading_allowance(self, user_id: str) -> AsyncIterator[Allowance]:
+        """`allowance` from the student's allowance for loading whole courses
+        (`LOADING_FILES_PER_MINUTE`); never waits, `RateLimitedError` when used up."""
+        self._loading_limiter.acquire(user_id)
+        allowance = Allowance()
+        try:
+            yield allowance
+        finally:
+            if not allowance.used:
+                self._loading_limiter.give_back(user_id)
+
+    @contextlib.asynccontextmanager
+    async def turn(self, user_id: str) -> AsyncIterator[CmsTurn]:
+        """The student's CMS connection for one of their own requests, until the
+        block has read its body: no background request runs meanwhile."""
+        async with self.traffic(user_id).own_request():
+            yield _OwnTurn(self, user_id)
+
+    # Course loading (T163)
+
+    def traffic(self, user_id: str) -> Traffic:
+        """Who uses the student's CMS connection now."""
+        return self._traffic.setdefault(user_id, Traffic())
+
+    def background(self, user_id: str) -> BackgroundSession:
+        """The student's session for one run of the course loader."""
+        return BackgroundSession(self, user_id)
+
+    def has_session(self, user_id: str) -> bool:
+        """Whether this process holds a CMS session of the student."""
+        return user_id in self._sessions
+
+    def open_client(self, user_id: str) -> CmsClient:
+        """The client the pool already holds for the student, without asking the
+        credential source. Raises `CmsSessionEnded` when there is none."""
+        session = self._sessions.get(user_id)
+        if session is None or user_id in self._refused:
+            raise CmsSessionEnded()
+        return session.client
+
+    def take_request(self, user_id: str) -> None:
+        """Take one request from the student's rate limit for a background page
+        read. Raises `RateLimitedError` instead of waiting."""
+        self._rate_limiter.acquire(user_id)
+
+    async def try_spare_slot(self) -> float | None:
+        """Take a slot of the server-wide CMS cap that students don't need now: None
+        if one was taken, else how many seconds until it is worth trying again."""
+        return await self._global_limiter.atry_spare()
 
     async def portal_session(self, user_id: str) -> PortalClient:
         """The user's portal session, with the caller's credentials (like `session`).
@@ -388,20 +470,25 @@ class SessionPool:
     async def _cms_client(self, user_id: str, allowance: Allowance | None) -> CmsClient:
         """The user's CMS session, once a request may be sent with it."""
         client = await self.session(user_id)
-        budget = current_wait_budget()
         if allowance is not None and not allowance.used:
             allowance.used = True
-        elif await self._rate_limiter.wait(user_id, budget):
+        elif await self._rate_limiter.wait(user_id, current_wait_budget()):
             try:
                 client = await self.session(user_id)
             except BaseException:
                 self._rate_limiter.give_back(user_id)
                 raise
+        return client
+
+    async def _take_slot(self, user_id: str, client: CmsClient) -> CmsClient:
+        """Take a slot of the server-wide CMS cap for `client`'s next request, and
+        return the session to send it with."""
+        budget = current_wait_budget()
         if await self._global_limiter.aacquire(
             max_wait=None if budget is None else budget.cap_wait()
         ):
             # The student may have disconnected or signed in again meanwhile.
-            client = await self.session(user_id)
+            return await self.session(user_id)
         return client
 
     async def _portal_call(
@@ -569,6 +656,11 @@ class SessionPool:
 
     def close(self) -> None:
         """Close every session. Refused users stay refused."""
+        loading = set()
+        for user_id, traffic in self._traffic.items():
+            if traffic.background is not None:
+                traffic.background.stop()
+                loading.add(user_id)
         # Forgotten before they are stopped: that is how a stopped request tells this
         # from a `reset`, and `close` can run beside the event loop.
         gates = list(self._portal_gates.values())
@@ -579,8 +671,9 @@ class SessionPool:
         if self._portal_threads is not None:
             self._portal_threads.shutdown(wait=False, cancel_futures=True)
             self._portal_threads = None
-        for session in self._sessions.values():
-            session.client.close()
+        for user_id, session in self._sessions.items():
+            # A background request must not hold up the shutdown.
+            session.client.close(wait=user_id not in loading)
         for portal in self._portal_sessions.values():
             portal.client.close()
         self._sessions.clear()
@@ -590,6 +683,35 @@ class SessionPool:
 
     def __repr__(self) -> str:
         return f"SessionPool(sessions={len(self._sessions)})"
+
+
+class _OwnTurn:
+    """A student's own request (`CmsTurn`)."""
+
+    def __init__(self, pool: SessionPool, user_id: str) -> None:
+        self._pool = pool
+        self._user_id = user_id
+
+    async def get(
+        self,
+        path: str,
+        *,
+        allow_redirects: bool = True,
+        stream: bool = False,
+        allowance: Allowance | None = None,
+    ) -> requests.Response:
+        return await self._pool.get(
+            self._user_id,
+            path,
+            allow_redirects=allow_redirects,
+            stream=stream,
+            allowance=allowance,
+        )
+
+    async def run[**P, T](
+        self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        return await asyncio.to_thread(function, *args, **kwargs)
 
 
 def _call_in_loop(loop: asyncio.AbstractEventLoop, call: Callable[[], None]) -> None:

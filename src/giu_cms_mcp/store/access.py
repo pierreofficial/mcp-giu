@@ -166,6 +166,36 @@ class FileAccess:
             ).first()
         return found is not None
 
+    def last_link(
+        self,
+        user_id: str,
+        course_id: int,
+        season_id: int,
+        *,
+        content_id: int | None = None,
+        url: str | None = None,
+    ) -> str | None:
+        """The file link the user last saw on a course page for the content `content_id`
+        or with this `url`, which may be gone from the page since (T163)."""
+        named = (
+            file_access.c.content_id == content_id
+            if url is None
+            else file_access.c.file_url == url
+        )
+        with self._engine.connect() as connection:
+            found: str | None = connection.execute(
+                select(file_access.c.file_url)
+                .where(
+                    file_access.c.user_id == self.row_user(user_id),
+                    file_access.c.course_id == course_id,
+                    file_access.c.season_id == season_id,
+                    named,
+                )
+                .order_by(file_access.c.last_seen_at.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+        return found
+
     def readable_by(self, user_id: str) -> ColumnElement[bool]:
         """A SQL condition on `files`, true for the rows the user may read: add it
         to any query that returns shared file content (search hits, T044)."""

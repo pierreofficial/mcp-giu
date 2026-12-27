@@ -57,6 +57,7 @@ from giu_cms_mcp.store.cache import (
     PAST_COURSE_PAGE_TTL,
     course_page_key,
 )
+from giu_cms_mcp.store.sync import SyncCourse
 from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import (
     SEE_COURSES,
@@ -162,6 +163,7 @@ def register(server: GiuServer) -> None:
         """
         user = user_context(ctx, refresh=refresh)
         resolved = await resolve_course(user, course, season)
+        course_opened(ctx, resolved)
         with cms_errors(course_not_found(resolved.course, resolved.season)):
             page = await read_course_page(user, resolved.course, resolved.season)
         return format_course(resolved, page.value, cached_age=page.age)
@@ -237,15 +239,63 @@ def _parse_course_page(html: str) -> CoursePage:
         )
 
 
-async def cached_course_page(
-    user: UserContext, course: Course, season: Season
-) -> CoursePage | None:
-    """`course`'s page in `season` from the user's cache, or `None` if it isn't
-    cached: never reads the CMS."""
-    found = await user.peek_cached(
-        course_page_key(course.course_id, season.season_id), _COURSE_PAGE
+def _course_and_season(course: SyncCourse) -> tuple[Course, Season]:
+    """`course` as `read_course_page` takes it."""
+    return (
+        Course(
+            code=course.code,
+            name=course.name,
+            course_id=course.course_id,
+            season_id=course.season_id,
+            status="Active",
+        ),
+        Season(
+            season_id=course.season_id, title="", current=course.current, courses=()
+        ),
     )
-    return None if found is None else found.value
+
+
+def sync_course(course: Course, season: Season) -> SyncCourse:
+    """`course` as `sync` and the course loader keep it."""
+    return SyncCourse(
+        course_id=course.course_id,
+        season_id=season.season_id,
+        code=course.code,
+        name=course.name,
+        current=season.current,
+    )
+
+
+async def read_sync_page(user: UserContext, course: SyncCourse) -> CoursePage:
+    """`read_course_page` for a `SyncCourse`."""
+    return (await read_course_page(user, *_course_and_season(course))).value
+
+
+async def peek_sync_page(
+    user: UserContext, course: SyncCourse
+) -> Cached[CoursePage] | None:
+    """The page in the user's cache, if it is there: never reads the CMS."""
+    return await user.peek_cached(
+        course_page_key(course.course_id, course.season_id), _COURSE_PAGE
+    )
+
+
+def course_opened(
+    ctx: Context[ServerState, Any],
+    resolved: ResolvedCourse,
+    *,
+    query: str = "",
+    content_id: int | None = None,
+) -> None:
+    """The student opened this course: its files are loaded after the reply (T163)."""
+    state = ctx.request_context.lifespan_context
+    if state.loader is not None:
+        state.loader.opened(
+            state.resolve_user_id(ctx),
+            sync_course(resolved.course, resolved.season),
+            query=query,
+            content_id=content_id,
+        )
 
 
 def course_not_found(course: Course, season: Season) -> str:

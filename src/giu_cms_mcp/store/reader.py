@@ -249,9 +249,29 @@ class FileReader:
                     files.c.sha256,
                     files.c.original_path,
                     files.c.status,
+                    files.c.error,
                 ).where(files.c.url.in_(urls))
             ).all()
         return {row.url: StoredFile(**row._asdict(), downloaded=False) for row in rows}
+
+    async def only_ocr_left(self, file_ids: Collection[int]) -> frozenset[int]:
+        """The files of `file_ids` whose own text is stored, with OCR still to come
+        (T163)."""
+        if not file_ids:
+            return frozenset()
+        return await asyncio.to_thread(self._only_ocr_left, list(file_ids))
+
+    def _only_ocr_left(self, file_ids: list[int]) -> frozenset[int]:
+        with self.engine.connect() as connection:
+            return frozenset(
+                connection.scalars(
+                    select(jobs.c.file_id).where(
+                        jobs.c.file_id.in_(file_ids),
+                        jobs.c.kind == "ocr",
+                        jobs.c.status.in_(("queued", "running")),
+                    )
+                )
+            )
 
     async def state(self, file_id: int) -> FileState:
         """The file's extraction state now, without waiting."""

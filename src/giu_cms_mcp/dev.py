@@ -126,6 +126,7 @@ def create_dev_server(
     archive_search: ArchiveSearchStore | None = None,
     grade_access: GradeAccessStore | None = None,
     client_name: ClientName | None = None,
+    load_courses: bool = False,
 ) -> GiuServer:
     """The MCP server with every call running as the one dev-mode account.
 
@@ -135,7 +136,8 @@ def create_dev_server(
     keeps where a sync stopped (T049) and `archive_search` searches the student
     archive (T081); `main` passes all seven on the database, and
     `grade_access` from `GIU_GRADE_ACCESS` (T093, off by default). `client_name` is
-    for tests of what one AI app gets (T149).
+    for tests of what one AI app gets (T149). `load_courses` loads the files of a course after
+    the student opens it (T163).
     Raises `ConfigError` if `GIU_USERNAME` or `GIU_PASSWORD` is missing.
     """
     source = EnvCredentialSource.from_settings(settings)
@@ -152,6 +154,7 @@ def create_dev_server(
         archive_search=archive_search,
         grade_access=grade_access,
         client_name=client_name,
+        load_courses=load_courses,
     )
 
 
@@ -183,6 +186,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
                 local_user=DEV_CACHE_USER_ID,
                 on=load_grade_access(environ),
             ),
+            load_courses=True,
         )
         kill_switch = KillSwitch.from_settings(settings)
         portal_kill_switch = PortalKillSwitch.from_settings(settings)

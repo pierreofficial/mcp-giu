@@ -7,16 +7,17 @@ each page's files (never videos) for the worker to read and index. A course page
 is read through the per-user cache like `get_course`, so it records its file
 links (T042), announcements (T045) and search documents (T043) for the caller.
 
-A sync runs only inside the student's own requests, never in the background:
-the `sync` call works for up to `SYNC_SECONDS`, then every later successful
-tool call of the student continues a paused sync for up to `RESUME_SECONDS`
-(`resume_sync`, called by the server after the tool). So nothing runs once a
-request ends, and no credential, vault key or NT hash is held for the sync.
-Where it stopped is kept in `sync_state` (`store.sync`). A sync also pauses,
-keeping its position, when the CMS session ends, the CMS doesn't answer, the
-kill switch is on, or only `RESERVED_REQUESTS` or fewer requests are left under the
-student's rate limit (so their own calls keep working). It is never sent past
-the limit.
+The `sync` call works for up to `SYNC_SECONDS`. The rest is done by the course loader
+(`giu_cms_mcp.loading`, T163), which continues a paused sync (`continue_sync`) for a
+short time after each tool call of the student, over the CMS session they already have:
+no credential, vault key or NT hash is held for it. Without the loader, or with its
+switch on, a paused sync continues when `sync` is called again.
+
+Where it stopped is kept in `sync_state` (`store.sync`): the course, not the file.
+The files to download are always the page's links minus the stored files, so a file added
+or removed meanwhile, or a restart, changes nothing. A sync also pauses when the CMS
+session ends, the CMS doesn't answer, the kill switch is on, the allowance for files is
+used up, or only `RESERVED_REQUESTS` or fewer requests are left for the next page.
 
 Calling `sync` again with the same scope continues a paused sync, or only shows
 the progress of one that finished within `COURSE_PAGE_TTL`; a finished sync
@@ -28,30 +29,27 @@ import logging
 import time
 import weakref
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
 
 import requests
 from mcp.server.mcpserver import Context
 
-from giu_cms_mcp.cms.client import CmsAuthError
+from giu_cms_mcp.cms.background import NoTimeLeft
+from giu_cms_mcp.cms.client import CmsAuthError, CmsSessionEnded
 from giu_cms_mcp.cms.error_page import NotFound
 from giu_cms_mcp.cms.kill_switch import CmsPausedError
+from giu_cms_mcp.cms.rate_budget import RateBudgetUnavailable
 from giu_cms_mcp.cms.rate_limiter import RateLimitedError
 from giu_cms_mcp.cms.session_pool import ReconnectRequired
-from giu_cms_mcp.parsers.all_courses import Season
+from giu_cms_mcp.loading import RESERVED_REQUESTS, load_next, loadable_links
 from giu_cms_mcp.parsers.course_page import CoursePage
-from giu_cms_mcp.parsers.course_table import Course
 from giu_cms_mcp.parsers.errors import LayoutChanged
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.store.access import FileLink, file_links
 from giu_cms_mcp.store.cache import COURSE_PAGE_TTL, utc_now
-from giu_cms_mcp.store.download import (
-    VIDEO_EXTENSIONS,
-    FileDownloadError,
-    file_extension,
-)
+from giu_cms_mcp.store.download import VIDEO_EXTENSIONS, file_extension
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.sync import (
     FileStatus,
@@ -68,7 +66,7 @@ from giu_cms_mcp.tools.course_arg import (
     read_all_courses,
     resolve_course,
 )
-from giu_cms_mcp.tools.courses import read_course_page
+from giu_cms_mcp.tools.courses import read_sync_page, sync_course
 from giu_cms_mcp.tools.output import (
     Markdown,
     code,
@@ -84,15 +82,11 @@ logger = logging.getLogger(__name__)
 
 SYNC_SECONDS = 20.0
 """How long one `sync` call works before it returns its progress."""
-RESUME_SECONDS = 5.0
-"""How long a paused sync continues after another tool call of the student."""
-RESERVED_REQUESTS = 4
-"""CMS requests of the rate limit a sync leaves for the student's own calls."""
 
 _PAUSED_BECAUSE: dict[PauseReason, str] = {
     "time": "this call's time for syncing is up",
     "session": "the CMS session ended",
-    "rate_limited": "it is keeping the rest of this minute's CMS requests for you",
+    "rate_limited": "this minute's CMS requests for it are used up",
     "cms_paused": "the service is paused and isn't contacting the CMS",
     "cms_unavailable": "the CMS didn't answer",
 }
@@ -123,7 +117,7 @@ def register(server: GiuServer) -> None:
         sync or to search everything.
 
         A sync works for a short while in each call, then pauses and goes on
-        during the student's next tool calls. Call sync again with the same
+        after the reply and the student's next ones. Call sync again with the same
         arguments to see progress (it doesn't start the work again). Returns a
         table of the courses with their page and file progress, and whether
         the sync is done or paused.
@@ -141,39 +135,53 @@ def register(server: GiuServer) -> None:
         user = user_context(ctx)
         scope = await _scope(user, course, season, include_files)
         again = _again(course, season, include_files)
-        async with _lock(user.user_id):
-            saved = await asyncio.to_thread(store.load, user.user_id)
-            if saved is not None and saved.scope.same_as(scope) and _ongoing(saved):
-                current = saved
-            else:
-                current = SyncState(scope, SyncPosition(), "paused")
-                await asyncio.to_thread(store.save, user.user_id, current)
-            if current.status == "paused":
-                current = await run_sync(
-                    user, store, state.file_reader, current, SYNC_SECONDS
+        loader = state.loader
+        with loader.held(user.user_id) if loader is not None else nullcontext():
+            # As one of the student's own requests, so that the loader gives up the lock
+            # even while it waits for a slow file.
+            own = state.pool.traffic(user.user_id).own_request()
+            async with own, _lock(user.user_id):
+                saved = await asyncio.to_thread(store.load, user.user_id)
+                if saved is not None and saved.scope.same_as(scope) and _ongoing(saved):
+                    current = saved
+                else:
+                    current = SyncState(scope, SyncPosition(), "paused")
+                    await asyncio.to_thread(store.save, user.user_id, current)
+                if current.status == "paused":
+                    deadline = time.monotonic() + SYNC_SECONDS
+
+                    async def stop() -> bool:
+                        return time.monotonic() >= deadline
+
+                    current = await run_sync(
+                        user,
+                        store,
+                        state.file_reader,
+                        current,
+                        stop=stop,
+                    )
+                statuses = await asyncio.to_thread(
+                    store.file_statuses, user.user_id, current.scope.courses
                 )
-            statuses = await asyncio.to_thread(
-                store.file_statuses, user.user_id, current.scope.courses
-            )
         return format_progress(current, statuses, again)
 
 
-async def resume_sync(ctx: Context[ServerState, Any]) -> None:
-    """Continue the caller's paused sync for up to `RESUME_SECONDS`, inside their
-    current request. Does nothing without a paused sync, or while one runs."""
-    state = ctx.request_context.lifespan_context
-    store = state.sync_state
-    if store is None:
-        return
-    user = user_context(ctx)
+async def continue_sync(
+    user: UserContext,
+    store: SyncStore,
+    reader: FileReader | None,
+    *,
+    stop: Callable[[], Awaitable[bool]],
+) -> None:
+    """Continue the user's paused sync until `stop`, for the course loader. Does nothing
+    without a paused sync, or while one runs."""
     lock = _lock(user.user_id)
     if lock.locked():
         return
     async with lock:
         saved = await asyncio.to_thread(store.load, user.user_id)
-        if saved is None or saved.status != "paused":
-            return
-        await run_sync(user, store, state.file_reader, saved, RESUME_SECONDS)
+        if saved is not None and saved.status == "paused":
+            await run_sync(user, store, reader, saved, stop=stop)
 
 
 async def run_sync(
@@ -181,14 +189,12 @@ async def run_sync(
     store: SyncStore,
     reader: FileReader | None,
     state: SyncState,
-    seconds: float,
     *,
-    clock: Callable[[], float] = time.monotonic,
+    stop: Callable[[], Awaitable[bool]],
 ) -> SyncState:
-    """Run `state` from its position for about `seconds` (at least one step),
-    saving the position after every step. Returns the saved state: `done`, or
-    `paused` with the reason it stopped."""
-    deadline = clock() + seconds
+    """Run `state` from its position until `stop` (at least one step), saving the
+    position when it changes. Returns the saved state: `done`, or `paused` with the
+    reason it stopped."""
     courses = state.scope.courses
     files = state.scope.include_files and reader is not None
     pages: dict[tuple[int, int], CoursePage] = {}
@@ -196,28 +202,34 @@ async def run_sync(
     reason: PauseReason | None = None
     first = True
     while position.course < len(courses):
-        if not first and clock() >= deadline:
+        if not first and await stop():
             reason = "time"
             break
         first = False
-        if user.cms_requests_available() <= RESERVED_REQUESTS:
+        course = courses[position.course]
+        if (course.course_id, course.season_id) not in pages and (
+            user.cms_requests_available() <= RESERVED_REQUESTS
+        ):
             reason = "rate_limited"
             break
+        before = position
         try:
             position = await _step(
                 user, reader if files else None, courses, position, pages
             )
-        except (CmsAuthError, ReconnectRequired):
+        except (CmsAuthError, CmsSessionEnded, ReconnectRequired):
             reason = "session"
         except RateLimitedError:
             reason = "rate_limited"
         except CmsPausedError:
             reason = "cms_paused"
-        except requests.RequestException:
+        except NoTimeLeft:
+            reason = "time"
+        except (requests.RequestException, RateBudgetUnavailable):
             reason = "cms_unavailable"
         if reason is not None:
             break
-        if position.course < len(courses):
+        if position != before and position.course < len(courses):
             await asyncio.to_thread(store.save, user.user_id, state.at(position))
     if reason is None:
         final = state.at(position, "done")
@@ -234,7 +246,7 @@ async def _step(
     position: SyncPosition,
     pages: dict[tuple[int, int], CoursePage],
 ) -> SyncPosition:
-    """Fetch the course page or the file at `position`; the position after it."""
+    """Fetch the course page at `position`, or one of its files; the position after."""
     course = courses[position.course]
     next_course = SyncPosition(course=position.course + 1, skipped=position.skipped)
     try:
@@ -247,16 +259,15 @@ async def _step(
     if reader is None:
         return next_course
     if position.file is None:
+        urls = [link.url for link in loadable_links(page)]
+        await asyncio.to_thread(reader.downloader.retry_failed, urls)
+        # 0 for the whole file stage: the versions before T163 kept a list index here.
         return replace(position, file=0)
-    links = sync_links(page)
-    if position.file >= len(links):
-        return next_course
-    skipped = position.skipped
-    try:
-        await reader.downloader.ensure_file(user, links[position.file].url)
-    except FileDownloadError:
-        skipped += 1
-    return replace(position, file=position.file + 1, skipped=skipped)
+    if (await load_next(user, reader, page)).more:
+        return position
+    urls = [link.url for link in loadable_links(page)]
+    stored = await reader.stored_files(urls)
+    return replace(next_course, skipped=position.skipped + len(urls) - len(stored))
 
 
 async def _page(
@@ -266,30 +277,9 @@ async def _page(
     key = (course.course_id, course.season_id)
     found = pages.get(key)
     if found is None:
-        cms_course = Course(
-            code=course.code,
-            name=course.name,
-            course_id=course.course_id,
-            season_id=course.season_id,
-            status="Active",
-        )
-        season = Season(
-            season_id=course.season_id, title="", current=course.current, courses=()
-        )
-        found = (await read_course_page(user, cms_course, season)).value
+        found = await read_sync_page(user, course)
         pages[key] = found
     return found
-
-
-def sync_links(page: CoursePage) -> list[FileLink]:
-    """The page's file links a sync downloads: every one but videos."""
-    return [
-        link
-        for link in file_links(page)
-        if file_extension(link.url) not in VIDEO_EXTENSIONS
-        and "?" not in link.url
-        and "#" not in link.url
-    ]
 
 
 def _lock(user_id: str) -> asyncio.Lock:
@@ -317,7 +307,7 @@ async def _scope(
 ) -> SyncScope:
     if course is not None:
         resolved = await resolve_course(user, course, season)
-        chosen = [_sync_course(resolved.course, resolved.season)]
+        chosen = [sync_course(resolved.course, resolved.season)]
     else:
         wanted = _season(season)
         seasons = (await read_all_courses(user)).value
@@ -337,7 +327,7 @@ async def _scope(
                     f"You have no courses in season {wanted}. {SEE_COURSES}",
                 )
         chosen = [
-            _sync_course(c, s)
+            sync_course(c, s)
             for s in sorted(picked, key=lambda s: -s.season_id)
             for c in s.courses
             if c.active
@@ -364,16 +354,6 @@ def _season(season: str | int | None) -> int | str:
         "not_found",
         'season must be "current" or a seasonId (a number such as 70), or left out '
         f"to sync the current season. {SEE_COURSES}",
-    )
-
-
-def _sync_course(course: Course, season: Season) -> SyncCourse:
-    return SyncCourse(
-        course_id=course.course_id,
-        season_id=season.season_id,
-        code=course.code,
-        name=course.name,
-        current=season.current,
     )
 
 
@@ -479,8 +459,9 @@ def _status_line(state: SyncState, found: Sequence[FileStatus], again: str) -> M
     if state.status == "paused":
         reason = state.position.reason or "time"
         return Markdown(
-            f"_Paused because {_PAUSED_BECAUSE[reason]}. It continues on your next "
-            f"tool call; call {code(again)} again to see progress._"
+            f"_Paused because {_PAUSED_BECAUSE[reason]}. It goes on for a "
+            "short while after this reply and after your next tool calls; call "
+            f"{code(again)} again to see progress._"
         )
     if not state.scope.include_files:
         return Markdown("_Done: search now covers these course pages._")

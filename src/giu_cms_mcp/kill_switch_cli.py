@@ -1,12 +1,13 @@
-"""`mcp-giu kill-switch [--portal | --notifications | --images | --skills]
-on | off | status`:
+"""`mcp-giu kill-switch [--portal | --notifications | --images | --skills
+| --loading] on | off | status`:
 pause or resume all CMS traffic (T060), with `--portal` the student-portal traffic only
 (T088), with `--notifications` every notifier check and message (D18, T124), with
-`--images` the lecture images in `read_file` (T145), or with `--skills` the study skills
-(T148).
+`--images` the lecture images in `read_file` (T145), with `--skills` the study skills
+(T148), or with `--loading` the loading of whole courses after a reply (T163).
 
 It writes the `cms_paused` (or `portal_paused`, `notifications_paused`,
-`lecture_images_paused`, `study_skills_paused`) row of the `settings` table, so it needs
+`lecture_images_paused`, `study_skills_paused`,
+`course_loading_paused`) row of the `settings` table, so it needs
 `DATABASE_URL` only. Run web processes see the change
 within about a second, without a restart (docs/engineering/operations.md#kill-switch);
 the notifier checks its switch before every round (T117).
@@ -30,6 +31,7 @@ from giu_cms_mcp.logs import configure_logging
 from giu_cms_mcp.store.db import create_engine
 from giu_cms_mcp.store.settings import (
     CMS_PAUSED,
+    COURSE_LOADING_PAUSED,
     LECTURE_IMAGES_PAUSED,
     NOTIFICATIONS_PAUSED,
     PORTAL_PAUSED,
@@ -78,6 +80,12 @@ def main(
         help="the study skills: outline ignores its task and the prompts have no "
         "skill text",
     )
+    switch.add_argument(
+        "--loading",
+        action="store_true",
+        help="course loading: no file is downloaded after a reply (read_file and sync "
+        "still work)",
+    )
     args = parser.parse_args(argv)
     if args.notifications:
         key, event, variable = (
@@ -89,6 +97,8 @@ def main(
         key, event, variable = LECTURE_IMAGES_PAUSED, "lecture_images_switch_set", ""
     elif args.skills:
         key, event, variable = STUDY_SKILLS_PAUSED, "study_skills_switch_set", ""
+    elif args.loading:
+        key, event, variable = COURSE_LOADING_PAUSED, "course_loading_switch_set", ""
     elif args.portal:
         key, event, variable = PORTAL_PAUSED, "portal_switch_set", "PORTAL_PAUSED"
     else:
@@ -149,6 +159,9 @@ def main(
         return 0
     if args.skills:
         _print_skills_status(paused, since)
+        return 0
+    if args.loading:
+        _print_loading_status(paused, since)
         return 0
     if args.portal:
         _print_portal_status(paused, since, settings.portal_paused)
@@ -213,6 +226,19 @@ def _print_skills_status(paused: bool, since: str) -> None:
         print(
             f"Study skills switch: off{since}. outline gives the rules of the task "
             "it is asked for."
+        )
+
+
+def _print_loading_status(paused: bool, since: str) -> None:
+    if paused:
+        print(
+            f"Course loading switch: on{since}. Running web processes download no more "
+            "course files after a reply; read_file and sync still work."
+        )
+    else:
+        print(
+            f"Course loading switch: off{since}. The files of a course are loaded "
+            "after a student opens it."
         )
 
 

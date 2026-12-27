@@ -17,6 +17,7 @@ from file_reading import (
     PPTX_URL,
     ZIP_URL,
     FakeClock,
+    forget_seen_files,
     reader,
     run_remaining_jobs,
     serve,
@@ -964,6 +965,7 @@ def test_an_image_is_shown_only_to_a_student_whose_course_page_has_the_file(
     assert IMAGE in parts(read(fake_cms, engine, store))
 
     serve(fake_cms, {}, swap=PDF_URL.replace(".pdf", "_other.pdf"))
+    forget_seen_files(engine)
     clock = FakeClock(engine, store)
     server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
     by_link = call(server, "read_file", url=PDF_URL)

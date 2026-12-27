@@ -120,6 +120,22 @@ def test_the_upstreams_have_separate_budgets(engines: tuple[Engine, Engine]) -> 
     assert portal.reserve() == 0
 
 
+def test_course_loading_takes_only_slots_students_dont_need(
+    engines: tuple[Engine, Engine], frozen_db_clock: None
+) -> None:
+    async def main() -> None:
+        budget = SharedRateBudget(engines[0], upstream="cms")
+
+        taken = [await budget.atry_spare() for _ in range(5)]
+
+        assert taken[:4] == [None] * 4
+        assert taken[4] is not None and taken[4] > 0
+        # The one it left goes to a student at once.
+        assert budget.reserve() == 0
+
+    asyncio.run(main())
+
+
 def test_processes_share_one_cap(
     engines: tuple[Engine, Engine], frozen_db_clock: None
 ) -> None:

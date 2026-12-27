@@ -16,7 +16,14 @@ from file_reading import serve as serve_course_page
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
 from sqlalchemy import Engine, Text, cast, delete, insert, select, text
-from tool_harness import HTML, call, dev_server, fixture, page_requests
+from tool_harness import (
+    HTML,
+    call,
+    call_and_load,
+    dev_server,
+    fixture,
+    page_requests,
+)
 from tool_harness import text as result_text
 
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
@@ -28,6 +35,7 @@ from giu_cms_mcp.cms.session_pool import (
 )
 from giu_cms_mcp.config import Secret
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID, DEV_USER_ID
+from giu_cms_mcp.loading import RESERVED_REQUESTS
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH, course_page_path
 from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.store.access import FileAccess, readable_by
@@ -73,9 +81,8 @@ def store(tmp_path: Path) -> FileStore:
 
 @pytest.fixture
 def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each `sync` call and each resume does exactly one step."""
+    """Each `sync` call does exactly one step."""
     monkeypatch.setattr(sync_tool, "SYNC_SECONDS", 0.0)
-    monkeypatch.setattr(sync_tool, "RESUME_SECONDS", 0.0)
 
 
 def serve(fake_cms: FakeCms, files: dict[str, bytes]) -> None:
@@ -121,15 +128,17 @@ def file_hits(engine: Engine, phrase: str) -> list[str]:
         )
 
 
-def test_sync_goes_on_a_step_per_call_until_done(
-    fake_cms: FakeCms, engine: Engine, one_step: None
+def test_a_paused_sync_goes_on_after_the_next_call(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, one_step: None
 ) -> None:
     serve(fake_cms, {})
     serve_math_page(fake_cms)
     server = dev_server(
         fake_cms,
         file_access=FileAccess(engine, local_user=DEV_CACHE_USER_ID),
+        file_reader=reader(engine, store, FakeClock(engine, store, worker=False)),
         sync_state=SyncStateStore(engine, local_user=DEV_CACHE_USER_ID),
+        load_courses=True,
     )
 
     first = ok(call(server, "sync"))
@@ -141,13 +150,14 @@ def test_sync_goes_on_a_step_per_call_until_done(
         f"{MATH} next |\n\n"
         "1 of 2 course pages fetched. 3 files found; call "
         "`sync(include_files=true)` to make their text searchable too.\n\n"
-        "_Paused because this call's time for syncing is up. It continues on your "
-        "next tool call; call `sync()` again to see progress._"
+        "_Paused because this call's time for syncing is up. It goes on for a short "
+        "while after this reply and after your next tool calls; call `sync()` again "
+        "to see progress._"
     )
     assert len(course_page_requests(fake_cms)) == 1
 
     # Another tool call of the student goes on with the paused sync.
-    ok(call(server, "list_courses"))
+    ok(call_and_load(server, "list_courses"))
     assert len(course_page_requests(fake_cms)) == 2
 
     done = ok(call(server, "sync"))
@@ -204,7 +214,7 @@ def test_sync_keeps_requests_for_the_student_under_the_rate_limit(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
     serve(fake_cms, {PDF_URL: make_pdf([FakePage("Fake page")])})
-    limiter = RateLimiter(burst=6, clock=lambda: 1000.0)
+    limiter = RateLimiter(burst=RESERVED_REQUESTS + 1, clock=lambda: 1000.0)
     states = SyncStateStore(engine, local_user=DEV_CACHE_USER_ID)
     server = dev_server(
         fake_cms,
@@ -217,15 +227,15 @@ def test_sync_keeps_requests_for_the_student_under_the_rate_limit(
 
     assert "## Sync: paused" in paused
     assert (
-        "_Paused because it is keeping the rest of this minute's CMS requests for "
-        "you. It continues on your next tool call; call "
+        "_Paused because this minute's CMS requests for it are used up. It goes on "
+        "for a short while after this reply and after your next tool calls; call "
         "`sync(course=2617, include_files=true)` again to see progress._"
     ) in paused
-    assert limiter.available(DEV_USER_ID) == sync_tool.RESERVED_REQUESTS
+    assert limiter.available(DEV_USER_ID) == RESERVED_REQUESTS
     # The student's own call still works, and the sync waits instead of using
     # the requests left.
     ok(call(server, "list_courses"))
-    assert limiter.available(DEV_USER_ID) < sync_tool.RESERVED_REQUESTS
+    assert limiter.available(DEV_USER_ID) < RESERVED_REQUESTS
     saved = states.load(DEV_USER_ID)
     assert saved is not None
     assert saved.status == "paused"
@@ -275,13 +285,12 @@ def test_a_sync_stops_when_the_session_ends_and_resumes_on_the_next_call(
         file_reader=reader(engine, store, FakeClock(engine, store, worker=False)),
         sync_state=states,
         source=ExpiringSource,
+        load_courses=True,
     )
 
     paused = ok(call(server, "sync", **ONE_COURSE))
 
-    assert "_Paused because the CMS session ended. It continues on your next tool " in (
-        paused
-    )
+    assert "_Paused because the CMS session ended. " in paused
     saved = states.load(DEV_USER_ID)
     assert saved is not None
     assert saved.status == "paused"
@@ -290,7 +299,7 @@ def test_a_sync_stops_when_the_session_ends_and_resumes_on_the_next_call(
 
     # The student reconnects; their next tool call goes on with the sync.
     ExpiringSource.expired = False
-    ok(call(server, "list_courses"))
+    ok(call_and_load(server, "list_courses"))
 
     saved = states.load(DEV_USER_ID)
     assert saved is not None

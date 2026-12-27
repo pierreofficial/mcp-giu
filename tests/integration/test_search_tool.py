@@ -125,7 +125,8 @@ def test_a_file_page_hit_says_where_it_is_and_how_to_open_it(
         search_index=SearchIndex(engine, local_user=DEV_CACHE_USER_ID),
     )
     call(server, "get_course", **COURSE)
-    assert "No results." in ok(call(server, "search", query="dijkstra"))
+    before = ok(call(server, "search", query="dijkstra"))
+    assert "No results in what has been read so far." in before
 
     ok(call(server, "read_file", contentId=5001, **COURSE))
     result = call(server, "search", query="dijkstra shortest")
@@ -270,9 +271,9 @@ def test_course_keeps_one_courses_hits_in_any_season(
 # Files not read yet (P10 R8, T086) ---------------------------------------------
 
 UNREAD = (
-    "_2 files in this course are not read yet; results may be incomplete. Read "
-    "them with `read_file` or run "
-    "`sync(course=2617, season=70, include_files=true)`._"
+    "**Incomplete results:** 2 files in this course are not read yet: 2. Project "
+    "spec (`contentId: 5002`), 1. Tutorial 8 (`contentId: 4990`). Read them with "
+    "`read_file` or run `sync(course=2617, season=70, include_files=true)`."
 )
 
 
@@ -308,9 +309,9 @@ def test_a_course_with_files_not_read_yet_says_results_may_be_incomplete(
     assert none.split("\n\n")[3:] == [
         UNREAD,
         (
-            "No results in this course among what has been read. Read the files "
-            "not read yet (above), then search again, or try other words, such as a "
-            "synonym or the English term."
+            "No results in this course among what has been read. That doesn't mean "
+            "it isn't there: search again once the files above are read, or try "
+            "other words, such as a synonym or the English term."
         ),
     ]
     assert [r.url for r in fake_cms.requests if "CourseViewStn" in r.url] == []

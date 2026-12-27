@@ -44,12 +44,15 @@ class Page:
     """A fake response: status, headers and body.
 
     `read_delay` makes each read of the body sleep that many seconds (a slow download).
+    With a `gate`, the body can't be read until the gate is set; closing the response
+    ends the wait with an error, as closing a socket does.
     """
 
     status: int = 200
     body: str | bytes = ""
     headers: Mapping[str, str] = field(default_factory=dict)
     read_delay: float = 0.0
+    gate: threading.Event | None = None
 
 
 def redirect(location: str) -> Page:
@@ -217,17 +220,27 @@ class FakeCms(BaseAdapter):
 
 
 class _Raw(io.BytesIO):
-    def __init__(self, data: bytes, read_delay: float = 0.0) -> None:
-        super().__init__(data)
-        self._read_delay = read_delay
+    def __init__(self, page: Page) -> None:
+        super().__init__(
+            page.body.encode() if isinstance(page.body, str) else page.body
+        )
+        self._read_delay = page.read_delay
+        self._gate = page.gate
+        self._shut_down = False
 
     def read(self, size: int | None = -1) -> bytes:
+        while self._gate is not None and not self._gate.wait(0.01):
+            if self.closed or self._shut_down:
+                raise OSError("The connection was closed.")
         if self._read_delay:
             time.sleep(self._read_delay)
         return super().read(size)
 
     def release_conn(self) -> None:
         pass
+
+    def shutdown(self) -> None:
+        self._shut_down = True
 
 
 def _response(
@@ -236,8 +249,7 @@ def _response(
     response = requests.Response()
     response.status_code = page.status
     response.headers = CaseInsensitiveDict(page.headers)
-    body = page.body.encode() if isinstance(page.body, str) else page.body
-    response.raw = _Raw(body, page.read_delay)
+    response.raw = _Raw(page)
     response.encoding = "utf-8"
     response.url = request.url or ""
     response.request = request

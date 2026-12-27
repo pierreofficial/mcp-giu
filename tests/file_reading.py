@@ -5,11 +5,12 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from fake_cms import FakeCms, Page
-from sqlalchemy import Engine
+from sqlalchemy import Engine, delete
 from tool_harness import HTML, fixture
 
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH
+from giu_cms_mcp.store.access import file_access
 from giu_cms_mcp.store.download import FileDownloader
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.volume import FileStore
@@ -91,3 +92,9 @@ def serve(fake_cms: FakeCms, files: dict[str, bytes], swap: str | None = None) -
     fake_cms.pages[COURSE_PAGE_PATH] = Page(body=body, headers=HTML)
     for url, data in files.items():
         fake_cms.pages[url] = Page(body=data)
+
+
+def forget_seen_files(engine: Engine) -> None:
+    """The next caller is another student: one who never saw a file link (D06)."""
+    with engine.begin() as connection:
+        connection.execute(delete(file_access))

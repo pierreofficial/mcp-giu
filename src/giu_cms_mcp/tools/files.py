@@ -105,7 +105,12 @@ from giu_cms_mcp.tools.compact import (
     render_chunk,
 )
 from giu_cms_mcp.tools.course_arg import SEE_COURSES, ResolvedCourse, resolve_course
-from giu_cms_mcp.tools.courses import course_name, course_not_found, read_course_page
+from giu_cms_mcp.tools.courses import (
+    course_name,
+    course_not_found,
+    course_opened,
+    read_course_page,
+)
 from giu_cms_mcp.tools.output import (
     Argument,
     ErrorCode,
@@ -235,6 +240,7 @@ def register(server: GiuServer) -> None:
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
+        file_opened(ctx, target)
         if isinstance(target, Target) and is_video(target.item):
             return _reply([_text(format_video(target))])
         mode = await ctx.request_context.lifespan_context.image_mode()
@@ -281,6 +287,7 @@ def register(server: GiuServer) -> None:
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
+        file_opened(ctx, target)
         if isinstance(target, Target) and is_video(target.item):
             return [_text(format_video(target))]
         if await ctx.request_context.lifespan_context.image_mode() == "none":
@@ -297,9 +304,20 @@ class Target:
     resolved: ResolvedCourse
     page: CoursePage
     item: ContentItem
+    removed: bool = False
+    """The file is no longer on the page (T163): `item` only has its link."""
 
     def call(self, name: str, /, **arguments: Argument) -> str:
         """A copy-ready call naming this item, then `arguments`."""
+        if self.removed and self.item.file_url is not None:
+            # Its contentId may name another file by now.
+            return tool_call(
+                name,
+                course=self.resolved.course.course_id,
+                season=self.resolved.season.season_id,
+                url=self.item.file_url,
+                **arguments,
+            )
         return tool_call(
             name,
             course=self.resolved.course.course_id,
@@ -322,6 +340,24 @@ class ArchiveTarget:
 
 
 type AnyTarget = Target | ArchiveTarget
+
+REMOVED_NOTE = Markdown(
+    "**This file is no longer on the course page.** The instructor removed or replaced "
+    "it, so it may be out of date: say so when you use it, and check the course page "
+    "for a newer version."
+)
+
+
+UNCHECKED_NOTE = Markdown(
+    "_The course page shows no items right now, so it isn't clear whether this file is "
+    "still on it._"
+)
+
+
+def file_opened(ctx: Context[ServerState, Any], target: AnyTarget) -> None:
+    """Opening a file opens its course (T163): the next files of the course follow."""
+    if isinstance(target, Target):
+        course_opened(ctx, target.resolved, content_id=target.item.content_id)
 
 
 async def find_any_target(
@@ -418,6 +454,10 @@ async def _find_target(
     if item is not None and not await may_read(user, item):
         # The same answer as for a file that isn't there (D06).
         item = None
+    elif item is None:
+        removed = await _removed_item(user, resolved, content_id, path)
+        if removed is not None:
+            return Target(resolved, page, removed, removed=True)
     if item is None and path is None:
         raise tool_error(
             "not_found",
@@ -430,6 +470,36 @@ async def _find_target(
             f"is shown in another course, give that course and season. {see_items}",
         )
     return Target(resolved, page, item)
+
+
+async def _removed_item(
+    user: UserContext,
+    resolved: ResolvedCourse,
+    content_id: int | None,
+    path: str | None,
+) -> ContentItem | None:
+    """The file `content_id` or `path` named when the student last saw it on this
+    course page. The instructor removed or replaced it since, but the student may
+    still read it (D06)."""
+    path = await user.last_file_link(
+        resolved.course.course_id,
+        resolved.season.season_id,
+        content_id=content_id,
+        url=path,
+    )
+    if path is None or not await user.can_read_file(path):
+        return None
+    return ContentItem(
+        content_id=content_id or 0,
+        number=0,
+        title=unquote(path.rsplit("/", 1)[-1]),
+        type="",
+        description="",
+        file_url=path,
+        video_url=None,
+        links=(),
+        seen=None,
+    )
 
 
 async def may_read(user: UserContext, item: ContentItem) -> bool:
@@ -1600,6 +1670,13 @@ def heading_of(target: AnyTarget, inner_path: str | None) -> str:
     item = target.item
     title = escape_markdown(f"{item.number}. {item.title}".strip())
     ids = inline_id("contentId", item.content_id)
+    note = ""
+    if target.removed:
+        title = escape_markdown(item.title)
+        ids = inline_id("url", item.file_url or "")
+        # A page without any item is more likely faulty than emptied.
+        has_items = any(week.items for week in target.page.weeks)
+        note = REMOVED_NOTE if has_items else UNCHECKED_NOTE
     if inner_path is not None:
         ids = Markdown(f"{ids}, {inline_id('inner_path', inner_path)}")
     resolved = target.resolved
@@ -1610,7 +1687,7 @@ def heading_of(target: AnyTarget, inner_path: str | None) -> str:
     )
     name = code(item.file_name) if item.file_name else Markdown("")
     file_line = f"File {name} in {where}" if name else f"In {where}"
-    return compose(heading(Markdown(f"{title} ({ids})")), file_line)
+    return compose(heading(Markdown(f"{title} ({ids})")), file_line, note)
 
 
 def _archive_label(entry: ArchiveEntry) -> str:
