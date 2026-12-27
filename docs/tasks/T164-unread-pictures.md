@@ -96,6 +96,36 @@ The page that no search could find before is now the first result.
 - The first reply of two public files had between 0 and 5 page images, on both versions. It waits up to 8 seconds for them. Some arrived when making them took at most 9.3 s, and none when it took 9.7 s or more. Both versions make the same images.
 - Reading 20 more pictures without the rule for the first and last page gave only logos.
 
+### On top of T149, T151 and T163
+
+The tables above compare with `main`. T164 now ships on top of three other changes, so the most important numbers were measured again there, before (`85a5290`) and after T164 and T165 together.
+
+| | Before | After |
+|---|---|---|
+| Course, first reply, sum (two runs) | 143.4 and 142.2 s | 140.3 and 142.3 s |
+| Course, first reply, median | 6.02 and 5.99 s | 5.95 and 5.88 s |
+| Course, OCR finished, sum | 349 and 348 s | 397 and 402 s |
+| Course, OCR finished, slowest file | 30.5 and 30.5 s | 32.5 and 32.0 s |
+| Course, images with the first reply | 83 | 83 |
+| Whole course loading at once, OCR finished | 380 s | 415 s |
+| Public samples, first reply, sum (one run) | 131.7 s | 133.8 s |
+| Public samples, OCR finished, sum | 364 s | 385 s |
+| Pages that lost a word (course and public samples) | – | 0 |
+
+First replies take longer than in the tables above because of T149: a reply waits up to 8 seconds so that the page images can come with it.
+
+**Worker memory** (limit 2 GiB), measured per process with production's own entry point. The worker was never killed. Peak of the whole container:
+
+| | Before | After |
+|---|---|---|
+| Heaviest public PDF alone, 160 pages (three runs each) | 1,300 to 1,352 MiB | 1,351 to 1,436 MiB |
+| That PDF while the whole course loads | – | 1,419 MiB |
+| Five heavy files, 5 seconds apart | – | 1,500 MiB |
+| Eight heavy files, timed so that OCR, drawing and LibreOffice overlap | 1,398 MiB | 1,489 and 1,539 MiB |
+
+- The peak is the OCR process, which grows over the pages of a heavy PDF. It isn't T164: the same process alone reached 870 and 1,023 MiB before, and 856 and 1,003 MiB after.
+- The memory numbers in the tables above are too high on both sides: they come from a test script that every child process loaded too, which production doesn't do.
+
 **Still missed:** content smaller than 1.25% of its page, pages with more than 20 pictures, and arrows and multiplicities that OCR can't read. `view_page` shows them.
 
 ## Blockers
