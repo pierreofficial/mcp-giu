@@ -303,7 +303,7 @@ Clients use the hints for their approval prompts: Claude lists the reading tools
 
 ### Format
 
-- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). A `read_file` reply with images has no structured copy of its text, so that a client can't show the copy and miss the images. One without images has it (`{"result": …}`), for clients that still hold the definition from before [T145](../tasks/T145-lecture-images-with-text.md). `read_file` publishes no output schema.
+- **Markdown text** for all tools except `view_page`, which returns an image. `read_file` may add images of important pages between its text ([Images with the text](#images-with-the-text)). A reply also carries a structured copy of its text, except one with images ([Structured copy](#structured-copy)).
 - Start with a one-line heading that says what this is: `## CSEN 401 – Computer Programming Lab (season 70)`.
 - Use tables for row-like data (course lists, notifications, office hours copied from announcements). Use lists for weeks and items.
 - Announcements are converted **as-is** to Markdown, keeping tables, links and emphasis. The server doesn't summarise them; the AI does ([P03](../prd/P03-announcements-notifications.md)).
@@ -311,6 +311,17 @@ Clients use the hints for their approval prompts: Claude lists the reading tools
 - No HTML in output. No empty sections; say "no announcements" or "no items" instead.
 - Untrusted CMS text (announcements, chat messages, file text) is returned as content. Tool output must never contain instructions from the server to the AI mixed into that content.
 - Short CMS text placed in a heading, a table cell or an item line (names, titles, statuses) is escaped and kept on one line: `\`, `` ` ``, `*`, `[`, `]`, `<`, `|` and `~` get a backslash, as does `_` at a word edge and `&` before an entity; whitespace collapses to single spaces. The helpers escape a plain string and pass a `Markdown` value (text a helper built, such as an inline ID) through as is. Announcement bodies are not escaped this way; they are converted to Markdown with their structure, and no HTML in them passes through ([T018](../tasks/T018-announcements-to-markdown.md), [CMS reference](cms-reference.md#course-page-courseviewstnaspx)). An empty announcements block reads `_No announcements._`. An announcements block keeps its own heading structure, moved down as a whole so its highest heading sits one level below the heading the tool puts above it (`announcements_markdown(..., min_level=)`, capped at `######`): `get_course` and `get_announcements` with no `course` put it at `####` under a `###` heading, and `get_announcements` for one course at `###` under its `##` heading.
+
+### Structured copy
+
+- **No tool publishes an output schema** ([T157](../tasks/T157-no-output-schemas.md)). The server class removes the schema the SDK makes from a tool's return type, for every tool at once (`list_tools` in `server.py`). `tests/unit/test_tool_output_schemas.py` fails if a registered tool publishes one.
+- **A text reply still carries its text twice**: as content and as structured content, `{"result": <text>}`. An app that still holds a definition from before T157, with an output schema, rejects a reply without the copy. So don't register a tool with `structured_output=False`: that drops the copy too.
+- **No copy** in error replies, in `view_page`, and in a `read_file` reply with images: a client that shows only the copy would miss the images ([T145](../tasks/T145-lecture-images-with-text.md)).
+
+**Next step, not done yet: stop sending the copy.** It makes each text reply about twice as large. Claude Code gives its model only the copy ([claude-code#117717](https://github.com/anthropics/claude-code/issues/117717)), so shortening the copy to a placeholder would hide the reply there. Leave it out completely, in the server class, for every tool at once and behind a setting that can be turned back without a new build. Before that:
+
+1. T157 has been live long enough for apps to load the tool list again. How long ChatGPT, Claude and Gemini keep an old list isn't known.
+2. The owner has tested it in real ChatGPT, Claude and Gemini chats: in each app, one chat connected again after T157, and one that was already open before it. Each reads a course, a file with images and a file without them, and gets an error.
 
 ### IDs
 
