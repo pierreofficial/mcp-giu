@@ -1,12 +1,12 @@
 ---
 id: T149
 title: Page images arrive fast, and only where the app can show them
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P04, P10]
 related_decisions: [D05, D06, D07, D12, D14]
 depends_on: [T147, T154]
-pr: ""
+pr: 391
 issue: 373
 ---
 
