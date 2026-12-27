@@ -1,7 +1,7 @@
 ---
 id: T163
 title: Load the whole course when a student opens it
-status: In Progress
+status: In Review
 milestone: M10
 related_prds: [P05, P10]
 related_decisions: [D06, D09, D10, D14]
