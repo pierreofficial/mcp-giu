@@ -109,7 +109,7 @@ None.
 
 Resolved (2026-12-19):
 - Rendering is on demand, and in advance for important pages since 2026-12-24; originals are kept ([D12](D12-keep-originals-render-on-demand.md)).
-- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file.
+- Timeouts: LibreOffice conversion 2 minutes per file; OCR 5 minutes per file. A conversion that timed out or was killed (out of memory) is tried again when a slide is asked for some minutes later, and counts as the deck's own failure after the third time ([T149](../tasks/T149-fast-page-images.md)).
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.
 - `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)

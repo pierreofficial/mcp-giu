@@ -8,10 +8,11 @@ of one document together (T149). The payload is `{"inner_path": "", "page_no": 3
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import PurePosixPath
 from typing import Literal
 
-from sqlalchemy import Connection, Engine, func, or_, select
+from sqlalchemy import Connection, Engine, and_, func, or_, select
 
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.first_images import ACTIVE_JOB
@@ -21,6 +22,13 @@ from giu_cms_mcp.store.jobs import jobs, queue_job
 # (T038). PNG and JPG pages already have their image from extraction (T035, T036).
 RENDERABLE = frozenset({"pdf", "pptx"})
 
+CONVERT_LATER = (
+    "Converting its deck was interrupted. Ask for it again in about 10 minutes."
+)
+"""The error of a job whose deck may convert at another time (T149)."""
+CONVERT_LATER_AFTER = timedelta(minutes=10)
+"""How long after its claim such a job is followed by a new one."""
+
 RenderStatus = Literal["ready", "queued", "failed", "not_found", "unsupported"]
 
 
@@ -28,8 +36,9 @@ RenderStatus = Literal["ready", "queued", "failed", "not_found", "unsupported"]
 class RenderRequest:
     """`ready`: `image_path` holds the page image. `queued`: a `render` job for the
     page is queued or running; ask again later. `failed`: the page's last `render` job
-    failed with `error` (safe to show) and is not retried. `not_found`: the file has
-    no such page. `unsupported`: the page's file type has no page images."""
+    failed with `error` (safe to show) and is not retried, except for `CONVERT_LATER`.
+    `not_found`: the file has no such page. `unsupported`: the page's file type has no
+    page images."""
 
     status: RenderStatus
     image_path: str | None = None
@@ -102,7 +111,15 @@ def _requests(
     last = {}
     if undrawn:
         rows = connection.execute(
-            select(jobs.c.status, jobs.c.error, jobs.c.payload)
+            select(
+                jobs.c.status,
+                jobs.c.error,
+                jobs.c.payload,
+                and_(
+                    jobs.c.error == CONVERT_LATER,
+                    jobs.c.locked_at < func.now() - CONVERT_LATER_AFTER,
+                ).label("again"),
+            )
             .where(
                 jobs.c.kind == "render",
                 jobs.c.file_id == file_id,
@@ -129,10 +146,10 @@ def _requests(
             found[page_no] = RenderRequest("unsupported")
         elif job is not None and job.status in ACTIVE_JOB:
             found[page_no] = RenderRequest("queued")
-        elif job is not None and job.status == "failed":
+        elif job is not None and job.status == "failed" and not job.again:
             found[page_no] = RenderRequest("failed", error=job.error)
         else:
-            # No job yet, or a finished one whose image has since been replaced by a
-            # new extraction.
+            # No job yet, a finished one whose image has since been replaced by a new
+            # extraction, or one whose deck may convert now.
             found[page_no] = None
     return found

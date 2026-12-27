@@ -320,9 +320,6 @@ def run(
     while not stop.is_set():
         if wake is not None:
             wake.clear()
-            # Set by the signal handler just before `clear`.
-            if stop.is_set():
-                return
         sweep.run_if_due()
         reclaim.run_if_due()
         snapshot.run_if_due()
@@ -357,8 +354,9 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     stop, wake = threading.Event(), threading.Event()
 
     def request_stop(signum: int, frame: FrameType | None) -> None:
+        # Only `stop`, which no thread waits for: setting an event that the interrupted
+        # main thread is using can block for ever. The loops look at it each second.
         stop.set()
-        wake.set()
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
@@ -395,7 +393,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     between_ocr = partial(run_between_ocr, next_before_ocr)
     handlers = job_handlers(engine, store, ocr_process, between_ocr)
     drawer = PageDrawer(engine, store, keep_spare=True)
-    page_lane = PageLane(engine, worker, drawer, lease)
+    page_lane = PageLane(engine, worker, drawer, lease, stop=stop)
 
     def on_job(kind: str) -> None:
         if kind == "render":

@@ -66,6 +66,8 @@ class PageChild:
         self._process: BaseProcess | None = None
         self._connection: Connection | None = None
         self._sender: threading.Thread | None = None
+        # How long `call` has waited for the child in all.
+        self.waited_seconds = 0.0
 
     def start(self) -> BaseProcess:
         if self._process is None:
@@ -98,7 +100,9 @@ class PageChild:
         self, function: Callable[..., T], *args: Any
     ) -> Generator[None, None, T]:
         """`function(*args)` in the child. Yields while it waits, and raises what the
-        function raised, or `ChildTimeout`, which also stops the child."""
+        function raised, or `ChildTimeout`, which also stops the child. Only the time
+        spent waiting here counts: between two steps the worker may do other work for
+        minutes, and the answer is there when it comes back."""
         self.start()
         connection = self._connection
         assert connection is not None
@@ -108,14 +112,21 @@ class PageChild:
             target=send, args=(connection, (function, args)), name="send-to-child"
         )
         self._sender.start()
-        deadline = clock() + self._call_seconds
-        while clock() <= deadline:
+        left = self._call_seconds
+        while True:
+            began = clock()
             try:
-                answer = connection.recv() if connection.poll(WAIT_SECONDS) else None
+                ready = connection.poll(max(0, min(WAIT_SECONDS, left)))
+                answer = connection.recv() if ready else None
             except (EOFError, OSError):
                 # The child died.
                 break
+            waited = clock() - began
+            self.waited_seconds += waited
+            left -= waited
             if answer is None:
+                if left <= 0:
+                    break
                 yield
                 continue
             succeeded, value = answer

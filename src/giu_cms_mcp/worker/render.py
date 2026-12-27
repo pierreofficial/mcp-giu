@@ -10,11 +10,12 @@ worker draws the important pages in advance (`worker.visuals`, T145).
 A PPTX slide is drawn from the deck converted to PDF by LibreOffice (T038). The deck is
 converted once: the PDF is kept on the volume by the deck's content hash
 (`converted/<sha256>.pdf`), and one conversion per deck runs at a time across workers
-(a transaction advisory lock), so the other slides reuse it. When the conversion fails
-or takes longer than 2 minutes, the failure is logged and kept
-(`converted/<sha256>.error`, so later slides don't retry it) and the slide's embedded
-pictures are drawn instead; if the slide has none, the job fails with the conversion's
-error.
+(a transaction advisory lock), so the other slides reuse it. When the conversion fails,
+the failure is logged and kept (`converted/<sha256>.error`, so later slides don't retry
+it) and the slide's embedded pictures are drawn instead; if the slide has none, the job
+fails with the conversion's error. One that was killed or took longer than 2 minutes may
+have met a busy or full container: its slides fail with `CONVERT_LATER` and it is tried
+again when one is asked for some minutes later. The third such failure is kept (T149).
 
 `PageDrawer` draws the pages of one document in one child process, which opens the
 document once (T149). A page that takes longer than `RENDER_TIMEOUT_SECONDS` stops the
@@ -25,6 +26,7 @@ file's text stays readable, so `files.status` is not changed. The worker's rende
 
 import contextlib
 import hashlib
+import json
 import logging
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -32,6 +34,7 @@ from datetime import datetime
 from typing import Any, NamedTuple
 
 from sqlalchemy import Engine, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.render.pdf_page import TARGET_DPI, RenderError
 from giu_cms_mcp.render.pptx_slide import (
@@ -39,13 +42,13 @@ from giu_cms_mcp.render.pptx_slide import (
     SLIDE_DPI,
     SOFFICE,
     ConversionError,
-    ConversionTimeout,
+    ConversionInterrupted,
     convert_pptx_to_pdf,
     render_slide_images,
 )
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job
-from giu_cms_mcp.store.render import RENDERABLE, render_type
+from giu_cms_mcp.store.render import CONVERT_LATER, RENDERABLE, render_type
 from giu_cms_mcp.store.volume import FileStore, InvalidStorePath
 from giu_cms_mcp.worker.errors import JobError
 from giu_cms_mcp.worker.ocr import inner_file
@@ -60,6 +63,11 @@ UNSUPPORTED = "Page images are not supported for this file type."
 NO_ORIGINAL = "The original file is missing from the file store."
 # Pages of one request that may take too long, before the rest are given up.
 MAX_TIMEOUTS = 2
+# How often a deck's conversion may be interrupted before that counts as its own fault.
+MAX_INTERRUPTIONS = 3
+# How long an interrupted conversion isn't tried again. With the conversion itself it is
+# less than `CONVERT_LATER_AFTER`, so the next job finds it over.
+INTERRUPTED_SECONDS = 5 * 60.0
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +131,8 @@ class PageDrawer:
         self, file_id: int, inner_path: str, page_nos: Sequence[int]
     ) -> Iterator[tuple[int, Exception | None]]:
         """Draw and store each page that has no image yet. Yields each page number as
-        soon as it is done, with its error if it failed."""
+        soon as it is done, with its error if it failed. Raises what the database
+        raises, which is not the page's fault."""
         document = self._stored(file_id, inner_path, page_nos)
         failure: Exception | None = None
         timeouts = 0
@@ -138,6 +147,8 @@ class PageDrawer:
             elif error is None:
                 try:
                     self._hold(file_id, inner_path, document)
+                except SQLAlchemyError:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     self._drop_document()
                     error = failure = as_job_error(exc)
@@ -145,6 +156,8 @@ class PageDrawer:
                     try:
                         image = self._draw_page(page_no)
                         self._save(file_id, inner_path, page_no, document, image)
+                    except SQLAlchemyError:
+                        raise
                     except Exception as exc:  # noqa: BLE001
                         error = as_job_error(exc)
                         if isinstance(exc, ChildTimeout):
@@ -240,6 +253,9 @@ class PageDrawer:
                 data = converted_pdf(
                     self._engine, self._store, data, self._convert_timeout
                 )
+            except ConversionInterrupted as exc:
+                logger.warning("Slide conversion interrupted: %s", exc)
+                raise JobError(CONVERT_LATER) from None
             except ConversionError as exc:
                 logger.warning(
                     "Slide conversion failed, using embedded images: %s", exc
@@ -320,14 +336,34 @@ def as_job_error(exc: Exception) -> Exception:
     return JobError(str(exc)) if isinstance(exc, RenderError) else exc
 
 
-def converted(store: FileStore, deck: bytes) -> bytes | None:
-    """The deck's PDF if it was converted before, `None` if it wasn't tried. Raises
-    `ConversionError` if it failed."""
+class Interruptions(NamedTuple):
+    """The conversions of a deck that were interrupted (`converted/<sha256>.retry`)."""
+
+    times: int = 0
+    last: float = 0.0
+    error: str = ""
+
+
+def interruptions(store: FileStore, digest: str) -> Interruptions:
+    try:
+        return Interruptions(*json.loads(store.read(f"converted/{digest}.retry")))
+    except FileNotFoundError:
+        return Interruptions()
+
+
+def converted(store: FileStore, deck: bytes, waited_for: bool = True) -> bytes | None:
+    """The deck's PDF if it was converted before, `None` if it is to be converted now.
+    Raises `ConversionError` if it failed, or, when a student waits for it,
+    `ConversionInterrupted` if it was interrupted a moment ago."""
     digest = hashlib.sha256(deck).hexdigest()
     with contextlib.suppress(FileNotFoundError):
         return store.read(f"converted/{digest}.pdf")
     with contextlib.suppress(FileNotFoundError):
         raise ConversionError(store.read(f"converted/{digest}.error").decode())
+    if waited_for:
+        before = interruptions(store, digest)
+        if time.time() - before.last < INTERRUPTED_SECONDS:
+            raise ConversionInterrupted(before.error)
     return None
 
 
@@ -337,15 +373,15 @@ def converted_pdf(
     deck: bytes,
     timeout: float,
     soffice: Sequence[str] = SOFFICE,
-    keep_timeout: bool = True,
+    waited_for: bool = True,
 ) -> bytes:
     """The PDF of `deck`, converted once and kept on the volume. Raises
-    `ConversionError` when it can't be converted, now or in an earlier job. Without
-    `keep_timeout`, running out of time isn't kept as a failure of the deck: the
-    background conversion (T145) gives way to other work, so it may just be slow."""
+    `ConversionError` when it can't be converted, now or in an earlier job. An
+    interruption counts only when a student waits for the conversion (`waited_for`): the
+    one in the background (T145) gives way to other work, so it may just be slow."""
     digest = hashlib.sha256(deck).hexdigest()
     pdf_path, error_path = f"converted/{digest}.pdf", f"converted/{digest}.error"
-    pdf = converted(store, deck)
+    pdf = converted(store, deck, waited_for)
     if pdf is not None:
         return pdf
     with engine.begin() as connection:
@@ -355,14 +391,23 @@ def converted_pdf(
         connection.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
         )
-        pdf = converted(store, deck)
+        pdf = converted(store, deck, waited_for)
         if pdf is not None:
             return pdf
         try:
             pdf = convert_pptx_to_pdf(deck, timeout, soffice)
-        except ConversionError as exc:
-            if keep_timeout or not isinstance(exc, ConversionTimeout):
+        except ConversionInterrupted as exc:
+            if not waited_for:
+                raise
+            times = interruptions(store, digest).times + 1
+            if times >= MAX_INTERRUPTIONS:
                 store.write(error_path, str(exc).encode())
+                raise ConversionError(str(exc)) from None
+            failure = Interruptions(times, time.time(), str(exc))
+            store.write(f"converted/{digest}.retry", json.dumps(failure).encode())
+            raise
+        except ConversionError as exc:
+            store.write(error_path, str(exc).encode())
             raise
         except RenderError as exc:
             # The deck itself is unreadable: no fallback can draw it either.

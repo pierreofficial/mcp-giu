@@ -52,7 +52,13 @@ from giu_cms_mcp.extract import EXTRACTION_VERSION, is_image
 from giu_cms_mcp.extract.pptx import look_at_slides
 from giu_cms_mcp.extract.visuals import Level
 from giu_cms_mcp.render.pdf_page import TARGET_DPI
-from giu_cms_mcp.render.pptx_slide import CONVERT_TIMEOUT_SECONDS, SLIDE_DPI, SOFFICE
+from giu_cms_mcp.render.pptx_slide import (
+    CONVERT_TIMEOUT_SECONDS,
+    SLIDE_DPI,
+    SOFFICE,
+    ConversionInterrupted,
+    ConversionTimeout,
+)
 from giu_cms_mcp.store.files import UNCHECKED, UNFINISHED, file_pages, files
 from giu_cms_mcp.store.first_images import (
     FIRST_IMAGES,
@@ -83,7 +89,8 @@ DRAWN_TYPES = ("pdf", "pptx", "docx")
 MAX_FILE_IMAGES = 200
 # How often the work on a file may start without saving anything.
 MAX_ATTEMPTS = 3
-# Longest look at the pages of one document; a 1,300-page book takes seconds.
+# Longest wait for the look at the pages of one document; a 1,300-page book takes
+# seconds.
 CHOOSE_SECONDS = 5 * 60.0
 # Pages of one document that may take too long to draw.
 MAX_DRAW_TIMEOUTS = 3
@@ -208,7 +215,13 @@ class LectureImages:
                     save_levels(self._engine, file, inner_path, highest(levels, known))
             except FileChanged:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
+                # LibreOffice was killed: the file is taken again, `MAX_ATTEMPTS` times.
+                # Not after a timeout, which would take minutes each time.
+                if isinstance(exc, ConversionInterrupted) and not isinstance(
+                    exc, ConversionTimeout
+                ):
+                    raise
                 log_failure("lecture_images_not_chosen", file, exc)
                 settle(self._engine, file, inner_path)
                 return
@@ -254,7 +267,7 @@ class LectureImages:
                         deck,
                         CONVERT_TIMEOUT_SECONDS,
                         self._soffice,
-                        keep_timeout=False,
+                        waited_for=False,
                     )
                 )
             except Exception as exc:  # noqa: BLE001
@@ -288,10 +301,10 @@ class FirstImages(LectureImages):
 
 def choose_pages(child: PageChild) -> Steps[dict[int, Level]]:
     levels: dict[int, Level] = {}
-    deadline = time.monotonic() + CHOOSE_SECONDS
+    limit = child.waited_seconds + CHOOSE_SECONDS
     more = True
     while more:
-        if time.monotonic() > deadline:
+        if child.waited_seconds > limit:
             raise ChildTimeout("Looking at the pages took too long.")
         found, more = yield from child.call(choose)
         levels |= found

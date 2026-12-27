@@ -52,13 +52,16 @@ class PageLane:
         drawer: PageDrawer,
         lease: JobLease,
         poll_seconds: float = POLL_SECONDS,
+        stop: threading.Event | None = None,
     ) -> None:
+        """`stop` is the worker's own: once it is set, no more pages are claimed, also
+        while the worker's main loop finishes its job."""
         self._engine = engine
         self._worker = worker
         self._drawer = drawer
         self._lease = lease
         self._poll_seconds = poll_seconds
-        self._stop = threading.Event()
+        self._stop = stop or threading.Event()
         self._wake = threading.Event()
         self._converting = 0
         self._converted: deque[Batch] = deque()

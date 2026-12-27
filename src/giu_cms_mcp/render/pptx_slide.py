@@ -7,7 +7,9 @@ time don't share state. The deck it converts has no links outside itself
 (`write_without_external_links`, T066), so LibreOffice doesn't fetch the URLs or files
 a deck names. Hidden slides are exported too, so PDF page n is slide n as
 numbered by extraction (T032). The conversion is stopped after 2 minutes per file (T038
-Q1): the whole process tree is killed and `ConversionTimeout` is raised.
+Q1): the whole process tree is killed and `ConversionTimeout` is raised. That, and a
+LibreOffice that was killed (out of memory), may not be the deck's fault, so they are a
+`ConversionInterrupted` (T149).
 
 `render_slide` draws one page of the converted PDF scaled so its long side is about
 1600 px, the same as PDF pages (T037 Q2). Slides are scaled up as well as down, so a
@@ -81,7 +83,11 @@ class ConversionError(RenderError):
     """LibreOffice could not convert the deck. The message is safe to store."""
 
 
-class ConversionTimeout(ConversionError):
+class ConversionInterrupted(ConversionError):
+    """The conversion was stopped from outside, so it may work later."""
+
+
+class ConversionTimeout(ConversionInterrupted):
     pass
 
 
@@ -110,19 +116,20 @@ def convert_pptx_to_pdf(
             str(output),
             str(source),
         ]
-        run_killing_tree(command, work, timeout)
+        exit_code = run_killing_tree(command, work, timeout)
+        # LibreOffice exits with 0 even when it could not convert the file.
+        failure = ConversionInterrupted if exit_code else ConversionError
         try:
             pdf = (output / "slides.pdf").read_bytes()
         except FileNotFoundError:
-            # LibreOffice exits with 0 even when it could not convert the file.
-            raise ConversionError(CONVERSION_FAILED) from None
+            raise failure(CONVERSION_FAILED) from None
     try:
         with pymupdf.open(stream=pdf, filetype="pdf") as document:
             pages = document.page_count
     except RuntimeError:
-        raise ConversionError(CONVERSION_FAILED) from None
+        raise failure(CONVERSION_FAILED) from None
     if pages != slides:
-        raise ConversionError(PAGE_COUNT_MISMATCH)
+        raise failure(PAGE_COUNT_MISMATCH)
     return pdf
 
 
@@ -200,9 +207,10 @@ def without_external_relationships(xml: bytes) -> bytes | None:
     return "".join(parts).encode()
 
 
-def run_killing_tree(command: list[str], cwd: Path, timeout: float) -> None:
-    """Run `command`; after `timeout` seconds kill it and every process it started
-    (`ConversionTimeout`). Nothing it starts is left running either way."""
+def run_killing_tree(command: list[str], cwd: Path, timeout: float) -> int:
+    """Run `command` and return its exit code; after `timeout` seconds kill it and every
+    process it started (`ConversionTimeout`). Nothing it starts is left running either
+    way."""
     try:
         process = subprocess.Popen(
             command,
@@ -213,10 +221,13 @@ def run_killing_tree(command: list[str], cwd: Path, timeout: float) -> None:
             # Its own process group, so the whole tree can be killed at once.
             start_new_session=sys.platform != "win32",
         )
-    except OSError:
+    except FileNotFoundError:
         raise ConversionError(CONVERSION_FAILED) from None
+    except OSError:
+        # For example no memory for another process.
+        raise ConversionInterrupted(CONVERSION_FAILED) from None
     try:
-        process.wait(timeout)
+        return process.wait(timeout)
     except subprocess.TimeoutExpired:
         raise ConversionTimeout(CONVERSION_TIMEOUT) from None
     finally:

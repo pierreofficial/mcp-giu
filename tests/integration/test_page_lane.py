@@ -19,15 +19,15 @@ from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import Job, claim_page_jobs, jobs, queue_job
 from giu_cms_mcp.store.render import request_renders
 from giu_cms_mcp.store.volume import FileStore
-from giu_cms_mcp.worker import page_lane
+from giu_cms_mcp.worker import page_lane, visuals
 from giu_cms_mcp.worker.background import background, child_ids
 from giu_cms_mcp.worker.listen import JobListener
 from giu_cms_mcp.worker.loop import job_handlers, run_between_ocr, run_one
 from giu_cms_mcp.worker.ocr import OcrProcess
 from giu_cms_mcp.worker.page_lane import PageLane
 from giu_cms_mcp.worker.render import PageDrawer
-from giu_cms_mcp.worker.visual_child import PageChild
-from giu_cms_mcp.worker.visuals import FirstImages
+from giu_cms_mcp.worker.visual_child import PageChild, choose, load_pdf
+from giu_cms_mcp.worker.visuals import FirstImages, choose_pages
 
 FIVE_PAGES = [FakePage(f"Fake page {n}") for n in range(1, 6)]
 
@@ -214,23 +214,92 @@ def test_the_lane_goes_on_after_a_failure(
         lane.close()
 
 
+@pytest.mark.parametrize(
+    ("module", "step", "saved"),
+    [(page_lane, "finish_job", [1]), (PageDrawer, "_save", [])],
+)
 def test_pages_are_drawn_again_when_the_database_was_away(
-    engine: Engine, store: FileStore, monkeypatch: pytest.MonkeyPatch
+    engine: Engine,
+    store: FileStore,
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    step: str,
+    saved: list[int],
 ) -> None:
     file_id = extracted(engine, store, FIVE_PAGES)
     request_renders(engine, file_id, "", [1, 2])
+    failed = threading.Event()
 
     def away(*args: Any) -> bool:
+        failed.set()
         raise OperationalError("", {}, Exception("away"))
 
-    monkeypatch.setattr(page_lane, "finish_job", away)
+    monkeypatch.setattr(module, step, away)
     lane = PageLane(engine, "worker-a", PageDrawer(engine, store), JobLease(), 0.05)
     lane.start()
-    wait_for(lambda: drawn(engine, file_id) == [1])
+    assert failed.wait(60)
     lane.close()
+    assert drawn(engine, file_id) == saved
 
     # Not failed: their lease ends, and they are claimed again.
     assert statuses(engine, "render") == ["running", "running"]
+
+
+def test_the_lane_claims_nothing_once_the_worker_is_told_to_stop(
+    engine: Engine, store: FileStore
+) -> None:
+    file_id = extracted(engine, store, FIVE_PAGES)
+    stop = threading.Event()
+    lane = PageLane(
+        engine, "worker-a", PageDrawer(engine, store), JobLease(), 0.05, stop
+    )
+    lane.start()
+    try:
+        # SIGTERM, while the main loop still runs its job and closes nothing.
+        stop.set()
+        request_renders(engine, file_id, "", [1])
+        lane.wake()
+        time.sleep(1)
+        assert statuses(engine, "render") == ["queued"]
+    finally:
+        lane.close()
+
+
+def test_an_answer_that_came_while_the_worker_did_other_work_is_used() -> None:
+    child = PageChild(waited_for=True)
+    try:
+        assert list(child.call(time.sleep, 0)) is not None
+        child._call_seconds = 0.4
+        steps = child.call(time.sleep, 0.3)
+        next(steps)
+        # The main loop runs another job for longer than the limit.
+        time.sleep(1)
+        with pytest.raises(StopIteration):
+            next(steps)
+    finally:
+        child.close()
+
+
+def test_other_work_does_not_count_as_looking_at_the_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One page for each call.
+    monkeypatch.setattr(visuals, "choose", partial(choose, -1))
+    monkeypatch.setattr(visuals, "CHOOSE_SECONDS", 1.0)
+    child = PageChild(waited_for=True)
+    try:
+        for _ in child.call(load_pdf, make_pdf(FIVE_PAGES)):
+            pass
+        steps = choose_pages(child)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                assert sorted(done.value) == [1, 2, 3, 4, 5]
+                break
+            time.sleep(0.5)
+    finally:
+        child.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows can't pause a process")

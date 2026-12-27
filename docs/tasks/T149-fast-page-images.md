@@ -38,7 +38,13 @@ Owner request (2026-12-27): images don't always arrive, and the link between the
 6. **Each app gets what it can see** (`ai_apps.py`, by the OAuth client's name): images attached (Claude and every unknown app, as before), text with one `view_page` call (ChatGPT), or text that names the drawings the student must open (Gemini's app).
 7. **Closing slides** (`ends_with_questions` in `tools/compact.py`): a slide with only "Questions?" and names takes no image place, like "Thank you". It is decided when the file is read, so stored files need no second look.
 8. **A scan can be seen before it is read** (`scans` in `tools/files.py`): the images of its important pages are attached (or named, for ChatGPT) while OCR still runs. A read with no text to give waits up to 8 seconds for them.
-9. **Text doesn't wait** (`has_text`, `unfinished`, `LARGE_DECK_BYTES`): while a file is in OCR, a read that has text answers at once and its images come with the next call. A PowerPoint file of 10 MB or more doesn't wait either: it takes longer than 8 seconds to convert. Nor does a part where the extraction saw no picture or drawing.
+9. **The first reply has the images** (`wait_for_images`, `unfinished`): a read waits up to 8 seconds for its part's images, also while the file is in OCR. For ChatGPT it waits only until the pages have been looked at, so that the reply names them in its `view_page` call; for Gemini's app it doesn't wait. A part where the extraction saw no picture or drawing doesn't wait, and neither does the first read of a PowerPoint file of 10 MB or more, which takes longer than 8 seconds to convert (`LARGE_DECK_BYTES`).
+   - After a wait of the full 8 seconds in which nothing moved (the worker isn't running), the file's next reads don't wait for a minute (`NO_PROGRESS_SECONDS`).
+10. **What a busy worker may not spoil:**
+   - Only the time spent waiting for the image child counts in its limits, so work done between two steps doesn't throw a finished image away (`PageChild.call`, `choose_pages`).
+   - A LibreOffice that timed out or was killed for lack of memory isn't the deck's fault for good. `view_page` says to ask again in about 10 minutes, and the third time is kept (`converted/<sha256>.retry`, `MAX_INTERRUPTIONS`). An error LibreOffice reports itself is kept at once, as before.
+   - A database that is away for a moment doesn't mark a page as failed: its job runs again.
+   - After `SIGTERM` the page lane claims no more pages, also while the main loop finishes its job.
 
 No migration: one job row per page stays, so the old and new versions of web and worker can run side by side.
 
@@ -51,6 +57,8 @@ No migration: one job row per page stays, so the old and new versions of web and
 - [x] Gemini's app gets no images and is told which pages hold drawings, and to tell the student. Evidence: `test_read_file_images.py::test_an_app_that_shows_no_images_is_told_which_pages_the_student_must_open`, and the same for `view_page`.
 - [x] An unknown app gets what it got before. Evidence: `test_read_file_images.py::test_an_app_not_known_gets_what_claude_gets`.
 - [x] A new file's first images come before its OCR, and a file opened meanwhile doesn't wait for the batch. Evidence: `test_page_lane.py::test_first_images_come_before_the_scanned_pages_are_read`, `::test_a_file_opened_during_ocr_is_extracted_before_the_next_page`, and `test_read_file_images.py::test_a_scan_s_images_come_before_its_text`.
+- [x] The first read of a file that needs OCR has its part's important images, or, for ChatGPT, the call that shows them. Evidence: `test_read_file_images.py::test_the_first_read_of_a_file_still_in_ocr_waits_for_what_the_app_can_use`, and the table below.
+- [x] A finished image, a conversion that was killed, a database that was away and a stopping worker lose no page. Evidence: `test_page_lane.py::test_an_answer_that_came_while_the_worker_did_other_work_is_used`, `::test_pages_are_drawn_again_when_the_database_was_away`, `::test_the_lane_claims_nothing_once_the_worker_is_told_to_stop`, and `test_render_job.py::test_an_interrupted_conversion_is_tried_again_later`.
 - [x] A new file without pictures or drawings answers as soon as its text is ready. Evidence: `test_read_file_images.py::test_only_a_part_with_a_picture_or_drawing_waits_for_the_look_at_its_pages`, and the table below.
 - [x] A "Questions?" slide with names takes no image place; one with a question on it keeps it. Evidence: `test_read_file_images.py::test_a_questions_slide_with_names_takes_no_image_place_and_a_quiz_keeps_it`.
 - [x] The access rule, the images switch, complete text and the number of CMS requests stay the same. Evidence: the existing tests of `read_file`, `view_page` and the switch pass.
@@ -61,19 +69,20 @@ None.
 
 ## Results
 
-Before is `main` at `6e45c70`, after is this branch at `c87210c`. The real worker ran in a container with 1 CPU and 2 GB. All numbers, the setup and the reply sizes are in the [reading benchmark](../engineering/reading-benchmark.md#page-images-t149-before-and-after).
+Before is `main` at `6e45c70`, after is this branch at `c87210c`; the first reply of a new deck was measured again on the final version. The real worker ran in a container with 1 CPU and 2 GB. All numbers, the setup and the reply sizes are in the [reading benchmark](../engineering/reading-benchmark.md#page-images-t149-before-and-after).
 
 | Median, seconds | Before | After |
 |---|---|---|
 | `view_page`, 1 page | 1.56 | **0.29** |
 | `view_page`, 1 page while OCR runs | 7.91 | **0.56** |
 | 8 one-page calls at once while OCR runs, until the last | 11.88 | **3.38** |
-| New deck: text / first image / eighth image | 1.10 / 11.77 / 12.97 | **0.34 / 5.25 / 6.52** |
+| New deck: first image / eighth image drawn | 11.77 / 12.97 | **5.25 / 6.52** |
+| New deck: first reply | 1.10, without images | 7.30, **with its 8 images** (ChatGPT: 5.42, with the call for them) |
 | New scan: first image | 162 | **6.70** |
 | New text PDF with nothing to see: first read | 3.65 | **0.32** |
 | Worker's peak memory, GiB | 1.58 | 1.42 |
 
-- **The cost:** the first images now go before OCR, so the text inside a new file's pictures is complete 6 to 18 s later. The file's own text comes sooner than before.
+- **The cost:** the first images now go before OCR, so the text inside a new file's pictures is complete 6 to 18 s later. The first reply of a new file with important pages also comes later (a deck: 7.30 instead of 1.10 s), because it brings its images.
 - **Not checked in the real apps:** how many images ChatGPT shows from one `view_page` call, whether Claude sees attached images, and the notice in Gemini's app. The closing-slide rule was tried on made-up slides only.
 
 ## Open questions

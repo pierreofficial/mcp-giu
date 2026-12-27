@@ -23,7 +23,11 @@ from generated_files import (
 from sqlalchemy import Engine, func, insert, select, text, update
 
 from giu_cms_mcp.render.pdf_page import render_pdf_page
-from giu_cms_mcp.render.pptx_slide import CONVERSION_FAILED, ConversionError
+from giu_cms_mcp.render.pptx_slide import (
+    CONVERSION_FAILED,
+    ConversionError,
+    ConversionInterrupted,
+)
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.jobs import jobs, queue_job
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
@@ -275,6 +279,29 @@ def test_a_deck_that_cannot_be_converted_keeps_the_hints_of_its_text(
         ("", 1): ("none", False),
         ("", 2): ("maybe", False),
     }
+
+
+def test_a_deck_whose_conversion_was_killed_is_looked_at_again(
+    engine: Engine,
+    store: FileStore,
+    images: LectureImages,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failures = [ConversionInterrupted(CONVERSION_FAILED)]
+
+    def convert(*args: Any, **options: Any) -> bytes:
+        if failures:
+            raise failures.pop()
+        return make_pdf([FakePage("Fake title"), FIGURE])
+
+    monkeypatch.setattr(render, "convert_pptx_to_pdf", convert)
+    deck = make_pptx([FakeSlide("Fake title"), FakeSlide("Fig", picture="x")])
+    file_id = stored_file(engine, store, deck, "pptx")
+
+    finish(images)
+    finish(images)
+
+    assert pages(engine, file_id)[("", 2)] == ("important", True)
 
 
 def test_a_file_that_cannot_be_read_keeps_the_hints_of_its_text(
