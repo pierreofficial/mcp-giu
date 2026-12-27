@@ -31,6 +31,8 @@ The vault design ([D04](D04-nt-hash-vault-per-connection-key.md)) means the serv
 
 The same rule applies to the whole server: **the CMS is contacted only while serving a student's request** (or finishing work that request started, like `sync`).
 
+> **Amended 2026-12-27** ([T163](../tasks/T163-load-course-on-open.md), owner decision): work a request started includes loading the rest of the opened course's files. It uses the session already open for the student, ends 30 seconds after their last call, and never starts without a call ([operations](../engineering/operations.md#course-loading)).
+
 > **Note (2026-12-22, [D18](D18-opt-in-notifications-key-and-background-checks.md), accepted):** D18 adds an exception for students who opt in to Telegram notifications: a `notifier` process checks the CMS and the portal on a schedule for them, and stores announcement versions in the same table. On-demand tracking stays as it is for every student.
 
 ## Options considered

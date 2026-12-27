@@ -39,6 +39,7 @@ from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
 from giu_cms_mcp.cms.rate_limiter import waiting_allowed
 from giu_cms_mcp.cms.session_pool import CredentialSource, SessionPool
+from giu_cms_mcp.loading import CourseLoader
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.sync import SyncStore
 from giu_cms_mcp.user_context import (
@@ -130,6 +131,9 @@ class ServerState:
     client_name: ClientName | None = None
     """The student's AI app, which decides how page images are sent (T149)."""
 
+    loader: CourseLoader | None = None
+    """Loads the courses students open, after the replies (T163)."""
+
     async def image_mode(self) -> ImageMode:
         return image_mode(await self.client_name() if self.client_name else None)
 
@@ -154,7 +158,8 @@ class _MeteredServer(MCPServer[ServerState]):
     Never the arguments or the result, which are the student's data.
 
     It also gives each call its own budget for waiting on the student's rate limit
-    (T143), except for `NO_WAIT_TOOLS`. The sync resumed after a call is outside it.
+    (T143), except for `NO_WAIT_TOOLS`, and lets the course loader go on after it
+    (T163).
 
     No tool publishes an output schema (T157).
     """
@@ -193,6 +198,8 @@ class _MeteredServer(MCPServer[ServerState]):
         except ToolError as error:
             match = _ERROR_CODE.search(str(error))
             fields = {"outcome": match.group(1) if match else "error"}
+            # Also after "still being read" or "still downloading".
+            await _load_courses(context)
             raise
         except asyncio.CancelledError:
             fields = {"outcome": "cancelled"}
@@ -211,13 +218,7 @@ class _MeteredServer(MCPServer[ServerState]):
                     **fields,
                 },
             )
-        if (
-            name != "sync"
-            and context is not None
-            and isinstance(result, CallToolResult)
-            and not result.is_error
-        ):
-            await _resume_sync(context)
+        await _load_courses(context)
         if (
             context is not None
             and isinstance(result, CallToolResult)
@@ -256,19 +257,19 @@ async def _add_password_note(
         logger.info("password_note_added")
 
 
-async def _resume_sync(context: Context[ServerState, Any]) -> None:
-    """Continue the caller's paused sync (T049) after their successful tool call.
-
-    The tool's result is already made; a failure here is logged and never changes
-    it.
-    """
-    # The tool modules import this module, so it is imported here.
-    from giu_cms_mcp.tools.sync import resume_sync
-
+async def _load_courses(context: Context[ServerState, Any] | None) -> None:
+    """Load the courses the caller opened, and continue their paused sync, after this
+    reply (`CourseLoader`, T163). A failure here is logged and never changes it."""
+    if context is None:
+        return
     try:
-        await resume_sync(context)
+        state = context.request_context.lifespan_context
+        if state.loader is not None:
+            await state.loader.wake(state.resolve_user_id(context))
     except Exception as error:  # noqa: BLE001 - the tool's result still goes back
-        logger.warning("sync_resume_failed", extra={"error_type": type(error).__name__})
+        logger.warning(
+            "course_loading_failed", extra={"error_type": type(error).__name__}
+        )
 
 
 def server_version() -> str:
@@ -322,6 +323,7 @@ def create_server(
     client_name: ClientName | None = None,
     public_url: str | None = None,
     website_url: str | None = None,
+    load_courses: bool = False,
 ) -> GiuServer:
     """Create the MCP server with every tool and study prompt (T087).
 
@@ -378,6 +380,9 @@ def create_server(
 
     `client_name` tells which AI app sent a request (`ai_apps`, T149). Without it,
     page images are sent as to an unknown app.
+
+    `load_courses` loads the rest of a course's files after the student opens it
+    (`giu_cms_mcp.loading`, T163). It needs a `file_reader`.
     """
     # The tool and prompt modules import this module, so they are imported here.
     from giu_cms_mcp.prompts import register_prompts
@@ -386,6 +391,22 @@ def create_server(
     @asynccontextmanager
     async def lifespan(_: GiuServer) -> AsyncIterator[ServerState]:
         pool = pool_factory(source)
+        loader = None
+        if load_courses and file_reader is not None:
+            loader = CourseLoader(
+                pool,
+                file_reader,
+                lambda user_id, session: UserContext(
+                    user_id,
+                    pool,
+                    cache=cache,
+                    access=file_access,
+                    history=history,
+                    search=search_index,
+                    background=session,
+                ),
+                sync_state=sync_state,
+            )
         try:
             yield ServerState(
                 pool=pool,
@@ -402,9 +423,12 @@ def create_server(
                 credentials=source,
                 password_notes=password_notes,
                 client_name=client_name,
+                loader=loader,
             )
         finally:
             pool.close()
+            if loader is not None:
+                await loader.close()
 
     server: GiuServer = _MeteredServer(
         SERVER_NAME,

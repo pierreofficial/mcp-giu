@@ -288,7 +288,7 @@ When a release raises `EXTRACTION_VERSION` ([D14](../tdr/D14-compact-complete-fi
 
 - It starts by itself 2 minutes after the worker starts, so that the previous version's worker is gone, and only runs when no job is due, one file at a time and at most about one a second. A student's new file waits at most for the file being read.
 - Stored files stay readable with their old text until their new text is saved. There are no CMS requests.
-- OCR is repeated for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. If the file was read before `OCR_VERSION`, the version OCR itself last changed in, the scanned pages and pictures OCR had read are read again too ([T160](../tasks/T160-renew-ocr-text.md)). Those jobs have priority 3, behind every other job.
+- OCR is repeated for pages whose own text changed or whose large pictures weren't found before, and for files that had failed. If the file was read before `OCR_VERSION`, the version OCR itself last changed in, the scanned pages and pictures OCR had read are read again too ([T160](../tasks/T160-renew-ocr-text.md)). Those jobs have priority 5, behind every other job.
 - Until OCR finishes, a page keeps the text it had, and it keeps it for good if OCR fails, finds nothing or runs out of time (5 minutes for a file). `read_file` names only pages that are missing text as still being read.
 - Raise `OCR_VERSION` to the new `EXTRACTION_VERSION` only when a release changes what OCR reads. Otherwise a new version doesn't repeat OCR.
 - A file with a changed page is also checked for important images again. The images already drawn are kept.
@@ -301,7 +301,7 @@ GROUP BY 1, 2 ORDER BY 1, 2;
 
 -- Files whose OCR isn't finished. Everything is done when both queries return nothing.
 SELECT count(DISTINCT file_id) FROM jobs
-WHERE kind = 'ocr' AND status IN ('queued', 'running') AND priority = 3
+WHERE kind = 'ocr' AND status IN ('queued', 'running') AND priority = 5
 HAVING count(*) > 0;
 ```
 
@@ -436,7 +436,8 @@ The CMS can change its HTML without notice.
   - The limit itself is unchanged: waiting never sends more than 30 requests in a minute.
   - The wait blocks neither the event loop nor another student, and holds no database connection. A student's portal requests run one at a time in a worker thread (at most 64 threads for everyone); time spent behind a slow portal doesn't count against the 15 seconds.
   - A client that disconnects ends its call's wait within about a quarter of a second, and the request it waited for stays in the allowance.
-  - `sync` and `get_portal_service_status` never wait: they are refused at once and return what they have. `sync` also counts waiting requests as used, so it leaves the allowance to the student. A sync that continues after another tool's reply doesn't wait either.
+  - `sync` and `get_portal_service_status` never wait: they are refused at once and return what they have. `sync` also counts waiting requests as used, so it leaves the allowance to the student. Loading after a reply doesn't wait either.
+  - **Files loaded after a reply** have an allowance of their own, 40 a minute per student, and take only global slots that nobody needs ([T163](../tasks/T163-load-course-on-open.md), [course loading](#course-loading)).
   - The notifier and the sign-in don't use the per-user limiter, so nothing changes for them.
 - **Over the global CMS cap, a tool call waits** ([T158](../tasks/T158-wait-for-the-cms-cap.md)): its requests get the next free slots in the order they arrived, until 40 seconds after the call started (`CALL_MAX_CAP_WAIT_SECONDS`). That is one limit for the whole call, so a call that reads many pages doesn't wait 40 seconds for each. The rate stays 5 a second.
   - `sync`, `get_portal_service_status`, portal requests and everything outside a tool call wait up to 2 seconds per request. So does a call past its 40 seconds, so its last requests still get a free slot.
@@ -534,6 +535,59 @@ WHERE f.status = 'ready' GROUP BY 1, 2 ORDER BY 1, 2;
 - After the first deploy the worker's CPU is busy until all stored files are done, after the [re-reading](#files-read-again-after-an-extraction-change) of a file if that is due. Expect about 0.3 MB on the share per important page ([measured](reading-benchmark.md)); the share alert covers it.
 - After a change to the rule that chooses pages, look at every page again with `UPDATE file_pages SET visual = NULL, visual_queued = false; UPDATE files SET visual_attempts = 0;`. Files stay readable, and drawn images are kept.
 - After a rollback the previous image ignores the new columns and serves text with notes.
+
+## Course loading
+
+When a student opens a course, `web` loads the rest of its files after the reply ([T163](../tasks/T163-load-course-on-open.md), [P05](../prd/P05-search-and-sync.md) R10). `get_course`, `outline`, `search` with a `course`, `read_file` and `view_page` open a course; `list_courses` doesn't. What to load is worked out before every file as "links on the page minus stored files", so a restart or a deploy needs no care.
+
+### Switch it off
+
+Loading stops within one file, with no new build or restart:
+
+```sh
+mcp-giu kill-switch --loading on      # stop loading courses
+mcp-giu kill-switch --loading off     # load them again
+mcp-giu kill-switch --loading status
+
+# on Azure, in `web`
+az containerapp exec -n unimcp-web -g rg-unimcp-prod --command "mcp-giu kill-switch --loading on"
+```
+
+- `on` means loading is **paused**, as with the other switches. It is the row `course_loading_paused` of the `settings` table; a missing row counts as off. In SQL: `INSERT INTO settings (key, value) VALUES ('course_loading_paused', 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();`. There is no environment variable.
+- While on, `read_file` and an explicit `sync` work as usual, and `search` and `outline` give the `sync` call for the files not read yet. A `sync` then works only inside its own call.
+- The CMS kill switch stops loading too.
+- **Rollback** is by image only. There is no migration: the previous image ignores the setting, and reads the queued jobs in the same order.
+- The command logs `course_loading_switch_set` with the field `paused`.
+
+### Limits
+
+| Limit | Value | Where |
+|---|---|---|
+| Time after the student's last call in which a download may start | 30 s | `loading.LOADING_SECONDS` |
+| Courses at a time per student | 1, the last opened first; 5 are remembered for an hour | `loading.MAX_NOTED_COURSES` |
+| Downloads | 40 in a row, then 40 a minute per student | `session_pool.LOADING_FILES_PER_MINUTE` |
+| Student's page requests kept free | 4 of the burst of 10 | `loading.RESERVED_REQUESTS` |
+| Reading an opened course's page again | when its copy is older than 2 minutes | `loading.PAGE_REREAD_SECONDS` |
+| Background requests at once, all students | 4 | `background.MAX_BACKGROUND_REQUESTS` |
+| Logins | with the session already open only, at most 3 per loading | `background.MAX_LOGINS` |
+| Tries of a failing download, or of a temporary extraction or OCR error | 3, at least 5 minutes apart | `store.download.MAX_ATTEMPTS`, `RETRY_SECONDS` |
+| Tries after a permanent error (404, too large, password, corrupt, unsupported) | none; a download error is kept in memory, so a restart allows one more | `store.download` |
+| Files put off until the small ones are done | over 10 MB | `store.download.LARGE_FILE_BYTES` |
+| Wait of a `search` for the files closest to the question | 8 s | `tools.search.WAIT_SECONDS` |
+| Students loading at once above which a `search` doesn't wait | 10 | `loading.CROWD` |
+
+**Worst case toward the CMS.** One student can cause 40 downloads and 30 other requests in a minute, on one connection. The whole server never sends more than the 5 requests a second of `GIU_CMS_GLOBAL_RPS`, which didn't change. Loading takes a slot only when it is free and leaves one more free, so all students' loading together stays near 4 a second. Two results: 30 files need at least 6 to 8 seconds, and 50 students who open 50 different new courses of 30 files wait about 6 minutes for the last file, while their own calls keep going first.
+
+On the worker, files that load by themselves come after everything a student waits for ([data-model](data-model.md)), and get the normal priority when a student asks for one. They get no first page images until then.
+
+### In the logs
+
+| Event | Meaning |
+|---|---|
+| `course_loading` | One loading ended (info). `files` downloaded, `failed`, `duration_ms` and `reason`: `done`, `time` (30 s without a call), `paused`, `held` (the student's call took over), `session` (the CMS session ended), `rate_limited`, `cms_paused`, `cms_unavailable`, `stopped` (shutdown) or `error`. All but `done` and `paused` go on with the student's next call |
+| `course_loading_failed` | An unexpected error ended a loading (warning), with `error_type` |
+| `course_loading_no_session` | After a reply from the cache, the student's credentials couldn't be read for loading (warning). The CMS login itself comes after the reply |
+| `course_page_without_items` | A course page that had items came back with none. Nothing was taken as removed |
 
 ## Study skills switch
 

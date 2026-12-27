@@ -32,6 +32,7 @@ page of hits, each with where it is and a `ts_headline` snippet, plus what the
 index covers so far.
 """
 
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -64,6 +65,7 @@ from sqlalchemy import (
     literal,
     literal_column,
     null,
+    or_,
     select,
     tuple_,
     union_all,
@@ -77,7 +79,7 @@ from sqlalchemy.dialects.postgresql import (
     insert,
 )
 from sqlalchemy.sql.elements import ColumnElement
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.sql.selectable import FromClause, Subquery
 
 from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.parsers.notification import NotificationDetail
@@ -87,6 +89,8 @@ from giu_cms_mcp.store.cache import add_local_user, utc_now
 from giu_cms_mcp.store.files import file_pages, files
 from giu_cms_mcp.store.oauth import metadata
 from giu_cms_mcp.store.vault import users
+
+logger = logging.getLogger(__name__)
 
 SEARCH_CONFIG = "simple"
 """The text-search configuration of every `tsv` column and query (T043 Q1)."""
@@ -362,7 +366,11 @@ class SearchIndex:
         """Make `docs` the user's documents whose key starts with `scope` (for
         example `course_scope(...)`): the others under `scope` are deleted, so an
         item removed from a course page leaves the index. Each doc's key must start
-        with `scope`."""
+        with `scope`.
+
+        Without any item in `docs`, the items indexed before are kept: a course page
+        that suddenly has none is more likely a fault of the page than an instructor
+        who removed everything (T163)."""
         if not scope or any(not doc.key.startswith(scope) for doc in docs):
             raise ValueError("Every document's key must start with the scope.")
         row_user = self.row_user(user_id)
@@ -371,12 +379,18 @@ class SearchIndex:
         with self._engine.begin() as connection:
             if self._local_user is not None:
                 add_local_user(connection, self._local_user, now)
-            connection.execute(
-                delete(search_docs).where(
-                    search_docs.c.user_id == row_user,
-                    search_docs.c.key.like(pattern, escape="\\"),
-                )
+            old = and_(
+                search_docs.c.user_id == row_user,
+                search_docs.c.key.like(pattern, escape="\\"),
             )
+            if not any(doc.kind == "item" for doc in docs):
+                kept = connection.execute(
+                    select(func.count()).where(old, search_docs.c.kind == "item")
+                ).scalar_one()
+                if kept:
+                    logger.warning("course_page_without_items", extra={"items": kept})
+                    old = and_(old, search_docs.c.kind != "item")
+            connection.execute(delete(search_docs).where(old))
             if docs:
                 connection.execute(
                     insert(search_docs).values(
@@ -652,6 +666,40 @@ def _course_doc(course_id: int) -> ColumnElement[bool]:
 _seen = file_access.alias("seen")
 
 
+def on_course_page(row_user: UUID, seen: FromClause) -> ColumnElement[bool]:
+    """Whether the file of the `file_access` row `seen` is still on one of the user's
+    course pages, as last read: a file the instructor replaced or removed isn't
+    (T163). A row whose page was never indexed counts as still there."""
+    item = search_docs.alias("current_item")
+    current = (
+        select(item.c.ref["fileUrl"].astext.label("url"))
+        .where(
+            item.c.user_id == row_user,
+            item.c.kind == "item",
+            item.c.ref["fileUrl"].astext.is_not(None),
+        )
+        .cte("current_files")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    page = search_docs.alias("page_item")
+    pages = (
+        select(
+            page.c.ref["courseId"].astext.label("course_id"),
+            page.c.ref["seasonId"].astext.label("season_id"),
+        )
+        .distinct()
+        .where(page.c.user_id == row_user, page.c.kind == "item")
+        .cte("indexed_pages")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    return or_(
+        seen.c.file_url.in_(select(current.c.url)),
+        tuple_(cast(seen.c.course_id, Text), cast(seen.c.season_id, Text)).not_in(
+            select(pages.c.course_id, pages.c.season_id)
+        ),
+    )
+
+
 def _hits_query(row_user: UUID, match: _Match, course_id: int | None) -> Subquery:
     """Every hit of the user, unordered: a document key or a file page, its tier
     and its rank."""
@@ -678,7 +726,11 @@ def _hits_query(row_user: UUID, match: _Match, course_id: int | None) -> Subquer
             match.rank(file_pages.c.tsv).label("rank"),
         )
         .select_from(_readable_pages(row_user))
-        .where(file_pages.c.tsv.op("@@")(match.condition), readable_by(row_user))
+        .where(
+            file_pages.c.tsv.op("@@")(match.condition),
+            readable_by(row_user),
+            on_course_page(row_user, _seen),
+        )
     )
     if course_id is not None:
         docs = docs.where(_course_doc(course_id))
@@ -833,7 +885,10 @@ def _coverage(
                 ),
             )
         )
-        .where(exists().where(file_pages.c.file_id == files.c.id))
+        .where(
+            exists().where(file_pages.c.file_id == files.c.id),
+            on_course_page(row_user, file_access),
+        )
     )
     if course_id is not None:
         course_rows = course_rows.where(_course_doc(course_id))

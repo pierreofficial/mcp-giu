@@ -63,11 +63,14 @@ def dev_server(
     global_limiter: GlobalLimiter | None = None,
     source: Callable[[CredentialSource], CredentialSource] | None = None,
     client_name: str | None = None,
+    load_courses: bool = False,
+    loading_limiter: RateLimiter | None = None,
 ) -> GiuServer:
     """A dev server on `fake_cms`. With a `file_reader` and no `file_access`, the
     file access records are kept on the reader's database, as `mcp-giu stdio` does.
     `source`, if given, wraps the dev credential source (to make it fail).
-    `client_name` is the name of the AI app that calls."""
+    `client_name` is the name of the AI app that calls. `load_courses` loads a course
+    after it was opened (T163): wait for that with `call_and_load`."""
     if file_access is None and file_reader is not None:
         file_access = FileAccess(file_reader.engine, local_user=DEV_CACHE_USER_ID)
     settings = load_settings(
@@ -90,6 +93,7 @@ def dev_server(
             client_factory=client,
             rate_limiter=rate_limiter,
             global_limiter=global_limiter,
+            loading_limiter=loading_limiter,
         )
 
     async def app() -> str | None:
@@ -106,6 +110,7 @@ def dev_server(
         sync_state=sync_state,
         archive_search=archive_search,
         client_name=app,
+        load_courses=load_courses,
     )
 
 
@@ -115,6 +120,34 @@ def call(
     async def run() -> CallToolResult:
         async with Client(server) as client:
             return await client.call_tool(tool, arguments)
+
+    return asyncio.run(run())
+
+
+async def loading_done() -> None:
+    """Wait until no course is being loaded (`CourseLoader`) in this event loop."""
+
+    def loading() -> list[asyncio.Task[Any]]:
+        return [
+            task
+            for task in asyncio.all_tasks()
+            if getattr(task.get_coro(), "__qualname__", "") == "CourseLoader._run"
+        ]
+
+    while tasks := loading():
+        await asyncio.wait(tasks, timeout=30)
+
+
+def call_and_load(
+    server: GiuServer, tool: str = "list_courses", **arguments: Any
+) -> CallToolResult:
+    """`call`, and the server keeps running until it loaded what the call opened."""
+
+    async def run() -> CallToolResult:
+        async with Client(server) as client:
+            result = await client.call_tool(tool, arguments)
+            await loading_done()
+            return result
 
     return asyncio.run(run())
 
@@ -199,6 +232,21 @@ class MemoryAccess:
 
     def has_access(self, user_id: str, url: str) -> bool:
         return url in self.links.get(user_id, {})
+
+    def last_link(
+        self,
+        user_id: str,
+        course_id: int,
+        season_id: int,
+        *,
+        content_id: int | None = None,
+        url: str | None = None,
+    ) -> str | None:
+        for link in reversed(self.links.get(user_id, {}).values()):
+            named = link.content_id == content_id if url is None else link.url == url
+            if named and (link.course_id, link.season_id) == (course_id, season_id):
+                return link.url
+        return None
 
 
 @dataclass

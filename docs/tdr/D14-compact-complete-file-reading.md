@@ -93,6 +93,7 @@ We make file reading compact, **lossless** and complete at read time, without ch
    - Jobs get a priority: `extract` before `ocr` before `render`. `claim_job` orders by priority, then `run_after`, then `id`.
      - Clarified (2026-12-21, [T101](../tasks/T101-worker-priority-chunked-ocr.md) Q5): `render` is claimed before `ocr` (`extract` 0, `render` 1, `ocr` 2). Every `render` job is queued by a waiting `view_page` call, so a `view_page` call waits at most the one OCR batch already running.
      - Amended (2026-12-27, [T149](../tasks/T149-fast-page-images.md)): `render` jobs have a thread of their own in the worker, so a `view_page` call waits for no OCR batch and no other file's extraction. OCR lets a waiting `extract` job go first after each page or image, not only after a batch.
+     - Amended (2026-12-27, [T163](../tasks/T163-load-course-on-open.md)): the files of a course that loads by itself come after everything a student waits for (`extract` 3, `ocr` 4; reading older files again is now 5). When a student asks for one of them, its jobs get the normal priority.
    - OCR is split into small jobs of about 5 pages (or images) each instead of one per file, so a new `extract` job never waits more than one small OCR batch.
    - While OCR is pending, `read_file` returns the pages that already have text, without waiting for the rest (it may wait up to 8 seconds for their images, see [T149](../tasks/T149-fast-page-images.md)). It lists the pages still waiting, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`, so they are never silently missing.
    - Still one worker container with 1 vCPU. Option I below stays rejected: the page lane is a thread in the same container.
@@ -101,6 +102,8 @@ We make file reading compact, **lossless** and complete at read time, without ch
    - **File mode** (same file arguments as `read_file`): for any type, one line per page, slide or sheet part with its number and title. It shows folded build groups, image, OCR and formula markers, pages still waiting for OCR, and the totals.
 
    `search` also says when some of the course's files are not read yet ("4 files in this course are not read yet; results may be incomplete") instead of a bare "no results" ([P05](../prd/P05-search-and-sync.md) R5).
+
+   **Amended 2026-12-27 (owner decision): opening a course loads it** ([T163](../tasks/T163-load-course-on-open.md)). `outline` still downloads nothing before its reply. After it, the files not downloaded yet are loaded for a short time, so the reply says they are being read instead of giving the `sync` call, which it gives only while loading is switched off. `search` with a `course` names the unread files and waits a few seconds for those closest to the question ([operations](../engineering/operations.md#course-loading)).
 8. **MCP prompts and server guidance.** The server registers the prompts listed in [P10](../prd/P10-file-reading-quality.md) R6. They work on any course material, not only lectures, and each takes an optional `language` (`ar` or `en`). `assignment_guide` gives hints only.
 
    The server instructions and the `summarize_course` and `exam_prep` prompts carry a mandatory **completeness rule**:
@@ -142,7 +145,7 @@ This is a plan only. Nothing here is implemented or enabled by M10. Production s
 | E: Send page images instead of text | Keeps layout | About 1,500 tokens a page ([D07](D07-hybrid-file-reading-libreoffice.md)); far more tokens | Rejected; `view_page` stays for diagrams and the formula marker points to it. Since 2026-12-24 important pages come as images **with** their text, never instead of it ([T145](../tasks/T145-lecture-images-with-text.md), [T147](../tasks/T147-images-per-part.md)) |
 | F: Guidance only in server instructions, no prompts | No new MCP feature | Weaker: prompts give the full step-by-step plan and length budget where clients support them | Rejected as the only measure; kept as the fallback |
 | G: `outline` as a `read_file` mode instead of a new tool | No new tool | Harder to discover; a course outline is not a file read | Rejected |
-| H: A `prepare_course` tool that downloads and extracts a whole course | One call before reading | `sync(course=…, include_files=true)` already does this; `outline` points to it | Rejected |
+| H: A `prepare_course` tool that downloads and extracts a whole course | One call before reading | `sync(course=…, include_files=true)` already does this; `outline` points to it. Since [T163](../tasks/T163-load-course-on-open.md) no call is needed: opening a course loads it | Rejected |
 | I: Separate worker lanes (an OCR container next to an extract container), or a bigger worker | OCR never blocks extraction | More containers or vCPU and cost; job priority and small OCR batches give the same responsiveness on 1 vCPU | Rejected |
 | J: Aggressive repeated-line removal (any line on most pages, anywhere) | More tokens saved | Removes meaningful repeats (`Example:`, exercise labels, table headers) | Rejected for the header/footer position rule |
 
@@ -182,7 +185,7 @@ The owner decided these on 2026-12-21. The tasks record the same answers.
 | Q2 | Token budget per `read_file` call | About 10,000 tokens | [T085](../tasks/T085-token-budgeted-chunks.md) |
 | Q3 | Token estimate | Characters ÷ 4 in the server. The benchmark also counts with a real tokenizer to check it | [T083](../tasks/T083-reading-benchmark.md), [T085](../tasks/T085-token-budgeted-chunks.md) |
 | Q4 | Cache the compacted file | No cache unless the benchmark shows compaction above 50 ms for a 200-page file | [T084](../tasks/T084-compact-page-text.md) |
-| Q5 | Does a course outline download unread files? | No. It shows each file's state and suggests `sync(course=…, include_files=true)` | [T086](../tasks/T086-outline-tool.md) |
+| Q5 | Does a course outline download unread files? | No. It shows each file's state and suggests `sync(course=…, include_files=true)`. Amended 2026-12-27: they are loaded after its reply ([T163](../tasks/T163-load-course-on-open.md)) | [T086](../tasks/T086-outline-tool.md) |
 | Q6 | Server-side LLM summaries | Rejected (option D) | [P10](../prd/P10-file-reading-quality.md#non-goals) |
 
 The smaller details were answered in each task on the same day (owner, 2026-12-21). Among them: Excel shows cached values only, with no formula text; OCR runs in batches of 5 items that share the file's 5-minute total; pending pages are derived from queued and running `ocr` jobs, with no new column. All of T083 to T087, T101 and T102 are `Ready`.

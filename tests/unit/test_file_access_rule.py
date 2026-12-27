@@ -62,6 +62,17 @@ class BrokenAccess:
     def has_access(self, user_id: str, url: str) -> bool:
         raise OperationalError("SELECT", {}, Exception("fake outage"))
 
+    def last_link(
+        self,
+        user_id: str,
+        course_id: int,
+        season_id: int,
+        *,
+        content_id: int | None = None,
+        url: str | None = None,
+    ) -> str | None:
+        raise OperationalError("SELECT", {}, Exception("fake outage"))
+
 
 def test_get_course_answers_when_access_cannot_be_recorded(
     fake_cms: FakeCms, caplog: pytest.LogCaptureFixture

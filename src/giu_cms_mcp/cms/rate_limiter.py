@@ -418,6 +418,11 @@ class GlobalLimiter(Protocol):
 
     async def aacquire(self, *, max_wait: float | None = None) -> bool: ...
 
+    async def atry_spare(self) -> float | None:
+        """Take a slot students don't need now (`spare_retry_at`): None if one was
+        taken, else how many seconds until it is worth trying again."""
+        ...
+
 
 @dataclass(frozen=True)
 class SlotState:
@@ -460,6 +465,23 @@ def next_slot(state: SlotState, now: float, per_second: float) -> float:
     if len(state.sends) >= burst:
         ready = max(ready, state.sends[-burst] + GLOBAL_WINDOW_SECONDS)
     return ready
+
+
+def spare_retry_at(state: SlotState, now: float, per_second: float) -> float | None:
+    """None if course loading may take a slot at `now`; else when to try again (T163).
+
+    It may only when a slot is free now with none booked ahead, and it leaves one
+    more free, so a student's own request still goes at once.
+    """
+    burst = slot_burst(per_second)
+    needed = min(2, burst)
+    start = now if state.updated is None else max(now, state.updated)
+    tokens = _tokens_at(state, start, per_second, burst)
+    ready = start if tokens >= needed else start + (needed - tokens) / per_second
+    allowed = burst - needed + 1
+    if len(state.sends) >= allowed:
+        ready = max(ready, state.sends[-allowed] + GLOBAL_WINDOW_SECONDS)
+    return None if ready <= now else ready
 
 
 def take_slot(state: SlotState, at: float, per_second: float) -> SlotState:
@@ -537,6 +559,21 @@ class GlobalRateLimiter:
                 raise RateLimitedError(server_wide=True)
             self._state = take_slot(self._state, ready, self._per_second)
             return max(0.0, wait)
+
+    def try_spare(self) -> float | None:
+        """Take a slot for course loading (`spare_retry_at`): None if taken, else how
+        many seconds until it is worth trying again."""
+        with self._lock:
+            now = self._clock()
+            retry_at = spare_retry_at(self._state, now, self._per_second)
+            if retry_at is not None:
+                return retry_at - now
+            self._state = take_slot(self._state, now, self._per_second)
+            return None
+
+    async def atry_spare(self) -> float | None:
+        """`try_spare`; it never waits."""
+        return self.try_spare()
 
     def acquire(self) -> None:
         """Wait in this thread for a slot (`reserve`); for code off the event loop."""

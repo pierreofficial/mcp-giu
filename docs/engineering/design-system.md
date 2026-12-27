@@ -295,7 +295,7 @@ Every tool builds its output with the shared helpers in `src/giu_cms_mcp/tools/o
 
 ### Annotations
 
-Every tool is registered with MCP tool annotations from `src/giu_cms_mcp/tools/annotations.py` ([T109](../tasks/T109-tool-annotations-grades-default.md)): `@server.tool(annotations=READ_ONLY)`. Every tool that reads is read-only: `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`, since a repeated call with the same arguments has no further effect. `openWorldHint` is `true` for tools that read the CMS or the student portal (`READ_ONLY`) and `false` for tools that only read the server's own data, such as `search`, `search_archive` and `get_notification_settings` (`READ_ONLY_LOCAL`). The cache, search index, sync progress and "seen" markers the server keeps for itself don't count as changes.
+Every tool is registered with MCP tool annotations from `src/giu_cms_mcp/tools/annotations.py` ([T109](../tasks/T109-tool-annotations-grades-default.md)): `@server.tool(annotations=READ_ONLY)`. Every tool that reads is read-only: `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`, since a repeated call with the same arguments has no further effect. `openWorldHint` is `true` for tools that read the CMS or the student portal (`READ_ONLY`) and `false` for tools that only read the server's own data, such as `search_archive` and `get_notification_settings` (`READ_ONLY_LOCAL`). `search` is `READ_ONLY` since it can read a course page again and load files ([T163](../tasks/T163-load-course-on-open.md)). The cache, search index, sync progress and "seen" markers the server keeps for itself don't count as changes.
 
 No tool changes anything in the student's CMS or portal account. The only exceptions to read-only are `telegram_link` and `set_notification_settings` ([T115](../tasks/T115-telegram-link-flow.md)), which change GIU MCP's own notification settings: `readOnlyHint: false`, `destructiveHint: false`, `openWorldHint: false`. `telegram_link` makes a new link each call (`SETTINGS_ONLY`, `idempotentHint: false`); `set_notification_settings` with the same arguments has no further effect (`SETTINGS_ONLY_REPEATABLE`). Student-facing copy says "never changes anything in your CMS or portal account" rather than "every tool is read-only".
 
@@ -505,13 +505,15 @@ _The first 2 hits have all of these words. The others have other forms of them o
 
 With no exact hit it is `_No text has all of these words. The hits have other forms of them or only some of them, best first._`
 
-With a `course` whose page is cached, a line after the coverage line says how many of the course's files are not read yet (not downloaded, queued or still being read; videos and files that can't be read don't count), with hits or without ([T086](../tasks/T086-outline-tool.md), [P05](../prd/P05-search-and-sync.md) R5):
+With a `course`, a line after the coverage line names the course's files that are not read yet, up to 10 and then a count, with hits or without ([T086](../tasks/T086-outline-tool.md), [T163](../tasks/T163-load-course-on-open.md), [P05](../prd/P05-search-and-sync.md) R5). Videos don't count:
 
 ```markdown
-_4 files in this course are not read yet; results may be incomplete. Read them with `read_file` or run `sync(course=2617, season=70, include_files=true)`._
+**Incomplete results:** 2 files in this course are not read yet: 14. Lecture 4 slides (`contentId: 6104`), 15. Lecture 5 slides (`contentId: 6105`). The server is reading them now: search again in a few seconds, or open the one you need with `read_file`.
 ```
 
-With no hits, the message then says `No results in this course among what has been read. Read the files not read yet (above), then search again, or try other words, such as a synonym or the English term.` The line is absent when every file is read or the course page was never opened (the course page is never fetched for it).
+While course loading is switched off, the last sentence gives the `read_file` and `sync(…, include_files=true)` calls instead. Files whose own text is read but whose pictures still wait for OCR are named the same way (`the text in pictures and scans of 2 files is still being read: …`). Files that can't be read are named with the reason, up to 5 (`Can't be read, so not searched: …`). If the page couldn't be read again, the line says that a file added recently may be missing.
+
+With no hits while something is unread, the message says `No results in this course among what has been read. That doesn't mean it isn't there: search again once the files above are read, or try other words, such as a synonym or the English term.` It says `No results in this course.` only when every file is read and the course page was read in the last 2 minutes.
 
 ### Student archive hits
 
@@ -569,8 +571,8 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   The last chunk ends `Read pages 41–60 of 60. End of file: all 60 pages read.` Other tools keep their footers. Built: see [Chunking](#chunking).
 - **Actionable `still_processing`** ([T085](../tasks/T085-token-budgeted-chunks.md)): the message says the file has not been read, to read the ready files first and come back with the given call, and never to answer as if it had been read. Built: see [Errors](#errors).
 - **Partial reads** ([T101](../tasks/T101-worker-priority-chunked-ocr.md)): while OCR is pending, `read_file` returns the pages that have text and lists the others on one line, for example `_Pages 7, 9: OCR still running — read this file again later for their text._`. A page whose images are still being read is named on its own line: `_Page 4: image text still being read._`. The last chunk's footer then says ``End of file, but pages 7, 9 are still being read: read them again later with `read_file(..., pages="7-9")`.`` A ZIP's listing names each of its files still in OCR with its `read_file` call. Pages are never silently missing.
-- **`outline`** ([T086](../tasks/T086-outline-tool.md)), built. It never downloads or queues anything, and its pages, tokens and calls come from the same compaction and chunk planner as `read_file`, so they match what `read_file` returns.
-  - For a course (`outline(course, season?)`), every file item of every type by week (videos left out), with its number, title, item type, file type, `contentId` and state: `ready` with pages, estimated tokens and calls, `processing (still being read)` (or `processing (2 pages still waiting for OCR)` once only OCR is left, [T101](../tasks/T101-worker-priority-chunked-ocr.md)), `not downloaded` or `can't be read` with the reason. Files not downloaded get the `sync(course=…, include_files=true)` call and a count, and the totals by item type and state close the outline:
+- **`outline`** ([T086](../tasks/T086-outline-tool.md)), built. It downloads nothing before its reply; the course's files are loaded after it ([T163](../tasks/T163-load-course-on-open.md)). Its pages, tokens and calls come from the same compaction and chunk planner as `read_file`, so they match what `read_file` returns.
+  - For a course (`outline(course, season?)`), every file item of every type by week (videos left out), with its number, title, item type, file type, `contentId` and state: `ready` with pages, estimated tokens and calls, `processing (still being read)` (or `processing (2 pages still waiting for OCR)` once only OCR is left, [T101](../tasks/T101-worker-priority-chunked-ocr.md)), `not downloaded` or `can't be read` with the reason. Files not downloaded get a count and a line that the server is loading them now (with loading switched off, the `sync(course=…, include_files=true)` call), and the totals by item type and state close the outline:
 
     ```markdown
     ## Outline of CSEN 401 – Example Programming Lab (`courseId: 2617`) in Winter 2026 (`seasonId: 70`, current)
@@ -581,7 +583,7 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
     - **14. Lecture 4 slides** (Lecture slides, PDF, `contentId: 6104`): not downloaded
     …
 
-    18 files are not downloaded yet. Download them with `sync(course=2617, season=70, include_files=true)`.
+    _18 files are not downloaded yet. The server is loading the course now: …_
 
     21 files: 19 lecture slides, 1 project, 1 tutorial notes. 3 ready, 18 not downloaded.
     ```
@@ -616,7 +618,8 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   - `SHARED` holds what every skill needs (page numbers, drawings, unread parts). Its line on drawings depends on what the app shows ([what each app gets](#what-each-app-gets), [T151](../tasks/T151-skills-and-search.md)): look at the attached images; or open the named pages with one `view_page` call (ChatGPT); or tell the student which pages to open (Gemini). Each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
   - An unknown `task` is ignored. An error or a video's reply has no rules.
   - The [study skills switch](operations.md#study-skills-switch) turns them off.
-- **Incomplete search** ([T086](../tasks/T086-outline-tool.md)), built: with a `course`, `search` says how many of its files are not read yet. See [Search hits](#search-hits).
+- **A file that left the course page** ([T163](../tasks/T163-load-course-on-open.md)): `read_file` still opens it by its `url` or `contentId`, and the reply starts with `This file is no longer on the course page. The instructor removed or replaced it, so it may be out of date: …`. When the page shows no items at all, the note only says that this isn't clear.
+- **Incomplete search** ([T086](../tasks/T086-outline-tool.md), [T163](../tasks/T163-load-course-on-open.md)), built: with a `course`, `search` names its files that are not read yet. See [Search hits](#search-hits).
 - **Prompts** ([T087](../tasks/T087-mcp-prompts.md)), built in `src/giu_cms_mcp/prompts.py`: server-written study prompts for any course material, each with an optional `language` (`ar`: Arabic with technical terms and formulas in English; `en`; none: the student's language).
 
   | Prompt | Arguments | What it asks for |

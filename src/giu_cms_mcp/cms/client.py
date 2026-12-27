@@ -96,6 +96,15 @@ class CmsAuthError(Exception):
         super().__init__("The CMS rejected the credentials (HTTP 401); not retried.")
 
 
+class CmsSessionEnded(Exception):
+    """The CMS session had ended and this request wasn't allowed to log in again
+    (T163). Nothing was sent with the student's credentials, and the client stays
+    usable: the student's next request logs in."""
+
+    def __init__(self) -> None:
+        super().__init__("The CMS session ended.")
+
+
 class AllowListAdapter(BaseAdapter):
     """Transport adapter that sends a request only if it passes the allow-list.
 
@@ -207,6 +216,8 @@ class GuardedNtlmAuth(HttpNtlmAuth):
     """
 
     gate: LoginGate | None = None
+    may_login: bool = True
+    """False while a request that must not log in runs (`CmsClient.get`)."""
 
     def retry_using_http_NTLM_auth(
         self,
@@ -216,6 +227,9 @@ class GuardedNtlmAuth(HttpNtlmAuth):
         auth_type: str,
         args: Any,
     ) -> requests.Response:
+        if not self.may_login and auth_header not in response.request.headers:
+            response.session_ended = True  # type: ignore[attr-defined]
+            return response
         gate = self.gate
         if gate is None or auth_header in response.request.headers:
             return super().retry_using_http_NTLM_auth(
@@ -318,7 +332,12 @@ class CmsClient:
             auth.gate = gate
 
     def get(
-        self, path: str, *, allow_redirects: bool = True, stream: bool = False
+        self,
+        path: str,
+        *,
+        allow_redirects: bool = True,
+        stream: bool = False,
+        login: bool = True,
     ) -> requests.Response:
         """GET `path` (with its query string) on the CMS.
 
@@ -328,9 +347,12 @@ class CmsClient:
         (HTTP 200), so no parser ever sees that page.
 
         With `stream`, the body is not read yet (file downloads): the caller reads
-        it with `iter_content` and must close the response.
+        it with `iter_content` and must close the response. Without `login`, a
+        request that would have to log in raises `CmsSessionEnded` instead.
         """
-        return self._send("GET", path, allow_redirects=allow_redirects, stream=stream)
+        return self._send(
+            "GET", path, allow_redirects=allow_redirects, stream=stream, login=login
+        )
 
     def post(self, path: str, json_body: Mapping[str, object]) -> requests.Response:
         """POST `json_body` as JSON to `path` on the CMS (a page's PageMethod).
@@ -357,21 +379,31 @@ class CmsClient:
         stream: bool = False,
         data: bytes | None = None,
         headers: Mapping[str, str] | None = None,
+        login: bool = True,
     ) -> requests.Response:
         if not path.startswith("/"):
             raise ValueError("path must start with '/'")
         with self._lock:
             if self._invalid:
                 raise CmsAuthError()
-            response = self._session.request(
-                method,
-                CMS_BASE_URL + path,
-                data=data,
-                headers=headers,
-                allow_redirects=allow_redirects,
-                timeout=self._timeout,
-                stream=stream,
-            )
+            auth = self._session.auth
+            assert isinstance(auth, GuardedNtlmAuth)
+            auth.may_login = login
+            try:
+                response = self._session.request(
+                    method,
+                    CMS_BASE_URL + path,
+                    data=data,
+                    headers=headers,
+                    allow_redirects=allow_redirects,
+                    timeout=self._timeout,
+                    stream=stream,
+                )
+            finally:
+                auth.may_login = True
+            if getattr(response, "session_ended", False):
+                response.close()
+                raise CmsSessionEnded()
             if response.status_code == 401:
                 self._invalid = True
                 response.close()
@@ -414,8 +446,12 @@ class CmsClient:
         """`login` in a worker thread."""
         await asyncio.to_thread(self.login)
 
-    def close(self) -> None:
-        """Close the session; waits for a request in progress to finish."""
+    def close(self, *, wait: bool = True) -> None:
+        """Close the session; waits for a request in progress to finish, unless
+        `wait` is False (a background request while the server stops)."""
+        if not wait:
+            self._session.close()
+            return
         with self._lock:
             self._session.close()
 

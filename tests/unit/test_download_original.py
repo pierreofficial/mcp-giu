@@ -2,6 +2,8 @@
 
 import asyncio
 import hashlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -161,13 +163,19 @@ def test_waiting_for_a_turn_at_the_cms_is_not_download_time(
     fake_cms: FakeCms, store: FileStore
 ) -> None:
     fake_cms.pages[URL] = Page(body=BODY)
-    get = fake_user(fake_cms).cms_get
+    user = fake_user(fake_cms)
 
-    async def queued(*args: Any, **kwargs: Any) -> Any:
-        await asyncio.sleep(0.4)
-        return await get(*args, **kwargs)
+    @asynccontextmanager
+    async def queued() -> AsyncIterator[Any]:
+        async with user.cms_turn() as turn:
 
-    waiting = cast(UserContext, SimpleNamespace(cms_get=queued))
+            async def get(*args: Any, **kwargs: Any) -> Any:
+                await asyncio.sleep(0.4)
+                return await turn.get(*args, **kwargs)
+
+            yield SimpleNamespace(get=get, run=turn.run)
+
+    waiting = cast(UserContext, SimpleNamespace(cms_turn=queued))
     limits = DownloadLimits(timeout_seconds=0.3)
 
     assert asyncio.run(

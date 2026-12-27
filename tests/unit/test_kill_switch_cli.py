@@ -252,3 +252,12 @@ def test_entry_point_rejects_a_missing_or_unknown_action(
 
     assert exc.value.code == 2
     assert "mcp-giu kill-switch" in capsys.readouterr().err
+
+
+def test_course_loading_has_its_own_switch(
+    store: FakeStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert kill_switch_cli.main(["on", "--loading"], ENV) == 0
+
+    assert store.flags == {"course_loading_paused": True}
+    assert capsys.readouterr().out.startswith("Course loading switch: on")

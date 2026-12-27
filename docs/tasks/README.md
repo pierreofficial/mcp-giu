@@ -256,6 +256,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T160](T160-renew-ocr-text.md) | [#386](https://github.com/pierreofficial/mcp-giu/issues/386) | Read already OCR'd text again with the new models | In Review | Scanned pages and pictures of stored files get their text from the new models in the background, and keep the old text until then |
 | [T161](T161-faster-ci-tests.md) | [#388](https://github.com/pierreofficial/mcp-giu/issues/388) | CI tests finish well before the time limit | In Review | The same tests run in three parts at the same time, so a slow runner no longer cancels a healthy pull request |
 | [T162](T162-web-on-one-core.md) | [#392](https://github.com/pierreofficial/mcp-giu/issues/392) | Keep the web process on one CPU core | Done | Closed as won't do: on Azure machines it made no clear difference, and neither did 1 CPU instead of 0.5. Load tests now run on a GitHub runner, not on Docker Desktop alone. |
+| [T163](T163-load-course-on-open.md) | [#394](https://github.com/pierreofficial/mcp-giu/issues/394) | Load the whole course when a student opens it | In Review | After a student opens a course, the server downloads the rest of its files for a short time, so search covers the whole course. Search names the files still unread and uses only the files on the course page now. |
 
 ## M10 order
 

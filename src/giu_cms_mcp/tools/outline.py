@@ -3,9 +3,9 @@
 **Course mode** lists every file item of a course page by week (videos are left out:
 they can't be read, P04), with its `contentId`, CMS item type, file type and state in
 the shared file cache: ready (with its pages, estimated tokens and `read_file`
-calls), processing, can't be read, or not downloaded. It never downloads or queues
-anything (T086 Q1): files not downloaded get the copy-ready `sync` call that fetches
-them. The course page comes from the per-user cache, as for `get_course`, and a file
+calls), processing, can't be read, or not downloaded. The reply never waits for a
+download (T086 Q1): files not downloaded are loaded after it (T163), and with that off
+they get the copy-ready `sync` call that fetches them. The course page comes from the per-user cache, as for `get_course`, and a file
 whose link has no access record for the student yet (D06, T042) triggers one fresh
 read, which records it; a file still without one is shown as not downloaded, so the
 outline never shows that someone else's file is cached.
@@ -47,7 +47,12 @@ from giu_cms_mcp.tools.compact import (
     sheet_parts,
 )
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course, season_title
-from giu_cms_mcp.tools.courses import course_name, course_not_found, read_course_page
+from giu_cms_mcp.tools.courses import (
+    course_name,
+    course_not_found,
+    course_opened,
+    read_course_page,
+)
 from giu_cms_mcp.tools.files import (
     SLIDE_EXTENSIONS,
     AnyTarget,
@@ -55,6 +60,7 @@ from giu_cms_mcp.tools.files import (
     FileText,
     Target,
     check_inner_path,
+    file_opened,
     find_any_target,
     format_video,
     heading_of,
@@ -111,8 +117,8 @@ def register(server: GiuServer) -> None:
         needed, `season`: every file of the course by week, with its contentId,
         item type (lecture, lab, sheet, …), file type and state. Ready files
         show their pages, estimated tokens and the read_file calls needed.
-        Files not downloaded yet are listed with the exact sync call that
-        downloads them; nothing is downloaded by outline itself. Start here to
+        Files not downloaded yet are listed too; the server loads them after
+        the reply. Start here to
         summarise or revise a whole course, and read every file it lists with
         read_file until "End of file". Don't write the final answer before
         then: read the others while one is still being read, then return to
@@ -153,11 +159,12 @@ def register(server: GiuServer) -> None:
                     "inner_path names a file inside a ZIP: give the ZIP too.",
                 )
             return compose(
-                rules, await _course_outline(reader, user, course, season, mode)
+                rules, await _course_outline(ctx, reader, user, course, season, mode)
             )
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
+        file_opened(ctx, target)
         if isinstance(target, Target) and is_video(target.item):
             return format_video(target)
         return compose(rules, await _file_outline(reader, target, inner_path, mode))
@@ -170,6 +177,7 @@ def register(server: GiuServer) -> None:
 
 
 async def _course_outline(
+    ctx: Context[ServerState, Any],
     reader: FileReader,
     user: UserContext,
     course: str | int,
@@ -189,6 +197,9 @@ async def _course_outline(
             )
         readable = await _readable_items(user, cached.value)
     page = cached.value
+    course_opened(ctx, resolved)
+    loader = ctx.request_context.lifespan_context.loader
+    loading = loader is not None and not await loader.paused()
     urls = [item.file_url for item in readable if readable[item] and item.file_url]
     stored = await reader.stored_files(urls)
 
@@ -225,7 +236,7 @@ async def _course_outline(
         ),
         resolved.note or "",
         *(weeks or ["_No files to read on this course page._"]),
-        _sync_line(resolved, states[_MISSING]),
+        _missing_line(resolved, states[_MISSING], loading),
         _totals(states, types),
         _read_hint(resolved, example),
         cached_age=cached.age,
@@ -315,9 +326,16 @@ def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}s"
 
 
-def _sync_line(resolved: ResolvedCourse, missing: int) -> str:
+def _missing_line(resolved: ResolvedCourse, missing: int, loading: bool) -> str:
     if not missing:
         return ""
+    if loading:
+        files = "1 file is" if missing == 1 else f"{missing} files are"
+        return (
+            f"_{files} not downloaded yet. The server is loading the course now: "
+            f"{code('read_file')} already works for every file, and a new "
+            f"{code('outline')} shows the sizes._"
+        )
     call = tool_call(
         "sync",
         course=resolved.course.course_id,

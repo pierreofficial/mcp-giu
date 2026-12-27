@@ -2,9 +2,9 @@
 data-model.md#sync_state).
 
 A sync fetches the course pages of its scope, then, with `include_files`, each
-page's files. It runs only inside the student's own requests: the `sync` call
-and a short slice after their other tool calls. So it stops whenever a request
-ends, and this table keeps the next step (`SyncPosition`) for the next request.
+page's files. It runs in the `sync` call and for a short time after the replies to
+the student's later calls (`loading`). So it stops often, and this table keeps the
+next step (`SyncPosition`) for the next call.
 The row holds course and file positions only: no credential, key or cookie.
 
 `file_statuses` reads, for the scope's courses, the files the user has a
@@ -38,6 +38,7 @@ from giu_cms_mcp.store.access import file_access
 from giu_cms_mcp.store.cache import add_local_user, utc_now
 from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.oauth import metadata
+from giu_cms_mcp.store.search import on_course_page
 from giu_cms_mcp.store.vault import users
 
 type SyncStatus = Literal["paused", "done"]
@@ -208,10 +209,12 @@ class SyncStateStore:
     def file_statuses(
         self, user_id: str, courses: Sequence[SyncCourse]
     ) -> list[FileStatus]:
-        """The files of `courses` the user has a `file_access` record for, with
-        their `files.status` (None if not downloaded), by URL."""
+        """The files of `courses` the user has a `file_access` record for and that
+        are still on the course page, with their `files.status` (None if not
+        downloaded), by URL."""
         if not courses:
             return []
+        row_user = self._row_user(user_id)
         seen_in = or_(
             *(
                 and_(
@@ -231,7 +234,11 @@ class SyncStateStore:
             .select_from(
                 file_access.outerjoin(files, files.c.url == file_access.c.file_url)
             )
-            .where(file_access.c.user_id == self._row_user(user_id), seen_in)
+            .where(
+                file_access.c.user_id == row_user,
+                seen_in,
+                on_course_page(row_user, file_access),
+            )
             .order_by(file_access.c.file_url)
         )
         with self._engine.connect() as connection:

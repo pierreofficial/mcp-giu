@@ -9,7 +9,16 @@ from pathlib import Path
 
 import pytest
 from fake_cms import FakeCms
-from file_reading import COURSE, PDF_URL, PPTX_URL, ZIP_URL, FakeClock, reader, serve
+from file_reading import (
+    COURSE,
+    PDF_URL,
+    PPTX_URL,
+    ZIP_URL,
+    FakeClock,
+    forget_seen_files,
+    reader,
+    serve,
+)
 from generated_files import (
     FakeImage,
     FakePage,
@@ -554,6 +563,7 @@ def test_a_stored_page_is_shown_only_when_its_file_is_on_the_callers_course_page
     assert images(first) == [("image/png", picture)]
 
     serve(fake_cms, {}, swap=PDF_URL.replace(".pdf", "_other.pdf"))
+    forget_seen_files(engine)
     by_link = view(fake_cms, engine, store, url=url, page=1)
     by_id = view(fake_cms, engine, store, contentId=5001, page=1, **COURSE)
 

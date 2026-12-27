@@ -336,7 +336,7 @@ F2 lands close to the −36% that T084 expected once the second-call overhead wa
 | `outline` on the course, no file read yet | 1 | 512 / 666 |
 | `outline` on each of the 18 files (together) | 18 | 3,466 / 5,011 |
 
-The course outline never downloads anything. With no file read, it lists every file as `not downloaded` and gives the `sync(…, include_files=true)` call. Pages, tokens and calls in an outline come from the same sizing as `read_file`, so they match what reading then costs.
+The course outline never downloads anything. With no file read, it lists every file as `not downloaded` and gives the `sync(…, include_files=true)` call (since [T163](../tasks/T163-load-course-on-open.md) the server loads them after the reply). Pages, tokens and calls in an outline come from the same sizing as `read_file`, so they match what reading then costs.
 
 ### Per file (F1–F7): the first `read_file` call and the file's `outline`
 

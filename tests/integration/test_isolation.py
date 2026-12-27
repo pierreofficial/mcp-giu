@@ -49,7 +49,15 @@ from file_reading import PDF_URL, FakeClock, reader
 from generated_files import FakePage, make_pdf
 from mcp.types import CallToolResult
 from sqlalchemy import Engine, insert, select, text, update
-from tool_harness import CMS, HTML, FakeCredentialSource, call, fixture, page_requests
+from tool_harness import (
+    CMS,
+    HTML,
+    FakeCredentialSource,
+    call,
+    call_and_load,
+    fixture,
+    page_requests,
+)
 from tool_harness import text as result_text
 
 from giu_cms_mcp.auth.notifier_vault import NotifierPublicKey
@@ -342,6 +350,7 @@ class World:
             history=self.history,
             search_index=self.search_index,
             sync_state=self.sync_state,
+            load_courses=True,
             archive_search=ArchiveSearch(self.engine),
             grade_access=GradeAccess(self.engine),
             notifications=TelegramNotifications(
@@ -746,9 +755,8 @@ def test_the_other_students_course_archive_file_is_not_found(
 def test_sync_state_and_its_resume_are_per_student(
     world: World, pair: tuple[Student, Student], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Each sync call and each resume does exactly one step.
+    # Each sync call does exactly one step.
     monkeypatch.setattr(sync_tool, "SYNC_SECONDS", 0.0)
-    monkeypatch.setattr(sync_tool, "RESUME_SECONDS", 0.0)
     first, second = pair
     one_course = {**COURSE, "include_files": True}
 
@@ -759,7 +767,8 @@ def test_sync_state_and_its_resume_are_per_student(
     first_requests = len(first.cms.requests)
 
     # The second student's next tool call goes on with their paused sync only.
-    world.own(second, "list_courses")
+    world.caller[0] = second.user_id
+    call_and_load(world.server, "list_courses")
     after = sync_rows(world.engine)
     first_requests_after = len(first.cms.requests)
     first_again = world.own(first, "sync", **one_course)

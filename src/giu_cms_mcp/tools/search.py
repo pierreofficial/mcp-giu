@@ -13,20 +13,35 @@ read from the CMS, and files whose text was read. Every result says how much
 that is. Group-chat messages are never indexed or searched.
 
 With a `course`, it is first resolved like `get_course` (one all-courses
-request, cached) and only that course's hits are kept, in any season. The
-search itself never calls the CMS; `refresh: true` only reads the course list
-again. If that course's page is cached and some of its files are not read yet
-(not downloaded, or still being read), the reply says so: its results may be
-incomplete (P10 R8, T086).
+request, cached) and only that course's hits are kept, in any season. While some
+of its files are not read yet (not downloaded, or still being read), the reply
+says so and names them: its results are incomplete (P10 R8, T086).
+
+With course loading on (T163), a search in a course also opens it. The files
+closest to the question are read first and waited for, up to `WAIT_SECONDS`, and
+the course page is read again before the answer is "no results", since a new file
+may be on it. A search without a course never calls the CMS.
 """
 
+import asyncio
 import re
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from mcp.server.mcpserver import Context
 
+from giu_cms_mcp.loading import (
+    PAGE_REREAD_SECONDS,
+    CourseLoader,
+    closest_files,
+    items_by_url,
+    loadable_links,
+)
+from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.store.download import is_video
+from giu_cms_mcp.store.download import MAX_ATTEMPTS
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import (
     HIT_END,
@@ -35,13 +50,21 @@ from giu_cms_mcp.store.search import (
     SearchHit,
     SearchResults,
 )
-from giu_cms_mcp.tools.annotations import READ_ONLY_LOCAL
+from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
-from giu_cms_mcp.tools.courses import cached_course_page, course_name
+from giu_cms_mcp.tools.courses import (
+    course_name,
+    course_not_found,
+    course_opened,
+    peek_sync_page,
+    read_course_page,
+    sync_course,
+)
 from giu_cms_mcp.tools.output import (
     Argument,
     Markdown,
     chunk_footer,
+    cms_tool_error,
     code,
     compose,
     escape_markdown,
@@ -53,6 +76,11 @@ from giu_cms_mcp.tools.output import (
 from giu_cms_mcp.user_context import UserContext
 
 MAX_QUERY_LENGTH = 500
+WAIT_SECONDS = 8.0
+"""How long a search in a course waits for the unread files closest to it."""
+POLL_SECONDS = 0.3
+_SHOWN_FILES = 10
+_SHOWN_REASONS = 5
 _SHOWN_CODES = 10
 _KINDS = {
     "announcement": "Announcement",
@@ -68,7 +96,7 @@ _BLOCK_START = re.compile(r"^(?:[#>+=-]|\d+[.)])")
 def register(server: GiuServer) -> None:
     """Add the search tool to `server`."""
 
-    @server.tool(annotations=READ_ONLY_LOCAL)
+    @server.tool(annotations=READ_ONLY)
     async def search(
         ctx: Context[ServerState, Any],
         query: str,
@@ -97,10 +125,11 @@ def register(server: GiuServer) -> None:
 
         Only what has been read so far is searched: course pages opened with
         get_course or get_announcements, notifications listed or opened, and
-        files whose text was read with read_file. The reply says how much
-        that covers; open a course or file first to search it. With a
-        `course`, it also says how many of its files are not read yet, so its
-        results may be incomplete. Group-chat messages are never searched.
+        the files read so far. The reply says how much that covers. Give
+        `course` whenever you know it: the server then reads the files closest
+        to the question first and names the files not read yet. While it names
+        any, never say that something isn't in the course. Group-chat messages
+        are never searched.
 
         10 hits are shown, skipping the first `offset`. When more match, the
         last line gives the exact call for the next ones; copy it as is.
@@ -115,36 +144,169 @@ def register(server: GiuServer) -> None:
             raise tool_error(
                 "unsupported", "Search is not available: this server has no database."
             )
-        unread = 0
-        reader = ctx.request_context.lifespan_context.file_reader
-        if resolved is not None and reader is not None:
-            unread = await unread_files(reader, user, resolved)
+        files = NO_FILES
+        state = ctx.request_context.lifespan_context
+        if resolved is not None and state.file_reader is not None:
+            course_search = _CourseSearch(
+                user, state.file_reader, resolved, text, offset, results
+            )
+            if state.loader is None or await state.loader.paused():
+                files = await course_search.files()
+            else:
+                course_opened(ctx, resolved, query=text)
+                files = await course_search.load(state.loader)
+            results = course_search.results
         return format_results(
-            text, results, course=resolved, offset=offset, unread=unread
+            text, results, course=resolved, offset=offset, files=files
         )
 
 
-async def unread_files(
-    reader: FileReader, user: UserContext, course: ResolvedCourse
-) -> int:
-    """How many file items on `course`'s cached page are not read yet: not
-    downloaded, or still being read. 0 if the page isn't cached (search never
-    reads the CMS)."""
-    page = await cached_course_page(user, course.course, course.season)
-    if page is None:
-        return 0
-    urls = [
-        item.file_url
-        for week in page.weeks
-        for item in week.items
-        if item.file_url is not None and not is_video(item)
-    ]
-    stored = await reader.stored_files(urls)
-    return sum(
-        1
-        for url in urls
-        if url not in stored or stored[url].status in ("queued", "processing")
-    )
+@dataclass(frozen=True)
+class CourseFiles:
+    """What of a course's files a search can't find."""
+
+    unread: Sequence[ContentItem] = ()
+    """Not downloaded, or still being read."""
+    pictures: Sequence[ContentItem] = ()
+    """Read, except for the text in their pictures and scans (OCR)."""
+    unreadable: Sequence[tuple[ContentItem, str]] = ()
+    """Files that can't be read, each with the reason."""
+    loading: bool = False
+    """The server reads the unread ones by itself."""
+    unchecked: bool = False
+    """The course page couldn't be read again to look for new files."""
+
+
+NO_FILES = CourseFiles()
+
+
+class _CourseSearch:
+    """A search in one course, repeated as the course's files are read."""
+
+    def __init__(
+        self,
+        user: UserContext,
+        reader: FileReader,
+        resolved: ResolvedCourse,
+        query: str,
+        offset: int,
+        results: SearchResults,
+    ) -> None:
+        self.results = results
+        self._user = user
+        self._reader = reader
+        self._resolved = resolved
+        self._query = query
+        self._offset = offset
+        self._page: CoursePage | None = None
+
+    async def files(self) -> CourseFiles:
+        """The state of the files on the course's page, if the page is known."""
+        if self._page is None:
+            cached = await peek_sync_page(
+                self._user, sync_course(self._resolved.course, self._resolved.season)
+            )
+            if cached is None:
+                return NO_FILES
+            self._page = cached.value
+        items = items_by_url(self._page)
+        urls = [link.url for link in loadable_links(self._page)]
+        stored = await self._reader.stored_files(urls)
+        ocr_left = await self._reader.only_ocr_left(
+            [file.id for file in stored.values() if file.status == "processing"]
+        )
+        unread: list[ContentItem] = []
+        pictures: list[ContentItem] = []
+        unreadable: list[tuple[ContentItem, str]] = []
+        for url in urls:
+            file = stored.get(url)
+            if file is None:
+                failure = self._reader.downloader.failure(url)
+                if failure is not None and (
+                    failure.permanent or failure.attempts >= MAX_ATTEMPTS
+                ):
+                    unreadable.append((items[url], failure.message))
+                else:
+                    unread.append(items[url])
+            elif file.id in ocr_left:
+                pictures.append(items[url])
+            elif file.status in ("queued", "processing"):
+                unread.append(items[url])
+            elif file.status == "failed":
+                unreadable.append((items[url], file.error or "It can't be read."))
+        return CourseFiles(unread, pictures, unreadable)
+
+    async def load(self, loader: CourseLoader) -> CourseFiles:
+        """The same, after reading the page if needed and waiting for the unread
+        files closest to the question."""
+        unchecked = not await self._read_page()
+        files = await self.files()
+        if files.unread or files.pictures:
+            await loader.wake(self._user.user_id)
+            files = await self._wait(loader, files)
+        return replace(files, loading=True, unchecked=unchecked)
+
+    async def _read_page(self) -> bool:
+        """Read the course page when the student has none, or when nothing was found
+        on an old copy. False if it couldn't be read."""
+        course, season = self._resolved.course, self._resolved.season
+        cached = await peek_sync_page(self._user, sync_course(course, season))
+        if cached is not None:
+            self._page = cached.value
+            old = (
+                cached.age is not None
+                and cached.age.total_seconds() > PAGE_REREAD_SECONDS
+            )
+            if self.results.total or not old:
+                return True
+        if self._user.cms_requests_available() <= 0:
+            return False
+        try:
+            fresh = await read_course_page(self._user.refreshing(), course, season)
+        except Exception as error:
+            if cms_tool_error(error, course_not_found(course, season)) is None:
+                raise
+            return False
+        self._page = fresh.value
+        await self._search()
+        return True
+
+    async def _wait(self, loader: CourseLoader, files: CourseFiles) -> CourseFiles:
+        """Wait for unread files, but not for OCR, which can take minutes, and not
+        while a crowd shares the CMS requests."""
+        assert self._page is not None
+        closest = closest_files(self._page, self._query)
+        await asyncio.to_thread(self._reader.downloader.raise_stored, closest)
+        deadline = time.monotonic() + (0 if loader.crowded() else WAIT_SECONDS)
+        read = len(files.unread)
+        while True:
+            unread = {item.file_url for item in files.unread}
+            if len(unread) != read:
+                read = len(unread)
+                await self._search()
+            found = self.results.total > self.results.looser
+            waiting = unread.intersection(closest) if found or closest else unread
+            if not waiting or time.monotonic() >= deadline:
+                return files
+            if not loader.running(self._user.user_id) and not await self._reading(
+                waiting
+            ):
+                return files
+            await asyncio.sleep(POLL_SECONDS)
+            files = await self.files()
+
+    async def _reading(self, urls: set[str | None]) -> bool:
+        """Whether one of the files is stored: the worker is reading it."""
+        return bool(await self._reader.stored_files([url for url in urls if url]))
+
+    async def _search(self) -> None:
+        results = await self._user.search(
+            self._query,
+            course_id=self._resolved.course.course_id,
+            offset=self._offset,
+        )
+        if results is not None:
+            self.results = results
 
 
 def query_text(value: str) -> str:
@@ -175,10 +337,10 @@ def format_results(
     *,
     course: ResolvedCourse | None = None,
     offset: int = 0,
-    unread: int = 0,
+    files: CourseFiles = NO_FILES,
 ) -> str:
     """One page of `results` with the coverage line and footer; see `search`.
-    `unread` is how many of `course`'s files are not read yet."""
+    `files` is what of `course`'s files can't be found yet."""
     title = heading(Markdown(f"Search results for {code(query)}"))
     filters = ""
     if course is not None:
@@ -188,10 +350,10 @@ def format_results(
             f"({inline_id('courseId', found.course_id)}), any season._"
         )
     coverage = _coverage(results.coverage, course)
-    notice = _unread_notice(course, unread)
+    notice = _files_notice(course, files)
     total = results.total
     if total == 0:
-        return compose(title, filters, coverage, notice, _no_hits(course, unread))
+        return compose(title, filters, coverage, notice, _no_hits(course, files))
     if not results.hits:
         raise tool_error(
             "not_found",
@@ -352,38 +514,83 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
-def _unread_notice(course: ResolvedCourse | None, unread: int) -> str:
-    """P10 R8: the course's files not read yet, so its results may be incomplete."""
-    if course is None or not unread:
+def _files_notice(course: ResolvedCourse | None, files: CourseFiles) -> str:
+    """P10 R8: the course's files not read yet, by name, so its results are
+    incomplete, and the files that can't be read."""
+    if course is None:
         return ""
-    sync = tool_call(
-        "sync",
-        course=course.course.course_id,
-        season=course.season.season_id,
-        include_files=True,
-    )
-    files = (
-        "1 file in this course is"
-        if unread == 1
-        else f"{unread} files in this course are"
-    )
-    them = "it" if unread == 1 else "them"
-    return (
-        f"_{files} not read yet; results may be incomplete. Read {them} with "
-        f"{code('read_file')} or run {code(sync)}._"
-    )
+    lines: list[str] = []
+    if files.unread:
+        one = len(files.unread) == 1
+        count = "1 file" if one else f"{len(files.unread)} files"
+        them = "it" if one else "them"
+        lines.append(
+            f"**Incomplete results:** {count} in this course {'is' if one else 'are'} "
+            f"not read yet: {_file_names(files.unread)}."
+        )
+        if files.loading:
+            lines.append(
+                f"The server is reading {them} now: search again in a few seconds, or "
+                f"open the one you need with {code('read_file')}."
+            )
+        else:
+            sync = tool_call(
+                "sync",
+                course=course.course.course_id,
+                season=course.season.season_id,
+                include_files=True,
+            )
+            lines.append(f"Read {them} with {code('read_file')} or run {code(sync)}.")
+    if files.pictures:
+        lines.append(
+            f"**Incomplete results:** the text in pictures and scans of "
+            f"{_count(len(files.pictures), 'file')} is still being read: "
+            f"{_file_names(files.pictures)}."
+        )
+    if files.unreadable:
+        shown = "; ".join(
+            f"{_file_name(item)}: {escape_markdown(reason)}"
+            for item, reason in files.unreadable[:_SHOWN_REASONS]
+        )
+        more = len(files.unreadable) - _SHOWN_REASONS
+        lines.append(
+            f"Can't be read, so not searched: {shown}"
+            f"{f'; and {more} more' if more > 0 else ''}"
+        )
+    if files.unchecked:
+        lines.append(
+            "The course page couldn't be read just now, so a file added recently may "
+            "be missing."
+        )
+    return " ".join(lines)
 
 
-def _no_hits(course: ResolvedCourse | None, unread: int = 0) -> str:
-    where = " in this course" if course is not None else ""
-    if course is not None and unread:
+def _file_names(items: Sequence[ContentItem]) -> str:
+    names = ", ".join(_file_name(item) for item in items[:_SHOWN_FILES])
+    more = len(items) - _SHOWN_FILES
+    return f"{names}{f' and {more} more' if more > 0 else ''}"
+
+
+def _file_name(item: ContentItem) -> str:
+    title = escape_markdown(f"{item.number}. {item.title}".strip())
+    return f"{title} ({inline_id('contentId', item.content_id)})"
+
+
+def _no_hits(course: ResolvedCourse | None, files: CourseFiles) -> str:
+    if course is None:
         return (
-            f"No results{where} among what has been read. Read the files not read "
-            "yet (above), then search again, or try other words, such as a synonym "
-            "or the English term."
+            "No results in what has been read so far. Try other words, such as a "
+            f"synonym or the English term, or give {code('course')}: the server then "
+            "reads that course's files too."
+        )
+    if files.unread or files.pictures or files.unchecked:
+        return (
+            "No results in this course among what has been read. That doesn't mean it "
+            "isn't there: search again once the files above are read, or try other "
+            "words, such as a synonym or the English term."
         )
     return (
-        f"No results{where}. Try other words, such as a synonym or the English "
+        "No results in this course. Try other words, such as a synonym or the English "
         "term, or open the course or file it may be in first."
     )
 

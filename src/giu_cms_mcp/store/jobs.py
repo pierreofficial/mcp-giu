@@ -65,8 +65,12 @@ JobKind = Literal["extract", "render", "ocr"]
 # Lower is claimed first (T101 Q4, Q5). Every render job comes from a waiting
 # `view_page`, so without the render lane (T149) it still runs before OCR batches.
 JOB_PRIORITY: dict[JobKind, int] = {"extract": 0, "render": 1, "ocr": 2}
+# Files of a course being loaded that nobody asked for yet (T163), and their OCR: after
+# everything a student waits for. `raise_loading_job` moves a file up.
+LOADING_PRIORITY = 3
+LOADING_OCR_PRIORITY = 4
 # Work no student waits for: old files read again (T144).
-BACKGROUND_PRIORITY = 3
+BACKGROUND_PRIORITY = 5
 # The Postgres channel that tells workers about a new job; its payload is the kind.
 JOBS_CHANNEL = "giu_jobs"
 # Most pages of one document drawn together.
@@ -111,6 +115,38 @@ def queue_job(
     # Delivered when the caller's transaction commits.
     connection.execute(select(func.pg_notify(JOBS_CHANNEL, kind)))
     return job_id
+
+
+def raise_loading_job(connection: Connection, file_id: int) -> None:
+    """A student asks for a file queued by course loading: give its jobs the priority
+    of a file they opened themselves (T163), also when its text was already read, so
+    its first images come next (`first_images`)."""
+    raised = connection.execute(
+        update(jobs)
+        .where(
+            jobs.c.file_id == file_id,
+            jobs.c.kind == "extract",
+            jobs.c.priority == LOADING_PRIORITY,
+        )
+        .values(
+            priority=JOB_PRIORITY["extract"],
+            run_after=func.now(),
+            payload=jobs.c.payload.op("-")("ocr_priority"),
+        )
+    )
+    # Also when the extraction was raised before: one that was running then queued its
+    # OCR jobs afterwards.
+    ocr = connection.execute(
+        update(jobs)
+        .where(
+            jobs.c.file_id == file_id,
+            jobs.c.kind == "ocr",
+            jobs.c.priority == LOADING_OCR_PRIORITY,
+        )
+        .values(priority=JOB_PRIORITY["ocr"])
+    )
+    if raised.rowcount or ocr.rowcount:
+        connection.execute(select(func.pg_notify(JOBS_CHANNEL, "extract")))
 
 
 def claim_job(
