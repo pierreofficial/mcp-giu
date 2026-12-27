@@ -26,7 +26,9 @@ def ocr_engine() -> Any:
     so that only the process that runs OCR loads OpenCV and ONNX Runtime."""
     from rapidocr_onnxruntime import RapidOCR
 
-    return RapidOCR()
+    # ONNX Runtime starts a thread per physical core it sees. The production worker sees
+    # two but may use one CPU, so the threads only compete for it.
+    return RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
 
 
 def ocr_pdf_pages(data: bytes, page_nos: Sequence[int]) -> dict[int, str]:
