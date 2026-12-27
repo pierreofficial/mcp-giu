@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from datetime import date
 from typing import Any
@@ -474,6 +475,25 @@ def test_get_course_layout_changed(
         "**Error `layout_changed`:** The CMS page changed and can't be read for "
         "now. The team has been alerted."
     )
+
+
+@pytest.mark.parametrize("page", ["normal", "layout_changed"])
+def test_each_course_page_parse_is_logged_with_numbers_only(
+    fake_cms: FakeCms, caplog: pytest.LogCaptureFixture, page: str
+) -> None:
+    serve_course(fake_cms, page)
+    html = fixture(page, page="course_page")
+
+    with caplog.at_level(logging.INFO, logger="giu_cms_mcp"):
+        call(dev_server(fake_cms), "get_course", course="CSEN 401")
+
+    [record] = [r for r in caplog.records if r.getMessage() == "course_page_parsed"]
+    standard = logging.makeLogRecord({}).__dict__.keys() | {"message", "asctime"}
+    extra = {k: v for k, v in record.__dict__.items() if k not in standard}
+    assert extra.keys() == {"duration_ms", "chars", "tags"}
+    assert all(type(value) is int for value in extra.values())
+    assert extra["chars"] == len(html)
+    assert 0 < extra["tags"] <= html.count("<")
 
 
 @pytest.mark.parametrize(

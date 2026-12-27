@@ -22,7 +22,9 @@ announcements version for change tracking (T045, D10): any tool that loads the
 page counts as the student's fetch.
 """
 
+import logging
 import re
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -77,8 +79,12 @@ from giu_cms_mcp.tools.output import (
 )
 from giu_cms_mcp.user_context import Cached, UserContext
 
+logger = logging.getLogger(__name__)
+
 _COURSES = TypeAdapter(list[Course])
 _COURSE_PAGE = TypeAdapter(CoursePage)
+
+_START_TAG = re.compile(r"<[A-Za-z]")
 
 _SEE_SEASONS = Markdown(
     f"Call {code(tool_call('list_courses', season='all'))} to see every season "
@@ -197,7 +203,7 @@ async def read_course_page(
             course_page_path(course.course_id, season.season_id)
         )
         response.raise_for_status()
-        page = parse_course_page(response.text)
+        page = _parse_course_page(response.text)
         if (page.course_id, page.season_id) != (course.course_id, season.season_id):
             raise LayoutChanged(PAGE)
         await user.record_file_access(file_links(page))
@@ -210,6 +216,25 @@ async def read_course_page(
     ttl = COURSE_PAGE_TTL if season.current else PAST_COURSE_PAGE_TTL
     key = course_page_key(course.course_id, season.season_id)
     return await user.cached(key, ttl, _COURSE_PAGE, read)
+
+
+def _parse_course_page(html: str) -> CoursePage:
+    """`parse_course_page`, logging how long it took and how big the page is.
+
+    Numbers only: nothing about the course, the page's content or the user.
+    """
+    started = time.monotonic()
+    try:
+        return parse_course_page(html)
+    finally:
+        logger.info(
+            "course_page_parsed",
+            extra={
+                "duration_ms": round((time.monotonic() - started) * 1000),
+                "chars": len(html),
+                "tags": len(_START_TAG.findall(html)),
+            },
+        )
 
 
 async def cached_course_page(

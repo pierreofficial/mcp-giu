@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from pathlib import Path
 
@@ -228,6 +229,107 @@ def test_unexpected_structure_is_a_layout_change(old: str, new: str) -> None:
 
     with pytest.raises(LayoutChanged):
         parse_course_page(html.replace(old, new, 1))
+
+
+def with_announcements(html: str) -> str:
+    """The normal page with `html` as its announcements block."""
+    page, count = re.subn(
+        r'(<div id="[A-Za-z_]+content_desc">).*?</table>\s*</div>',
+        lambda match: f"{match[1]}{html}</div>",
+        fixture("normal"),
+        flags=re.DOTALL,
+    )
+    assert count == 1
+    return page
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        # Blocks inside inline elements stay there.
+        ("<span>a<div>b<p>c</p></div></span>", "<span>a<div>b<p>c</p></div></span>"),
+        # Unclosed tags are closed.
+        ("<p>one<p>two<b>three", "<p>one</p><p>two<b>three</b></p>"),
+        # A table ends the paragraph it is in.
+        (
+            "<p>a<table><tr><td>b</table>c",
+            "<p>a</p><table><tr><td>b</td></tr></table>c",
+        ),
+        # Only `&`, `<` and `>` stay entities; `&nbsp;` is the character itself.
+        (
+            '<a href="?a=1&amp;b=2">x&nbsp;y</a> &lt;3 &eacute; &amp;',
+            '<a href="?a=1&amp;b=2">x\xa0y</a> &lt;3 é &amp;',
+        ),
+        ("a<br>b<!-- c --><img src='d'>", 'a<br/>b<!-- c --><img src="d"/>'),
+        # Word's namespaced elements.
+        ("<p>a<o:p>&nbsp;</o:p></p>", "<p>a<o:p>\xa0</o:p></p>"),
+    ],
+)
+def test_announcements_html_of_untidy_pages(html: str, expected: str) -> None:
+    page = parse_course_page(with_announcements(html))
+
+    assert page.announcements_html == expected
+    assert page.weeks == parse_course_page(fixture("normal")).weeks
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # Nested deeper than libxml2's normal limit of 256.
+        "<div><b>" * 500 + "x" + "</b></div>" * 500,
+        # A pasted email ends the document early: libxml2 2.14 puts the rest of
+        # the page in a second `<html>` element.
+        "<html><body><p>x</p></body></html>",
+        # After an unclosed attribute, lxml's `iter("div")` misses most of the `div`s.
+        "<p><a b='>x</a></p><p title='y'>z</p>",
+    ],
+)
+def test_weeks_after_unusual_announcements_are_read(html: str) -> None:
+    page = parse_course_page(with_announcements(html))
+
+    assert page.weeks == parse_course_page(fixture("normal")).weeks
+
+
+def test_page_nested_too_deep_is_never_cut_short() -> None:
+    deep = "<div>" * 3000 + "x" + "</div>" * 3000
+    html = fixture("normal").replace("</body>", f"{deep}</body>")
+    try:
+        page = parse_course_page(html)
+    except LayoutChanged:
+        return  # libxml2 2.14 stops at 2,048 levels
+    assert page == parse_course_page(fixture("normal"))
+
+
+@pytest.mark.parametrize("comment", ["<!-- new -->", "<![if !supportLists]>"])
+def test_comment_in_an_item_heading_is_ignored(comment: str) -> None:
+    html = fixture("normal")
+    heading = "</strong> (Lecture slides)"
+    assert heading in html
+
+    page = parse_course_page(
+        html.replace(heading, f"</strong>{comment}(Lecture slides)")
+    )
+
+    assert page == parse_course_page(html)
+
+
+def test_hidden_and_unusual_text_in_an_announcement() -> None:
+    html = fixture("normal")
+    label = "<strong>Description</strong></div>"
+    assert label in html
+    before, after = html.split(label, 1)
+    after = re.sub(
+        r"<p[^>]*>",
+        "<p>a\x00b<template><b>no</b></template><script>no</script> ",
+        after,
+        count=1,
+    )
+
+    week = parse_course_page(f"{before}{label}{after}").weeks[0]
+
+    # What a NUL becomes depends on the version of libxml2.
+    assert week.description[:3] in ("a b", "a\ufffdb")
+    assert "no" not in week.description[:5]
 
 
 def test_course_page_path_works_for_any_season() -> None:
