@@ -497,13 +497,21 @@ Open: `read_file(course=2617, season=70, contentId=5001, pages=2)`
 
 A slide hit says `Slide n` and opens with `slides=n`; a file inside a ZIP adds its `inner_path`. A notification hit shows its `notificationId` and opens with `get_notification`.
 
+When some hits don't have all the words as written, a line before the first hit says so, so the AI checks them before it cites them ([T151](../tasks/T151-skills-and-search.md)):
+
+```markdown
+_The first 2 hits have all of these words. The others have other forms of them or only some of them, best first._
+```
+
+With no exact hit it is `_No text has all of these words. The hits have other forms of them or only some of them, best first._`
+
 With a `course` whose page is cached, a line after the coverage line says how many of the course's files are not read yet (not downloaded, queued or still being read; videos and files that can't be read don't count), with hits or without ([T086](../tasks/T086-outline-tool.md), [P05](../prd/P05-search-and-sync.md) R5):
 
 ```markdown
 _4 files in this course are not read yet; results may be incomplete. Read them with `read_file` or run `sync(course=2617, season=70, include_files=true)`._
 ```
 
-With no hits, the message then says `No results in this course among what has been read. Read the files not read yet (above), then search again, or try other words or other forms of a word (matching is exact).` The line is absent when every file is read or the course page was never opened (the course page is never fetched for it).
+With no hits, the message then says `No results in this course among what has been read. Read the files not read yet (above), then search again, or try other words, such as a synonym or the English term.` The line is absent when every file is read or the course page was never opened (the course page is never fetched for it).
 
 ### Student archive hits
 
@@ -605,7 +613,7 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   ## Outline of CSEN 401 – Example Programming Lab (`courseId: 2617`) …
   ```
 
-  - `SHARED` holds what every skill needs (images, page numbers, unread parts), and each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
+  - `SHARED` holds what every skill needs (page numbers, drawings, unread parts). Its line on drawings depends on what the app shows ([what each app gets](#what-each-app-gets), [T151](../tasks/T151-skills-and-search.md)): look at the attached images; or open the named pages with one `view_page` call (ChatGPT); or tell the student which pages to open (Gemini). Each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
   - An unknown `task` is ignored. An error or a video's reply has no rules.
   - The [study skills switch](operations.md#study-skills-switch) turns them off.
 - **Incomplete search** ([T086](../tasks/T086-outline-tool.md)), built: with a `course`, `search` says how many of its files are not read yet. See [Search hits](#search-hits).

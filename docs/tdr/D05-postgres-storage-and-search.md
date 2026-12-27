@@ -32,7 +32,7 @@ We use **one Postgres database** for all of it:
 | Per-user cache | Rows keyed by user and cache key, with an expiry time |
 | Shared file cache | Rows keyed by file URL (text per page, OCR flag, image paths) |
 | Announcement history | Versions and diffs per user and course, kept |
-| Full-text search | `tsvector` columns with GIN indexes |
+| Full-text search | `tsvector` columns with GIN indexes. The stored index keeps the exact words (`simple`). When a query finds fewer than 10 hits as written, looser matches follow them: all its words in any form, then only some of them. English forms are worked out from the query, so the index is the same (**Amended 2026-12-27**, [T151](../tasks/T151-skills-and-search.md)) |
 | Job queue | A job table read by the worker with `SELECT ... FOR UPDATE SKIP LOCKED` (no extra queue service). A new job wakes it with `NOTIFY`; it also looks every second, in case a notification is lost (**Amended 2026-12-27**, [T149](../tasks/T149-fast-page-images.md)) |
 
 Rendered page images go on a **disk volume** (object storage later if needed). Original downloads are also kept on the volume, once per file URL (this sentence was changed by [D12](D12-keep-originals-render-on-demand.md); originally they were deleted after extraction).
@@ -79,14 +79,16 @@ Every tool accepts `refresh: true` to bypass the cache.
 
 ## Evidence
 
-None beyond the expected scale. Revisit if search quality or job throughput becomes a problem.
+None at first beyond the expected scale: revisit if search quality or job throughput becomes a problem.
+
+Search quality was measured on 2026-12-27 with 84 questions in English, Arabic and Franco over 18 public PDFs ([T151](../tasks/T151-skills-and-search.md), which has the tables). `simple` with every word required found no page at all for most queries that weren't copied from the page. The looser matches fixed that without a migration, an extension or a larger index. Rejected with numbers there: a second, stemmed `tsvector` column (a few more first places, no more pages in the first 10, and it needs a migration) and weighting rare words (no gain above the noise). Semantic search wasn't tried: with the AI writing the query, the right page was in the first 10 results for almost every question, Arabic and Franco included.
 
 ## Open points
 
 - When to move page images and originals to object storage.
 
 Resolved (2026-12-19):
-- Text-search configuration: `simple`. Group-chat messages are not indexed ([T043](../tasks/T043-full-text-index.md)).
+- Text-search configuration: `simple`, with looser matches at query time since [T151](../tasks/T151-skills-and-search.md). Group-chat messages are not indexed ([T043](../tasks/T043-full-text-index.md)).
 - Database access and migrations: SQLAlchemy Core with psycopg 3; Alembic ([T004](../tasks/T004-database-access-and-migrations.md)).
 - Notification-detail cache TTL: 24 hours ([T041](../tasks/T041-per-user-cache.md)).
 
