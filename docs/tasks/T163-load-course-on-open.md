@@ -42,7 +42,7 @@ The limits, their reasons and the worst case toward the CMS are in [operations: 
 
 ## Acceptance criteria
 
-- [x] Opening a course answers as fast as before, and its files are loaded after the reply, for a bounded time. Evidence: `test_the_reply_comes_before_any_file_and_the_rest_follows`, `test_loading_ends_after_its_time_and_the_next_call_goes_on`; first reply 2.5 s before and after ([Results](#results)).
+- [x] Opening a course answers as fast as before, and its files are loaded after the reply, for a bounded time. Evidence: `test_the_reply_comes_before_any_file_and_the_rest_follows`, `test_loading_ends_after_its_time_and_the_next_call_goes_on`, `test_a_cached_reply_after_a_restart_doesnt_wait_for_the_login`; first reply 2.5 to 2.6 s before and after ([Results](#results)).
 - [x] Nothing new is kept to do it: no password, vault key or longer session. Evidence: `test_loading_asks_for_no_credentials`, `test_loading_stops_when_the_session_ends_and_goes_on_with_the_next_call`, `test_a_student_without_a_session_gets_no_login`.
 - [x] Up to 40 downloads in a row per student, within the unchanged server-wide cap, on one connection. Evidence: `test_loading_has_its_own_allowance_and_goes_on_when_it_refills`, `test_course_loading_takes_only_slots_students_dont_need`, `test_the_students_request_goes_before_the_next_download`.
 - [x] The files closest to a question are read first. Evidence: `test_the_files_closest_to_the_question_are_read_first`.
@@ -74,30 +74,32 @@ The tests are in `tests/integration/test_course_loading.py`, unless another file
 
 Measured with `tests/benchmark/course_loading.py`: a fake CMS with the speed of the real bursts (10 MB/s, 0.15 s a request, 2.3 s for the login), production's container limits (web 0.5 CPU and 1 GiB, worker 1 CPU and 2 GiB, 50 database connections) and every file unread at the start. "Before" is the T151 branch.
 
+The runner numbers come from two runs after the last rebase on T151 (`ddaebe7`). A cell with two values or groups of values gives the first and the second run. The PC numbers are from before that rebase and were not repeated, because the runner's numbers for one student stayed the same.
+
 ### One student
 
 26 files: on a GitHub runner 26 public PDFs, on a PC a real course of 24 MB. Before this task files are loaded only when the AI calls `sync` again and again, so "before" is the best case, with a new `sync` call right after each one.
 
 | | Runner, before | Runner, after | PC, before | PC, after |
 |---|---|---|---|---|
-| First reply | 2.55 s | 2.54 s | 2.6 s | 2.64 s |
-| All files downloaded | 62.7 s | 16.5 s | 62.7 s | 10.6 s |
-| All text searchable | 63.0 s | 19.5 s | 63.0 s | 11.9 s |
-| Text of pictures complete | 145 s | 92 s | 193 s | 116 s |
-| Calls the AI makes for it | 466 | 1 | 510 | 1 |
-| Answer from an unread file, question doesn't name it, p50 / max | 21.1 / 62.7 s | 6.7 / 11.4 s | 21.5 / 64.0 s | 8.8 / 10.4 s |
-| Answer from an unread file, question names it, p50 / max | 21.1 / 62.7 s | 1.6 / 5.9 s | 21.6 / 64.3 s | 2.7 / 3.0 s |
+| First reply | 2.57, 2.55 s | 2.53, 2.59 s | 2.6 s | 2.64 s |
+| All files downloaded | 62.8, 62.7 s | 16.8, 16.9 s | 62.7 s | 10.6 s |
+| All text searchable | 63.2, 63.0 s | 17.7, 19.3 s | 63.0 s | 11.9 s |
+| Text of pictures complete | 142, 144 s | 81, 91 s | 193 s | 116 s |
+| Calls the AI makes for it | 466, 465 | 1, 1 | 510 | 1 |
+| Answer from an unread file, question doesn't name it, p50 / max | 21.1 / 62.6, 21.1 / 62.6 s | 6.0 / 15.1, 6.7 / 11.4 s | 21.5 / 64.0 s | 8.8 / 10.4 s |
+| Answer from an unread file, question names it, p50 / max | 21.1 / 62.6, 21.1 / 62.7 s | 1.6 / 5.9, 1.6 / 5.9 s | 21.6 / 64.3 s | 2.7 / 3.0 s |
 | Right page in the first 1 / 3 / 10, one search after opening | 0 / 0 / 0 | 1.0 / 1.0 / 1.0 | 0 / 0 / 0 | 0.98 / 0.99 / 1.0 |
 | The same with 19 % of the files stored, as in production | 0.23 / 0.23 / 0.23 | 1.0 / 1.0 / 1.0 | 0.24 / 0.24 / 0.24 | 0.99 / 1.0 / 1.0 |
 | The same with every file read | 1.0 / 1.0 / 1.0 | 1.0 / 1.0 / 1.0 | 0.99 / 1.0 / 1.0 | 0.99 / 1.0 / 1.0 |
 
-The student's own calls about a file that is read already, p50 / p95:
+The student's own calls about a file that is read already, p50 / p95, second run on the runner:
 
 | | Idle | While the course loads, before | While the course loads, after |
 |---|---|---|---|
-| `read_file` | 0.02 / 0.06 s | 0.03 / 0.03 s | 0.02 / 0.02 s |
-| `view_page` | 0.01 / 0.03 s | 0.01 / 0.04 s | 0.02 / 0.02 s |
-| `search` | 0.03 / 0.03 s | 0.03 / 0.92 s | 7.9 / 8.3 s on the runner, 0.08 / 0.12 s on the PC |
+| `read_file` | 0.02 / 0.03 s | 0.02 / 0.03 s | 0.03 / 0.03 s |
+| `view_page` | 0.01 / 0.04 s | 0.01 / 0.04 s | 0.04 / 0.04 s |
+| `search` | 0.03 / 0.03 s | 0.04 / 0.75 s | 7.8 / 8.3 s on the runner, 0.08 / 0.12 s on the PC |
 
 `search` is the one call that can take longer while a course loads: it waits up to 8 seconds when a file that matches the question by its name is still unread. This was so on the runner and not on the PC. The runner's loading was so short that "after" has only 2 rounds of calls.
 
@@ -107,19 +109,21 @@ The student's own calls about a file that is read already, p50 / p95:
 
 | | Before | After |
 |---|---|---|
-| First reply, p50 / p95 / max | 7.8 / 9.8 / 10.4 s | 8.2 / 10.0 / 10.4 s |
-| Search, p50 / p95 / max | 0.02 / 5.1 / 6.6 s | 0.03 / 8.2 / 8.5 s |
-| Answer from an unread file, p50 / p95 / max | 0.6 / 102 / 166 s | 0.9 / 86 / 106 s |
-| Files read when the students left | 147 of 300 | 298 of 300 |
-| First `get_course` refused by the server-wide cap | 26 | 25 |
-| Other calls refused by it | 47 | 47 |
-| Peak memory, web / worker | 246 / 881 MiB | 242 / 879 MiB |
-| Database connections | 11 | 11 |
-| CMS requests, most in one second | 347, 7 | 518, 7 |
+| First reply, p50 / p95 / max | 16.3 / 19.7 / 20.3, 16.4 / 19.6 / 20.3 s | 16.4 / 19.8 / 20.3, 16.5 / 19.9 / 20.4 s |
+| Search, p50 / p95 / max | 0.02 / 0.04 / 0.3, 0.02 / 0.06 / 0.3 s | 0.03 / 8.2 / 8.4, 0.05 / 8.3 / 8.6 s |
+| Answer from an unread file, p50 / p95 / max | 0.6 / 86 / 132, 0.6 / 91 / 136 s | 0.8 / 101 / 171, 0.9 / 112 / 172 s |
+| Files read when the students left | 147, 147 of 300 | 300, 299 of 300 |
+| Calls refused by the server-wide cap | 0, 0 | 0, 0 |
+| Peak memory, web / worker | 246 / 867, 259 / 869 MiB | 248 / 879, 242 / 877 MiB |
+| Database connections | 13, 14 | 15, 16 |
+| Requests that reached the CMS | 347, 347 | 512, 513 |
+| Most slots of the cap given in one second (second run) | 5 | 5 |
 
-The cap doesn't change, so half of the first calls are refused when 50 students log in within 2 seconds, before and after. In the first run of this measurement nearly every search waited its full 8 seconds, so a search doesn't wait any more while more than 10 loadings run. The 2 files left were not failures: loading ended with the students' last calls and goes on with the next one.
+The first replies take 16 seconds before and after, because 50 logins in 2 seconds share a cap of 5 requests a second and a call now waits for its turn ([T158](T158-wait-for-the-cms-cap.md)). Before T158 they took 8 seconds, but half of the first calls were refused.
 
-The answers' slowest times vary from run to run. Over all runs the 95th percentile was 102 and 137 s before, and 74, 86 and 136 s after, so this shows no difference. Loading costs the web process little: about 14 s of CPU time for the whole run against 18 s before, and 12,200 database statements against 10,600.
+The slowest answers were slower with loading in both runs: the 95th percentile was 101 and 112 s, against 86 and 91 s. Half of the answers take less than a second in both versions. The runs before the rebase went both ways (102 and 137 s before, 74, 86 and 136 s after), so the size of this difference is not certain, but a crowd should expect no faster answers from loading in its first minutes. The gain comes afterwards: nearly every file is read, not half of them.
+
+A search doesn't wait for unread files while more than 10 loadings run. In the first run of this measurement nearly every search waited its full 8 seconds. The 1 file left in the second run was not a failure: loading ended with the students' last calls and goes on with the next one.
 
 On a PC that ran other benchmarks at the same time, the web process was at its CPU limit in both versions, and loading made calls slower: `search` took 4.6 s before and 11.5 s after (p50), and an answer 15 and 28 s. So the switch that stops loading ([operations](../engineering/operations.md#course-loading)) is also the first thing to try when the web process is short of CPU.
 
@@ -127,7 +131,7 @@ On a PC that ran other benchmarks at the same time, the web process was at its C
 
 - The questions are the rarest words of sampled pages, so they are easier than a student's.
 - When a search in the 50-student run has no answer, the benchmark reads the right file directly. A student doesn't know which file that is, so "before" looks better than it is.
-- "Most in one second" counts arrivals at the fake CMS. It is 7 before and after, although the cap is 5 a second.
+- The slots of the cap were logged in the database. A login takes one slot and sends three requests, so in the second of a login more than 5 requests can reach the CMS. This was so before this task.
 - The real CMS was not used.
 
 ## Blockers
