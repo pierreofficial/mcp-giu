@@ -244,6 +244,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T147](T147-images-per-part.md) | [#360](https://github.com/pierreofficial/mcp-giu/issues/360) | Every important image reaches the AI while it reads | In Review | A `read_file` part ends at the text limit or at 8 important images, so reading to "End of file" gives them all, and the footer says how many are still to come. |
 | [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
 | [T152](T152-small-fixes.md) | [#365](https://github.com/pierreofficial/mcp-giu/issues/365) | Small infrastructure, typing and lockfile fixes | In Review | An Infra run keeps the redirect from `unimcp.online`, types-openpyxl is updated, and the website's lockfile uses only the public npm registry. |
+| [T153](T153-download-without-connection.md) | [#368](https://github.com/pierreofficial/mcp-giu/issues/368) | Download files without holding a database connection | In Review | A new file's download no longer keeps a database connection, so 16 or more students opening new files at once don't freeze the server for everyone |
 
 ## M10 order
 

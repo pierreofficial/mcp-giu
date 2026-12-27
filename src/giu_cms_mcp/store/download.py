@@ -6,16 +6,20 @@ downloaded once, for everyone (D06), with the calling student's CMS session:
 1. the item's `/Uploads/...` URL comes from the course page (`contentId`);
 2. a URL already in `files` is not downloaded again;
 3. the body is streamed to a temporary file on the volume while its size and
-   `sha256` are counted, then renamed to `originals/<sha256>.<ext>`; the original is
-   kept there after extraction (D12);
+   `sha256` are counted, then renamed to `originals/<sha256>.<ext>` unless that
+   content is already there; the original is kept there after extraction (D12);
 4. a file over the size limit or a download over the time limit is refused, and
    nothing partial is left on the volume;
 5. the `files` row and an `extract` job whose payload is the volume path only are
    inserted in one transaction. No cookie or credential is ever in a payload.
 
-Two requests for the same new URL download it once: requests in this process wait on
-a per-URL lock, and processes on a Postgres advisory lock held in the transaction that
-inserts the row (`files.url` is unique as well).
+Two requests for the same new URL in this process download it once: the second waits
+on a per-URL lock. Two processes can both download it; `files.url` is unique, so the
+second to finish uses the first's row and queues nothing.
+
+No database connection is held during a download (T153). `cms_get` needs one itself, to
+read the student's credentials, so downloads that kept theirs could use up the pool and
+then all wait for each other.
 
 Videos (`/Uploads/` MP4, MKV, WMV...) are never downloaded: `read_file` returns their
 link only (T039, user decision). Asked for one, the downloader raises `UnsupportedFile`.
@@ -32,7 +36,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import requests
-from sqlalchemy import Connection, Engine, func, select
+from sqlalchemy import Connection, Engine, select
 from sqlalchemy.dialects.postgresql import insert
 
 from giu_cms_mcp.cms.session_pool import Allowance
@@ -159,6 +163,16 @@ _VIDEO_MESSAGE = (
 )
 
 
+@dataclass(frozen=True)
+class Original:
+    """A downloaded original on the volume."""
+
+    path: str
+    """`originals/<sha256>.<ext>`, relative to the file store root."""
+    size_bytes: int
+    sha256: str
+
+
 @dataclass
 class _UrlLock:
     lock: asyncio.Lock
@@ -214,20 +228,15 @@ class FileDownloader:
         if stored is not None:
             return stored
         # The student's rate limit comes first (T143): waiting for it under the lock
-        # would keep other students waiting for this file, and hold a connection.
+        # would keep other students waiting for this file.
         async with user.cms_allowance() as allowance, self._url_lock(url):
-            connection = await asyncio.to_thread(self._engine.connect)
-            try:
-                stored = await asyncio.to_thread(_lock_and_lookup, connection, url)
-                if stored is not None:
-                    return stored
-                original = await download_original(
-                    user, url, self._store, self._limits, allowance=allowance
-                )
-                return await asyncio.to_thread(_insert_file, connection, url, original)
-            finally:
-                # Ends the transaction, which releases the advisory lock.
-                await asyncio.to_thread(connection.close)
+            stored = await asyncio.to_thread(self._lookup, url)
+            if stored is not None:
+                return stored
+            original = await download_original(
+                user, url, self._store, self._limits, allowance=allowance
+            )
+            return await asyncio.to_thread(self._insert, url, original)
 
     @contextlib.asynccontextmanager
     async def _url_lock(self, url: str) -> AsyncIterator[None]:
@@ -245,15 +254,16 @@ class FileDownloader:
         with self._engine.connect() as connection:
             return _select_file(connection, url)
 
-
-@dataclass(frozen=True)
-class Original:
-    """A downloaded original on the volume."""
-
-    path: str
-    """`originals/<sha256>.<ext>`, relative to the file store root."""
-    size_bytes: int
-    sha256: str
+    def _insert(self, url: str, original: Original) -> StoredFile:
+        with self._engine.begin() as connection:
+            stored = _insert_file(connection, url, original)
+        if stored.downloaded:
+            logger.info(
+                "Downloaded file %d (%d bytes); extract job queued",
+                stored.id,
+                stored.size_bytes,
+            )
+        return stored
 
 
 async def download_original(
@@ -336,19 +346,19 @@ def _save(
                 sha256 = digest.hexdigest()
                 ext = file_extension(url)
                 path = f"{ORIGINALS}/{sha256}.{ext}" if ext else f"{ORIGINALS}/{sha256}"
-                pending.commit(path)
+                # The name is the content's hash, so a file there has the same bytes.
+                # On the SMB share, replacing it can fail while the worker reads it or
+                # another process writes it (D15).
+                target = store.path(path)
+                if not target.exists():
+                    try:
+                        pending.commit(path)
+                    except OSError:
+                        if not target.exists():
+                            raise
         finally:
             watchdog.cancel()
     return Original(path=path, size_bytes=size, sha256=sha256)
-
-
-def _lock_and_lookup(connection: Connection, url: str) -> StoredFile | None:
-    # Transaction-level lock: released when the transaction ends, even if the
-    # process dies, so it can't leak onto a pooled connection.
-    connection.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended(url, 0)))
-    )
-    return _select_file(connection, url)
 
 
 def _select_file(connection: Connection, url: str) -> StoredFile | None:
@@ -387,17 +397,12 @@ def _insert_file(connection: Connection, url: str, original: Original) -> Stored
         .returning(files.c.id, files.c.status)
     ).one_or_none()
     if row is None:
-        # Inserted meanwhile by a writer that didn't take the lock: keep that row.
-        connection.commit()
+        # Another process stored it meanwhile: keep its row and its job.
         existing = _select_file(connection, url)
         assert existing is not None
         return existing
     queue_job(
         connection, kind="extract", file_id=row.id, payload={"path": original.path}
-    )
-    connection.commit()
-    logger.info(
-        "Downloaded file %d (%d bytes); extract job queued", row.id, original.size_bytes
     )
     return StoredFile(
         id=row.id,

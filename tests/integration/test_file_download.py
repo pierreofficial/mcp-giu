@@ -10,12 +10,13 @@ from typing import Any, cast
 
 import pytest
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.pool import QueuePool
-from tool_harness import fake_user, fixture, page_requests
+from tool_harness import FakeCredentialSource, fake_user, fixture, page_requests
 
 from giu_cms_mcp.cms.nt_hash import nt_hash_from_password
 from giu_cms_mcp.cms.rate_limiter import RateLimiter, waiting_allowed
+from giu_cms_mcp.cms.session_pool import CmsCredentials
 from giu_cms_mcp.config import DownloadLimits, Secret
 from giu_cms_mcp.parsers.course_page import parse_course_page
 from giu_cms_mcp.store.download import (
@@ -27,7 +28,7 @@ from giu_cms_mcp.store.download import (
 )
 from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.jobs import jobs
-from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.store.volume import FileStore, PendingFile
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -59,6 +60,16 @@ def store(tmp_path: Path) -> FileStore:
 def cms(fake_cms: FakeCms) -> FakeCms:
     fake_cms.pages[URL] = Page(body=BODY, headers={"Content-Length": str(len(BODY))})
     return fake_cms
+
+
+def student_cms(pages: dict[str, bytes]) -> FakeCms:
+    """The CMS for one student. A fake checks one NTLM login at a time, so students
+    who log in at once each need their own."""
+    nt_hash = nt_hash_from_password(Secret(FAKE_PASSWORD)).get_secret_value()
+    fake = FakeCms(bytes.fromhex(nt_hash))
+    for url, body in pages.items():
+        fake.pages[url] = Page(body=body)
+    return fake
 
 
 def downloads(fake_cms: FakeCms) -> list[str]:
@@ -146,18 +157,16 @@ def test_a_second_request_reuses_the_stored_file(
     assert (len(file_rows), len(job_rows)) == (1, 1)
 
 
-@pytest.mark.parametrize("same_process", [True, False])
 def test_concurrent_requests_for_a_new_file_download_it_once(
-    engine: Engine, store: FileStore, cms: FakeCms, same_process: bool
+    engine: Engine, store: FileStore, cms: FakeCms
 ) -> None:
     cms.pages[URL] = Page(body=BODY, read_delay=0.05)
-    first = FileDownloader(engine, store)
-    second = first if same_process else FileDownloader(engine, store)
+    downloader = FileDownloader(engine, store)
 
     async def both() -> tuple[StoredFile, StoredFile]:
         return await asyncio.gather(
-            first.ensure_file(fake_user(cms), URL),
-            second.ensure_file(fake_user(cms, "user-2"), URL),
+            downloader.ensure_file(fake_user(cms), URL),
+            downloader.ensure_file(fake_user(cms, "user-2"), URL),
         )
 
     results = asyncio.run(both())
@@ -168,6 +177,109 @@ def test_concurrent_requests_for_a_new_file_download_it_once(
     file_rows, job_rows = rows(engine)
     assert (len(file_rows), len(job_rows)) == (1, 1)
     assert len(files_in(store)) == 1
+
+
+def test_two_processes_downloading_the_same_new_file_share_one_row(
+    engine: Engine, store: FileStore
+) -> None:
+    both_downloading = asyncio.Barrier(2)
+    fakes = [student_cms({URL: BODY}) for _ in range(2)]
+
+    class Source(FakeCredentialSource):
+        async def credentials(self, user_id: str) -> CmsCredentials:
+            await both_downloading.wait()
+            return await super().credentials(user_id)
+
+    async def one(fake: FakeCms) -> StoredFile:
+        user = fake_user(fake, source=Source())
+        return await FileDownloader(engine, store).ensure_file(user, URL)
+
+    async def both() -> tuple[StoredFile, StoredFile]:
+        async with asyncio.timeout(10):
+            return await asyncio.gather(one(fakes[0]), one(fakes[1]))
+
+    results = asyncio.run(both())
+
+    assert [downloads(fake) for fake in fakes] == [[CMS_URL], [CMS_URL]]
+    assert sorted(result.downloaded for result in results) == [False, True]
+    assert {result.id for result in results} == {results[0].id}
+    file_rows, job_rows = rows(engine)
+    assert (len(file_rows), len(job_rows)) == (1, 1)
+    assert files_in(store) == [store.path(results[0].original_path)]
+
+
+def test_more_downloads_than_the_pool_has_connections_all_succeed(
+    engine: Engine, store: FileStore
+) -> None:
+    # The credentials come from the same pool, as the vault's do (T153).
+    small = create_engine(engine.url, pool_size=1, max_overflow=0, pool_timeout=5)
+
+    def query() -> None:
+        with small.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    class Source(FakeCredentialSource):
+        async def credentials(self, user_id: str) -> CmsCredentials:
+            await asyncio.to_thread(query)
+            return await super().credentials(user_id)
+
+    urls = [URL.replace("20261130120000", f"2026113012000{n}") for n in range(4)]
+    downloader = FileDownloader(small, store)
+
+    async def one(url: str) -> StoredFile:
+        fake = student_cms({url: BODY + url.encode()})
+        return await downloader.ensure_file(fake_user(fake, source=Source()), url)
+
+    async def run() -> list[StoredFile]:
+        return await asyncio.gather(*(one(url) for url in urls))
+
+    try:
+        stored = asyncio.run(run())
+    finally:
+        small.dispose()
+
+    assert [file.url for file in stored] == urls
+    assert all(file.downloaded for file in stored)
+
+
+def test_content_already_on_the_volume_is_not_replaced(
+    engine: Engine, store: FileStore, cms: FakeCms
+) -> None:
+    other = URL.replace("20261130120000", "20261130120001")
+    cms.pages[other] = Page(body=BODY)
+    downloader = FileDownloader(engine, store)
+    first = asyncio.run(downloader.ensure_file(fake_user(cms), URL))
+    written = store.path(first.original_path).stat()
+
+    second = asyncio.run(downloader.ensure_file(fake_user(cms), other))
+
+    assert second.downloaded
+    assert (second.original_path, second.size_bytes) == (
+        first.original_path,
+        first.size_bytes,
+    )
+    assert files_in(store) == [store.path(first.original_path)]
+    now = store.path(first.original_path).stat()
+    assert (now.st_ino, now.st_mtime_ns) == (written.st_ino, written.st_mtime_ns)
+
+
+def test_a_rename_that_loses_to_another_process_still_stores_the_file(
+    engine: Engine,
+    store: FileStore,
+    cms: FakeCms,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What the SMB share does when two processes rename to the same name (D15).
+    def lose(pending: PendingFile, relative: str) -> Path:
+        store.path(relative).write_bytes(BODY)
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(PendingFile, "commit", lose)
+
+    stored = asyncio.run(FileDownloader(engine, store).ensure_file(fake_user(cms), URL))
+
+    assert stored.downloaded
+    assert files_in(store) == [store.path(stored.original_path)]
 
 
 def test_several_files_at_once_wait_without_holding_a_connection(
@@ -204,9 +316,8 @@ def test_several_files_at_once_wait_without_holding_a_connection(
 
     assert [file.url for file in stored] == urls
     assert len(downloads(cms)) == 6
-    # Up to 6 files waited at a time; one downloading holds one connection.
+    # A file waits at every sample, so one that held a connection would keep it above 0.
     assert min(waiting_with) == 0
-    assert max(waiting_with) <= 1
 
 
 def test_a_file_that_was_stored_meanwhile_costs_no_allowance(
