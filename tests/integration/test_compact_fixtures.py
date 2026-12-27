@@ -65,7 +65,7 @@ def test_lectures_slides_and_sheets_drop_only_noise(outputs: dict[str, str]) -> 
     )
     assert pdf.count("Example:\n") == 8
     assert "### Pages 2\N{EN DASH}5 (build steps, fullest shown)" in pdf
-    # Page 9 has an image page 10 keeps, so it folds; the formula page is marked.
+    # Only page 10, the one shown, has a picture; the formula page is marked.
     assert "### Pages 8\N{EN DASH}10 (build steps, fullest shown)" in pdf
     assert re.findall(r"view_page\([^)]*page=(\d+)\)` for the exact form", pdf) == [
         "11"

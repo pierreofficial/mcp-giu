@@ -10,9 +10,10 @@ Only true noise is removed, per file type (`kind_of`):
 
 - PDF and PowerPoint: lines repeated among the first or last 2 lines of most pages
   (`HEADER_LINES`, `MIN_SHARE`, `MIN_PAGES`) are removed and shown once per chunk;
-  animation build steps are folded into their fullest page; pages with no text left
-  and no images (closing pages included, their phrase quoted) are listed on one line;
-  PDF pages that look like broken math get a `view_page` pointer.
+  animation build steps with nothing to see but text are folded into their fullest
+  page; pages with no text left and no images (closing pages included, their phrase
+  quoted) are listed on one line; PDF pages that look like broken math get a
+  `view_page` pointer.
 - Word: empty pages and whitespace. Word headers and footers aren't extracted.
 - Excel: consecutive pages of one sheet are joined, with the sheet heading and header
   row once per chunk, and trailing empty cells of a row are dropped.
@@ -41,7 +42,6 @@ from giu_cms_mcp.tools.output import Markdown, code, compose, escape_markdown, h
 type Kind = Literal["pdf", "slides", "word", "sheet", "text", "plain"]
 type Level = Literal["none", "maybe", "important"]
 """What there is to see on a page (T145): `important` pages are attached as images."""
-LEVELS: tuple[Level, ...] = ("none", "maybe", "important")
 
 HEADER_LINES = 2
 """A header or footer is among the first or last this many non-empty lines (Q1)."""
@@ -598,12 +598,14 @@ def page_block(
 
 def folds_into(earlier: CompactPage, later: CompactPage) -> bool:
     """Whether `earlier` is a build step of `later`: every line of it is on `later`,
-    and it has no image `later` lacks (D14 decision 3)."""
-    if earlier.page_no + 1 != later.page_no or not earlier.text.strip():
-        return False
-    if LEVELS.index(earlier.level) > LEVELS.index(later.level):
-        return False
-    return earlier.lines <= later.lines
+    and it has nothing else to see. Nothing stored tells the same drawing from another
+    one under the same title, so a page with one is never hidden (D14 decision 3)."""
+    return (
+        earlier.page_no + 1 == later.page_no
+        and bool(earlier.text.strip())
+        and not earlier.has_images
+        and earlier.lines <= later.lines
+    )
 
 
 def build_groups(pages: Sequence[CompactPage]) -> list[list[CompactPage]]:

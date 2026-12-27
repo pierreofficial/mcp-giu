@@ -93,7 +93,6 @@ from giu_cms_mcp.tools.compact import (
     CompactFile,
     CompactPage,
     Level,
-    build_groups,
     chunk_units,
     compact,
     estimate_tokens,
@@ -741,7 +740,7 @@ class FileText:
 
     def image_paths(self, start: int, end: int) -> dict[int, str]:
         """The images to attach to pages `start` to `end`, in reading order: those of
-        the important pages already drawn. A build group's is the page it shows."""
+        the important pages already drawn."""
         if not self.images_on or self.mode != "attached":
             return {}
         paths = {n: self.by_number[n].image_path for n in self.important(start, end)}
@@ -836,14 +835,9 @@ class FileText:
         return self.shown_at("important", start, end)
 
     def shown_at(self, level: Level, start: int, end: int) -> list[int]:
-        """The pages of `level` from `start` to `end`, without the build steps folded
-        into a later page, which shows the same and more."""
-        pages = [page for page in self.between(start, end) if not page.empty]
-        if all(page.level != level for page in pages):
-            return []
-        if start != end and self.compacted.kind in ("pdf", "slides"):
-            pages = [group[-1] for group in build_groups(pages)]
-        return [page.page_no for page in pages if page.level == level]
+        """The pages of `level` from `start` to `end`. A folded build step has nothing
+        to see but its text, so none of them is hidden."""
+        return [p.page_no for p in self.between(start, end) if p.level == level]
 
     def output(
         self, start: int, end: int, until: int, size: str, alone: bool = False

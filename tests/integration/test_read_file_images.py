@@ -847,27 +847,49 @@ def test_one_page_read_alone_has_its_image(
     assert NOT_ATTACHED not in str(after)
 
 
-def test_build_steps_share_the_image_of_the_step_shown(
+def test_diagrams_under_one_title_are_each_attached_or_named(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
-    steps = ["Fake title\nOne", "Fake title\nOne\nTwo", "Fake title\nOne\nTwo\nThree"]
-    others = [f"Fake topic {n * 7}" for n in range(4)]
-    pages = [FakePage(words) for words in steps + others]
-    serve(fake_cms, {PDF_URL: make_pdf(pages)})
-    read(fake_cms, engine, store)
-    looked_at(engine, store, dict.fromkeys([1, 2, 3], "important"))
+    diagrams = [
+        FakePage("Fake title", figure=n, picture="FAKE LABEL") for n in (1, 2, 3)
+    ]
+    steps = [FakePage("Fake list\nOne"), FakePage("Fake list\nOne\nTwo")]
+    serve(fake_cms, {PDF_URL: make_pdf([*diagrams, *steps])})
+    all_three = view(1).replace("page=1", 'pages="1-3"')
 
-    before, _, after = parts(read(fake_cms, engine, store))
-    # A step that shows more than the next one isn't folded into it.
-    looked_at(engine, store, {1: "important"})
-    apart = parts(read(fake_cms, engine, store))
+    def by_app(clock: FakeClock) -> list[list[str | bytes]]:
+        """What Claude, ChatGPT and Gemini get."""
+        replies = [
+            parts(read(fake_cms, engine, store, app=app, clock=clock))
+            for app in ("Claude", "ChatGPT", "Google")
+        ]
+        for reply in replies:
+            text = "\n".join(part for part in reply if isinstance(part, str))
+            assert re.findall(r"^### (.+)$", text, re.MULTILINE) == [
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Pages 4\N{EN DASH}5 (build steps, fullest shown)",
+            ]
+        return replies
 
-    assert "### Pages 1\N{EN DASH}3 (build steps, fullest shown)" in str(before)
-    assert str(before).endswith("_Image 1 of 1: page 3_")
-    assert NOT_ATTACHED not in str(after)
-    assert str(apart[0]).endswith(
-        "### Page 1\n\nFake title\nOne\n\n_Image 1 of 1: page 1_"
+    # Before OCR and before the worker looked at the pages.
+    [claude], [chatgpt], [gemini] = by_app(FakeClock(engine, store, ocr=False))
+    assert f"`{all_three}`" in str(claude)
+    assert f"`{all_three}`" in str(chatgpt)
+    assert "Pages 1\N{EN DASH}3" in str(gemini)
+
+    run_remaining_jobs(engine, store)
+    drawn = {1: IMAGE + b"1", 3: IMAGE + b"3"}
+    looked_at(engine, store, dict.fromkeys([1, 2, 3], "important"), drawn)
+    attached, [chatgpt], [gemini] = by_app(FakeClock(engine, store))
+
+    assert images_in([attached]) == [list(drawn.values())]
+    assert f"_Page 2: {NOT_ATTACHED} `{view(2)}` to see it._" in "\n".join(
+        part for part in attached if isinstance(part, str)
     )
+    assert f"`{all_three}`" in str(chatgpt)
+    assert "Pages 1\N{EN DASH}3" in str(gemini)
 
 
 def test_slides_and_files_in_a_zip_have_their_images(

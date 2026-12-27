@@ -55,7 +55,7 @@ Build steps, repeated headers and footers, empty slides and repeated spreadsheet
    - every line of each page is also on the next page;
    - no folded page has an image the shown page lacks: `has_images` set on a folded page but not on the shown one, or an `[Image text, …]` block not on the shown page.
 
-   Otherwise the pages are not folded. A folded group is shown as `### Pages 5–8 (build steps, fullest shown)` (`Slides` for PowerPoint), and the `view_page` note names the shown page. A group that crosses a chunk's end is folded within each chunk.
+   Otherwise the pages are not folded. A folded group is shown as `### Pages 5–8 (build steps, fullest shown)` (`Slides` for PowerPoint), and the `view_page` note names the shown page. A group that crosses a chunk's end is folded within each chunk. Changed by [T149](T149-fast-page-images.md): an earlier page with something to see is never folded, whatever the last page has.
 4. **Empty and closing pages:**
    - Pages with no text left and no images are listed on one line, for example `_Pages 12, 30: no text._`.
    - A page whose only text is a closing phrase from Q1 is treated as empty.
