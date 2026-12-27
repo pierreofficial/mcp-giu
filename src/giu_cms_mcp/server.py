@@ -32,7 +32,7 @@ from mcp.server.auth.provider import OAuthAuthorizationServerProvider, TokenVeri
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent
+from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent, Tool
 
 from giu_cms_mcp.auth.password_expiry import PasswordNotes
 from giu_cms_mcp.auth.telegram_link import TelegramNotifications
@@ -149,7 +149,22 @@ class _MeteredServer(MCPServer[ServerState]):
 
     It also gives each call its own budget for waiting on the student's rate limit
     (T143), except for `NO_WAIT_TOOLS`. The sync resumed after a call is outside it.
+
+    No tool publishes an output schema (T157).
     """
+
+    async def list_tools(self) -> list[Tool]:
+        """The registered tools, without the output schema the SDK makes from a
+        tool's return type.
+
+        Replies keep their structured copy, `{"result": <text>}`: a client that
+        still holds a definition with the schema rejects a reply without it.
+        Registering with `structured_output=False` would drop the copy too.
+        """
+        return [
+            tool.model_copy(update={"output_schema": None})
+            for tool in await super().list_tools()
+        ]
 
     async def call_tool(
         self,
