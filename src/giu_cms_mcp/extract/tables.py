@@ -66,6 +66,9 @@ NUMBER = re.compile(
     r"[\d.,:/%)\N{PLUS-MINUS SIGN}\N{MULTIPLICATION SIGN}x^\N{MINUS SIGN}+-]*"
 )
 
+CURRENCY = ("$", "\N{EURO SIGN}", "\N{POUND SIGN}")
+CLOSING = ("%", ")", ")%")
+
 type Box = tuple[float, float, float, float]
 type Rule = tuple[float, float, float]
 """A straight line: its height (level) or x (upright), its start and its end."""
@@ -256,6 +259,7 @@ def find_tables(
     def add(table: Table, most_empty: float = 0.6) -> None:
         if not any(overlaps(table.box, other.box) for other in tables):
             check(table, page_size, most_empty)
+            check_starts(table, between(table.box[1] - 40, table.box[1]))
             tables.append(table)
 
     for group in drawn.ruled:
@@ -267,14 +271,16 @@ def find_tables(
             with suppress(Doubtful):
                 add(boxed_open_table(group, box, nearby))
     for left, right, ends in drawn.open:
+        around = between(ends[0] - 60, ends[-1] + 60)
         nearby = [
-            word
-            for word in between(ends[0] - 60, ends[-1] + 60)
-            if left - JOIN <= word.middle[0] <= right + JOIN
+            word for word in around if left - JOIN <= word.middle[0] <= right + JOIN
         ]
         for start, end in open_areas(ends, nearby):
             with suppress(Doubtful):
-                add(open_table((left, start, right, end), drawn.loose, nearby))
+                box = left, start, right, end
+                table = open_table(box, drawn.loose, nearby)
+                check_not_part(table, box, drawn.loose, around)
+                add(table)
     for group in drawn.filled:
         box = bounds(*group)
         if any(overlaps(box, table.box) for table in tables):
@@ -440,6 +446,7 @@ def pieces_of(words: Iterable[Word]) -> list[Piece]:
             gap = word.box[0] - current[-1].box[2]
             if (
                 word.line != current[-1].line
+                or (word.text in CURRENCY and is_number(current[-1].text))
                 or gap > WIDE_GAP * word.size
                 or gap < -2 * word.size
             ):
@@ -484,6 +491,11 @@ def cell_text(words: Iterable[Word]) -> str:
 def is_number(text: str) -> bool:
     parts = text.split()
     return bool(parts) and all(NUMBER.fullmatch(part) for part in parts)
+
+
+def is_value(text: str) -> bool:
+    """A number, or one with a unit or a note, such as `(n=37)` or `5 mg`."""
+    return any(map(str.isdigit, text)) and sum(map(str.isalpha, text)) < 3
 
 
 def runs_on(one: Piece, following: Piece, room: float) -> bool:
@@ -539,6 +551,34 @@ def check(table: Table, page_size: tuple[float, float], most_empty: float) -> No
         raise Doubtful("mostly empty")
     if len(table.words) > MAX_CELL_WORDS * sum(filled):
         raise Doubtful("paragraphs")
+
+
+def with_signs(rows: list[list[str]]) -> list[list[str]]:
+    """`rows` with the `$` and `%` that stand in columns of their own put back beside
+    their numbers, so that each column has the title above it."""
+    index = 0
+    while index < len(rows[0]):
+        for signs, beside in ((CURRENCY, index + 1), (CLOSING, index - 1)):
+            start = next((n for n, row in enumerate(rows) if row[index] in signs), 0)
+            if (
+                0 < start <= MAX_HEADER_ROWS
+                and 0 < beside < len(rows[0])
+                and {row[index] for row in rows[start:]} <= {"", *signs}
+                and not any(row[index] and row[beside] for row in rows[:start])
+            ):
+                first, last = sorted((index, beside))
+                rows = [
+                    [
+                        *row[:first],
+                        f"{row[first]} {row[last]}".strip(),
+                        *row[last + 1 :],
+                    ]
+                    for row in rows
+                ]
+                index = first
+                break
+        index += 1
+    return rows
 
 
 def without_empty(rows: Sequence[Sequence[str]]) -> list[list[str]]:
@@ -597,13 +637,25 @@ def ruled_table(
             sum(item.box[3] - item.box[1] for item in items) for items in texts.values()
         )
         last = max(end[0] for end in spans.values())
-        if ys[last + 1] - ys[band] > TALL_ROW * text_height:
+        # A label can stand beside many rows. A number in a high box is a chart's bar.
+        lowest = max(
+            (
+                spans[column][0]
+                for column in texts
+                if is_number(cell_text(cells[band, column]))
+            ),
+            default=band,
+        )
+        if ys[lowest + 1] - ys[band] > TALL_ROW * text_height:
             raise Doubtful("a high row")
         rooms = {column: xs[spans[column][1] + 1] - xs[column] - 4 for column in texts}
-        if last == band and are_rows(texts, rooms, first=not rows, bands=bands):
-            for items in zip(*texts.values(), strict=True):
+        parts = None
+        if last == band:
+            parts = rows_between(texts, rooms, first=not rows, bands=bands)
+        if parts:
+            for part in parts:
                 row = [""] * columns
-                for column, item in zip(texts, items, strict=True):
+                for column, item in part.items():
                     row[column] = cell_text(item.words)
                 rows.append(row)
         else:
@@ -611,7 +663,8 @@ def ruled_table(
             for column in texts:
                 row[column] = cell_text(cells[band, column])
             rows.append(row)
-    return Table((xs[0], ys[0], xs[-1], ys[-1]), without_empty(rows), inside)
+    rows = with_signs(without_empty(rows))
+    return Table((xs[0], ys[0], xs[-1], ys[-1]), rows, inside)
 
 
 def check_not_labelled(nearby: Iterable[Word], left: float, right: float) -> None:
@@ -622,6 +675,29 @@ def check_not_labelled(nearby: Iterable[Word], left: float, right: float) -> Non
         after += 0 <= word.box[0] - right < TOUCHING
     if before > 1 or after > 1:
         raise Doubtful("labels beside it")
+
+
+def check_starts(table: Table, above: Iterable[Word]) -> None:
+    """A first row of values with more of the table over it is not the first row."""
+    if not any(is_number(cell) for cell in table.rows[0][1:]):
+        return
+    first = text_rows(pieces_of(table.words))[0]
+    left, _, right, _ = table.box
+    over = text_rows(
+        pieces_of(word for word in above if left <= word.middle[0] <= right)
+    )
+    if not over or first[0].middle - over[-1][0].middle > 3 * first[0].size:
+        return
+    level = sum(
+        any(
+            abs(one.box[2] - two.box[2]) < 3
+            or abs(one.box[0] + one.box[2] - two.box[0] - two.box[2]) < 6
+            for two in over[-1]
+        )
+        for one in first
+    )
+    if level > 1:
+        raise Doubtful("rows above it")
 
 
 def merged_cells(
@@ -682,37 +758,59 @@ def covers(rules: Iterable[Rule], start: float, end: float) -> bool:
     )
 
 
-def are_rows(
+def rows_between(
     texts: dict[int, list[Piece]], rooms: dict[int, float], first: bool, bands: int
-) -> bool:
-    """Whether the lines of text between two level lines are rows of their own, as in
-    a table ruled only under its header, and not cells whose text runs on."""
+) -> list[dict[int, Piece]] | None:
+    """The lines of text between two level lines as rows of their own, as in a table
+    ruled only under its header, or `None` for cells whose text runs on."""
     if len(texts) < 2 or max(map(len, texts.values())) < 2:
-        return False
-    heights = [[item.middle for item in items] for items in texts.values()]
-    level = all(
-        len(other) == len(heights[0])
-        and all(abs(a - b) < 3 for a, b in zip(other, heights[0], strict=True))
-        for other in heights[1:]
-    )
+        return None
+    parts = lined_up(texts)
     numbers = any(
         len(items) > 1 and all(is_number(cell_text(item.words)) for item in items)
+        for items in texts.values()
+    )
+    values = numbers or any(
+        max(len(items), 4) <= 2 * sum(is_value(cell_text(item.words)) for item in items)
         for items in texts.values()
     )
     running = sum(
         any(runs_on(one, two, rooms[column]) for one, two in pairwise(items))
         for column, items in texts.items()
     )
-    if not level:
-        broken = sum(len(items) > 1 for items in texts.values()) - running
-        if numbers or (broken > 1 and bands <= 3 and max(map(len, heights)) > 3):
-            raise Doubtful("rows that don't line up")
-        return False
-    if numbers:
-        return True
-    return not first and (
-        not running or (len(heights[0]) > 2 and len(texts) > 2 * running)
-    )
+    if parts and all(len(part) == len(texts) for part in parts):
+        if numbers:
+            return parts
+        few_run_on = len(parts) > 2 and len(texts) > 2 * running
+        return parts if not first and (not running or few_run_on) else None
+    broken = sum(len(items) > 1 for items in texts.values()) - running
+    lines = max(map(len, texts.values()))
+    if numbers or (values and not first):
+        fullest = max(texts.values(), key=len)
+        labels = sum(not is_value(cell_text(item.words)) for item in fullest)
+        if parts and not running and 2 * labels >= len(fullest):
+            return parts
+        raise Doubtful("rows that don't line up")
+    if broken > 1 and bands <= 3 and lines > 3:
+        raise Doubtful("rows that don't line up")
+    return None
+
+
+def lined_up(texts: dict[int, list[Piece]]) -> list[dict[int, Piece]] | None:
+    """The rows of the cell with the most lines, if every line beside it is at the
+    height of one of them."""
+    fullest = max(texts.values(), key=len)
+    rows: list[dict[int, Piece]] = [{} for _ in fullest]
+    for column, items in texts.items():
+        for item in items:
+            distance, index = min(
+                (abs(item.middle - other.middle), index)
+                for index, other in enumerate(fullest)
+            )
+            if distance > 0.4 * item.size or column in rows[index]:
+                return None
+            rows[index][column] = item
+    return rows
 
 
 # --- Open tables ---
@@ -760,6 +858,36 @@ def open_areas(
         start = max(end, start + 1)
 
 
+def check_not_part(
+    table: Table, box: Box, level: Iterable[Rule], around: Iterable[Word]
+) -> None:
+    """Lines with gaps, or lines under the numbers only, hold a part of a table."""
+    left, top, right, bottom = box
+    beside = [
+        rule
+        for rule in level
+        if top - 1 <= rule[0] <= bottom + 1
+        and rule[2] - rule[1] >= MIN_LEVEL
+        and (rule[2] < left or rule[1] > right)
+    ]
+    heights = grid_lines(
+        rule for rule in level if abs(rule[1] - left) <= JOIN >= abs(rule[2] - right)
+    )
+    shared = [y for y in heights if any(abs(rule[0] - y) < 1 for rule in beside)]
+    if len(shared) > 2:
+        raise Doubtful("lines beside it")
+    if sum(is_value(row[0]) for row in table.rows) * 2 < len(table.rows):
+        return
+    rows = {round(word.middle[1]) for word in table.words}
+    labels = {
+        round(word.middle[1])
+        for word in around
+        if word.box[2] < left and top <= word.middle[1] <= bottom
+    }
+    if 2 * sum(not labels.isdisjoint((y - 1, y, y + 1)) for y in rows) > len(rows):
+        raise Doubtful("labels beside it")
+
+
 def boxed_open_table(group: Group, box: Box, nearby: Sequence[Word]) -> Table:
     """A table whose upright lines don't separate all its columns."""
     level, upright = group
@@ -796,6 +924,10 @@ def open_table(
     whole = 0.95 * (right - left)
     wide = grid_lines(rule for rule in rules if rule[2] - rule[1] > whole)
     partial = [rule for rule in rules if rule[2] - rule[1] <= whole]
+    if upright and any(
+        wide[1] + DOUBLE < rule[0] < wide[-1] - DOUBLE for rule in partial
+    ):
+        raise Doubtful("cells over several rows")
     pieces = pieces_of(inside)
     bands = [
         band
@@ -816,15 +948,24 @@ def open_table(
         body.append(extra)
         inside += [word for row in extra for item in row for word in item.words]
         box = (left, top, right, max(item.box[3] for item in extra[-1]))
+    titles = rows_above(top, words, columns, header[0])
     if len(header) > MAX_HEADER_ROWS or has_numbers_under(header, columns):
         body.insert(0, header)
-        rows = []
-    else:
-        rows = header_rows(header, columns, partial)
+        header = []
+    if header and not any(
+        is_number(cell_text(item.words)) for row in header for item in row
+    ):
+        titles = []
+    if titles:
+        body.insert(0, header) if header else None
+        header = titles
+        inside += [word for row in titles for item in row for word in item.words]
+        box = (left, min(item.box[1] for item in titles[0]), right, box[3])
+    rows = header_rows(header, columns, partial) if header else []
     for band in body:
         rows += body_rows(band, columns)
     texts = [[cell_text(cell) for cell in row] for row in rows]
-    return Table(box, without_empty(texts), inside)
+    return Table(box, with_signs(without_empty(texts)), inside)
 
 
 def check_spacing(bands: Iterable[Sequence[Sequence[Piece]]]) -> None:
@@ -883,6 +1024,37 @@ def rows_below(
             break
         found.append(row)
         previous = row[0].middle
+    return found
+
+
+def rows_above(
+    top: float,
+    words: Iterable[Word],
+    columns: Sequence[tuple[float, float]],
+    first: Sequence[Piece],
+) -> list[list[Piece]]:
+    """The titles over the first line, in a table whose own first line isn't found."""
+    found: list[list[Piece]] = []
+    following = first
+    for row in reversed(
+        text_rows(pieces_of(word for word in words if word.middle[1] < top))
+    ):
+        size = min(item.size for item in (*row, *following))
+        over = [touched(item, columns) for item in row]
+        distance = following[0].middle - row[0].middle
+        if distance > 2.5 * size:
+            break
+        if found and distance > 1.5 * size:
+            if len({index for places in over for index in places}) > 1 < len(row):
+                raise Doubtful("rows above it")
+            break
+        # One text is a caption, unless it is the start of one column's title.
+        if len(row) < 2 and (not found or len(over[0]) != 1 or not over[0][0]):
+            break
+        if len({index for places in over for index in places}) < min(2, len(row)):
+            break
+        found.insert(0, row)
+        following = row
     return found
 
 
@@ -966,6 +1138,14 @@ def header_rows(
             if number + 1 < len(band):
                 over = titled(item, found, columns, partial, row, band[number + 1])
                 grouped = grouped or len(over) > 1
+            below = {
+                index
+                for other in band[number + 1 :]
+                for piece_below in other
+                for index in touched(piece_below, columns)
+            }
+            if len(over) > 2 and not below.issuperset(over):
+                raise Doubtful("a title over unclear columns")
             if cells[over[0]]:
                 raise Doubtful("two texts in one cell")
             cells[over[0]] = list(item.words)
