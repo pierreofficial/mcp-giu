@@ -243,6 +243,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T146](T146-website-deploys-and-previews.md) | [#356](https://github.com/pierreofficial/mcp-giu/issues/356) | Website merges always deploy, Dependabot gets no previews | In Review | Closing a PR no longer cancels the production deploy of the website, Dependabot's PRs run the checks without a preview, and TypeScript 7 waits for `@astrojs/check`. |
 | [T147](T147-images-per-part.md) | [#360](https://github.com/pierreofficial/mcp-giu/issues/360) | Every important image reaches the AI while it reads | In Review | A `read_file` part ends at the text limit or at 8 important images, so reading to "End of file" gives them all, and the footer says how many are still to come. |
 | [T148](T148-study-skills.md) | [#362](https://github.com/pierreofficial/mcp-giu/issues/362) | A library of study skills | In Review | `outline` takes a `task` (explain, summary, question, revision, practice) and starts its reply with the rules for that request, so a small question no longer reads the whole course. |
+| [T152](T152-small-fixes.md) | [#365](https://github.com/pierreofficial/mcp-giu/issues/365) | Small infrastructure, typing and lockfile fixes | In Review | An Infra run keeps the redirect from `unimcp.online`, types-openpyxl is updated, and the website's lockfile uses only the public npm registry. |
 
 ## M10 order
 

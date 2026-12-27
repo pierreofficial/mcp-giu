@@ -138,8 +138,7 @@ def sheet_rows(worksheet: ReadOnlyWorksheet, merges: Sequence[Range]) -> Grid:
     worksheet.reset_dimensions()
     grid = [
         [format_value(cell.value, cell.number_format) for cell in row]
-        # The stubs type `iter_rows` for `Worksheet` only.
-        for row in worksheet.iter_rows()  # type: ignore[misc]
+        for row in worksheet.iter_rows()
     ]
     fill_merged(grid, merges)
     rows = [row for row in grid if any(row)]

@@ -208,10 +208,12 @@ The website's hostnames ([T108](../docs/tasks/T108-website-custom-domain.md)): `
 | Stage | Adds |
 |---|---|
 | `off` | Nothing |
-| `subdomain` | `CNAME giu` → `swa-unimcp-prod`'s default address, then the custom domain `giu.unimcp.online` (`cname-delegation`). Static Web Apps validates the `CNAME` when the domain is added, then issues the certificate within minutes |
+| `subdomain` | `CNAME giu` → `swa-unimcp-prod`'s default address, then the custom domain `giu.unimcp.online` (`cname-delegation`). Static Web Apps validates the `CNAME` when the domain is added, then issues the certificate within minutes. It is also the default domain, so the app's other addresses redirect to it |
 | `apex` | An alias `A` record at `@` pointing at `swa-unimcp-prod`, and `TXT @` and `TXT _dnsauth` holding `siteApexValidationToken` (`TXT @` also holds `apexTxtValues`, in any stage) |
 
-The bare domain's custom domain itself isn't in Bicep: with `dns-txt-token` the deployment would wait for a validation that needs the token the new resource hasn't returned yet ([static-web-apps#608](https://github.com/Azure/static-web-apps/issues/608)). It is added by hand once, before the `apex` stage; an incremental deployment leaves it alone. Nor is the redirect: "Set default" on a custom domain is a portal action, with no ARM or `az` setting.
+The bare domain's custom domain itself isn't in Bicep: with `dns-txt-token` the deployment would wait for a validation that needs the token the new resource hasn't returned yet ([static-web-apps#608](https://github.com/Azure/static-web-apps/issues/608)). It is added by hand once, before the `apex` stage; an incremental deployment leaves it alone.
+
+The redirect is in Bicep: `isDefault: true` on the `giu.unimcp.online` custom domain, the same setting as the portal's "Set default". It must stay there, because a deployment without it clears the setting and the bare domain stops redirecting ([T152](../docs/tasks/T152-small-fixes.md)). Azure accepts the property, but no published API version declares it, so `main.bicep` turns off Bicep's warning BCP037 for that line.
 
 Nothing here costs money: Static Web Apps custom domains and certificates are free (the Free plan allows 2, which these use up), and DNS record sets in an existing zone only add query charges of cents. No new role: the Infra identity is already Contributor on the resource group, which the manual step also needs.
 
@@ -229,12 +231,12 @@ Nothing here costs money: Static Web Apps custom domains and certificates are fr
    az staticwebapp hostname show -n swa-unimcp-prod -g rg-unimcp-prod --hostname unimcp.online --query validationToken -o tsv   # repeat until not empty
    ```
 4. **`apex`** (a PR setting `siteDomainStage = 'apex'` and `siteApexValidationToken` to that token). What-if: `A/@`, `TXT/@` and `TXT/_dnsauth` `Create`. Apply, then wait until the `hostname show` above says `Ready` (minutes to 72 hours). `nslookup -type=TXT unimcp.online 8.8.8.8` shows the token. Bicep owns the whole `TXT @` record set: any other `TXT` value the bare domain needs later (SPF, another verification) goes into `main.bicep` next to the token, or the next apply removes it. Once `Ready`, `curl.exe -sI https://unimcp.online/favicon.ico` → 200: AI apps show the connector's icon from Google's favicon service for the registrable domain, `unimcp.online`.
-5. **The redirect, in the portal:** `swa-unimcp-prod` → Custom domains → `giu.unimcp.online` → Set default. Then:
+5. **Check the redirect,** here and after every Infra apply:
    ```powershell
    curl.exe -sI https://unimcp.online/                                          # 301, location: https://giu.unimcp.online/
    curl.exe -sI https://lemon-glacier-0495f190f.4.azurestaticapps.net/          # 301 to giu.unimcp.online
    ```
-   and open a PR's preview address, which must still serve that preview.
+   and open a PR's preview address, which must still serve that preview. If the redirect is missing, set it in the portal (`swa-unimcp-prod` → Custom domains → `giu.unimcp.online` → Set default) and find out why the apply didn't.
 
 A new environment starts at `off`. Going back from `apex` to `subdomain` deletes nothing: incremental deployments leave the records, so remove them by hand if needed.
 ## Region

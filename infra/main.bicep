@@ -204,7 +204,7 @@ var webCustomDomains = serverHostnameAdded
   : []
 var staticSiteName = 'swa-${prefix}-${environmentName}'
 // The website's hostnames (T108): <siteHostLabel>.<zone>, then the bare zone, which
-// the Static Web App redirects to it once that is set as its default domain (portal).
+// redirects to the first, the Static Web App's default domain (siteSubdomain).
 var siteDomainSet = !empty(dnsZoneName) && !empty(siteHostLabel)
 var siteHost = siteDomainSet ? '${siteHostLabel}.${dnsZoneName}' : ''
 var siteSubdomainOn = siteDomainSet && siteDomainStage != 'off'
@@ -434,12 +434,16 @@ resource siteCname 'Microsoft.Network/dnsZones/CNAME@2018-05-01' = if (siteSubdo
 }
 
 // cname-delegation checks the CNAME when it is added, so the deployment completes; the
-// certificate is issued afterwards and renewed while the CNAME stays.
+// certificate is issued afterwards and renewed while the CNAME stays. isDefault makes the
+// bare domain and the free address redirect here; a deployment without it clears the
+// setting (T152). Azure accepts it, but no published API version declares it.
 resource siteSubdomain 'Microsoft.Web/staticSites/customDomains@2024-11-01' = if (siteSubdomainOn) {
   parent: staticSite
   name: empty(siteHost) ? 'unused.invalid' : siteHost
   properties: {
     validationMethod: 'cname-delegation'
+    #disable-next-line BCP037
+    isDefault: true
   }
   dependsOn: [
     siteCname
