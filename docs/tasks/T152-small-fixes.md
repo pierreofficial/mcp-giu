@@ -1,7 +1,7 @@
 ---
 id: T152
 title: Small infrastructure, typing and lockfile fixes
-status: In Review
+status: Done
 milestone: M13
 related_prds: [P12]
 related_decisions: [D15, D17]
