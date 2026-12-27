@@ -37,8 +37,8 @@ Owner request (2026-12-27): images don't always arrive, and the link between the
 5. **`view_page` takes `pages`** (`"3, 7, 12-14"`) next to `page`, which is no longer required. A reply has at most 8 images and 4 MB, and names the other pages with a ready call. Up to 16 asked pages are drawn, so the second call finds its images.
 6. **Each app gets what it can see** (`ai_apps.py`, by the OAuth client's name): images attached (Claude and every unknown app, as before), text with one `view_page` call (ChatGPT), or text that names the drawings the student must open (Gemini's app).
 7. **Closing slides** (`ends_with_questions` in `tools/compact.py`): a slide with only "Questions?" and names takes no image place, like "Thank you". It is decided when the file is read, so stored files need no second look.
-
-8. **No useless wait** (`LARGE_DECK_BYTES` in `tools/files.py`): a first read waits up to 8 seconds for images, except for a PowerPoint file of 10 MB or more, which takes longer than that to convert.
+8. **A scan can be seen before it is read** (`scans` in `tools/files.py`): the images of its important pages are attached (or named, for ChatGPT) while OCR still runs. A read with no text to give waits up to 8 seconds for them.
+9. **Text doesn't wait** (`has_text`, `LARGE_DECK_BYTES`): while a file is in OCR, a read that has text answers at once and its images come with the next call. A PowerPoint file of 10 MB or more doesn't wait either: it takes longer than 8 seconds to convert.
 
 No migration: one job row per page stays, so the old and new versions of web and worker can run side by side.
 
@@ -50,7 +50,7 @@ No migration: one job row per page stays, so the old and new versions of web and
 - [x] ChatGPT gets no attached images and one call for the part's important pages. Evidence: `test_read_file_images.py::test_an_app_that_drops_attached_images_gets_one_call_that_shows_them`.
 - [x] Gemini's app gets no images and is told which pages hold drawings, and to tell the student. Evidence: `test_read_file_images.py::test_an_app_that_shows_no_images_is_told_which_pages_the_student_must_open`, and the same for `view_page`.
 - [x] An unknown app gets what it got before. Evidence: `test_read_file_images.py::test_an_app_not_known_gets_what_claude_gets`.
-- [x] A new file's first images come before its OCR, and a file opened meanwhile doesn't wait for the batch. Evidence: `test_page_lane.py::test_first_images_come_before_the_scanned_pages_are_read`, `::test_a_file_opened_during_ocr_is_extracted_before_the_next_page`.
+- [x] A new file's first images come before its OCR, and a file opened meanwhile doesn't wait for the batch. Evidence: `test_page_lane.py::test_first_images_come_before_the_scanned_pages_are_read`, `::test_a_file_opened_during_ocr_is_extracted_before_the_next_page`, and `test_read_file_images.py::test_a_scan_s_images_come_before_its_text`.
 - [x] A "Questions?" slide with names takes no image place; one with a question on it keeps it. Evidence: `test_read_file_images.py::test_a_questions_slide_with_names_takes_no_image_place_and_a_quiz_keeps_it`.
 - [x] The access rule, the images switch, complete text and the number of CMS requests stay the same. Evidence: the existing tests of `read_file`, `view_page` and the switch pass.
 

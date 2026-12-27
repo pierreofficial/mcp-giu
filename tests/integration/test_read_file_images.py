@@ -42,7 +42,7 @@ from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
-from giu_cms_mcp.tools.files import LARGE_DECK_BYTES
+from giu_cms_mcp.tools.files import LARGE_DECK_BYTES, MAX_ATTACHED_IMAGES
 from giu_cms_mcp.worker.visuals import LectureImages
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -449,6 +449,51 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     clock = FakeClock(engine, store, worker=False)
     read(fake_cms, engine, store, clock=clock)
     assert clock.waits == []
+
+
+def test_a_scan_s_images_come_before_its_text(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    scan = [FakePage(f"Fake scan {n}", scanned=True) for n in range(1, 11)]
+    serve(fake_cms, {PDF_URL: make_pdf(scan)})
+    read(fake_cms, engine, store)
+    looked_at(engine, store, dict.fromkeys(range(1, 11), "important"))
+
+    shown = parts(read(fake_cms, engine, store))
+    [chatgpt] = parts(read(fake_cms, engine, store, app="ChatGPT"))
+
+    assert shown.count(IMAGE) == MAX_ATTACHED_IMAGES
+    running = "_Pages 1\N{EN DASH}10: OCR still running"
+    assert running in str(shown[0])
+    assert str(shown[0]).endswith("_Image 1 of 8: page 1_")
+    assert "_Image 8 of 8: page 8_" in str(shown[-3])
+    rest = view(9).replace("page=9", 'pages="9-10"')
+    assert f"_Pages 9, 10: {NOT_ATTACHED} `{rest}` to see them._" in str(shown[-1])
+    assert running in str(chatgpt)
+    assert 'pages="1-10")` to see them._' in str(chatgpt)
+
+
+@pytest.mark.parametrize(
+    ("first_page_scanned", "waits"), [(True, True), (False, False)]
+)
+def test_only_a_read_with_no_text_yet_waits_for_images_during_ocr(
+    fake_cms: FakeCms,
+    engine: Engine,
+    store: FileStore,
+    first_page_scanned: bool,
+    waits: bool,
+) -> None:
+    lecture = [
+        FakePage("Fake intro", scanned=first_page_scanned),
+        FakePage("Fake scan", scanned=True),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    read(fake_cms, engine, store)
+    clock = FakeClock(engine, store, worker=False)
+
+    read(fake_cms, engine, store, clock=clock)
+
+    assert bool(clock.waits) == waits
 
 
 def test_a_large_deck_answers_before_the_worker_has_converted_it(

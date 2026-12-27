@@ -21,8 +21,9 @@ after its page's text (T145). A part ends at the token budget or once it holds
 `MAX_ATTACHED_IMAGES` of them, whichever comes first, so reading to the end of the file
 gives them all (T147). They are the pages the worker chose and drew while it was idle
 (`worker.visuals`); when it is about to do that for the part, `read_file` waits a few
-seconds (`FileReader.wait_for_images`), then answers with what is ready. The other pages
-with something to see are listed at the end with their `view_page` call.
+seconds (`FileReader.wait_for_images`), then answers with what is ready. Text that is
+ready doesn't wait while the file's OCR runs, and a scanned page's image comes before its
+text (T149). The other pages with something to see are listed at the end with their `view_page` call.
 What an app does with images decides how they are sent (`ai_apps`, T149): one that
 doesn't show `read_file`'s images to its AI gets text with one `view_page` call for the
 part's important pages, and one that shows no images gets none, and is told so.
@@ -608,6 +609,9 @@ async def _read(
         last = plan_chunk(units, text.fits(stop, size)) if not single else first
         if not text.unfinished(first, last) or reader.clock() >= deadline:
             break
+        # Text that is ready doesn't wait for the images of a file still in OCR.
+        if text.pending_ocr and text.has_text(first, last):
+            break
         if not await reader.wait_for_images(
             stored.id,
             inner_path or "",
@@ -623,6 +627,10 @@ async def _read(
         images, too_many = await reader.read_images(paths, MAX_ATTACHED_BYTES)
         if too_many is not None:
             last = max(end for _, end in units if end < too_many)
+    scans = text.scan_paths(first, last)
+    if scans:
+        left = MAX_ATTACHED_BYTES - sum(map(len, images.values()))
+        images |= (await reader.read_images(scans, left))[0]
     return text.content(first, last, stop, size, alone=single, images=images)
 
 
@@ -742,6 +750,29 @@ class FileText:
         paths = {n: self.by_number[n].image_path for n in self.important(start, end)}
         return {number: path for number, path in paths.items() if path is not None}
 
+    def scans(self, start: int, end: int) -> list[int]:
+        """The important pages of a scan that OCR hasn't read yet: until then, their
+        image is all there is of them."""
+        if not self.images_on:
+            return []
+        return [
+            number
+            for number in sorted(self.waiting)
+            if start <= number <= end and self.by_number[number].visual == "important"
+        ]
+
+    def scan_paths(self, start: int, end: int) -> dict[int, str]:
+        """The images of `scans` to attach, in the places the pages with text leave."""
+        if self.mode != "attached":
+            return {}
+        left = MAX_ATTACHED_IMAGES - len(self.image_paths(start, end))
+        paths = {n: self.by_number[n].image_path for n in self.scans(start, end)}
+        ready = [(number, path) for number, path in paths.items() if path is not None]
+        return dict(ready[:left])
+
+    def has_text(self, start: int, end: int) -> bool:
+        return any(not page.empty for page in self.between(start, end))
+
     def unfinished(self, start: int, end: int) -> bool:
         """Whether it is worth waiting for the worker to look at, or draw, one of these
         pages: only their numbers matter to an app that opens them with `view_page`,
@@ -837,7 +868,8 @@ class FileText:
         alone: bool,
         images: Mapping[int, bytes],
     ) -> list[TextContent | ImageContent]:
-        """`output` with each of `images` after its page's text and label."""
+        """`output` with each of `images` after its page's text and label. Those of
+        `scans` come last, after the line that says OCR is still running."""
         texts = self._segments(start, end, until, size, alone, images)
         content: list[TextContent | ImageContent] = [_text(texts[0])]
         for data, text in zip(images.values(), texts[1:], strict=True):
@@ -867,13 +899,20 @@ class FileText:
             blocks = render_chunk(self.compacted, start, end, self.page_call, slides)
         unit = "slide" if slides else "page"
         segments = [[self.title, size if start == 1 else ""]]
+
+        def attach(page: int) -> None:
+            count = f"Image {len(segments)} of {len(images)}"
+            segments[-1].append(Markdown(f"_{count}: {unit} {page}_"))
+            segments.append([])
+
         for block in blocks:
             segments[-1].append(block.text)
             if block.page is not None and block.page in images:
-                count = f"Image {len(segments)} of {len(images)}"
-                segments[-1].append(Markdown(f"_{count}: {unit} {block.page}_"))
-                segments.append([])
+                attach(block.page)
         segments[-1] += _pending_lines(self.pending, start, end, slides)
+        for page in self.scans(start, end):
+            if page in images:
+                attach(page)
         segments[-1].append(self.unread_line(start, end))
         segments[-1] += self.image_lines(start, end, images)
         segments[-1].append(self.zip_hint)
@@ -898,7 +937,8 @@ class FileText:
         worker hasn't looked at yet (T145 requirement 3)."""
         if not self.images_on:
             return []
-        important = [n for n in self.important(start, end) if n not in attached]
+        pages = sorted([*self.important(start, end), *self.scans(start, end)])
+        important = [n for n in pages if n not in attached]
         maybe = self.shown_at("maybe", start, end)
         unchecked = []
         if self.drawn_type:

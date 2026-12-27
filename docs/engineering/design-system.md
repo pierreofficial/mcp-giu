@@ -441,7 +441,7 @@ _Pages 1–6: not checked for drawings yet; reading this part again in a few min
 ```
 
 - The first line is for important pages not drawn yet, that can't be drawn, or whose image is too large. The second is for weaker signs of a drawing, and for a small picture of text that OCR didn't read. The third appears only between a file's first read and the worker's look at it. A closing slide (at most 200 characters, with a line that only thanks the audience, or nothing but closing phrases and contact lines) is on the second line at most, so it takes no image place. So is one with only "Questions?" and names, if it is one of the file's last two pages or the names are also on page 1; any other text on it keeps its image ([T149](../tasks/T149-fast-page-images.md)).
-- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while another file's extraction or images come first. A new file's first 8 images are drawn before its OCR, so its first read waits for them too ([T149](../tasks/T149-fast-page-images.md)). A PowerPoint file of 10 MB or more (`LARGE_DECK_BYTES`) takes longer than that to convert, so a read answers at once until its pages have been looked at.
+- **A short wait:** when the worker is about to choose or draw the part's images, `read_file` waits up to 8 seconds for them (`IMAGE_WAIT_SECONDS`), then answers with what is ready. It doesn't wait while another file's extraction or images come first. Nor does it wait when the file is still in OCR and the part has text: the text comes at once, and the images, drawn before the OCR, with the next read or `view_page` ([T149](../tasks/T149-fast-page-images.md)). A part with nothing but scanned pages has no text to give yet, so it waits: the images of its important pages come after the line that says OCR is still running. A PowerPoint file of 10 MB or more (`LARGE_DECK_BYTES`) takes longer than that to convert, so a read answers at once until its pages have been looked at.
 - Images never change the text. The size line at the top counts text only, an image is about 1,500 tokens more; its number of calls includes the parts that end on images.
 
 #### What each app gets
@@ -454,7 +454,7 @@ The app is known by the name it registered its OAuth client with, in any case ([
 | ChatGPT | `ChatGPT` | Text, and one call for the part's important pages | Images |
 | Gemini's app | `Google` | Text, and the pages it can't see | Text that says so, with the `read_file` call for the page's text |
 
-ChatGPT gets this line at the end of a part, which still ends at 8 important images. It comes at once, unless the worker is about to look at the part's pages (then after at most 8 seconds):
+ChatGPT gets this line at the end of a part, which still ends at 8 important images. It comes at once, unless the worker is about to look at the part's pages (then after at most 8 seconds, by the same rule):
 
 ```
 _Slides 14, 17: **important drawings**, part of the lecture, not shown by read_file in this app. Before you explain this part, use `view_page(course=2617, season=70, contentId=1234, pages="14, 17")` to see them._
