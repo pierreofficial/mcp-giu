@@ -818,7 +818,7 @@ How many tables were **missed** in these 14 files was not counted.
 T149 draws a page that a student waits for at once, whatever else the worker is doing, and makes a new file's first images before its OCR.
 
 - **Before:** `main` at `6e45c70` (T160)
-- **After:** T149, `src/` at `c87210c`
+- **After:** T149, `src/` at `c87210c`. The first reply of a new file changed after that and has [its own table](#the-first-reply-waits-for-its-images).
 - **Date:** 2026-12-27. The real worker ran in a Docker container with 1 CPU and 2 GB, as in production, on a Windows 11 PC (AMD EPYC). Both sides took turns in 3 iterations of about 30 minutes. Other work ran on the PC at the same time.
 - **Files:** public lecture slides, papers and a scan: a deck, a 22 MB deck, a 22-page and a 67-page PDF, and a 15-page scan. The 4 files without important pages are made up: two have only text, two have a logo on every page.
 - **Command:** `python tests/benchmark/page_images.py FOLDER --parts idle,ocr,new,reply`. Times are what an AI app waits for, without the network and the CMS.
@@ -865,8 +865,28 @@ Median of 3 reads, in seconds after the first call.
 | | After | 7.82 (with 3 to 5 images) | **6.70** | – | 161.84 | 161.84 |
 
 - The first images go before OCR on the same CPU, so the text inside pictures is complete 6 to 18 s later. The page's own text is in the first reply, sooner than before.
-- The first reply of the two decks and the 67-page PDF has no images on either side; the next call has them. The 22-page PDF's first reply has its 3 images on both sides.
+- In these runs the first reply of the two decks and the 67-page PDF had no images on either side. In the final version it does, except for the 22 MB deck: see the next table. The 22-page PDF's first reply has its 3 images on both sides.
 - A scan's first reply waits up to 8 s, because it has no text to give without its images.
+
+### The first reply waits for its images
+
+`read_file` now waits up to 8 seconds for the images of its part while the file is still in OCR. Before is `c87210c`, which answered at once, and after is the final version of T149. Median seconds of 3 reads (`--parts new --app Claude` and `--app ChatGPT`), with both sides taking turns.
+
+| File | App | First reply | Important images in it | First image drawn | OCR starts | OCR complete |
+|---|---|---|---|---|---|---|
+| Deck | Claude | 0.38 → 7.30 | 0 → **8 of 8** | 5.87 → 5.89 | 7.19 → 7.23 | 14.10 → 14.50 |
+| | ChatGPT | 0.36 → 5.42 | the call names its 8 pages | 5.85 → 5.50 | 7.18 → 6.83 | 13.90 → 13.27 |
+| 67-page PDF | Claude | 3.15 → 8.52 | 0 → **2 of 2** | 8.13 → 7.92 | 10.46 → 10.19 | 14.69 → 14.42 |
+| | ChatGPT | 3.15 → 7.79 | the call names its 2 pages | 7.98 → 8.02 | 10.33 → 10.30 | 14.59 → 14.53 |
+| 22 MB deck | Claude | 1.32 → 1.37 | 0 of 6 | 19.07 → 18.24 | 20.29 → 19.45 | 42.16 → 41.08 |
+| | ChatGPT | 1.31 → 1.32 | pages not checked yet | 18.66 → 18.45 | 19.82 → 19.68 | 41.31 → 40.94 |
+| Scan | Claude | 8.45 → 8.45 | 4 → 4 of 5 | 7.54 → 7.35 | 8.59 → 8.52 | 178.25 → 174.14 |
+| | ChatGPT | 7.68 → 7.04 | the call names its 5 pages | 7.78 → 7.20 | 8.96 → 8.32 | 180.30 → 182.75 |
+
+- The wait costs OCR nothing: it starts and ends when it did before.
+- A PowerPoint file of 10 MB or more still answers at once, because LibreOffice needs longer than the 8 seconds to convert it.
+- In 1 of 3 ChatGPT reads of the scan on each side, the 8 seconds ended before its pages had been looked at, so the reply couldn't name them yet.
+- The worker's peak in these runs was 1.22 GiB before and 1.23 GiB after.
 
 ### A new file without important pages
 
@@ -879,6 +899,7 @@ First reply in seconds, median / slowest of 12 reads.
 | PDF, 20 pages with a logo | 3.64 / 4.17 | **2.72 / 3.25** |
 | PowerPoint, 12 slides with a logo | 4.64 / 5.18 | **4.00 / 4.60** |
 
+- The later changes made no difference here. 16 more reads of each logo file, `c87210c` against the final version on a busier PC: 3.54 → 3.58 s for the PDF and 5.29 → 4.88 s for the PowerPoint file.
 - A logo is a picture, so the reader waits to learn whether the page matters. Files whose pages do matter get their images in the first reply this way.
 
 ### What each app gets

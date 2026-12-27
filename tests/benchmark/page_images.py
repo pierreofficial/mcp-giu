@@ -14,8 +14,9 @@ checkout's `src` first in `PYTHONPATH`. Only numbers are printed.
 - `idle`, `ocr`: 1, 8 and 16 pages of `pages.pdf` asked for at once, by one-page calls
   and, where the tool has it, by one call with `pages`; while the worker is idle, and
   while it reads `--ocr-file` (`scan.pdf`). The time of each page and of the last one.
-- `new`: the first `read_file` of each file, the images in its reply, and when its text
-  and its first 1 and 8 important images were stored.
+- `new`: the first `read_file` of each file as `--app`, the images in its reply, how many
+  important pages its part has and how many of them the reply shows or names, when OCR
+  started, and when its text and its first 1 and 8 important images were stored.
 - `reply`: what `read_file` of the finished file sends to each app.
 """
 
@@ -208,9 +209,11 @@ class Bench:
                     " count(*) FILTER (WHERE visual = 'important') AS important,"
                     " count(*) FILTER (WHERE visual IS NULL) AS unchecked,"
                     " count(*) FILTER (WHERE visual = 'important' AND image_path"
-                    " IS NOT NULL) AS images, bool_or(visual_queued) AS queued"
+                    " IS NOT NULL) AS images, bool_or(visual_queued) AS queued,"
+                    " EXISTS (SELECT 1 FROM jobs WHERE jobs.file_id = f.id AND"
+                    " kind = 'ocr' AND locked_at IS NOT NULL) AS ocr"
                     " FROM files f LEFT JOIN file_pages p ON p.file_id = f.id"
-                    " WHERE f.url LIKE :url GROUP BY f.status",
+                    " WHERE f.url LIKE :url GROUP BY f.id",
                     url=f"%{self.items[name].url}",
                 )
                 now = round(time.perf_counter() - started, 2)
@@ -218,6 +221,8 @@ class Bench:
                     row = rows[0]
                     if row.pages:
                         times.setdefault("pages_stored", now)
+                    if row.ocr:
+                        times.setdefault("ocr_started", now)
                     if row.status == "ready":
                         times.setdefault("text_complete", now)
                     if row.images:
@@ -241,7 +246,40 @@ class Bench:
         times["reply_images"] = sum(isinstance(p, ImageContent) for p in result.content)
         done.set()
         await watching
+        times |= self.first_part(name, result)
         return times
+
+    def first_part(self, name: str, result: Any) -> dict[str, int]:
+        """The important pages of the part that was read, and those of them the reply
+        shows or names in its `view_page` call."""
+        from benchmark.measure import result_text
+
+        text = result_text(result)
+        last = re.search(r"Read (?:page|slide)s? (?:1\N{EN DASH})?(\d+) of", text)
+        rows = self.sql(
+            "SELECT page_no FROM file_pages WHERE file_id = :id AND page_no <= :last"
+            " AND visual = 'important'",
+            id=self.file_id(name),
+            last=int(last.group(1)) if last else 0,
+        )
+        shown = {
+            int(n) for n in re.findall(r"_Image \d+ of \d+: (?:page|slide) (\d+)", text)
+        }
+        named: set[int] = set()
+        for pages in re.findall(
+            r'view_page\([^)]*pages="([^"]*)"\)` to see them', text
+        ):
+            for pair in pages.split(","):
+                first, _, end = pair.partition("-")
+                named |= set(range(int(first), int(end or first) + 1))
+        for page in re.findall(r"view_page\([^)]*page=(\d+)\)` to see it\.", text):
+            named.add(int(page))
+        important = {row.page_no for row in rows}
+        return {
+            "part_important": len(important),
+            "part_shown": len(important & shown),
+            "part_named": len(important & named),
+        }
 
     async def reply(self, name: str, app: str | None) -> dict[str, Any]:
         from benchmark.measure import estimate_tokens, result_text
@@ -264,12 +302,16 @@ class Bench:
 
 
 async def measure(
-    bench: Bench, rounds: int, parts: Sequence[str], ocr_file: str
+    bench: Bench,
+    rounds: int,
+    parts: Sequence[str],
+    ocr_file: str,
+    app: str | None = None,
 ) -> dict[str, Any]:
     from mcp.client import Client
 
     results: dict[str, Any] = {"idle": [], "ocr": [], "new": {}, "reply": {}}
-    async with Client(bench.server()) as client:
+    async with Client(bench.server(app)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         together = [False]
         if "pages" in tools["view_page"].input_schema["properties"]:
@@ -302,9 +344,9 @@ async def measure(
         for name in bench.items:
             if bench.file_id(name) is None:
                 continue
-            for app in ("Claude", "ChatGPT", "Google"):
-                results["reply"].setdefault(name, {})[app] = await bench.reply(
-                    name, app
+            for reader in ("Claude", "ChatGPT", "Google"):
+                results["reply"].setdefault(name, {})[reader] = await bench.reply(
+                    name, reader
                 )
     return results
 
@@ -323,6 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--parts", default="idle,ocr,new,reply")
     parser.add_argument("--ocr-file", default="scan.pdf")
+    parser.add_argument("--app", help="the app that asks, for example ChatGPT")
     args = parser.parse_args(argv)
     quiet()
     engine = create_engine(load_settings(os.environ))
@@ -331,7 +374,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("ready", file=sys.stderr, flush=True)
         bench = Bench(args.folder, engine, FileStore.from_environ(os.environ))
         parts = args.parts.split(",")
-        results = asyncio.run(measure(bench, args.rounds, parts, args.ocr_file))
+        results = asyncio.run(
+            measure(bench, args.rounds, parts, args.ocr_file, args.app)
+        )
     finally:
         engine.dispose()
     print(json.dumps(results))

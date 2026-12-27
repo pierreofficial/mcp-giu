@@ -21,9 +21,9 @@ after its page's text (T145). A part ends at the token budget or once it holds
 `MAX_ATTACHED_IMAGES` of them, whichever comes first, so reading to the end of the file
 gives them all (T147). They are the pages the worker chose and drew while it was idle
 (`worker.visuals`); when it is about to do that for the part, `read_file` waits a few
-seconds (`FileReader.wait_for_images`), then answers with what is ready. Text that is
-ready doesn't wait while the file's OCR runs, and a scanned page's image comes before its
-text (T149). The other pages with something to see are listed at the end with their `view_page` call.
+seconds (`FileReader.wait_for_images`), then answers with what is ready. A new file's
+first images are made before its OCR, so the wait is as short then, and a scanned page's
+image comes before its text (T149). The other pages with something to see are listed at the end with their `view_page` call.
 What an app does with images decides how they are sent (`ai_apps`, T149): one that
 doesn't show `read_file`'s images to its AI gets text with one `view_page` call for the
 part's important pages, and one that shows no images gets none, and is told so.
@@ -609,9 +609,6 @@ async def _read(
         last = plan_chunk(units, text.fits(stop, size)) if not single else first
         if not text.unfinished(first, last) or reader.clock() >= deadline:
             break
-        # Text that is ready doesn't wait for the images of a file still in OCR.
-        if text.pending_ocr and text.has_text(first, last):
-            break
         if not await reader.wait_for_images(
             stored.id,
             inner_path or "",
@@ -769,9 +766,6 @@ class FileText:
         paths = {n: self.by_number[n].image_path for n in self.scans(start, end)}
         ready = [(number, path) for number, path in paths.items() if path is not None]
         return dict(ready[:left])
-
-    def has_text(self, start: int, end: int) -> bool:
-        return any(not page.empty for page in self.between(start, end))
 
     def unfinished(self, start: int, end: int) -> bool:
         """Whether it is worth waiting for the worker to look at, or draw, one of these

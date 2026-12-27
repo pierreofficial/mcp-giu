@@ -32,18 +32,23 @@ from generated_files import (
 )
 from mcp.client import Client
 from mcp.types import CallToolResult, ImageContent, TextContent
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, func, select, text, update
 from tool_harness import call, dev_server
 from tool_harness import text as result_text
 
 from giu_cms_mcp.store.files import file_pages, files
-from giu_cms_mcp.store.reader import IMAGE_WAIT_SECONDS, POLL_SECONDS
+from giu_cms_mcp.store.first_images import FIRST_IMAGES
+from giu_cms_mcp.store.reader import (
+    IMAGE_WAIT_SECONDS,
+    NO_PROGRESS_SECONDS,
+    POLL_SECONDS,
+)
 from giu_cms_mcp.store.settings import LECTURE_IMAGES_PAUSED, write_flag
 from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.tools import files as file_tools
 from giu_cms_mcp.tools.compact import CHARS_PER_TOKEN, TOKEN_BUDGET
 from giu_cms_mcp.tools.files import LARGE_DECK_BYTES, MAX_ATTACHED_IMAGES
-from giu_cms_mcp.worker.visuals import LectureImages
+from giu_cms_mcp.worker.visuals import FirstImages, LectureImages
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -113,7 +118,7 @@ def parts(result: CallToolResult) -> list[str | bytes]:
     shown: list[str | bytes] = []
     for part in result.content:
         if isinstance(part, ImageContent):
-            assert part.mime_type == "image/png"
+            assert part.mime_type in ("image/png", "image/jpeg")
             shown.append(base64.b64decode(part.data))
         else:
             assert isinstance(part, TextContent)
@@ -476,27 +481,111 @@ def test_a_scan_s_images_come_before_its_text(
     assert 'pages="1-10")` to see them._' in str(chatgpt)
 
 
+class FirstImagesClock(FakeClock):
+    """A `FakeClock` whose worker makes a new file's first images and never reaches its
+    OCR, as when the OCR takes longer than a read may wait."""
+
+    def __init__(self, engine: Engine, store: FileStore) -> None:
+        super().__init__(engine, store, ocr=False)
+        self.images = FirstImages(engine, store)
+
+    async def sleep(self, seconds: float) -> None:
+        await super().sleep(seconds)
+        await asyncio.to_thread(self.images.run_next)
+
+
 @pytest.mark.parametrize(
-    ("first_page_scanned", "waits"), [(True, True), (False, False)]
+    ("app", "images"), [("Claude", 2), ("ChatGPT", 0), ("Google", 0)]
 )
-def test_only_a_read_with_no_text_yet_waits_for_images_during_ocr(
-    fake_cms: FakeCms,
-    engine: Engine,
-    store: FileStore,
-    first_page_scanned: bool,
-    waits: bool,
+def test_the_first_read_of_a_file_still_in_ocr_waits_for_what_the_app_can_use(
+    fake_cms: FakeCms, engine: Engine, store: FileStore, app: str, images: int
 ) -> None:
     lecture = [
-        FakePage("Fake intro", scanned=first_page_scanned),
+        FakePage("Fake intro"),
+        FakePage("Fake figure", figure=1),
+        FakePage("Fake plot", figure=2),
         FakePage("Fake scan", scanned=True),
     ]
     serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    clock = FirstImagesClock(engine, store)
+
+    try:
+        shown = parts(read(fake_cms, engine, store, app=app, clock=clock))
+    finally:
+        clock.images.close()
+
+    words = "".join(part for part in shown if isinstance(part, str))
+    assert "OCR still running" in words
+    assert sum(isinstance(part, bytes) for part in shown) == images
+    with engine.connect() as connection:
+        looked = connection.execute(
+            select(func.count(file_pages.c.visual))
+        ).scalar_one()
+        last_drawn = connection.execute(
+            select(file_pages.c.image_path).where(file_pages.c.page_no == 3)
+        ).scalar_one()
+    if app == "Claude":
+        assert "Image 1 of " in words and "image not attached" not in words
+    elif app == "ChatGPT":
+        # The numbers are enough for the call: it doesn't wait for the drawing.
+        assert looked == 4 and last_drawn is None
+        assert re.search(r'view_page\([^)]*pages="2-3', words)
+    else:
+        assert looked == 0
+
+
+def test_a_later_part_of_a_file_in_ocr_does_not_wait_once_the_first_images_are_made(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = [FakePage(f"Fake page {n}", figure=n) for n in range(1, 11)]
+    serve(
+        fake_cms, {PDF_URL: make_pdf([*lecture, FakePage("Fake scan", scanned=True)])}
+    )
     read(fake_cms, engine, store, clock=FakeClock(engine, store, ocr=False))
+    pages = range(1, 11)
+    drawn = {n: IMAGE for n in pages if n <= FIRST_IMAGES}
+    levels = dict.fromkeys(pages, "important")
+    looked_at(engine, store, levels, drawn, queued=[9, 10])
     clock = FakeClock(engine, store, worker=False)
 
-    read(fake_cms, engine, store, clock=clock)
+    [later] = parts(read(fake_cms, engine, store, pages="9-10", clock=clock))
 
-    assert bool(clock.waits) == waits
+    assert clock.waits == []
+    assert f"_Pages 9, 10: {NOT_ATTACHED}" in str(later)
+
+
+def test_a_wait_that_was_no_use_is_not_repeated_until_the_worker_does_something(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    serve(fake_cms, {PDF_URL: make_pdf([FakePage("Fake figure", figure=1)] * 3)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+    clock = FakeClock(engine, store, worker=False)
+    server = dev_server(fake_cms, file_reader=reader(engine, store, clock))
+
+    def waited() -> float:
+        before = clock.now
+        result = call(server, "read_file", contentId=5001, **COURSE)
+        assert not result.is_error, result_text(result)
+        return clock.now - before
+
+    def attempts(count: int) -> None:
+        with engine.begin() as connection:
+            connection.execute(update(files).values(visual_attempts=count))
+
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == 0
+    # It starts on the file, which may take longer than one read waits.
+    attempts(1)
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == IMAGE_WAIT_SECONDS
+    # It has looked at the pages, then stops again.
+    looked_at(engine, store, {2: "important"}, {}, queued=[2])
+    attempts(0)
+    assert waited() == IMAGE_WAIT_SECONDS
+    assert waited() == 0
+    clock.now += NO_PROGRESS_SECONDS
+    assert waited() == IMAGE_WAIT_SECONDS
 
 
 def test_a_scan_read_again_in_the_background_is_shown_like_a_finished_one(

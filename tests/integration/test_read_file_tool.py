@@ -285,7 +285,8 @@ def test_a_scanned_pdf_is_read_in_part_while_ocr_runs(
     serve(fake_cms, {PDF_URL: pdf})
 
     # Extraction is done, so the typed pages come back without waiting for OCR.
-    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    partial_read, _ = read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
     run_remaining_jobs(engine, store)
     complete, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
 
@@ -322,7 +323,8 @@ def test_pages_ocr_did_not_reach_are_named_and_never_counted_as_read(
         ]
     )
     serve(fake_cms, {PDF_URL: pdf})
-    read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
     handlers = {"ocr": partial(handle_ocr, engine, store, timeout=0.01)}
     assert run_one(engine, "worker-a", handlers)
 
@@ -361,8 +363,9 @@ def test_a_pending_embedded_image_is_named_by_its_page(
     )
     serve(fake_cms, {PDF_URL: pdf})
 
-    result, _ = read(fake_cms, engine, store, contentId=5001, pages=2, **COURSE)
-    partial_read, _ = read(fake_cms, engine, store, contentId=5001, **COURSE)
+    clock = FakeClock(engine, store, ocr=False)
+    result, _ = read(fake_cms, engine, store, clock, contentId=5001, pages=2, **COURSE)
+    partial_read, _ = read(fake_cms, engine, store, clock, contentId=5001, **COURSE)
 
     again = "read_file(course=2617, season=70, contentId=5001, pages=1)"
     # The pending page is outside the chunk, so only the footer mentions it.

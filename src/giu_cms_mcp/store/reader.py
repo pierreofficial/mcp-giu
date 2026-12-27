@@ -32,6 +32,7 @@ from sqlalchemy import (
     ColumnElement,
     Engine,
     FromClause,
+    ScalarSelect,
     and_,
     case,
     func,
@@ -75,6 +76,9 @@ EXTRACTION_WAIT_SECONDS = 20.0
 IMAGE_WAIT_SECONDS = 8.0
 """How long one `read_file` call waits for its pages to be looked at and drawn (T147)."""
 POLL_SECONDS = 0.25
+NO_PROGRESS_SECONDS = 60.0
+"""How long reads of a file don't wait for its images again after a wait in which the
+worker did nothing for it, for example because it isn't running (T149)."""
 FINISHED = frozenset({"ready", "failed"})
 
 logger = logging.getLogger(__name__)
@@ -87,6 +91,16 @@ def _started(file: FromClause) -> ColumnElement[bool]:
         select(file_pages.c.page_no)
         .where(file_pages.c.file_id == file.c.id, file_pages.c.visual_queued)
         .exists(),
+    )
+
+
+def _count_pages(which: ColumnElement[bool]) -> ScalarSelect[int]:
+    """How many pages of the file in the outer query are `which`."""
+    return (
+        select(func.count())
+        .select_from(file_pages)
+        .where(file_pages.c.file_id == files.c.id, which)
+        .scalar_subquery()
     )
 
 
@@ -135,6 +149,9 @@ class ImageWork(NamedTuple):
     queued: bool
     next: bool
     """The worker does it now, or as soon as it has no job."""
+    progress: tuple[int, int, int]
+    """The whole file's starts since anything was saved, and its unchecked and queued
+    pages: the same as long as the worker does nothing for the file."""
 
 
 @dataclass(frozen=True)
@@ -157,6 +174,11 @@ class FileReader:
     image_wait_seconds: float = IMAGE_WAIT_SECONDS
     clock: Callable[[], float] = field(default=time.monotonic)
     sleep: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
+    _no_progress: dict[int, tuple[tuple[int, int, int], float]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    """The files a wait for images was no use for, their `ImageWork.progress` and until
+    when that counts."""
 
     @classmethod
     def create(
@@ -281,13 +303,18 @@ class FileReader:
     ) -> bool:
         """Wait until pages `first` to `last` have been looked at or, if they have been,
         until their images are drawn, but not past `deadline` (of `clock`). `False`,
-        without waiting, when the worker has other files to do before this one, or when
-        pages are still to be looked at and that is `slow_to_look_at`."""
+        without waiting, when the worker has other files to do before this one, when
+        pages are still to be looked at and that is `slow_to_look_at`, or when the last
+        wait showed that the worker does nothing for this file."""
         check = partial(self._image_work, file_id, inner_path, first, last)
         start = await asyncio.to_thread(check)
         if not start.next or (start.unchecked and slow_to_look_at):
             return False
-        await self._wait(
+        started = self.clock()
+        seen, until = self._no_progress.get(file_id, (None, 0.0))
+        if seen == start.progress and started < until:
+            return False
+        end = await self._wait(
             check,
             lambda work: (
                 not work.next
@@ -295,6 +322,17 @@ class FileReader:
             ),
             deadline,
         )
+        self._no_progress.pop(file_id, None)
+        now = self.clock()
+        starts = end.progress[0]
+        # Once it has started, looking at the pages of a deck may take longer than this.
+        if (
+            end.progress == start.progress
+            and not starts
+            and now >= deadline
+            and now - started >= self.image_wait_seconds / 2
+        ):
+            self._no_progress[file_id] = (end.progress, now + NO_PROGRESS_SECONDS)
         return True
 
     async def read_image(self, image_path: str) -> bytes:
@@ -464,9 +502,12 @@ class FileReader:
                             ),
                         ),
                     ),
+                    files.c.visual_attempts,
+                    _count_pages(UNCHECKED),
+                    _count_pages(file_pages.c.visual_queued),
                 ).where(files.c.id == file_id)
             ).one()
-        return ImageWork(*row)
+        return ImageWork(*row[:3], progress=(row[3], row[4], row[5]))
 
     def _pending_ocr(self, file_id: int) -> dict[str, PendingOcr]:
         with self.engine.connect() as connection:
