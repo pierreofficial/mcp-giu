@@ -78,7 +78,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - Google's public documentation doesn't say whether the Gemini app passes images in tool results to the model. This rests on the owner's test, so it is one line to change (`ai_apps.py`) if the app changes.
   - `view_page` opens several pages in one call, at most 8 images and 4 MB a reply.
   - While a file is in OCR, text that is ready doesn't wait for images. A part with only scanned pages does, and gets the images of its important pages before their text.
-  - A first read of a PowerPoint file of 10 MB or more doesn't wait for images: converting it takes longer than the 8 seconds.
+  - A first read of a PowerPoint file of 10 MB or more doesn't wait for images: converting it takes longer than the 8 seconds. A part where the extraction saw no picture or drawing doesn't wait either.
   - A closing slide with only "Questions?" and the presenters' names is `maybe` at most, like "Thank you".
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 

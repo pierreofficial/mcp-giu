@@ -27,9 +27,9 @@ COURSE = {"course": 2617, "season": 70}
 
 class FakeClock:
     """The time the file tools see. Each wait runs the next worker job, if any, so
-    extraction happens while a tool waits, as with a real worker. OCR doesn't: the
-    worker makes a new file's first images before it (T149). With `ocr_process`, a
-    file's OCR batches share one child, as in the worker (T101)."""
+    extraction happens while a tool waits, as with a real worker. OCR runs when no
+    other job waits, or not at all without `ocr` (T149). With `ocr_process`, a file's
+    OCR batches share one child, as in the worker (T101)."""
 
     def __init__(
         self,
@@ -37,6 +37,7 @@ class FakeClock:
         store: FileStore,
         worker: bool = True,
         ocr_process: "OcrProcess | None" = None,
+        ocr: bool = True,
     ) -> None:
         self.now = 0.0
         self.waits: list[float] = []
@@ -47,6 +48,7 @@ class FakeClock:
         )
         self._engine = engine
         self._worker = worker
+        self._ocr = ocr
 
     def time(self) -> float:
         return self.now
@@ -54,10 +56,13 @@ class FakeClock:
     async def sleep(self, seconds: float) -> None:
         self.waits.append(seconds)
         if self._worker:
-            await asyncio.to_thread(
-                run_one, self._engine, "worker-a", self._handlers, skip_kinds=["ocr"]
-            )
+            await asyncio.to_thread(self._run_next_job)
         self.now += seconds
+
+    def _run_next_job(self) -> None:
+        ran = run_one(self._engine, "worker-a", self._handlers, skip_kinds=["ocr"])
+        if not ran and self._ocr:
+            run_one(self._engine, "worker-a", self._handlers)
 
 
 def run_remaining_jobs(engine: Engine, store: FileStore) -> None:

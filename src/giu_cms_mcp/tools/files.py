@@ -776,12 +776,13 @@ class FileText:
     def unfinished(self, start: int, end: int) -> bool:
         """Whether it is worth waiting for the worker to look at, or draw, one of these
         pages: only their numbers matter to an app that opens them with `view_page`,
-        and one that shows no images gets its text at once."""
+        and one that shows no images gets its text at once. A page where the extraction
+        saw no picture or drawing is almost never important, so it isn't waited for."""
         if self.mode == "none":
             return False
         return self.images_on and any(
             (row.visual_queued and self.mode == "attached")
-            or (self.drawn_type and row.visual == "unchecked")
+            or (self.drawn_type and row.visual == "unchecked" and row.has_images)
             for row in self.rows
             if start <= row.page_no <= end
         )

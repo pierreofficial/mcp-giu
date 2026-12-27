@@ -403,7 +403,9 @@ def test_a_read_waits_a_limited_time_and_only_for_the_file_the_worker_does_next(
     # A newer file is looked at first, unless the worker has started on this one.
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE jobs"))
-        connection.execute(update(file_pages).values(visual=None, visual_queued=False))
+        connection.execute(
+            update(file_pages).values(visual=None, visual_queued=False, has_images=True)
+        )
         connection.execute(
             text(
                 "INSERT INTO files (url, ext, size_bytes, sha256, status,"
@@ -456,11 +458,12 @@ def test_a_scan_s_images_come_before_its_text(
 ) -> None:
     scan = [FakePage(f"Fake scan {n}", scanned=True) for n in range(1, 11)]
     serve(fake_cms, {PDF_URL: make_pdf(scan)})
-    read(fake_cms, engine, store)
+    clock = FakeClock(engine, store, ocr=False)
+    read(fake_cms, engine, store, clock=clock)
     looked_at(engine, store, dict.fromkeys(range(1, 11), "important"))
 
-    shown = parts(read(fake_cms, engine, store))
-    [chatgpt] = parts(read(fake_cms, engine, store, app="ChatGPT"))
+    shown = parts(read(fake_cms, engine, store, clock=clock))
+    [chatgpt] = parts(read(fake_cms, engine, store, app="ChatGPT", clock=clock))
 
     assert shown.count(IMAGE) == MAX_ATTACHED_IMAGES
     running = "_Pages 1\N{EN DASH}10: OCR still running"
@@ -488,7 +491,7 @@ def test_only_a_read_with_no_text_yet_waits_for_images_during_ocr(
         FakePage("Fake scan", scanned=True),
     ]
     serve(fake_cms, {PDF_URL: make_pdf(lecture)})
-    read(fake_cms, engine, store)
+    read(fake_cms, engine, store, clock=FakeClock(engine, store, ocr=False))
     clock = FakeClock(engine, store, worker=False)
 
     read(fake_cms, engine, store, clock=clock)
@@ -496,10 +499,32 @@ def test_only_a_read_with_no_text_yet_waits_for_images_during_ocr(
     assert bool(clock.waits) == waits
 
 
+def test_only_a_part_with_a_picture_or_drawing_waits_for_the_look_at_its_pages(
+    fake_cms: FakeCms, engine: Engine, store: FileStore
+) -> None:
+    lecture = [
+        FakePage("Fake intro"),
+        FakePage("Fake text"),
+        FakePage("Fake figure", figure=1),
+    ]
+    serve(fake_cms, {PDF_URL: make_pdf(lecture)})
+    read(fake_cms, engine, store)
+    run_remaining_jobs(engine, store)
+
+    def waits(pages: str) -> bool:
+        clock = FakeClock(engine, store, worker=False)
+        read(fake_cms, engine, store, pages=pages, clock=clock)
+        return bool(clock.waits)
+
+    assert not waits("1-2")
+    assert waits("1-3")
+
+
 def test_a_large_deck_answers_before_the_worker_has_converted_it(
     fake_cms: FakeCms, engine: Engine, store: FileStore
 ) -> None:
-    serve(fake_cms, {PPTX_URL: make_pptx([FakeSlide(title="Fake slide")])})
+    slide = FakeSlide(title="Fake slide", image=True)
+    serve(fake_cms, {PPTX_URL: make_pptx([slide])})
     read(fake_cms, engine, store, 4990)
 
     def waits(size: int) -> list[float]:

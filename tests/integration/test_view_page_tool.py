@@ -68,6 +68,7 @@ def view(
     engine: Engine,
     store: FileStore,
     app: str | None = None,
+    /,
     **arguments: object,
 ) -> CallToolResult:
     server = dev_server(
