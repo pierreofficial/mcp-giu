@@ -9,8 +9,10 @@ FOR UPDATE`, with the same token bucket and sliding one-second window as
 
 Two priorities:
 
-- **Live** requests (`web`, a student is waiting) take the next slot as today: wait
-  up to 2 seconds for it, or get `RateLimitedError`. They may book a slot ahead.
+- **Live** requests (`web`, a student is waiting) book the next slot, also one
+  ahead, and wait for it: up to 2 seconds, or longer when the caller says so
+  (`max_wait`; the CMS requests of a tool call do, T158). Else they get
+  `RateLimitedError`.
 - **Background** requests (the notifier, `priority=Priority.BACKGROUND`) only take a
   slot that is free now, never one ahead, and only while live requests used less than
   half the cap in the last second (slots they booked ahead included). They also stay
@@ -381,20 +383,21 @@ class SharedRateBudget:
 
     # Live
 
-    def reserve(self) -> float:
+    def reserve(self, max_wait: float | None = None) -> float:
         """Take the next live slot and return how many seconds to wait for it.
 
         Raises `RateLimitedError`, taking nothing, when that is more than `max_wait`
-        seconds away. Uses the in-process fallback while the database can't be
-        reached.
+        seconds away (the budget's own by default). Uses the in-process fallback
+        while the database can't be reached.
         """
+        longest = self._max_wait if max_wait is None else max_wait
         if self._database_down():
-            return self._fallback_reserve()
+            return self._fallback_reserve(longest)
         try:
-            wait = self._run(self._reserve_live)
+            wait = self._run(lambda row: self._reserve_live(row, longest))
         except _DATABASE_ERRORS as exc:
             self._went_down(exc)
-            return self._fallback_reserve()
+            return self._fallback_reserve(longest)
         if wait is None:
             raise RateLimitedError(server_wide=True)
         return wait
@@ -435,20 +438,24 @@ class SharedRateBudget:
         *,
         priority: Priority = Priority.LIVE,
         timeout: float = BACKGROUND_TIMEOUT_SECONDS,
-    ) -> None:
-        """`acquire` on the event loop: the database call runs in a worker thread."""
+        max_wait: float | None = None,
+    ) -> bool:
+        """`acquire` on the event loop: the database call runs in a worker thread.
+
+        True if the request waited. `max_wait` is for live requests, as in `reserve`.
+        """
         if priority == Priority.LIVE:
-            wait = await asyncio.to_thread(self.reserve)
+            wait = await asyncio.to_thread(self.reserve, max_wait)
             if wait > 0:
                 await self._async_sleep(wait)
-            return
+            return wait > 0
         deadline = self._clock() + timeout
         waited = False
         while True:
             retry = await asyncio.to_thread(self._try_background)
             if retry is None:
                 self._count_background(slot=True, waited=waited)
-                return
+                return waited
             remaining = deadline - self._clock()
             if remaining <= 0:
                 self._count_background(slot=False, waited=True)
@@ -501,10 +508,10 @@ class SharedRateBudget:
             pooled.close()
         return result
 
-    def _reserve_live(self, row: _Row) -> tuple[float | None, _Update]:
+    def _reserve_live(self, row: _Row, max_wait: float) -> tuple[float | None, _Update]:
         ready = next_slot(row.total, row.now, self._per_second)
         wait = ready - row.now
-        if wait > self._max_wait:
+        if wait > max_wait:
             # No user or path: the cap is the server's, not a student's.
             logger.warning(
                 "global_rate_limited",
@@ -582,10 +589,10 @@ class SharedRateBudget:
             extra={"upstream": self._upstream, "error": type(exc).__name__},
         )
 
-    def _fallback_reserve(self) -> float:
+    def _fallback_reserve(self, max_wait: float) -> float:
         if self._fallback is None:
             raise RateBudgetUnavailable()
-        return self._fallback.reserve()
+        return self._fallback.reserve(max_wait)
 
     def __repr__(self) -> str:
         return (

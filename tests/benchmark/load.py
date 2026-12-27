@@ -244,9 +244,9 @@ def serve_web(config_path: Path) -> int:
             # Each slot's time (`time.time()`): when its request may go.
             self.slots: list[float] = []
 
-        def reserve(self) -> float:
+        def reserve(self, max_wait: float | None = None) -> float:
             try:
-                wait = self.cap.reserve()
+                wait = self.cap.reserve(max_wait)
             except RateLimitedError:
                 with self.counts:
                     self.refused += 1
@@ -267,15 +267,16 @@ def serve_web(config_path: Path) -> int:
             if wait > 0:
                 time.sleep(wait)
 
-        async def aacquire(self) -> None:
+        async def aacquire(self, *, max_wait: float | None = None) -> bool:
             start = time.perf_counter()
             if self.offload:
-                wait = await asyncio.to_thread(self.reserve)
+                wait = await asyncio.to_thread(self.reserve, max_wait)
             else:
-                wait = self.reserve()
+                wait = self.reserve(max_wait)
             self.costs.append(time.perf_counter() - start)
             if wait > 0:
                 await asyncio.sleep(wait)
+            return wait > 0
 
     class CountingUserLimiter(RateLimiter):
         """The real per-user limit, counting its refusals."""

@@ -5,7 +5,6 @@ Two `SharedRateBudget`s on two engines stand for `web` and the notifier.
 
 import asyncio
 import dataclasses
-import gc
 import logging
 import math
 import threading
@@ -105,6 +104,8 @@ def test_live_requests_wait_up_to_2_seconds_then_are_refused(
     # 3 seconds, more than the 2 allowed.
     assert waits == pytest.approx([0] * 5 + [1] * 5 + [2] * 5, abs=1e-6)
     assert counters(engines[0]) == (15, 1, 0)
+    # A tool call's request may wait longer (T158).
+    assert budget.reserve(40) == pytest.approx(3, abs=1e-6)
     [record] = [r for r in caplog.records if r.message == "global_rate_limited"]
     assert record.__dict__["refused_total"] == 1
 
@@ -119,38 +120,28 @@ def test_the_upstreams_have_separate_budgets(engines: tuple[Engine, Engine]) -> 
     assert portal.reserve() == 0
 
 
-def test_processes_share_one_cap(engines: tuple[Engine, Engine]) -> None:
+def test_processes_share_one_cap(
+    engines: tuple[Engine, Engine], frozen_db_clock: None
+) -> None:
     budgets = [
         SharedRateBudget(engine, upstream="cms", max_wait=math.inf)
         for engine in engines
     ]
-    slots: list[float] = []
-    lock = threading.Lock()
+    waits: list[float] = []
 
     def book(budget: SharedRateBudget) -> None:
         for _ in range(5):
-            wait = budget.reserve()
-            with lock:
-                slots.append(time.time() + wait)
+            waits.append(budget.reserve())
 
     threads = [threading.Thread(target=book, args=(b,)) for b in budgets * 2]
-    # Late in the full suite a garbage collection can pause us for over 0.1 s between
-    # `reserve` and `time.time()`, which makes a slot look later than it is.
-    gc.disable()
-    try:
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-    finally:
-        gc.enable()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
 
-    # 20 slots across two engines: 5 now, then 5 a second. Every 6 consecutive slots
-    # span a second (less the time between the database's clock and ours).
-    slots.sort()
-    assert len(slots) == 20
-    assert all(b - a > 0.95 for a, b in zip(slots, slots[5:], strict=False))
-    assert slots[-1] - slots[0] > 2.9
+    # 20 slots across two engines, all asked for at one moment: 5 now, then 5 a second.
+    expected = [0] * 5 + [1] * 5 + [2] * 5 + [3] * 5
+    assert sorted(waits) == pytest.approx(expected, abs=1e-6)
 
 
 def test_a_slot_is_timed_once_the_row_lock_is_held(
@@ -211,23 +202,37 @@ def test_live_requests_fall_back_when_the_row_stays_locked(
 
 
 def test_background_requests_keep_to_their_own_cap(
-    engines: tuple[Engine, Engine],
+    engines: tuple[Engine, Engine], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    budget = SharedRateBudget(engines[1], upstream="portal")
+    # The database's clock moves only while a request sleeps, so the times don't
+    # depend on how fast it answers.
+    now = [1000.0]
+    read_row = rate_budget._row
+    monkeypatch.setattr(
+        rate_budget,
+        "_row",
+        lambda values: dataclasses.replace(read_row(values), now=now[0]),
+    )
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    budget = SharedRateBudget(
+        engines[1], upstream="portal", clock=lambda: now[0], sleep=sleep
+    )
     sent: list[float] = []
 
     for _ in range(5):
         budget.acquire(priority=Priority.BACKGROUND, timeout=5)
-        sent.append(time.monotonic())
+        sent.append(now[0])
 
     # 2.5 a second lets at most 2 through in any one second.
-    assert all(b - a > 0.95 for a, b in zip(sent, sent[2:], strict=False))
+    assert all(b - a >= 1 for a, b in zip(sent, sent[2:], strict=False))
     assert counters(engines[1], "portal") == (0, 0, 5)
-    # The bucket holds 2, so the later ones waited (T126 `notify_budget`); how many
-    # depends on how fast the database answered.
+    # The bucket holds 2, so the later ones waited (T126 `notify_budget`), except the
+    # fourth: by the time the third went, there was room for two.
     stats = budget.take_background_stats()
-    assert (stats.slots, stats.busy) == (5, 0)
-    assert 2 <= stats.waited <= 3
+    assert (stats.slots, stats.waited, stats.busy) == (5, 2, 0)
     assert budget.take_background_stats() == BackgroundStats()
 
 

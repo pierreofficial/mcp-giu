@@ -278,13 +278,14 @@ async def download_original(
 
     The bytes go to a temporary file, renamed to `originals/<sha256>.<ext>` only when
     the download is complete. A file over `limits.max_bytes` (by its Content-Length,
-    before reading, or while reading) raises `FileTooLarge`; a download still running
-    after `limits.timeout_seconds` is stopped and raises `DownloadTimedOut`. On any
-    error nothing is left on the volume. This doesn't touch the database; use
+    before reading, or while reading) raises `FileTooLarge`; a body still arriving
+    `limits.timeout_seconds` after the CMS answered is stopped and raises
+    `DownloadTimedOut`, so waiting for a turn at the CMS doesn't count. On any error
+    nothing is left on the volume. This doesn't touch the database; use
     `FileDownloader.ensure_file`.
     """
-    deadline = time.monotonic() + limits.timeout_seconds
     response = await user.cms_get(url, stream=True, allowance=allowance)
+    deadline = time.monotonic() + limits.timeout_seconds
     return await asyncio.to_thread(_save, response, url, store, limits, deadline)
 
 

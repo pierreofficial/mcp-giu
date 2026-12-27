@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fake_cms import FakeCms, Page
@@ -24,6 +26,7 @@ from giu_cms_mcp.store.download import (
     upload_ids,
 )
 from giu_cms_mcp.store.volume import FileStore
+from giu_cms_mcp.user_context import UserContext
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
 pytestmark = pytest.mark.filterwarnings(
@@ -143,13 +146,33 @@ def test_a_slow_download_is_stopped_at_the_time_limit(
     fake_cms: FakeCms, store: FileStore
 ) -> None:
     # Each 64 KiB read takes 0.2 s, so the 200 kB body needs about 0.8 s.
-    fake_cms.pages[URL] = Page(body=BODY, read_delay=0.2)
+    fake_cms.pages[URL] = Page(
+        body=BODY, headers={"Content-Type": "application/pdf"}, read_delay=0.2
+    )
 
     with pytest.raises(DownloadTimedOut) as stopped:
         download(fake_cms, store, DownloadLimits(timeout_seconds=0.3))
 
     assert "longer than 0.3 seconds" in str(stopped.value)
     assert files_in(store) == []
+
+
+def test_waiting_for_a_turn_at_the_cms_is_not_download_time(
+    fake_cms: FakeCms, store: FileStore
+) -> None:
+    fake_cms.pages[URL] = Page(body=BODY)
+    get = fake_user(fake_cms).cms_get
+
+    async def queued(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.4)
+        return await get(*args, **kwargs)
+
+    waiting = cast(UserContext, SimpleNamespace(cms_get=queued))
+    limits = DownloadLimits(timeout_seconds=0.3)
+
+    assert asyncio.run(
+        download_original(waiting, URL, store, limits)
+    ).size_bytes == len(BODY)
 
 
 def test_the_default_time_limit_says_2_minutes() -> None:

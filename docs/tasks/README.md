@@ -250,6 +250,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T155](T155-ocr-models.md) | [#377](https://github.com/pierreofficial/mcp-giu/issues/377) | Read scanned pages and pictures with the PP-OCRv6 models | In Review | Scanned pages and pictures are read with far fewer lost words and numbers, and pictures in about a third of the time |
 | [T156](T156-course-page-parsing.md) | [#378](https://github.com/pierreofficial/mcp-giu/issues/378) | Read course pages without stopping the server | In Review | A course page is parsed about ten times faster, so opening course pages no longer holds up other students |
 | [T157](T157-no-output-schemas.md) | [#375](https://github.com/pierreofficial/mcp-giu/issues/375) | Tools stop publishing an output schema | In Review | The tool list is smaller, and it is the first of two steps to stop sending each reply's text twice |
+| [T158](T158-wait-for-the-cms-cap.md) | [#385](https://github.com/pierreofficial/mcp-giu/issues/385) | Wait for the CMS cap instead of failing | In Review | When many students use the server at once, a tool call waits for its turn at the CMS, until 40 seconds after it started at most, instead of failing with "try again" |
 | [T160](T160-renew-ocr-text.md) | [#386](https://github.com/pierreofficial/mcp-giu/issues/386) | Read already OCR'd text again with the new models | In Review | Scanned pages and pictures of stored files get their text from the new models in the background, and keep the old text until then |
 
 ## M10 order
