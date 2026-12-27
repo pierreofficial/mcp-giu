@@ -14,6 +14,9 @@ page's text. The worker looks at the pictures too once it is idle, and what it f
 A table drawn with lines replaces its loose words as a Markdown table (`tables.py`,
 T150). That is best effort too: a page keeps its plain text after an error, or once a
 file has used up `TABLE_SECONDS`.
+
+Text that can't be seen on the page is marked where it stands (`hidden.py`, T165), best
+effort as well.
 """
 
 import logging
@@ -39,6 +42,7 @@ from giu_cms_mcp.extract.embedded import (
     share_of,
 )
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
+from giu_cms_mcp.extract.hidden import mark_hidden
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
 from giu_cms_mcp.extract.tables import table_lines, text_with_tables
 from giu_cms_mcp.extract.visuals import (
@@ -67,6 +71,8 @@ MAX_KEPT_PATHS = 250_000
 # How long one file can spend on its tables, so that it can't hold up its first read.
 # Far above what a real file needs: the pages after it would lose their tables.
 TABLE_SECONDS = 10.0
+# The same for drawing the pages that have white text.
+HIDDEN_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +108,9 @@ def extract_pdf(data: bytes) -> list[Page]:
         # The pages whose hints failed, with the error's type.
         failed: dict[int, str] = {}
         failed_tables: dict[int, str] = {}
+        failed_hidden: dict[int, str] = {}
         table_seconds = 0.0
+        hidden_seconds = 0.0
         for index in range(document.page_count):
             page = document[index]
             # One text page serves both reads, so the page is interpreted once.
@@ -121,6 +129,17 @@ def extract_pdf(data: bytes) -> list[Page]:
                 hints = page_hints(page, textpage, has_images, drawings)
             except Exception as exc:  # noqa: BLE001
                 failed[index] = type(exc).__name__
+            # A page that draws too much to be read isn't drawn here either.
+            if drawings is not None and text:
+                started = perf_counter()
+                try:
+                    if hidden_seconds > HIDDEN_SECONDS:
+                        raise TimeoutError
+                    plain = mark_hidden(page, textpage, plain, images or [])
+                    text = clean_text(plain)
+                except Exception as exc:  # noqa: BLE001
+                    failed_hidden[index] = type(exc).__name__
+                hidden_seconds += perf_counter() - started
             if drawings and text:
                 started = perf_counter()
                 try:
@@ -152,6 +171,7 @@ def extract_pdf(data: bytes) -> list[Page]:
             pages[index] = replace(pages[index], large_images=len(chosen))
     log_failed("pdf_hints_failed", failed)
     log_failed("pdf_tables_failed", failed_tables)
+    log_failed("pdf_hidden_text_failed", failed_hidden)
     return pages
 
 

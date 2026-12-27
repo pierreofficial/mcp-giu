@@ -85,6 +85,13 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - The size and the number of pages leave out logos, icons and bullets without looking at the picture, so they cost no OCR time. A few icons still get through and add nothing or a stray word.
   - Which pages are important, and so which images come with the text, still depends on large pictures only.
   - Rejected: a lower size limit alone (it read the logo of every title page), and dropping text that looks meaningless (too few cases to be worth a rule).
+- **Amended 2026-12-27 (owner decision): text that can't be seen on a PDF page is marked** ([T165](../tasks/T165-hidden-text.md)). White words on white paper came as ordinary text, so an AI could follow words the student never saw.
+  - `extract/hidden.py` marks text that is nearly white (247 of 255 or more in each colour) where every pixel of the drawn page under it is nearly white too. The text stays, and the page and one line in the server instructions ask the AI to tell the student about it.
+  - A wrong mark is worse than a missing one. Text over a picture is never marked, because it can be the picture's text layer, and neither are fewer than 10 letters and digits on a page.
+  - Only a page with nearly white text is drawn, once, and a file stops after 5 seconds.
+  - Not found: text in another colour on the same colour, text covered by a shape or picture, tiny text and text outside the page.
+  - PowerPoint and Word aren't checked. Their files don't say what is behind a text, and its colour usually comes from the theme or a table style, so it would need the drawn slide, which text never waits for.
+  - Rejected: comparing colours in the file alone (most white text is on a dark shape), and removing the text (the student wouldn't learn it was there).
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered
