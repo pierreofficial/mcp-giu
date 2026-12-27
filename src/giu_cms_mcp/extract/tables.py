@@ -55,6 +55,8 @@ MAX_HEADER_ROWS = 4
 TALL_ROW = 7.0
 # In text sizes: rows closer than this are a raised letter or a cell beside two rows.
 CLOSE_ROWS = 0.75
+# In text sizes: lines of a cell further apart than this are rows without a line between.
+FAR_ROWS = 3.0
 # Four cells are as often a drawing with labels at its corners.
 MIN_CELLS = 5
 # A table with more words than this per cell is a page layout.
@@ -260,7 +262,9 @@ def find_tables(
         if not any(overlaps(table.box, other.box) for other in tables):
             check(table, page_size, most_empty)
             check_starts(table, between(table.box[1] - 40, table.box[1]))
-            check_labels(table, between(table.box[1], table.box[3]))
+            beside = between(table.box[1], table.box[3])
+            check_labels(table, beside)
+            check_beside(table, beside)
             tables.append(table)
 
     for group in drawn.ruled:
@@ -310,6 +314,19 @@ def find_rules(
         if items > MAX_ITEMS:
             return None
         stroked = "s" in drawing["type"]
+        x0, y0, x1, y1 = drawing["rect"]
+        if (
+            not stroked
+            and len(drawing["items"]) <= 4
+            and min(x1 - x0, y1 - y0) <= THIN
+            and all(item[0] == "l" for item in drawing["items"])
+        ):
+            # A line drawn as the outline of a thin filled box.
+            if y1 - y0 <= x1 - x0:
+                level.append(((y0 + y1) / 2, x0, x1))
+            else:
+                upright.append(((x0 + x1) / 2, y0, y1))
+            continue
         for item in drawing["items"]:
             if item[0] == "l" and stroked:
                 (x0, y0), (x1, y1) = item[1], item[2]
@@ -730,6 +747,33 @@ def check_labels(table: Table, around: Iterable[Word]) -> None:
         raise Doubtful("labels beside it")
 
 
+def check_beside(table: Table, around: Iterable[Word]) -> None:
+    """Numbers at the heights of the rows, or texts that touch them, are a column that
+    the lines leave out: away from its rows, nobody could tell whose they are."""
+    left, _, right, _ = table.box
+    rows = {round(word.middle[1]) for word in table.words}
+    outside = [word for word in around if not left <= word.middle[0] <= right]
+    beside = 0
+    for side in (
+        [word for word in outside if word.middle[0] < left],
+        [word for word in outside if word.middle[0] > right],
+    ):
+        for row in text_rows(pieces_of(side)):
+            level = [
+                item
+                for item in row
+                if not rows.isdisjoint(round(item.middle) + n for n in (-1, 0, 1))
+            ]
+            beside += any(
+                is_value(cell_text(item.words))
+                or 0 <= left - item.box[2] < TOUCHING
+                or 0 <= item.box[0] - right < TOUCHING
+                for item in level
+            )
+    if beside > 1 and 3 * beside > len(table.rows):
+        raise Doubtful("a column beside it")
+
+
 def merged_cells(
     level: Sequence[Rule],
     upright: Sequence[Rule],
@@ -796,6 +840,14 @@ def rows_between(
     if len(texts) < 2 or max(map(len, texts.values())) < 2:
         return None
     parts = lined_up(texts)
+    if any(
+        two.middle - one.middle > FAR_ROWS * one.size
+        for items in texts.values()
+        for one, two in pairwise(items)
+    ):
+        if parts:
+            return parts
+        raise Doubtful("rows that don't line up")
     numbers = any(
         len(items) > 1 and all(is_number(cell_text(item.words)) for item in items)
         for items in texts.values()
@@ -1018,7 +1070,8 @@ def open_table(
         header = titles
         inside += [word for row in titles for item in row for word in item.words]
         box = (left, min(item.box[1] for item in titles[0]), right, box[3])
-    rows = header_rows(header, columns, partial) if header else []
+    fullest = max((row for band in body for row in band), key=len)
+    rows = header_rows(header, columns, partial, fullest) if header else []
     for band in body:
         if len(band) == len(band[0]) == 1 and 0 not in touched(band[0][0], columns):
             raise Doubtful("a caption between tables")
@@ -1187,8 +1240,9 @@ def header_rows(
     band: Sequence[Sequence[Piece]],
     columns: Sequence[tuple[float, float]],
     partial: Sequence[Rule],
+    fullest: Sequence[Piece],
 ) -> list[list[list[Word]]]:
-    """The rows above the first line. Lines of one title are joined; a title over
+    """The rows above the first line, `fullest` being the row with the most cells. Lines of one title are joined; a title over
     several columns goes in the first of them, in a row of its own."""
     rows: list[list[list[Word]]] = []
     grouped = False
@@ -1199,6 +1253,8 @@ def header_rows(
             if number + 1 < len(band):
                 over = titled(item, found, columns, partial, row, band[number + 1])
                 grouped = grouped or len(over) > 1
+            elif not number:
+                titled(item, found, columns, partial, row, fullest)
             below = {
                 index
                 for other in band[number + 1 :]

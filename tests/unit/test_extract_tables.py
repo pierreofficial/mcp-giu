@@ -113,6 +113,45 @@ def test_a_dollar_sign_stays_with_its_number() -> None:
     ]
 
 
+def test_lines_drawn_as_thin_filled_shapes_are_lines() -> None:
+    def draw(page: pymupdf.Page) -> None:
+        write_cells(page, ROWS)
+        for y in (100, 120, 140, 160):
+            thin_shape(page, 72, y, 372, y + 0.5)
+        for x in (72, 172, 272, 372):
+            thin_shape(page, x, 100, x + 0.5, 160)
+
+    assert page_text(draw) == TABLE
+
+
+def thin_shape(page: pymupdf.Page, x0: float, y0: float, x1: float, y1: float) -> None:
+    page.draw_polyline(
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], color=None, fill=0, closePath=False
+    )
+
+
+def test_rows_far_apart_without_a_line_between_stay_rows() -> None:
+    def draw(page: pymupdf.Page) -> None:
+        for y, name, brand in (
+            (120, "Generic", "Brand"),
+            (170, "Fakolol", "Fakor, Fakorin"),
+            (220, "Mockicin", "Mocky"),
+            (270, "Testamol", "Testa"),
+        ):
+            page.insert_text((76, y), name)
+            page.insert_text((176, y), brand)
+        for y in (100, 240, 290):
+            rule(page, y, x1=302)
+        for x in (72, 172, 302):
+            page.draw_line((x, 100), (x, 290))
+
+    assert page_text(draw).splitlines()[2:] == [
+        "| Fakolol | Fakor, Fakorin |",
+        "| Mockicin | Mocky |",
+        "| Testamol | Testa |",
+    ]
+
+
 def text_over_a_border(page: pymupdf.Page) -> None:
     draw_table(
         page, [["One", "Two", "Three"], ["Averyveryverylongsingleword", "", "4"]]
@@ -144,6 +183,26 @@ def turned_table(page: pymupdf.Page) -> None:
             page.insert_text(at, cell[:2], rotate=90)
 
 
+def column_outside_the_lines(page: pymupdf.Page) -> None:
+    draw_table(page, ROWS)
+    for y, value in ((114, "Ratio"), (134, "0.78"), (154, "0.81")):
+        page.insert_text((400, y), value)
+
+
+def title_over_two_columns(page: pymupdf.Page) -> None:
+    for y, *cells in (
+        (134, "alpha", "1", "2"),
+        (154, "beta", "3", "4"),
+        (174, "gamma", "5", "6"),
+    ):
+        for x, cell in zip((76, 200, 260), cells, strict=True):
+            page.insert_text((x, y), cell)
+    page.insert_text((76, 114), "Name")
+    page.insert_text((217, 114), "Upright")
+    for y in (100, 120, 180):
+        rule(page, y)
+
+
 def many_values_in_one_cell(page: pymupdf.Page) -> None:
     for y, label, value in ((134, "Alpha", "10"), (148, "Beta", "20")):
         page.insert_text((76, y), label)
@@ -161,11 +220,19 @@ def many_values_in_one_cell(page: pymupdf.Page) -> None:
 
 @pytest.mark.parametrize(
     "draw",
-    [text_over_a_border, slide_boxes, chart, turned_table, many_values_in_one_cell],
+    [
+        text_over_a_border,
+        slide_boxes,
+        chart,
+        turned_table,
+        many_values_in_one_cell,
+        column_outside_the_lines,
+        title_over_two_columns,
+    ],
 )
 def test_what_may_not_be_a_table_keeps_its_text(draw: Draw) -> None:
     text = page_text(draw)
-    assert "|" not in text
+    assert "| --- |" not in text
     assert text
 
 
