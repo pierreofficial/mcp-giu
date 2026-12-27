@@ -143,7 +143,7 @@ Still to do, on production before the beta launch ([T073](../tasks/T073-beta-lau
 
 #### Shared rate budget (T116)
 
-Measured locally on 2026-12-22 (Windows, 16 CPUs, Postgres 18 in Docker on the same machine, `SELECT 1` round trip about 1.3 ms), before (main at 7014b58, the in-process caps) and after [T116](../tasks/T116-shared-rate-budget.md). Production round trips to Azure Postgres are not measured yet; each slot costs two of them.
+Measured locally on 2026-12-22 (Windows, 16 CPUs, Postgres 18 in Docker Desktop on the same machine, `SELECT 1` round trip about 1.3 ms), before (main at 7014b58, the in-process caps) and after [T116](../tasks/T116-shared-rate-budget.md). Production round trips to Azure Postgres are not measured yet; each slot costs two of them.
 
 **Added latency per live request** ([`tests/benchmark/rate_budget.py`](../../tests/benchmark/rate_budget.py), cap 5 a second with the sleep left out, so only the cost of taking a slot is timed):
 

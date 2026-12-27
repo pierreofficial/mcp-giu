@@ -16,7 +16,7 @@ How the code is tested from M1 onward. Every PR keeps CI green. Related: [securi
 | OAuth tests | Authorization code + PKCE, dynamic client registration, refresh, revoke | CI, with the MCP SDK's test client | M6 |
 | Live smoke test | Read-only calls against the real CMS | Developer machine only, opt-in (`GIU_LIVE=1`) | M1 |
 | Reading benchmark | Tokens, calls, time and lossless coverage of reading every file type ([Reading benchmark](#reading-benchmark)) | Fixture mode: CI (every fixture, coverage only) and local. Server mode: developer machine, local or hosted server | M10 |
-| Load test | About 20 concurrent students against a fake CMS: latency, worker queue, CMS cap, CPU and memory ([Load test](#load-test)) | CI (3-student check) and developer machine (full run) | M10 |
+| Load test | About 20 concurrent students against a fake CMS: latency, worker queue, CMS cap, CPU and memory ([Load test](#load-test)) | CI (3-student check) and a GitHub runner, or a runner and a developer machine (full run) | M10 |
 
 Tooling: `pytest`. The fake CMS is a custom `requests` transport adapter (see [Fake CMS](#fake-cms)). Proposed helpers: `pytest-asyncio`, `freezegun` or an injected clock for TTLs. Lint and format: `ruff`. Type checking: `mypy`. Both are enforced in CI. The remaining helper choices are made in M1.
 
@@ -142,6 +142,9 @@ uv run python tests/benchmark/load.py --write --json /tmp/load.json
 uv run pytest tests/integration/test_load_benchmark.py
 ```
 
+- **Where to run it:** on a GitHub-hosted runner, or on a runner and your PC. Don't decide anything from Docker Desktop alone. This holds for every load test, also one with its own script.
+  - **Why:** Docker Desktop makes work spread over many threads look much slower than it is. The same code with 200 students and 0.5 CPU had a median total wait of 91 to 96 s there and 44.5 s on a runner with the same CPU model ([T162](../tasks/T162-web-on-one-core.md)).
+  - **How:** push a temporary branch with a workflow that runs on that branch only, with `permissions: contents: read` and no secrets. Run the production image with the limits of production (`--cpus 0.5 --memory 1g` for `web`). Runners have different CPUs, so run both versions in turn inside one job and note the CPU model. Delete the branch afterwards.
 - **Setup:** one `web` and one `worker` process, as in production ([D15](../tdr/D15-azure-container-apps-hosting.md#scale-and-sizing)), and the driver in the script's own process.
   - The script creates a throwaway database `<db>_load`, migrates it and drops it at the end, so the `DATABASE_URL` user needs `CREATEDB`. Files go to a temporary folder.
   - The web process is the hosted server (`create_hosted_server`) with a `FakeCms` per student (`fake.student01` to `fake.student20`) and one for the warm-up account. Bearer tokens are fixed per student, so there is no OAuth login.
@@ -167,7 +170,7 @@ uv run pytest tests/integration/test_load_benchmark.py
   - *CMS requests*: every request the fake CMS answered, NTLM handshake legs included; *fresh logins* in brackets. The cap rows count the requests that went through the global cap (the handshake legs don't): how many waited and how long, and how many it refused.
   - *CPU*: percent of one core, summed over the process and its children, so it can pass 100. *Memory*: resident memory of the same. Both are sampled each second.
   - It prints numbers only: no file text, titles, course names or credentials.
-- **When:** in the baseline, then in every M10 optimisation PR with a before/after table. CI runs the 3-student check that the run completes, stays on this machine, makes the planned calls in order and reports numbers only, with no time thresholds. The full run is manual.
+- **When:** in the baseline, then in every M10 optimisation PR with a before/after table. CI runs the 3-student check that the run completes, stays on this machine, makes the planned calls in order and reports numbers only, with no time thresholds. The full run is manual (*Where to run it* above).
 
 ## Real-world reading check
 

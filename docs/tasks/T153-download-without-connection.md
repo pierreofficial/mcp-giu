@@ -66,7 +66,7 @@ With the cap raised to 100 requests a second, to see whether anything else stops
 | 40 | 11.4-12.4 s | 40 of 40 | 0.9-3.0 s |
 | 40, none logged in yet (two runs) | 13.2-15.9 s | 40 of 40 | 1.3-1.7 s |
 
-Other tests ran on the same PC, so small differences between runs mean nothing.
+Measured on a PC with Docker Desktop, which makes work spread over many threads slower than on an Azure machine ([T162](T162-web-on-one-core.md)). Other tests ran on the same PC, so small differences between runs mean nothing.
 
 ## The same problem elsewhere
 
