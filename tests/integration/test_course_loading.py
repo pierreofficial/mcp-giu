@@ -311,6 +311,43 @@ def test_loading_asks_for_no_credentials(world: World) -> None:
     assert world.cms.logins == 1
 
 
+def test_a_cached_reply_after_a_restart_doesnt_wait_for_the_login(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = [lecture(1), lecture(2)]
+    publish(world.cms, items)
+    write_flag(world.engine, COURSE_LOADING_PAUSED, True)
+    world.open()
+    write_flag(world.engine, COURSE_LOADING_PAUSED, False)
+    world.restart()
+    world.cms.authenticated = False
+    logins = world.cms.logins
+    logging_in, let_in = threading.Event(), threading.Event()
+    verify = world.cms._verify
+
+    def slow_login(token: bytes) -> bool:
+        logging_in.set()
+        let_in.wait(10)
+        return verify(token)
+
+    monkeypatch.setattr(world.cms, "_verify", slow_login)
+
+    async def scenario(client: Client) -> None:
+        assert "Lecture 2" in ok(await client.call_tool("get_course", COURSE))
+        assert world.cms.logins == logins
+        await until(logging_in.is_set)
+        # Nor does the next one, while the login runs.
+        assert "Lecture 2" in ok(await client.call_tool("get_course", COURSE))
+        assert world.cms.logins == logins
+        let_in.set()
+        await loading_done()
+
+    world.run(scenario)
+
+    assert world.cms.logins == logins + 1
+    assert downloads(world.cms) == urls(items)
+
+
 def test_the_off_switch_stops_a_running_loading(world: World) -> None:
     items = [lecture(n) for n in range(1, 5)]
     publish(world.cms, items)

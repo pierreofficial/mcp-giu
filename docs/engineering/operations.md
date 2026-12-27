@@ -586,7 +586,7 @@ On the worker, files that load by themselves come after everything a student wai
 |---|---|
 | `course_loading` | One loading ended (info). `files` downloaded, `failed`, `duration_ms` and `reason`: `done`, `time` (30 s without a call), `paused`, `held` (the student's call took over), `session` (the CMS session ended), `rate_limited`, `cms_paused`, `cms_unavailable`, `stopped` (shutdown) or `error`. All but `done` and `paused` go on with the student's next call |
 | `course_loading_failed` | An unexpected error ended a loading (warning), with `error_type` |
-| `course_loading_no_session` | The student's session couldn't be opened for loading, inside their own call (warning) |
+| `course_loading_no_session` | After a reply from the cache, the student's credentials couldn't be read for loading (warning). The CMS login itself comes after the reply |
 | `course_page_without_items` | A course page that had items came back with none. Nothing was taken as removed |
 
 ## Study skills switch

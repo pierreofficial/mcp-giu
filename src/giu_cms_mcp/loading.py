@@ -284,7 +284,7 @@ class CourseLoader:
         return sum(s.running for s in self._students.values()) > CROWD
 
     async def paused(self) -> bool:
-        """Whether the off switch is on (`mcp-giu kill-switch on --loading`)."""
+        """Whether the off switch is on (`mcp-giu kill-switch --loading on`)."""
         return await asyncio.to_thread(
             read_flag, self._reader.engine, COURSE_LOADING_PAUSED
         )
@@ -301,8 +301,9 @@ class CourseLoader:
         if self._closed or student.held or student.running:
             return
         if student.opened and not self._pool.has_session(user_id):
-            # A cached reply after a restart needed no session: open it as any other
-            # call of theirs does, while they are here.
+            # A cached reply after a restart needed no session. Their credentials can
+            # only be read during the call; this sends nothing, and the login comes
+            # with the first background request, after the reply.
             try:
                 await self._pool.session(user_id)
             except Exception as error:  # noqa: BLE001 - their reply is already made
