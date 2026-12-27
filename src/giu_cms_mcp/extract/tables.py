@@ -654,6 +654,12 @@ def ruled_table(
         if last == band:
             parts = rows_between(texts, rooms, first=not rows, bands=bands)
         if parts:
+            if any(
+                sum(is_value(cell_text(line[0].words)) for line in lines[start]) > 1
+                for start in {ends[band, column][0] for column in range(columns)}
+                if start[0] < band and start in lines
+            ):
+                raise Doubtful("the values of many rows in one cell")
             for part in parts:
                 row = [""] * columns
                 for column, item in part.items():
@@ -697,7 +703,13 @@ def check_starts(table: Table, above: Iterable[Word]) -> None:
         )
         for one in first
     )
-    if level > 1:
+    if level > 1 or (
+        first[0].middle - over[-1][0].middle < 1.5 * first[0].size
+        and any(
+            sum(two.box[0] < sum(one.box[::2]) / 2 < two.box[2] for one in first) > 1
+            for two in over[-1]
+        )
+    ):
         raise Doubtful("rows above it")
 
 
@@ -868,12 +880,43 @@ def open_areas(
         end = start
         while end < len(bands) and (
             sum(len(row) > 1 for row in bands[end]) * 2 >= len(bands[end]) > 0
+            or one_row(bands[end])
             or (end > start and len(bands[end]) == 1)
         ):
             end += 1
         if end - start >= 2:
             yield heights[start], heights[end]
         start = max(end, start + 1)
+
+
+def one_row(band: Sequence[Sequence[Piece]]) -> list[Piece] | None:
+    """The cells of a band whose lines are one row: a title or a label on several lines
+    beside texts on one line. `None` for a band that is one line or more rows."""
+    if not 2 <= len(band) <= MAX_HEADER_ROWS + 1:
+        return None
+    cells: list[dict[int, Piece]] = []
+    right = 0.0
+    for number, item in sorted(
+        ((number, item) for number, row in enumerate(band) for item in row),
+        key=lambda place: place[1].box[0],
+    ):
+        if not cells or item.box[0] > right + 1:
+            cells.append({})
+        elif number in cells[-1]:
+            return None
+        cells[-1][number] = item
+        right = max(right, item.box[2])
+    if len(cells) < 2 or min(map(len, cells)) > 1:
+        return None
+    if any(
+        len(cell) > 1 and is_value(cell_text(item.words))
+        for cell in cells
+        for item in cell.values()
+    ):
+        return None
+    return [
+        piece([word for it in cell.values() for word in it.words]) for cell in cells
+    ]
 
 
 def check_not_part(box: Box, level: Iterable[Rule]) -> None:
@@ -942,6 +985,14 @@ def open_table(
     ]
     if len(bands) < 2:
         raise Doubtful("one band")
+    whole_rows = [one_row(band) for band in bands]
+    if len(bands) > 3 and all(
+        len(band) == 1 or row
+        for band, row in zip(bands[1:], whole_rows[1:], strict=True)
+    ):
+        bands = [
+            [row] if row else band for band, row in zip(bands, whole_rows, strict=True)
+        ]
     check_spacing(bands)
     columns = open_columns(bands)
     if len(columns) > MAX_COLUMNS or len(columns) * sum(map(len, bands)) > MAX_CELLS:
@@ -969,6 +1020,8 @@ def open_table(
         box = (left, min(item.box[1] for item in titles[0]), right, box[3])
     rows = header_rows(header, columns, partial) if header else []
     for band in body:
+        if len(band) == len(band[0]) == 1 and 0 not in touched(band[0][0], columns):
+            raise Doubtful("a caption between tables")
         rows += body_rows(band, columns)
     texts = [[cell_text(cell) for cell in row] for row in rows]
     return Table(box, with_signs(without_empty(texts)), inside)
@@ -1027,6 +1080,8 @@ def rows_below(
             or any(len(places) != 1 for places in over)
             or len({places[0] for places in over}) < len(row)
         ):
+            if found and row[0].middle - previous < 1.5 * row[0].size:
+                raise Doubtful("a text that runs on")
             break
         found.append(row)
         previous = row[0].middle
