@@ -126,7 +126,7 @@ def test_lines_drawn_as_thin_filled_shapes_are_lines() -> None:
 
 def thin_shape(page: pymupdf.Page, x0: float, y0: float, x1: float, y1: float) -> None:
     page.draw_polyline(
-        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], color=None, fill=0, closePath=False
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], color=None, fill=(0,), closePath=False
     )
 
 
@@ -272,7 +272,10 @@ def test_an_error_or_no_time_left_keeps_the_text(
     assert "|" not in text.replace("a | b", "")
     assert "Fakolol" in text
     (record,) = caplog.records
-    assert (record.getMessage(), record.error) == ("pdf_tables_failed", error)
+    assert (record.getMessage(), record.__dict__["error"]) == (
+        "pdf_tables_failed",
+        error,
+    )
     assert "fake file text" not in caplog.text
 
 
