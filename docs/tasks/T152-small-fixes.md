@@ -6,7 +6,7 @@ milestone: M13
 related_prds: [P12]
 related_decisions: [D15, D17]
 depends_on: [T108]
-pr: ""
+pr: "https://github.com/pierreofficial/mcp-giu/pull/366"
 issue: 365
 ---
 
@@ -30,7 +30,7 @@ Two pull requests, because merging anything under `site/` publishes the website.
 
 1. **The redirect** (first pull request). The default domain was set by hand ([T108](T108-website-custom-domain.md) step 5), and Bicep's `giu` custom domain didn't mention it, so each Infra run cleared it. `siteSubdomain` in `infra/main.bicep` now has `isDefault: true`. No published API version declares the property, up to `2025-03-01`, but Azure accepted it with `2024-11-01` when the redirect was repaired by hand. Bicep's warning BCP037 is therefore turned off for that line only.
 2. **types-openpyxl 3.1.5.20261220** (first pull request, replaces Dependabot's [#359](https://github.com/pierreofficial/mcp-giu/pull/359)). Its stubs type `iter_rows` for read-only sheets, so the `type: ignore` in `extract/xlsx.py` is no longer needed and mypy rejects it.
-3. **The website's lockfile** (second pull request, branch `task/T152-site-lockfile`). Three `resolved` URLs in `site/package-lock.json` move from the private feed to `registry.npmjs.org`, with the same versions and integrity hashes.
+3. **The website's lockfile** (second pull request, [#367](https://github.com/pierreofficial/mcp-giu/pull/367)). Three `resolved` URLs in `site/package-lock.json` move from the private feed to `registry.npmjs.org`, with the same versions and integrity hashes.
 
 ## Acceptance criteria
 
