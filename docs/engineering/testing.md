@@ -211,7 +211,7 @@ A run passes the [P10](../prd/P10-file-reading-quality.md) goals when:
 
 - GitHub Actions on every PR and on `main`: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 - Jobs:
-  - **Lint, format and type check:** `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` (strict). Their settings are in `pyproject.toml`, so the same commands give the same result locally ([dev-setup](dev-setup.md#workflow)). `ruff format` also checks Python code blocks inside Markdown files.
+  - **Lint, format and type check:** `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` (strict). Their settings are in `pyproject.toml`, so the same commands give the same result locally ([dev-setup](dev-setup.md#workflow)). `ruff format` also checks Python code blocks inside Markdown files. Before installing anything, the job runs `scripts/check_lockfile_registries.py`, which fails if `uv.lock` or `site/package-lock.json` downloads a package from anywhere but PyPI or the npm registry ([T152](../tasks/T152-small-fixes.md)).
   - **Tests with Postgres:** `uv run alembic upgrade head` on the empty Postgres 18 service container, then `uv run pytest`; `DATABASE_URL` points at it. The integration fixture `migrated_engine` applies the migrations again, so the tests also check that this changes nothing.
   - **Docker image and tests inside it:** builds the image, checks LibreOffice, and runs `uv run pytest` inside the image without network. Extractor and renderer tests run here. `REQUIRE_LIBREOFFICE=1` makes the LibreOffice tests fail instead of skipping when `soffice` is missing; elsewhere they skip.
 - The workflow uploads no artifacts and uses no Actions cache.
