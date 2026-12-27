@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from generated_files import (
+    SMALL_RECT,
     FakePage,
     FakeSheet,
     FakeSlide,
@@ -505,6 +506,37 @@ def test_a_picture_the_old_version_missed_is_read(
     run_all_jobs(engine, store)
 
     assert PICTURE_TEXT in page_texts(engine, file_id)[0]
+
+
+def test_transparent_and_small_pictures_of_a_stored_file_are_read(
+    engine: Engine, store: FileStore
+) -> None:
+    # T164: the page's own text is the same, and its pictures were already known.
+    notes = make_pdf(
+        [
+            FakePage("Title"),
+            FakePage("Gateway", picture=PICTURE_TEXT, transparent=True),
+            FakePage(
+                "Notation",
+                picture=PICTURE_TEXT,
+                picture_px=(290, 160),
+                picture_rect=SMALL_RECT,
+            ),
+            FakePage("End"),
+        ]
+    )
+    old = {2: {"text": "Gateway"}, 3: {"text": "Notation"}}
+    file_id = stored_before(engine, store, notes, "pdf", old)
+
+    Reextraction(engine, store).run_next()
+    run_all_jobs(engine, store)
+
+    assert page_texts(engine, file_id) == [
+        "Title",
+        f"Gateway\n\n[Image text, page 2]\n{PICTURE_TEXT}",
+        f"Notation\n\n[Image text, page 3]\n{PICTURE_TEXT}",
+        "End",
+    ]
 
 
 @pytest.mark.parametrize("ending", ["failed", "abandoned", "timed out", "done"])

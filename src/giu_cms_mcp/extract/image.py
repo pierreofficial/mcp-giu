@@ -50,7 +50,7 @@ def image_file_pictures(data: bytes, page_no: int) -> list[EmbeddedPicture]:
     """The image file itself as the one large picture of its only page."""
     if page_no != 1:
         return []
-    return [EmbeddedPicture(key=None, load=lambda: image_file_pixels(data))]
+    return [EmbeddedPicture(key=None, decode=lambda: image_file_pixels(data))]
 
 
 def image_file_pixels(data: bytes) -> Pixels | None:

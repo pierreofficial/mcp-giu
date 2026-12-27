@@ -1,8 +1,8 @@
 """PDF text per page with PyMuPDF (D07).
 
 A page with no text layer (for example a scanned page) is marked `needs_ocr`; OCR runs
-later in its own job (T031). On pages that do have text, large embedded images are
-counted for the same job, which reads their text (T074). Pages are not rendered here:
+later in its own job (T031). On pages that do have text, the embedded images worth
+reading (`embedded.py`) are counted for the same job (T074). Pages are not rendered here:
 images are rendered on demand from the kept original (D12).
 
 A page holding a vector drawing (`visuals.py`) counts as having images, and one whose
@@ -19,7 +19,7 @@ file has used up `TABLE_SECONDS`.
 import logging
 import re
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import lru_cache, partial
 from itertools import compress
 from time import perf_counter
 from typing import Any
@@ -30,9 +30,13 @@ from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
 from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
     Pixels,
+    ShownPicture,
+    candidates,
     is_large,
     is_large_on,
+    pictures_to_read,
     pixmap_pixels,
+    share_of,
 )
 from giu_cms_mcp.extract.formulas import has_fraction, has_large_symbols, has_math_font
 from giu_cms_mcp.extract.ocr import MAX_SIDE_PX, OCR_DPI
@@ -91,6 +95,7 @@ def extract_pdf(data: bytes) -> list[Page]:
         if document.page_count == 0:
             raise ExtractError("The PDF has no pages.")
         pages = []
+        shown: list[list[ShownPicture]] = []
         crowded = False
         drawn: dict[int, PageShapes] = {}
         kept_paths = 0
@@ -105,18 +110,10 @@ def extract_pdf(data: bytes) -> list[Page]:
             plain = page.get_text(textpage=textpage)
             text = clean_text(plain)
             # Image XObjects and inline images both count.
-            only_tiny = False
-            if crowded:
-                try:
-                    only_tiny = has_only_tiny_images(page)
-                except Exception as exc:  # noqa: BLE001
-                    failed[index] = type(exc).__name__
-            if only_tiny:
-                has_images, large = True, 0
-            else:
-                images = page.get_image_info()
-                has_images, large = bool(images), len(only_large(page, images))
-                crowded = crowded or len(images) > CROWDED_IMAGES
+            images = page_images(page, crowded, failed)
+            has_images = images is None or bool(images)
+            crowded = crowded or len(images or ()) > CROWDED_IMAGES
+            shown.append(shown_pictures(page, images or []))
             drawings = None
             hints = Hints()
             try:
@@ -142,8 +139,6 @@ def extract_pdf(data: bytes) -> list[Page]:
                     text=text,
                     has_images=has_images or hints.draws_too_much,
                     needs_ocr=not text,
-                    # A page with no text layer is OCR'd whole instead (T031).
-                    large_images=large if text else 0,
                     has_formula=hints.has_formula,
                 )
             )
@@ -151,6 +146,10 @@ def extract_pdf(data: bytes) -> list[Page]:
                 flag_drawings(pages, drawn, failed)
                 drawn, kept_paths = {}, 0
     flag_drawings(pages, drawn, failed)
+    for index, chosen in enumerate(pictures_to_read(shown)):
+        # A page with no text layer is OCR'd whole instead (T031).
+        if chosen and pages[index].text:
+            pages[index] = replace(pages[index], large_images=len(chosen))
     log_failed("pdf_hints_failed", failed)
     log_failed("pdf_tables_failed", failed_tables)
     return pages
@@ -299,25 +298,61 @@ def has_broken_formula(
     return has_large_symbols(lines) or has_fraction(lines, drawings)
 
 
-def large_images(page: pymupdf.Page, xrefs: bool = False) -> list[dict[str, Any]]:
-    """The page's large images (`get_image_info` entries) in drawing order. `xrefs`
-    adds each image's `xref`, which takes longer."""
-    return only_large(page, page.get_image_info(xrefs=xrefs))
+def page_images(
+    page: pymupdf.Page, crowded: bool, failed: dict[int, str]
+) -> list[dict[str, Any]] | None:
+    """The page's `get_image_info()`, or `None` for a page with only tiny images, which
+    is looked for once a file is `crowded`. An error in that is noted in `failed`."""
+    if crowded:
+        try:
+            if has_only_tiny_images(page):
+                return None
+        except Exception as exc:  # noqa: BLE001
+            failed[page.number] = type(exc).__name__
+    images: list[dict[str, Any]] = page.get_image_info()
+    return images
 
 
-def only_large(
+def shown_pictures(
     page: pymupdf.Page, images: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    return [info for info in images if is_large_on(page, info)]
+) -> list[ShownPicture]:
+    """The `candidates` among the page's images. An image has the same pixel and stored
+    size wherever the file shows it; its bytes or `xref` would take longer to get."""
+    return candidates(
+        [
+            ShownPicture(
+                index,
+                (info["width"], info["height"], info["size"]),
+                is_large_on(page, info),
+                # A mask has no colours, so it has nothing to read.
+                share_of(page, info) if info["colorspace"] else 0.0,
+            )
+            for index, info in enumerate(images)
+        ]
+    )
+
+
+@lru_cache(maxsize=1)
+def document_pictures(document: pymupdf.Document) -> list[list[int]]:
+    """`pictures_to_read` of the whole document, as `extract_pdf` counts them."""
+    shown = []
+    crowded = False
+    for page in document.pages():
+        images = page_images(page, crowded, {}) or []
+        crowded = crowded or len(images) > CROWDED_IMAGES
+        shown.append(shown_pictures(page, images))
+    return pictures_to_read(shown)
 
 
 def pdf_page_pictures(
     document: pymupdf.Document, page_no: int
 ) -> list[EmbeddedPicture]:
-    """The large images of page `page_no` (1-based), as `large_images` lists them."""
+    """The images OCR reads on page `page_no` (1-based), in drawing order."""
+    chosen = document_pictures(document)[page_no - 1]
     page = document[page_no - 1]
+    images = page.get_image_info(xrefs=True) if chosen else []
     pictures = []
-    for info in large_images(page, xrefs=True):
+    for info in (images[index] for index in chosen):
         xref = info.get("xref", 0)
         if xref:
             pictures.append(
@@ -338,6 +373,10 @@ def xref_pixels(document: pymupdf.Document, xref: int) -> Pixels | None:
     pixmap = pymupdf.Pixmap(document, xref)
     smask = document.extract_image(xref).get("smask", 0)
     if smask:
+        # MuPDF gives some pictures an opaque alpha channel of their own, and adding the
+        # mask to one that has it is an error (T164).
+        if pixmap.alpha:
+            pixmap = pymupdf.Pixmap(pixmap, 0)
         pixmap = pymupdf.Pixmap(pixmap, pymupdf.Pixmap(document, smask))
     return pixmap_pixels(pixmap)
 

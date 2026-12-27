@@ -16,14 +16,14 @@ and `view_page`.
 
 Embedded pictures (in paragraphs and table cells) set `has_images` on their page.
 They are not copied out at extraction time: like page images (D12), they are read on
-demand from the kept original with `docx_page_images`, for `view_page`. Large pictures
-are counted for the `ocr` job, which places their text after the paragraph or table
-holding them (T074).
+demand from the kept original with `docx_page_images`, for `view_page`. The pictures
+worth reading (`embedded.py`) are counted for the `ocr` job, which places their text
+after the paragraph or table holding them (T074).
 """
 
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
 from typing import Any
@@ -42,9 +42,13 @@ from docx.text.paragraph import Paragraph
 from giu_cms_mcp.extract.base import PAGE_CHARS, ExtractError, Page, clean_text
 from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
+    ShownPicture,
+    candidates,
     inline_image_text,
     is_large,
+    log_unreadable,
     picture_pixels,
+    pictures_to_read,
 )
 from giu_cms_mcp.extract.equations import MATH, equation_text
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
@@ -72,57 +76,96 @@ class EmbeddedImage:
 
 @dataclass(frozen=True)
 class Block:
+    """`images` holds each picture's size on paper, in square EMU (0 if not known), and
+    `read` the ones OCR reads."""
+
     text: str
     heading: bool
-    images: tuple[ImagePart, ...]
+    images: dict[ImagePart, int]
+    read: tuple[ImagePart, ...] = ()
 
 
 def extract_docx(data: bytes) -> list[Page]:
+    pages = read_pages(data)
+    log_unreadable(
+        [
+            "unknown format"
+            for page in pages
+            for block in page
+            for part in block.images
+            if pixel_size(part) is None
+        ]
+    )
     return [
         Page(
             page_no=number,
             text=page_text(page),
             has_images=any(block.images for block in page),
-            large_images=sum(len(large_images(block)) for block in page),
+            large_images=sum(len(block.read) for block in page),
         )
-        for number, page in enumerate(read_pages(data), start=1)
+        for number, page in enumerate(pages, start=1)
     ]
 
 
 def page_text(page: list[Block], image_texts: Sequence[str | None] = ()) -> str:
-    """The page's text; with `image_texts`, the text of each of its large images (in
-    `large_images` order, `None` when not read) after the block holding it."""
+    """The page's text; with `image_texts`, the text of each image OCR reads (in order,
+    `None` when not read) after the block holding it."""
     texts = iter(image_texts)
     parts = []
     for block in page:
         parts.append(block.text)
         if image_texts:
-            parts += [inline_image_text(next(texts, "")) for _ in large_images(block)]
+            parts += [inline_image_text(next(texts, "")) for _ in block.read]
     return clean_text("\n\n".join(part for part in parts if part))
 
 
-def large_images(block: Block) -> list[ImagePart]:
-    """The block's large pictures in order, each once. Word files have no fixed
-    pages, so only the pixel size counts."""
-    images = []
-    for part in dict.fromkeys(block.images):
-        try:
-            image = part.image
-        # The file's image parts are untrusted; an unknown format is not read.
-        except Exception:  # noqa: BLE001, S112
-            continue
-        if is_large(image.px_width, image.px_height):
-            images.append(part)
-    return images
+def pixel_size(part: ImagePart) -> tuple[int, int] | None:
+    """`None` for a picture in an unknown format."""
+    try:
+        return part.image.px_width, part.image.px_height
+    # The file's image parts are untrusted.
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def choose_pictures(pages: list[list[Block]], area: int) -> list[list[Block]]:
+    """The pages with the pictures OCR reads in each block's `read`, each once. `area`
+    is the size of the paper, in square EMU."""
+    placed = [
+        [(at, part) for at, block in enumerate(page) for part in block.images]
+        for page in pages
+    ]
+    shown = []
+    for page, pictures in zip(pages, placed, strict=True):
+        found = []
+        for index, (at, part) in enumerate(pictures):
+            size = pixel_size(part)
+            if size is None:
+                continue
+            share = page[at].images[part] / area if area else 0.0
+            found.append(ShownPicture(index, part.sha1, is_large(*size), share))
+        shown.append(candidates(found))
+    chosen = []
+    for page, pictures, indexes in zip(
+        pages, placed, pictures_to_read(shown), strict=True
+    ):
+        read = [pictures[index] for index in indexes]
+        chosen.append(
+            [
+                replace(block, read=tuple(part for in_, part in read if in_ == at))
+                for at, block in enumerate(page)
+            ]
+        )
+    return chosen
 
 
 def docx_page_pictures(pages: list[list[Block]], page_no: int) -> list[EmbeddedPicture]:
-    """The large pictures of page `page_no` of `read_pages`, as `page_text` places
+    """The pictures OCR reads on page `page_no` of `read_pages`, as `page_text` places
     them."""
     return [
         EmbeddedPicture(part.partname, partial(picture_pixels, part.blob))
         for block in pages[page_no - 1]
-        for part in large_images(block)
+        for part in block.read
     ]
 
 
@@ -142,17 +185,26 @@ def page_images(page: list[Block]) -> list[EmbeddedImage]:
 
 
 def read_pages(data: bytes) -> list[list[Block]]:
-    """The body's blocks split into pages; always at least one page."""
+    """The body's blocks split into pages, with the pictures OCR reads chosen; always at
+    least one page."""
     try:
         document = docx.Document(BytesIO(data))
         simplify(document.element.body)
         blocks = list(read_blocks(document))
+        paper = page_area(document)
     except (BadZipFile, PackageNotFoundError, KeyError, ValueError, SyntaxError):
         # Not a ZIP, a ZIP without a Word document (python-docx raises ValueError for
         # another Office file), or damaged parts (lxml's XML errors are SyntaxErrors).
         # Password-protected and old binary .doc files are not ZIPs either.
         raise ExtractError(UNREADABLE) from None
-    return split_pages(blocks)
+    return choose_pictures(split_pages(blocks), paper)
+
+
+def page_area(document: Document) -> int:
+    """The first section's paper size in square EMU, 0 if the file doesn't say."""
+    for section in document.sections:
+        return (section.page_width or 0) * (section.page_height or 0)
+    return 0
 
 
 def simplify(body: Any) -> None:
@@ -187,7 +239,7 @@ def read_blocks(document: Document) -> Iterator[Block]:
         if text or images:
             yield Block(text, heading, images)
         if isinstance(item, Paragraph) and (boxes := text_boxes(item._p)):
-            yield Block(boxes, False, ())
+            yield Block(boxes, False, {})
 
 
 def paragraph_text(paragraph: Paragraph) -> tuple[str, bool]:
@@ -242,18 +294,30 @@ def text_boxes(paragraph: Any) -> str:
 
 def embedded_images(
     document: Document, element: BaseOxmlElement
-) -> tuple[ImagePart, ...]:
-    """Pictures embedded in `element`: DrawingML pictures and older VML ones. Linked
-    (not embedded) pictures and broken references are skipped."""
-    references = [blip.get(qn("r:embed")) for blip in element.iter(qn("a:blip"))]
-    references += [data.get(qn("r:id")) for data in element.iter(VML_IMAGEDATA)]
+) -> dict[ImagePart, int]:
+    """Pictures embedded in `element`, each once with its size on paper: DrawingML
+    pictures and older VML ones (size not read). Linked (not embedded) pictures and
+    broken references are skipped."""
+    references = [
+        (blip.get(qn("r:embed")), drawn_area(blip))
+        for blip in element.iter(qn("a:blip"))
+    ]
+    references += [(data.get(qn("r:id")), 0) for data in element.iter(VML_IMAGEDATA)]
     related = document.part.related_parts
-    return tuple(
-        part
-        for reference in references
-        if reference is not None
-        and isinstance(part := related.get(reference), ImagePart)
-    )
+    images: dict[ImagePart, int] = {}
+    for reference, area in references:
+        part = related.get(reference) if reference is not None else None
+        if isinstance(part, ImagePart):
+            images[part] = max(images.get(part, 0), area)
+    return images
+
+
+def drawn_area(blip: Any) -> int:
+    """From the picture's own size: the drawing's is the whole group's for a picture in
+    a group."""
+    for size in blip.xpath("../../pic:spPr/a:xfrm/a:ext"):
+        return int(size.get("cx", 0)) * int(size.get("cy", 0))
+    return 0
 
 
 def split_pages(blocks: list[Block]) -> list[list[Block]]:

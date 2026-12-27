@@ -26,9 +26,9 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 
 | File type | Text | Images |
 |---|---|---|
-| PDF | `pymupdf` text per page, with tables drawn with lines as Markdown tables (amended 2026-12-27, below); `rapidocr-onnxruntime` OCR on pages with no text layer, and on large embedded images on pages that have text | Page rendered by PyMuPDF |
-| PowerPoint | `python-pptx` per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes; OCR of large embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
-| Word | `python-docx`: headings, paragraphs, text boxes, equations and tables in order; OCR of large embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
+| PDF | `pymupdf` text per page, with tables drawn with lines as Markdown tables (amended 2026-12-27, below); `rapidocr-onnxruntime` OCR on pages with no text layer, and on embedded images on pages that have text (which ones: amended 2026-12-27, below) | Page rendered by PyMuPDF |
+| PowerPoint | `python-pptx` per slide: title, text boxes, tables, equations, chart data, SmartArt text, speaker notes; OCR of embedded images | **LibreOffice headless** converts PPTX → PDF once, then PyMuPDF renders the slide. Fallback: the slide's embedded images |
+| Word | `python-docx`: headings, paragraphs, text boxes, equations and tables in order; OCR of embedded images | Embedded images: every picture on the page as a separate image; EMF and WMF are left out with a note |
 | Excel | `openpyxl`: each sheet as a Markdown table | None |
 | ZIP | `zipfile`: listing; each inner file read by its own type through `inner_path` | Through `inner_path` |
 | Code, txt, csv | As-is | None |
@@ -52,7 +52,7 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
 - **Amended 2026-12-24 (owner decision): important pages come with the text** ([T145](../tasks/T145-lecture-images-with-text.md)). Whether a drawing was seen depended on the assistant opening it: in 14 days production answered 130 `read_file` calls and 2 `view_page` calls.
   - `read_file` attaches the images of up to 3 important pages of the part it returns, each after its page's text with a label that names the page. The number is one constant, `MAX_ATTACHED_IMAGES`; the images of one reply also stay under 4 MB.
   - It never waits for an image. Every other important page, and every page that may hold a drawing or wasn't checked yet, is listed at the end of the reply with its `view_page` call.
-  - One rule decides, `extract/pdf_visuals.py`, for PDF pages and for slides (on the PDF LibreOffice makes of the deck): `important` (attached), `maybe` (listed) or `none`. The drawing signs of [T144](../tasks/T144-complete-file-reading.md) (`extract/drawings.py`) are part of it and give at most `maybe`, so no second rule can disagree. A slide with a chart, SmartArt or an embedded object is always important, and so is a PNG or JPG file. A picture of text too small for OCR (under 25% of the page and under 300 px on a side, on a page that has text) makes its page at least `maybe`, so what isn't in the text is always named.
+  - One rule decides, `extract/pdf_visuals.py`, for PDF pages and for slides (on the PDF LibreOffice makes of the deck): `important` (attached), `maybe` (listed) or `none`. The drawing signs of [T144](../tasks/T144-complete-file-reading.md) (`extract/drawings.py`) are part of it and give at most `maybe`, so no second rule can disagree. A slide with a chart, SmartArt or an embedded object is always important, and so is a PNG or JPG file. A picture of text under 25% of the page and under 300 px on a side, on a page that has text, makes its page at least `maybe`, so what may not be in the text is always named. Many of these are read since [T164](../tasks/T164-unread-pictures.md), and their pages are still named.
   - A Word page has no fixed look, so the rule judges its pictures, and the image attached is those pictures on one page.
   - The images are chosen and drawn in the background ([D12](D12-keep-originals-render-on-demand.md), amended the same day).
   - The cost is about 1,500 tokens an image, so at most about 4,500 on top of a part's 10,000 tokens of text. A switch turns it off without a new build ([operations](../engineering/operations.md#lecture-images-switch)).
@@ -80,6 +80,11 @@ Rendering PowerPoint slides to images needs a renderer. Microsoft PowerPoint isn
   - While a file is in OCR, text that is ready doesn't wait for images. A part with only scanned pages does, and gets the images of its important pages before their text.
   - A first read of a PowerPoint file of 10 MB or more doesn't wait for images: converting it takes longer than the 8 seconds. A part where the extraction saw no picture or drawing doesn't wait either.
   - A closing slide with only "Questions?" and the presenters' names is `maybe` at most, like "Thank you".
+- **Amended 2026-12-27 (owner decision): smaller pictures are read too** ([T164](../tasks/T164-unread-pictures.md)). Only pictures over 25% of the page or 300 px on both sides were read, so small diagrams, short pieces of code and small tables never reached the text or `search`.
+  - `extract/embedded.py` holds one rule for PDF, PowerPoint and Word. Everything that was read still is. A smaller picture is read when it covers at least 1.25% of its page, is on at most 2 pages of the file, and its page has at most 20 pictures. On the first and last page it has to cover at least 5%, because that is where a logo is shown larger.
+  - The size and the number of pages leave out logos, icons and bullets without looking at the picture, so they cost no OCR time. A few icons still get through and add nothing or a stray word.
+  - Which pages are important, and so which images come with the text, still depends on large pictures only.
+  - Rejected: a lower size limit alone (it read the logo of every title page), and dropping text that looks meaningless (too few cases to be worth a rule).
 - **Licence (owner decision, 2026-12-20).** PyMuPDF, used here for PDF text, rendering and image decoding, is licensed under the GNU AGPL-3.0. The owner keeps PyMuPDF, so the project is licensed under the **GNU AGPL-3.0** ([`LICENSE`](../../LICENSE)). The service is hosted for students over the network and the repository will be public, so the AGPL's terms (source available to the users of the hosted service) are met by publishing this repository.
 
 ## Options considered
@@ -113,7 +118,7 @@ Resolved (2026-12-19):
 - OCR language: English only for now (Arabic may be added later).
 - `read_file` waits 20 seconds before returning `still_processing`.
 - `view_page` images: PNG at about 150 DPI, with the long side about 1600 px; PPTX slides are scaled to the same long side. ([T037](../tasks/T037-pdf-page-rendering.md) Q2)
-- Embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3): an image is large if it covers at least about 25% of the page or slide area, or is at least 300×300 px (pixel size only for DOCX). Its text is appended to the page or slide under `[Image text, page n]` / `[Image text, slide n]`, or placed where the image appears in DOCX under `[Image text]`, and stored in `file_pages.text` (no schema change; `ocr` still means the whole page came from OCR). Within the 5-minute budget, pages with no text layer come first, then images in page order; images not reached are skipped and `read_file` says so.
+- Embedded-image OCR ([T074](../tasks/T074-embedded-image-ocr.md) Q1–Q3): an image is large if it covers at least about 25% of the page or slide area, or is at least 300×300 px (pixel size only for DOCX). Smaller ones are read too since [T164](../tasks/T164-unread-pictures.md). Its text is appended to the page or slide under `[Image text, page n]` / `[Image text, slide n]`, or placed where the image appears in DOCX under `[Image text]`, and stored in `file_pages.text` (no schema change; `ocr` still means the whole page came from OCR). Within the 5-minute budget, pages with no text layer come first, then images in page order; images not reached are skipped and `read_file` says so.
 
 ## Related
 

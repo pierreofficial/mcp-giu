@@ -4,7 +4,8 @@ Each slide becomes one page (`Slide n` in `read_file`): its title, then the text
 its other shapes in the slide's shape order (groups included), tables as Markdown
 tables, and the speaker notes last under `[Speaker notes]`. Slide text never needs
 OCR or LibreOffice; slide images are rendered on demand from the kept original (D12).
-Large pictures on a slide are counted for the `ocr` job, which adds their text (T074).
+The pictures worth reading (`embedded.py`) are counted for the `ocr` job, which adds
+their text (T074).
 
 Equations are written as one line of text (`equations.py`), charts as a table of their
 values and SmartArt as its lines of text. A slide with a picture, chart, SmartArt,
@@ -17,7 +18,7 @@ it, for older programs. Only one of the two is read.
 """
 
 from collections.abc import Iterator
-from functools import partial
+from functools import lru_cache, partial
 from io import BytesIO
 from typing import Any, Literal
 from zipfile import BadZipFile
@@ -29,6 +30,7 @@ from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.exc import PackageNotFoundError
 from pptx.oxml import parse_xml
 from pptx.oxml.ns import qn
+from pptx.parts.presentation import PresentationPart
 from pptx.presentation import Presentation
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
@@ -40,12 +42,21 @@ from pptx.slide import Slide
 from pptx.table import Table
 
 from giu_cms_mcp.extract.base import ExtractError, Page, clean_text
-from giu_cms_mcp.extract.embedded import EmbeddedPicture, is_large, picture_pixels
+from giu_cms_mcp.extract.embedded import (
+    EmbeddedPicture,
+    ShownPicture,
+    candidates,
+    is_large,
+    log_unreadable,
+    picture_pixels,
+    pictures_to_read,
+)
 from giu_cms_mcp.extract.equations import equation_text, is_equation
 from giu_cms_mcp.extract.markdown import markdown_table, text_lines
 from giu_cms_mcp.extract.visuals import Level
 
-# Which of a slide's pictures OCR reads. Picture fills and metafiles are never read.
+# Which of a slide's pictures OCR always reads (the large ones, as `is_read_on`).
+# Picture fills and metafiles are never read.
 type PicturesRead = Literal["all", "some", "none"]
 
 NOTES_HEADING = "[Speaker notes]"
@@ -77,13 +88,21 @@ def extract_pptx(data: bytes) -> list[Page]:
     slides = list(presentation.slides)
     if not slides:
         raise ExtractError("The PowerPoint file has no slides.")
-    area = slide_area(presentation)
+    log_unreadable(
+        [
+            "unknown format"
+            for slide in slides
+            for picture in embedded_pictures(slide)
+            if pixel_size(picture) is None
+        ]
+    )
+    chosen = deck_pictures(presentation)
     return [
         Page(
             page_no=number,
             text=slide_text(slide),
             has_images=needs_viewing(slide),
-            large_images=len(large_pictures(slide, area)),
+            large_images=len(chosen[number - 1]),
         )
         for number, slide in enumerate(slides, start=1)
     ]
@@ -106,30 +125,64 @@ def slide_area(presentation: Presentation) -> int | None:
     return width * height if width and height else None
 
 
-def large_pictures(slide: Slide, area: int | None) -> list[Picture]:
-    """The slide's large pictures in shape order (groups included)."""
-    pictures = []
-    for shape in walk(slide):
-        if not isinstance(shape, Picture):
+def embedded_pictures(slide: Slide) -> list[Picture]:
+    """The slide's pictures in shape order (groups included), without linked ones."""
+    return [
+        shape
+        for shape in walk(slide)
+        if isinstance(shape, Picture) and shape._element.blip_rId is not None
+    ]
+
+
+def pixel_size(picture: Picture) -> tuple[int, int] | None:
+    """`None` for a picture in an unknown format or with a broken reference."""
+    try:
+        width, height = picture.image.size
+    # The file's own image parts are untrusted.
+    except Exception:  # noqa: BLE001
+        return None
+    return width, height
+
+
+def shown_pictures(slide: Slide, area: int | None) -> list[ShownPicture]:
+    """The `candidates` among the slide's `embedded_pictures`."""
+    shown = []
+    for index, picture in enumerate(embedded_pictures(slide)):
+        size = pixel_size(picture)
+        if size is None:
             continue
-        try:
-            width, height = shape.image.size
-        # Linked pictures have no image, and the file's own image parts are untrusted.
-        except Exception:  # noqa: BLE001, S112
-            continue
-        share = (shape.width or 0) * (shape.height or 0) / area if area else None
-        if is_large(width, height, share):
-            pictures.append(shape)
-    return pictures
+        share = (picture.width or 0) * (picture.height or 0) / area if area else 0.0
+        shown.append(
+            ShownPicture(index, picture.image.sha1, is_large(*size, share), share)
+        )
+    return candidates(shown)
+
+
+def deck_pictures(presentation: Presentation) -> list[list[int]]:
+    """`pictures_to_read` of the whole deck."""
+    area = slide_area(presentation)
+    return pictures_to_read(
+        [shown_pictures(slide, area) for slide in presentation.slides]
+    )
+
+
+# For the `ocr` job, which asks slide by slide. By the deck's part: a `Presentation`
+# can't be a key.
+@lru_cache(maxsize=1)
+def cached_pictures(part: PresentationPart) -> list[list[int]]:
+    return deck_pictures(part.presentation)
 
 
 def slide_pictures(presentation: Presentation, slide_no: int) -> list[EmbeddedPicture]:
-    """The large pictures of slide `slide_no` (1-based), as `large_pictures` lists
-    them."""
-    slide = presentation.slides[slide_no - 1]
+    """The pictures OCR reads on slide `slide_no` (1-based), in shape order."""
+    pictures = embedded_pictures(presentation.slides[slide_no - 1])
+    images = [
+        pictures[index].image
+        for index in cached_pictures(presentation.part)[slide_no - 1]
+    ]
     return [
-        EmbeddedPicture(picture.image.sha1, partial(picture_pixels, picture.image.blob))
-        for picture in large_pictures(slide, slide_area(presentation))
+        EmbeddedPicture(image.sha1, partial(picture_pixels, image.blob))
+        for image in images
     ]
 
 
@@ -339,7 +392,7 @@ def look_at_slides(data: bytes) -> list[tuple[Level, PicturesRead]]:
 
 
 def pictures_read(slide: Slide, area: int | None) -> PicturesRead:
-    read = len(large_pictures(slide, area))
+    read = sum(picture.large for picture in shown_pictures(slide, area))
     shown = sum(
         isinstance(shape, Picture)
         or next(shape._element.iter(qn("a:blipFill")), None) is not None
