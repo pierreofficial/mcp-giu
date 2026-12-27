@@ -33,10 +33,32 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
 
-  tests:
-    name: Tests with Postgres
+  # The tests run in three parts at the same time, each on its own runner with its own
+  # Postgres, so the tests that measure time never share a machine with another part.
+  test-parts:
+    name: Tests, ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: unit
+            paths: tests/unit
+          - part: slowest files
+            paths: >-
+              tests/integration/test_load_benchmark.py
+              tests/integration/test_reading_benchmark.py
+              tests/integration/test_reextract.py
+          # Everything the other parts don't name, so a new test file always runs. A file
+          # ignored here must be named in another part.
+          - part: everything else
+            paths: >-
+              tests
+              --ignore=tests/unit
+              --ignore=tests/integration/test_load_benchmark.py
+              --ignore=tests/integration/test_reading_benchmark.py
+              --ignore=tests/integration/test_reextract.py
     services:
       postgres:
         image: postgres:18-trixie
@@ -66,7 +88,24 @@ jobs:
       # Migrations run against the empty service database first; the tests then check
       # that it is at head and that applying again changes nothing.
       - run: uv run alembic upgrade head
-      - run: uv run pytest -ra
+      - run: uv run pytest -ra ${{ matrix.paths }}
+
+  # The check that the ruleset on main requires, and that publish needs. always(): a
+  # skipped required check counts as passed, so this job has to run and fail instead.
+  tests:
+    name: Tests with Postgres
+    needs: test-parts
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.test-parts.result }}
+        run: |
+          echo "Test parts: $RESULT"
+          test "$RESULT" = success
 
   image:
     name: Docker image and tests inside it
