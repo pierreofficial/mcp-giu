@@ -61,7 +61,13 @@ markers = [
 extend-select = ["I", "B", "UP"]
 
 [tool.mypy]
-files = ["src", "tests", "scripts/export_tools.py", "scripts/check_notifier_key_access.py"]
+files = [
+    "src",
+    "tests",
+    "scripts/check_lockfile_registries.py",
+    "scripts/check_notifier_key_access.py",
+    "scripts/export_tools.py",
+]
 # Module names come from these roots, so tests/conftest.py and tests/integration/conftest.py
 # are `conftest` and `integration.conftest`, and tests can import tests/fake_cms.py.
 mypy_path = ["src", "tests"]
