@@ -143,5 +143,18 @@ def stored_image_text(text: str) -> str:
     return "\n\n".join(found)
 
 
+def picture_texts(section: str) -> list[str]:
+    """The text of each picture in `stored_image_text`'s result, without the headers
+    and the notes about images not read. OCR'd text has no empty lines, so every
+    paragraph is one picture's."""
+    texts = []
+    for paragraph in section.split("\n\n"):
+        if paragraph.startswith(IMAGE_TEXT):
+            paragraph = paragraph.partition("\n")[2]
+        if paragraph:
+            texts.append(paragraph)
+    return texts
+
+
 def with_section(text: str, section: str) -> str:
     return clean_text("\n\n".join(part for part in (text, section) if part))

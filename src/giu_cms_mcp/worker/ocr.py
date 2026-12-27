@@ -35,7 +35,7 @@ from types import TracebackType
 from typing import Any, Self
 
 import pymupdf
-from sqlalchemy import Connection, Engine, func, select, update
+from sqlalchemy import Connection, Engine, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 
 from giu_cms_mcp.extract import ExtractError
@@ -43,6 +43,7 @@ from giu_cms_mcp.extract.docx import docx_page_pictures, page_text, read_pages
 from giu_cms_mcp.extract.embedded import (
     EmbeddedPicture,
     image_section,
+    picture_texts,
     stored_image_text,
     with_section,
 )
@@ -269,9 +270,18 @@ def text_with_images(
     text of a PNG or JPG file.
 
     A page read again in the background already has the text its images gave before
-    (`worker.reextract`). The new text replaces it, unless time ran out."""
+    (`worker.reextract`). The new text replaces it, unless time ran out. An image that
+    gives none now keeps its old one; when the old texts can't be matched to the images,
+    because some never had one, the page keeps its text if fewer images give one now."""
     before = stored_image_text(text)
     if before and None in image_texts:
+        return text
+    old_texts = picture_texts(before)
+    if len(old_texts) == len(image_texts):
+        image_texts = [
+            new or old for new, old in zip(image_texts, old_texts, strict=True)
+        ]
+    elif sum(1 for new in image_texts if new) < len(old_texts):
         return text
     kind, data = documents[inner_path]
     if kind in IMAGE_EXTENSIONS:
@@ -515,7 +525,8 @@ def save_ocr_text(
 ) -> None:
     """Store each OCR'd page of the batch `job`, keyed by `(inner_path, page_no)`
     (`None` is stored as `PAGE_NOT_READ`), and add the text of the pages' large images
-    with `compose`, in one transaction.
+    with `compose`, in one transaction. A page OCR read before keeps its text when it
+    gives none now, and a page whose text is the same isn't written.
 
     The same transaction marks `job` done, takes `seconds_used` off the file's
     batches still queued, and marks the file `ready`, with its fingerprint, when no
@@ -535,6 +546,10 @@ def save_ocr_text(
                     file_pages.c.file_id == file_id,
                     file_pages.c.inner_path == inner_path,
                     file_pages.c.page_no == page_no,
+                    or_(
+                        ~file_pages.c.ocr,
+                        file_pages.c.text != text if text else false(),
+                    ),
                 )
                 .values(
                     text=PAGE_NOT_READ if text is None else text, ocr=text is not None
@@ -591,8 +606,6 @@ def save_image_text(
         stored = connection.execute(select(file_pages.c.text).where(*page)).scalar()
         if stored is None:
             continue
-        connection.execute(
-            update(file_pages)
-            .where(*page)
-            .values(text=compose(inner_path, page_no, stored, texts))
-        )
+        text = compose(inner_path, page_no, stored, texts)
+        if text != stored:
+            connection.execute(update(file_pages).where(*page).values(text=text))

@@ -47,7 +47,7 @@ from giu_cms_mcp.store.volume import FileStore
 from giu_cms_mcp.worker.errors import JobError, safe_error
 from giu_cms_mcp.worker.extract import handle_extract
 from giu_cms_mcp.worker.ocr import OcrProcess, handle_ocr
-from giu_cms_mcp.worker.reextract import Reextraction
+from giu_cms_mcp.worker.reextract import START_DELAY_SECONDS, Reextraction
 from giu_cms_mcp.worker.render import handle_render
 from giu_cms_mcp.worker.settings import load_worker_settings
 from giu_cms_mcp.worker.visuals import LectureImages
@@ -353,7 +353,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     logger.info("worker_started", extra={"worker": worker})
     ocr_process = OcrProcess()
     lecture_images = LectureImages(engine, store)
-    reextraction = Reextraction(engine, store)
+    reextraction = Reextraction(engine, store, start_delay=START_DELAY_SECONDS)
 
     def on_idle() -> bool:
         ocr_process.close()

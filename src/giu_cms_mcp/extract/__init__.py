@@ -18,6 +18,7 @@ from giu_cms_mcp.extract.zip import extract_zip
 __all__ = [
     "EXTRACTION_VERSION",
     "EXTRACTORS",
+    "OCR_VERSION",
     "ExtractError",
     "Extractor",
     "Page",
@@ -31,6 +32,10 @@ __all__ = [
 # `worker.reextract.CHANGED_TYPES` to the types whose output changed: the worker then
 # reads those stored files again (T144).
 EXTRACTION_VERSION = 2
+# The version in which OCR last read better than before (T155). Set it to the new
+# `EXTRACTION_VERSION` when OCR changes: scanned pages and pictures of files read by an
+# older version are then read again too (T160). Leave it when OCR didn't change.
+OCR_VERSION = 2
 
 # Keyed by lower-case extension without the dot, as stored in `files.ext`.
 EXTRACTORS: dict[str, Extractor] = {

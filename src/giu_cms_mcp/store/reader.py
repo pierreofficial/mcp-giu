@@ -431,6 +431,9 @@ class FileReader:
             for payload in payloads:
                 for key, found in (("pages", pages), ("images", images)):
                     for entry in payload.get(key, ()):
+                        # Read again in the background: its text is there (T160).
+                        if entry.get("renew"):
+                            continue
                         found.setdefault(entry["inner_path"], set()).add(
                             entry["page_no"]
                         )
