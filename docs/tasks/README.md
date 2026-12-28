@@ -259,6 +259,7 @@ One line per task. Keep this table in sync with each task's front matter.
 | [T163](T163-load-course-on-open.md) | [#394](https://github.com/pierreofficial/mcp-giu/issues/394) | Load the whole course when a student opens it | In Review | After a student opens a course, the server downloads the rest of its files for a short time, so search covers the whole course. Search names the files still unread and uses only the files on the course page now. |
 | [T164](T164-unread-pictures.md) | [#395](https://github.com/pierreofficial/mcp-giu/issues/395) | Read the text in transparent and small pictures | In Review | Small diagrams, code and tables, and pictures with some kinds of transparency, get their words in the text and in search; logos and icons don't |
 | [T165](T165-hidden-text.md) | [#396](https://github.com/pierreofficial/mcp-giu/issues/396) | Mark text that is hidden on the page | In Review | White words on white paper in a PDF are marked in the text, so the AI tells the student they are there |
+| [T170](T170-grade-context.md) | [#408](https://github.com/pierreofficial/mcp-giu/issues/408) | Grade weights and a grades skill | In Review | Asked for a grade or the mark needed in the final, the AI gets the course's own grade weights with their file and page, and the rules to calculate without guessing |
 
 ## M10 order
 

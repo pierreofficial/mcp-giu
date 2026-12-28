@@ -2,9 +2,9 @@
 id: P10
 title: File reading quality
 status: Approved
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 owner: pierreofficial
-related_tdrs: [D14, D06, D07, D12, D13, D15]
+related_tdrs: [D14, D06, D07, D12, D13, D15, D19]
 supersedes: null
 superseded_by: null
 ---
@@ -68,6 +68,7 @@ All students, especially:
 | R14 | Measure before and after. The order is fixed: <ul><li>first the reading benchmark (R1) and a concurrency load test: about 20 students at once against a fake CMS, reporting response times, worker queue wait, time until all files are ready, CMS rate-limit queueing, and CPU and memory ([T102](../tasks/T102-concurrency-load-test.md));</li><li>then a baseline report on current `main`, given to the owner before any optimisation;</li><li>then each optimisation PR, with a before/after table from the same runs, updating the recorded results;</li><li>last, a final summary comparing the whole baseline with the end result.</li></ul> The owner also repeats a manual real-world check on their own machine with real CMS data, which never enters the repository ([testing](../engineering/testing.md#real-world-reading-check)) |
 | R15 | An explanation doesn't miss a drawing because the assistant didn't open it ([T145](../tasks/T145-lecture-images-with-text.md), [T147](../tasks/T147-images-per-part.md)): <ul><li>`read_file` attaches the images of the important pages of the part it returns, next to their text and labelled with the page number;</li><li>a part ends at the text limit or at 8 images, so reading to "End of file" gives every important image, and the footer says how many are still to come;</li><li>it waits at most a few seconds for an image, and lists every page with a drawing it didn't attach, may hold one or wasn't checked yet, with the `view_page` call;</li><li>it works for every faculty: circuits, plots, scans, photos of specimens, chemistry, plans;</li><li>files already stored get it too, in the background, without CMS requests and behind every student's file;</li><li>an app that doesn't show attached images gets one `view_page` call for them (ChatGPT), or is told which pages it can't see so that it tells the student (Gemini's app) ([T149](../tasks/T149-fast-page-images.md));</li><li>a switch turns it off without a new build</li></ul> |
 | R16 | A library of study skills: short rules on using GIU MCP's tools for one kind of request ([T148](../tasks/T148-study-skills.md)). <ul><li>The first five: explain one file, summary, a specific question, whole-course revision, practice questions;</li><li>the assistant gets only the skill it asks for, with the course's file list, in one `outline` call;</li><li>each skill has its own completeness rule: a question never needs the whole course, and a revision goes lecture by lecture with a list of what is done and left;</li><li>each is at most 300 tokens, and what they share is written once;</li><li>the prompts for the same jobs use the same text;</li><li>the rule on drawings fits what the app can show, and a change to a skill is compared with answers without it, marked blind ([T151](../tasks/T151-skills-and-search.md));</li><li>without a skill, everything works as before, and a switch turns the skills off without a new build</li></ul> |
+| R17 | A grade question uses the course's own weights ([D19](../tdr/D19-course-context-from-file-text.md), [T170](../tasks/T170-grade-context.md)): <ul><li>`outline(course, task="grades")` returns the pages of the course's files that look like its grade weights, in their own words, with file, `contentId` and page, instead of the file list;</li><li>only from files on the course page now that the student may read;</li><li>"found", "none in the files" and "not every file is read yet" are three different replies, and the last never reads as "none";</li><li>the skill makes the assistant show the calculation and its source, give a range for a grade that isn't out, and never use another university's rules;</li><li>nothing about the student is stored or shared for it</li></ul> |
 
 ## Non-goals
 
@@ -93,7 +94,8 @@ All students, especially:
 - [ ] An extract job queued behind a long OCR file runs before the rest of that file's OCR. A partly read file lists its pending pages (R13, [T101](../tasks/T101-worker-priority-chunked-ocr.md)).
 - [ ] Each optimisation PR has a before/after table from the benchmark and the load test, and a final summary compares the whole baseline with the end result (R14).
 - [ ] In a file with drawings, each important page of a part is attached with its number or listed with a `view_page` call, and coverage stays 100%. In an app that shows attached images, reading to "End of file" attaches every important image that is ready, each once; the others are told which pages hold them ([T149](../tasks/T149-fast-page-images.md)). A read before the images are ready returns its text after at most a few seconds (R15, [T145](../tasks/T145-lecture-images-with-text.md), [T147](../tasks/T147-images-per-part.md)).
-- [ ] `outline` with a `task` returns the shared rules, that skill only and the same file list, with the same CMS requests. With the switch on, it returns the file list alone and the prompts have their earlier steps (R16, [T148](../tasks/T148-study-skills.md)).
+- [ ] `outline` with a `task` returns the shared rules, that skill only and the same file list (`grades`: R17), with the same CMS requests. With the switch on, it returns the file list alone and the prompts have their earlier steps (R16, [T148](../tasks/T148-study-skills.md)).
+- [ ] For each way real courses write their weights, `outline` with `grades` returns the page and its source. A student never gets a page of a file they may not read, or of a file that left the course page (R17, [T170](../tasks/T170-grade-context.md)).
 - [ ] The manual real-world check after T087 shows the following (R9, R10, R14):
   - a full-course summary with one real section per file;
   - every file read to its last page;
