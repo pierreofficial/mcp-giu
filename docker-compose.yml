@@ -4,7 +4,7 @@ name: mcp-giu
 
 services:
   postgres:
-    image: postgres:18-trixie
+    image: postgres:19-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env (see .env.example)}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
