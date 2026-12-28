@@ -650,6 +650,33 @@ def test_outline_shows_only_the_callers_own_course_and_files(
     assert second.requests_to(second.pdf_url) == 0
 
 
+@covers("outline")
+def test_grade_weights_come_only_from_files_the_caller_may_read(world: World) -> None:
+    a, b = world.a, world.b
+    weights = f"{a.notes}: quizzes 20%, midterm 30%, final 50%"
+    a.cms.pages[a.pdf_url] = Page(body=make_pdf([FakePage(weights)]))
+    grades = {"task": "grades", **COURSE}
+    world.own(a, "read_file", contentId=5001, **COURSE)
+    assert weights in world.own(a, "outline", **grades)
+
+    # B takes the same course, with another file on the page.
+    assert "Not known yet" in world.own(b, "outline", **grades)
+    # B's page links A's stored file, but B has no access record for it.
+    server = world.server
+    world.server = world.make_server(NeverRecords(world.engine))
+    b.serve_course(pdf_url=a.pdf_url)
+    blind = world.own(b, "outline", refresh=True, **grades)
+    assert "Not known yet" in blind
+    assert "`contentId: 5001`" in blind
+    world.server = server
+    # A's other course isn't B's.
+    other = world.call(
+        b, "outline", course=a.other_course, season=SEASON, task="grades"
+    )
+    assert other.is_error
+    assert b.requests_to(a.pdf_url) == 0
+
+
 @covers("search")
 def test_search_finds_only_the_callers_own_content(
     world: World, pair: tuple[Student, Student]

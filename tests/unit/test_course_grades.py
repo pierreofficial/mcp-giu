@@ -49,12 +49,17 @@ FAKE1 = "FAK-FAKE1.Introduction to Fake Studies"
 FAKE2 = "FAK-FAKE2.Applied Make-Believe"
 GET_PAGE = ("GET", COURSE_GRADES_PATH)
 POST_PAGE = ("POST", COURSE_GRADES_PATH)
+SEE_WEIGHTS = (
+    "To calculate a result in this course, get its grade weights first: "
+    '`outline(course="{}", task="grades")`.'
+)
 FAKE1_TABLE = (
     f"## Grades: {FAKE1}\n\n"
     "| Quiz/Assignment | Element Name | Grade | Prof./Lecturer/TA |\n"
     "|---|---|---|---|\n"
     "| Quiz | Quiz 1 | 8.5 / 10 | Fake Lecturer One |\n"
-    "| Assignment | Assignment 1 | 18 / 20 | Fake TA One |"
+    "| Assignment | Assignment 1 | 18 / 20 | Fake TA One |\n\n"
+    f"{SEE_WEIGHTS.format('FAK-FAKE1')}"
 )
 
 
@@ -305,7 +310,7 @@ def test_cells_are_escaped(fake_portal: FakePortal) -> None:
     )
 
     assert output.splitlines()[0] == r"## Grades: FAK-FAKE1.Fake \*Course\*"
-    assert output.splitlines()[-1] == r"| Quiz | Quiz \| 1 | \*9\* / 10 | Fake_TA |"
+    assert output.splitlines()[-3] == r"| Quiz | Quiz \| 1 | \*9\* / 10 | Fake_TA |"
 
 
 def test_a_course_without_grades_says_so(fake_portal: FakePortal) -> None:
@@ -316,7 +321,9 @@ def test_a_course_without_grades_says_so(fake_portal: FakePortal) -> None:
     )
 
     assert not result.is_error
-    assert text(result) == f"## Grades: {FAKE2}\n\n{NO_COURSE_GRADES}"
+    assert text(result) == (
+        f"## Grades: {FAKE2}\n\n{NO_COURSE_GRADES}\n\n{SEE_WEIGHTS.format('FAK-FAKE2')}"
+    )
 
 
 @pytest.mark.parametrize(

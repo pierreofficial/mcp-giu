@@ -220,7 +220,10 @@ def test_a_task_puts_only_its_rules_before_the_file_list(
 
     output = ok(call(tools, "outline", task=task, **COURSE))
 
-    assert output == f"{rules(task)}\n\n{plain}"
+    if task == "grades":  # Weights instead of the list: test_grade_weights.py.
+        assert output.startswith(f"{rules(task)}\n\n## Grade weights of ")
+    else:
+        assert output == f"{rules(task)}\n\n{plain}"
     assert page_requests(fake_cms) == requests
     file = ok(call(tools, "outline", contentId=5001, **COURSE))
     with_task = ok(call(tools, "outline", contentId=5001, task=task, **COURSE))

@@ -32,6 +32,7 @@ from typing import Protocol
 
 import requests
 from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import ColumnElement, false
 from sqlalchemy.exc import SQLAlchemyError
 
 from giu_cms_mcp.cms.background import BackgroundSession, CmsTurn
@@ -74,6 +75,8 @@ class AccessStore(Protocol):
     def record(self, user_id: str, links: Sequence[FileLink]) -> None: ...
 
     def has_access(self, user_id: str, url: str) -> bool: ...
+
+    def readable_by(self, user_id: str) -> ColumnElement[bool]: ...
 
     def last_link(
         self,
@@ -298,6 +301,12 @@ class UserContext:
         if access is None:
             return False
         return await asyncio.to_thread(access.has_access, self._user_id, url)
+
+    def readable_files(self) -> ColumnElement[bool]:
+        """The same rule as a SQL condition on `files`, for a query that returns the
+        content of several shared files. False without an access store."""
+        access = self._access
+        return false() if access is None else access.readable_by(self._user_id)
 
     async def last_file_link(
         self,

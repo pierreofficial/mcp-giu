@@ -2,9 +2,11 @@
 
 All of their text is in this file. `outline` puts `rules(name)` before its reply when
 the AI names a `task`, and the study prompt for the same job (`prompts`) ends with the
-same text, so each skill is written once. `SHARED` is what every skill has in common:
-don't repeat it in a skill. Only its rule on drawings (`DRAWINGS`) depends on the
-student's AI app, so a skill says "drawings you can see" and names no tool for them.
+same text, so each skill is written once. `SHARED` is what every skill for reading
+files has in common: don't repeat it in a skill. A skill that isn't about reading
+(`reading=False`, T170) is given without it. Only the rule on drawings in `SHARED`
+(`DRAWINGS`) depends on the student's AI app, so a skill says "drawings you can see" and
+names no tool for them.
 
 To add a skill, add one entry to `SKILLS`: `outline`'s `task` choices come from it.
 To change one, edit its text here. Each stays within `MAX_SKILL_TOKENS`
@@ -25,6 +27,8 @@ class Skill:
     """The requests it is for, in a few words. Sent in every conversation."""
     text: str
     """What to do, sent only when the skill is asked for."""
+    reading: bool = True
+    """It is about reading files, so `SHARED` comes before its text."""
 
 
 SHARED = """\
@@ -119,6 +123,29 @@ least one on an important drawing you can see.
 - With each answer give the file and page it comes from.
 - Don't solve graded assignments.""",
     ),
+    "grades": Skill(
+        when="work out a grade or the mark needed in the final: gives the course's grade "
+        "weights instead of its files",
+        reading=False,
+        text="""\
+- Take the weights only from the pages below, and the grades from the grade tools. A \
+midterm result is a percentage of the midterm. If grade access is off, ask for the \
+grades.
+- Look for a change to the weights in the announcements; the instructor's newer \
+announcement wins.
+- Follow rules as written ("best 2 of 3 quizzes"). Show the calculation, with the file \
+and page of the weights.
+- Never invent a grade. If one isn't out, calculate twice, with 0% and with 100% for \
+it, and give both totals as the lowest and highest result.
+- If pages disagree, don't pick the newest: give the result for each with its source, \
+and ask which is right. If a page is "tentative" or old, say so and advise asking the \
+instructor.
+- If no weights were found, say they aren't in the course files and ask the student for \
+them. If files aren't read yet, say that instead, and to ask again in a minute.
+- You don't have GIU's rules on letter grades, GPA, pass marks or absence. Say so and \
+give percentages only, never another university's rules or general knowledge. If the \
+student names the mark they need, calculate with it.""",
+    ),
 }
 
 TASK_HELP = (
@@ -138,6 +165,10 @@ def find(task: str | None) -> str | None:
 
 def rules(name: str, mode: ImageMode = "attached") -> str:
     """The shared rules and the skill `name`, as one Markdown block, for an app that
-    does `mode` with images."""
+    does `mode` with images. A skill that isn't about reading has only its own."""
+    skill = SKILLS[name]
+    title = f"**Rules for this task ({name})**"
+    if not skill.reading:
+        return f"{title}\n\n{skill.text}"
     shared = SHARED.format(drawings=DRAWINGS[mode])
-    return f"**Rules for this task ({name})**\n\n{shared}\n{SKILLS[name].text}"
+    return f"{title}\n\n{shared}\n{skill.text}"

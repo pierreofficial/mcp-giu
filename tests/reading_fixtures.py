@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from fake_cms import FakeCms, Page
+from file_reading import PDF_URL, PPTX_URL, ZIP_URL
 from generated_files import (
     FakeBlock,
     FakeCellValue,
@@ -31,6 +32,7 @@ from tool_harness import HTML, fixture
 
 from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH
+from giu_cms_mcp.parsers.home import HOME_PATH
 
 COURSE_ID = 2617
 SEASON_ID = 70
@@ -484,6 +486,21 @@ def _content_label(week: int) -> str:
         f'<span id="ContentPlaceHolderright_ContentPlaceHoldercontent_r1_contentlable_'
         f'{week}">Content</span></strong>\n'
     )
+
+
+def publish(fake_cms: FakeCms, items: Sequence[CourseItem]) -> None:
+    """The course page now lists exactly `items`, and the CMS has their files. The
+    fixture's own files become videos, which are never downloaded."""
+    body = course_page([items])
+    for url in (PDF_URL, ZIP_URL, PPTX_URL):
+        body = body.replace(url, url.rsplit(".", 1)[0] + ".mp4")
+    fake_cms.pages[COURSE_PAGE_PATH] = Page(body=body, headers=HTML)
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
+    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
+    for item in items:
+        fake_cms.pages[item.url] = Page(body=item.fixture.data)
 
 
 def course_page(weeks: Sequence[Sequence[CourseItem]]) -> str:

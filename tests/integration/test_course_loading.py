@@ -15,11 +15,10 @@ from typing import Any
 import pytest
 import requests
 from fake_cms import FakeCms, Page
-from file_reading import PDF_URL, PPTX_URL, ZIP_URL
 from generated_files import FakePage, make_pdf
 from mcp import Client
 from mcp.types import CallToolResult
-from reading_fixtures import COURSE, CourseItem, ReadingFixture, course_page
+from reading_fixtures import COURSE, CourseItem, ReadingFixture, publish
 from sqlalchemy import Engine, select, text, update
 from tool_harness import (
     HTML,
@@ -41,7 +40,6 @@ from giu_cms_mcp.cms.rate_limiter import GlobalRateLimiter, RateLimiter
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.dev import DEV_CACHE_USER_ID
 from giu_cms_mcp.loading import PAGE_REREAD_SECONDS, CourseLoader
-from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.parsers.course_page import COURSE_PAGE_PATH
 from giu_cms_mcp.parsers.home import HOME_PATH
 from giu_cms_mcp.server import GiuServer
@@ -116,21 +114,6 @@ def lecture(
     data = data or make_pdf([FakePage(body or f"Fake lecture {number}")])
     item = ReadingFixture("lecture.pdf", "", f"Lecture {number}", "pdf", data, ())
     return CourseItem(item, 7000 + number, f"{UPLOADS}{version}_{number:03}.pdf")
-
-
-def publish(fake_cms: FakeCms, items: Sequence[CourseItem]) -> None:
-    """The course page now lists exactly `items`, and the CMS has their files. The
-    fixture's own files become videos, which are never downloaded."""
-    body = course_page([items])
-    for url in (PDF_URL, ZIP_URL, PPTX_URL):
-        body = body.replace(url, url.rsplit(".", 1)[0] + ".mp4")
-    fake_cms.pages[COURSE_PAGE_PATH] = Page(body=body, headers=HTML)
-    fake_cms.pages[ALL_COURSES_PATH] = Page(
-        body=fixture("normal", page="all_courses"), headers=HTML
-    )
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
-    for item in items:
-        fake_cms.pages[item.url] = Page(body=item.fixture.data)
 
 
 def downloads(fake_cms: FakeCms) -> list[str]:
@@ -1092,3 +1075,40 @@ def test_classmates_share_the_work_and_nobody_gets_stuck(
     assert downloads(fake_cms) == [items[0].url]
     assert sorted(downloads(second_cms)) == sorted(urls(items))
     gate.set()
+
+
+# Grade weights (T170) -------------------------------------------------------------
+
+
+def test_grade_weights_in_a_new_course_are_not_known_until_its_files_are_read(
+    world: World,
+) -> None:
+    grading = lecture(5, "Quizzes 20%\nMidterm 30%\nFinal exam 50%")
+    items = [*(lecture(n) for n in range(1, 5)), grading]
+    publish(world.cms, items)
+    again = '`outline(course=2617, season=70, task="grades")`'
+
+    first = world.call("outline", task="grades", **COURSE)
+    world.read_all()
+    then = world.call("outline", task="grades", **COURSE)
+
+    assert "**Not known yet.**" in first
+    assert "**Not read yet:** 5 files" in first
+    assert "`contentId: 7005`" in first
+    assert f"The server is reading them now: call {again} again in a minute." in first
+    assert "No grade weights found" not in first
+    assert "Quizzes 20%\nMidterm 30%\nFinal exam 50%" in then
+    assert "Not read yet" not in then
+
+
+def test_with_loading_off_the_grades_task_says_how_to_get_the_files(
+    world: World,
+) -> None:
+    publish(world.cms, [lecture(1)])
+    write_flag(world.engine, COURSE_LOADING_PAUSED, True)
+
+    output = world.call("outline", task="grades", **COURSE)
+
+    assert "**Not known yet.**" in output
+    assert "Run `sync(course=2617, season=70, include_files=true)`, then" in output
+    assert "is reading" not in output

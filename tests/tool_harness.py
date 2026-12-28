@@ -10,6 +10,7 @@ from typing import Any
 from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms
 from mcp.client import Client
 from mcp.types import CallToolResult, TextContent
+from sqlalchemy import ColumnElement
 
 from giu_cms_mcp.announcement_diff import diff_announcements
 from giu_cms_mcp.cms.client import CmsClient
@@ -22,6 +23,7 @@ from giu_cms_mcp.server import GiuServer
 from giu_cms_mcp.store.access import FileAccess, FileLink
 from giu_cms_mcp.store.announcements import AnnouncementChange, SinceLastLooked
 from giu_cms_mcp.store.cache import CacheEntry, Json
+from giu_cms_mcp.store.files import files
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import (
     HITS_PER_PAGE,
@@ -232,6 +234,9 @@ class MemoryAccess:
 
     def has_access(self, user_id: str, url: str) -> bool:
         return url in self.links.get(user_id, {})
+
+    def readable_by(self, user_id: str) -> ColumnElement[bool]:
+        return files.c.url.in_(list(self.links.get(user_id, {})))
 
     def last_link(
         self,
