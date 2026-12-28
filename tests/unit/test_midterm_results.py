@@ -34,6 +34,7 @@ from giu_cms_mcp.store.grade_access import (
 from giu_cms_mcp.tools.grades import (
     GRADE_ACCESS_OFF,
     NO_MIDTERM_RESULTS,
+    SEE_WEIGHTS,
     format_midterm_results,
 )
 
@@ -180,6 +181,8 @@ def test_percentages_are_rounded_to_two_decimals_without_trailing_zeros() -> Non
         "- C: 100%",
         "- D: 66.67%",
         "- E: not published yet",
+        "",
+        SEE_WEIGHTS,
     ]
 
 
@@ -217,7 +220,9 @@ def test_lists_every_course_with_its_percentage(fake_portal: FakePortal) -> None
         "- FAKE 101 - Introduction to Fake Studies - Fake Faculty - Winter 2026: 87.5%\n"
         "- FAKE 202 - Applied Make-Believe & Pretend Methods - Fake Faculty - "
         "Winter 2026: 92.12%\n"
-        r"- FAKE 303 - Imaginary \*Systems\* - Fake Faculty - Winter 2026: 100%"
+        "- FAKE 303 - Imaginary \\*Systems\\* - Fake Faculty - Winter 2026: 100%\n\n"
+        "To calculate a course's result, get its grade weights first: "
+        '`outline(course, task="grades")`.'
     )
     assert access.checked == [DEV_USER_ID]
     assert fake_portal.paths() == [*BOOTSTRAP, MIDTERM_RESULTS_PATH]

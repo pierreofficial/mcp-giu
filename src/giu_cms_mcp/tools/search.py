@@ -26,8 +26,7 @@ may be on it. A search without a course never calls the CMS.
 import asyncio
 import re
 import time
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any
 
 from mcp.server.mcpserver import Context
@@ -36,12 +35,9 @@ from giu_cms_mcp.loading import (
     PAGE_REREAD_SECONDS,
     CourseLoader,
     closest_files,
-    items_by_url,
-    loadable_links,
 )
-from giu_cms_mcp.parsers.course_page import ContentItem, CoursePage
+from giu_cms_mcp.parsers.course_page import CoursePage
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
-from giu_cms_mcp.store.download import MAX_ATTEMPTS
 from giu_cms_mcp.store.reader import FileReader
 from giu_cms_mcp.store.search import (
     HIT_END,
@@ -52,6 +48,14 @@ from giu_cms_mcp.store.search import (
 )
 from giu_cms_mcp.tools.annotations import READ_ONLY
 from giu_cms_mcp.tools.course_arg import ResolvedCourse, resolve_course
+from giu_cms_mcp.tools.course_files import (
+    NO_FILES,
+    CourseFiles,
+    count_of,
+    course_files,
+    file_names,
+    file_reasons,
+)
 from giu_cms_mcp.tools.courses import (
     course_name,
     course_not_found,
@@ -79,8 +83,6 @@ MAX_QUERY_LENGTH = 500
 WAIT_SECONDS = 8.0
 """How long a search in a course waits for the unread files closest to it."""
 POLL_SECONDS = 0.3
-_SHOWN_FILES = 10
-_SHOWN_REASONS = 5
 _SHOWN_CODES = 10
 _KINDS = {
     "announcement": "Announcement",
@@ -161,25 +163,6 @@ def register(server: GiuServer) -> None:
         )
 
 
-@dataclass(frozen=True)
-class CourseFiles:
-    """What of a course's files a search can't find."""
-
-    unread: Sequence[ContentItem] = ()
-    """Not downloaded, or still being read."""
-    pictures: Sequence[ContentItem] = ()
-    """Read, except for the text in their pictures and scans (OCR)."""
-    unreadable: Sequence[tuple[ContentItem, str]] = ()
-    """Files that can't be read, each with the reason."""
-    loading: bool = False
-    """The server reads the unread ones by itself."""
-    unchecked: bool = False
-    """The course page couldn't be read again to look for new files."""
-
-
-NO_FILES = CourseFiles()
-
-
 class _CourseSearch:
     """A search in one course, repeated as the course's files are read."""
 
@@ -209,32 +192,7 @@ class _CourseSearch:
             if cached is None:
                 return NO_FILES
             self._page = cached.value
-        items = items_by_url(self._page)
-        urls = [link.url for link in loadable_links(self._page)]
-        stored = await self._reader.stored_files(urls)
-        ocr_left = await self._reader.only_ocr_left(
-            [file.id for file in stored.values() if file.status == "processing"]
-        )
-        unread: list[ContentItem] = []
-        pictures: list[ContentItem] = []
-        unreadable: list[tuple[ContentItem, str]] = []
-        for url in urls:
-            file = stored.get(url)
-            if file is None:
-                failure = self._reader.downloader.failure(url)
-                if failure is not None and (
-                    failure.permanent or failure.attempts >= MAX_ATTEMPTS
-                ):
-                    unreadable.append((items[url], failure.message))
-                else:
-                    unread.append(items[url])
-            elif file.id in ocr_left:
-                pictures.append(items[url])
-            elif file.status in ("queued", "processing"):
-                unread.append(items[url])
-            elif file.status == "failed":
-                unreadable.append((items[url], file.error or "It can't be read."))
-        return CourseFiles(unread, pictures, unreadable)
+        return await course_files(self._reader, self._page)
 
     async def load(self, loader: CourseLoader) -> CourseFiles:
         """The same, after reading the page if needed and waiting for the unread
@@ -357,7 +315,7 @@ def format_results(
     if not results.hits:
         raise tool_error(
             "not_found",
-            f"offset {offset} is past the end: {_count(total, 'hit')} match. Call "
+            f"offset {offset} is past the end: {count_of(total, 'hit')} match. Call "
             f"{code(tool_call('search', **_arguments(query, course, 0)))} to start "
             "from the best.",
         )
@@ -494,24 +452,20 @@ def _coverage(coverage: SearchCoverage, course: ResolvedCourse | None) -> str:
             f"notifications listed with {code('get_notifications')} and files read "
             f"with {code('read_file')}._"
         )
-    pages = _count(coverage.course_pages, "course page")
+    pages = count_of(coverage.course_pages, "course page")
     codes = coverage.course_codes
     if codes:
         shown = ", ".join(escape_markdown(c) for c in codes[:_SHOWN_CODES])
         more = len(codes) - _SHOWN_CODES
         pages += f" ({shown}{f' and {more} more' if more > 0 else ''})"
     covered = (
-        f"{pages}, {_count(coverage.notifications, 'notification')} and the text of "
-        f"{_count(coverage.files, 'file')}"
+        f"{pages}, {count_of(coverage.notifications, 'notification')} and the text of "
+        f"{count_of(coverage.files, 'file')}"
     )
     return (
         f"_Searched what has been read so far: {covered}. Other courses, seasons "
         "and files are not searched until they are opened._"
     )
-
-
-def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def _files_notice(course: ResolvedCourse | None, files: CourseFiles) -> str:
@@ -526,7 +480,7 @@ def _files_notice(course: ResolvedCourse | None, files: CourseFiles) -> str:
         them = "it" if one else "them"
         lines.append(
             f"**Incomplete results:** {count} in this course {'is' if one else 'are'} "
-            f"not read yet: {_file_names(files.unread)}."
+            f"not read yet: {file_names(files.unread)}."
         )
         if files.loading:
             lines.append(
@@ -544,18 +498,12 @@ def _files_notice(course: ResolvedCourse | None, files: CourseFiles) -> str:
     if files.pictures:
         lines.append(
             f"**Incomplete results:** the text in pictures and scans of "
-            f"{_count(len(files.pictures), 'file')} is still being read: "
-            f"{_file_names(files.pictures)}."
+            f"{count_of(len(files.pictures), 'file')} is still being read: "
+            f"{file_names(files.pictures)}."
         )
     if files.unreadable:
-        shown = "; ".join(
-            f"{_file_name(item)}: {escape_markdown(reason)}"
-            for item, reason in files.unreadable[:_SHOWN_REASONS]
-        )
-        more = len(files.unreadable) - _SHOWN_REASONS
         lines.append(
-            f"Can't be read, so not searched: {shown}"
-            f"{f'; and {more} more' if more > 0 else ''}"
+            f"Can't be read, so not searched: {file_reasons(files.unreadable)}"
         )
     if files.unchecked:
         lines.append(
@@ -563,17 +511,6 @@ def _files_notice(course: ResolvedCourse | None, files: CourseFiles) -> str:
             "be missing."
         )
     return " ".join(lines)
-
-
-def _file_names(items: Sequence[ContentItem]) -> str:
-    names = ", ".join(_file_name(item) for item in items[:_SHOWN_FILES])
-    more = len(items) - _SHOWN_FILES
-    return f"{names}{f' and {more} more' if more > 0 else ''}"
-
-
-def _file_name(item: ContentItem) -> str:
-    title = escape_markdown(f"{item.number}. {item.title}".strip())
-    return f"{title} ({inline_id('contentId', item.content_id)})"
 
 
 def _no_hits(course: ResolvedCourse | None, files: CourseFiles) -> str:

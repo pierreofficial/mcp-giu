@@ -2,9 +2,9 @@
 id: P11
 title: Student portal
 status: Draft
-last_updated: 2026-12-20
+last_updated: 2026-12-28
 owner: pierreofficial
-related_tdrs: [D16, D04, D08, D01]
+related_tdrs: [D16, D04, D08, D01, D19]
 supersedes: null
 superseded_by: null
 ---
@@ -36,6 +36,7 @@ All students. Most of all, students in exam periods (seats, halls, results) and 
 6. As a student, I ask "Is the change-group request open?" or "Can I register for summer courses yet?" and get whether each seasonal service is open, and the portal's reason when it is closed.
 7. As a student who turned on grade access, I ask "What are my quiz grades in CSEN 000?", "How many sessions did I miss in MATH 000?" or "What's my GPA?". These need postbacks and come in a later milestone, only if [D16](../tdr/D16-portal-access.md) allows them. Per-session attendance is not behind grade access ([T098](../tasks/T098-get-attendance-detail.md) Q1).
 8. As a student who did not turn on grade access, no tool returns my grades, and the assistant tells me how to turn them on.
+9. As a student who turned on grade access, I ask "What do I need in the final to get 80%?" and get the calculation from my own grades and the course's real weights, with the file and page they come from. The weights come from the course files ([P10](P10-file-reading-quality.md) R17), and the grade tools say how to get them ([T170](../tasks/T170-grade-context.md)).
 
 ## Requirements
 

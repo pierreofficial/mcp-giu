@@ -181,10 +181,15 @@ def format_course_grades(
 ) -> str:
     """A table with one row per graded item; see `get_course_grades`."""
     title = heading(f"Grades: {grades.course}")
+    course = _code(grades.course) or grades.course
+    weights = (
+        "To calculate a result in this course, get its grade weights first: "
+        f"{code(tool_call('outline', course=course, task='grades'))}."
+    )
     if not grades.items:
-        return compose(title, NO_COURSE_GRADES, cached_age=cached_age)
+        return compose(title, NO_COURSE_GRADES, weights, cached_age=cached_age)
     rows = [(i.kind, i.element, i.grade, i.staff) for i in grades.items]
-    return compose(title, table(COLUMNS, rows), cached_age=cached_age)
+    return compose(title, table(COLUMNS, rows), weights, cached_age=cached_age)
 
 
 def _query(course: str) -> str:

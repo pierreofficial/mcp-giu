@@ -52,6 +52,7 @@ Decision records use the `D` prefix so their IDs never clash with task IDs (`TXX
 | [D16](tdr/D16-portal-access.md) | Portal access: vault credentials, GET-only first, read-only postbacks open | Accepted |
 | [D17](tdr/D17-static-website-on-azure-static-web-apps.md) | Static website on Azure Static Web Apps with Astro and Starlight | Proposed |
 | [D18](tdr/D18-opt-in-notifications-key-and-background-checks.md) | Opt-in notifications key and background checks | Accepted |
+| [D19](tdr/D19-course-context-from-file-text.md) | Course context comes from the shared file text at question time | Accepted |
 
 ## Engineering docs
 

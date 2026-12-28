@@ -30,12 +30,22 @@ from giu_cms_mcp.parsers.midterm_results import (
 from giu_cms_mcp.server import GiuServer, ServerState, user_context
 from giu_cms_mcp.store.grade_access import GRADES_TTL, MIDTERM_RESULTS_KEY
 from giu_cms_mcp.tools.annotations import READ_ONLY
-from giu_cms_mcp.tools.output import compose, escape_markdown, heading, portal_errors
+from giu_cms_mcp.tools.output import (
+    code,
+    compose,
+    escape_markdown,
+    heading,
+    portal_errors,
+)
 from giu_cms_mcp.user_context import Cached, UserContext
 
 GRADE_ACCESS_OFF = (
     "Grade access is off. To let your assistant read your grades, reconnect the "
     "connector and tick the grades box."
+)
+SEE_WEIGHTS = (
+    f"To calculate a course's result, get its grade weights first: "
+    f"{code('outline(course, task="grades")')}."
 )
 NO_MIDTERM_RESULTS = "No midterm results are published yet."
 GRADE_TOOLS = frozenset(
@@ -114,7 +124,7 @@ def format_midterm_results(
         f"- {escape_markdown(result.course)}: {_percentage(result.percentage)}"
         for result in results
     ]
-    return compose(title, "\n".join(lines), cached_age=cached_age)
+    return compose(title, "\n".join(lines), SEE_WEIGHTS, cached_age=cached_age)
 
 
 def _percentage(value: Decimal | None) -> str:

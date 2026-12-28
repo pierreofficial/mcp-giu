@@ -16,7 +16,8 @@ inner files with their titles (T086 Q3). Sizes come from `FileText`, the same
 compaction and chunk planning `read_file` uses, so the numbers always agree.
 
 With a `task`, either reply starts with the study skill for it (`skills`, T148), unless
-the skills are switched off.
+the skills are switched off. For a course, the task `grades` replaces the list of files
+with the pages that hold the course's grade weights (`grade_weights`, T170).
 """
 
 import asyncio
@@ -24,6 +25,7 @@ import inspect
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
@@ -72,6 +74,11 @@ from giu_cms_mcp.tools.files import (
     size_parts,
     text_extension,
 )
+from giu_cms_mcp.tools.grade_weights import (
+    LOAD_FIRST,
+    course_weights,
+    format_grade_weights,
+)
 from giu_cms_mcp.tools.output import (
     Markdown,
     cms_errors,
@@ -83,7 +90,7 @@ from giu_cms_mcp.tools.output import (
     tool_call,
     tool_error,
 )
-from giu_cms_mcp.user_context import UserContext
+from giu_cms_mcp.user_context import Cached, UserContext
 
 TITLE_CHARS = 80
 """A page title is at most this many characters (T086 Q3)."""
@@ -158,9 +165,10 @@ def register(server: GiuServer) -> None:
                     "not_found",
                     "inner_path names a file inside a ZIP: give the ZIP too.",
                 )
-            return compose(
-                rules, await _course_outline(ctx, reader, user, course, season, mode)
-            )
+            opened = await _open_course(user, course, season)
+            if skill == "grades":
+                return compose(rules, await _grade_weights(ctx, reader, user, opened))
+            return compose(rules, await _course_outline(ctx, reader, opened, mode))
         target = await find_any_target(
             reader, user, contentId, url, archiveId, course, season
         )
@@ -176,14 +184,18 @@ def register(server: GiuServer) -> None:
 # Course mode -------------------------------------------------------------------
 
 
-async def _course_outline(
-    ctx: Context[ServerState, Any],
-    reader: FileReader,
-    user: UserContext,
-    course: str | int,
-    season: str | int | None,
-    mode: ImageMode,
-) -> str:
+@dataclass(frozen=True)
+class _Opened:
+    """A course's page, and its file items with whether the student may read each."""
+
+    resolved: ResolvedCourse
+    cached: Cached[CoursePage]
+    readable: Mapping[ContentItem, bool]
+
+
+async def _open_course(
+    user: UserContext, course: str | int, season: str | int | None
+) -> _Opened:
     resolved = await resolve_course(user, course, season)
     with cms_errors(course_not_found(resolved.course, resolved.season)):
         cached = await read_course_page(user, resolved.course, resolved.season)
@@ -196,10 +208,49 @@ async def _course_outline(
                 user.refreshing(), resolved.course, resolved.season
             )
         readable = await _readable_items(user, cached.value)
+    return _Opened(resolved, cached, readable)
+
+
+async def _loading(ctx: Context[ServerState, Any]) -> bool:
+    """Whether the server reads the opened course's files by itself (T163)."""
+    loader = ctx.request_context.lifespan_context.loader
+    return loader is not None and not await loader.paused()
+
+
+async def _grade_weights(
+    ctx: Context[ServerState, Any],
+    reader: FileReader,
+    user: UserContext,
+    opened: _Opened,
+) -> str:
+    resolved, page = opened.resolved, opened.cached.value
+    course_opened(ctx, resolved, query=LOAD_FIRST)
+    weights = await course_weights(
+        reader,
+        user,
+        page,
+        hidden={
+            item.file_url
+            for item, allowed in opened.readable.items()
+            if item.file_url and not allowed
+        },
+        loading=await _loading(ctx),
+    )
+    return compose(
+        format_grade_weights(resolved, page, weights), cached_age=opened.cached.age
+    )
+
+
+async def _course_outline(
+    ctx: Context[ServerState, Any],
+    reader: FileReader,
+    opened: _Opened,
+    mode: ImageMode,
+) -> str:
+    resolved, cached, readable = opened.resolved, opened.cached, opened.readable
     page = cached.value
     course_opened(ctx, resolved)
-    loader = ctx.request_context.lifespan_context.loader
-    loading = loader is not None and not await loader.paused()
+    loading = await _loading(ctx)
     urls = [item.file_url for item in readable if readable[item] and item.file_url]
     stored = await reader.stored_files(urls)
 

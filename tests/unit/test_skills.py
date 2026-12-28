@@ -16,7 +16,7 @@ def test_a_skill_is_short_and_repeats_no_shared_rule(name: str) -> None:
     assert "view_page" not in text
 
 
-@pytest.mark.parametrize("name", SKILLS)
+@pytest.mark.parametrize("name", [n for n, skill in SKILLS.items() if skill.reading])
 @pytest.mark.parametrize(
     ("mode", "present", "absent"),
     [
@@ -33,3 +33,11 @@ def test_the_rule_on_drawings_fits_what_the_app_shows(
     assert present in text
     assert absent not in text
     assert "{" not in text
+
+
+def test_the_grades_rules_leave_out_the_ones_for_reading_lectures() -> None:
+    """`SHARED` lets the AI add general knowledge, which must not reach a grade."""
+    text = rules("grades")
+
+    assert text == f"**Rules for this task (grades)**\n\n{SKILLS['grades'].text}"
+    assert "never another university's rules or general knowledge" in text

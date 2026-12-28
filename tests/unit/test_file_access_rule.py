@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import pytest
 from fake_cms import FakeCms
 from file_reading import COURSE, PDF_URL, PPTX_URL, ZIP_URL, serve
+from sqlalchemy import ColumnElement, false
 from sqlalchemy.exc import OperationalError
 from tool_harness import MemoryAccess, MemoryCache, call, dev_server, fixture, text
 
@@ -61,6 +62,9 @@ class BrokenAccess:
 
     def has_access(self, user_id: str, url: str) -> bool:
         raise OperationalError("SELECT", {}, Exception("fake outage"))
+
+    def readable_by(self, user_id: str) -> ColumnElement[bool]:
+        return false()
 
     def last_link(
         self,

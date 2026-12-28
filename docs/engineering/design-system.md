@@ -604,7 +604,7 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
     ```
 
   - A file not downloaded yet says so with the `read_file` call that reads it. A file with only OCR left is outlined in part: its pages waiting for OCR are on one line (`- Pages 7, 9: _(OCR pending)_`), a page whose images wait gets the `OCR pending` marker, and a note gives the `outline` call to run again later ([T101](../tasks/T101-worker-priority-chunked-ocr.md)). A ZIP lists an inner file still in OCR as `1 page, OCR pending`.
-- **Study skills** ([T148](../tasks/T148-study-skills.md)), built in `src/giu_cms_mcp/skills.py`: `outline` takes an optional `task`: `explain`, `summary`, `question`, `revision` or `practice`. Its reply, for a course or a file, then starts with that skill, and the rest is the same as without it:
+- **Study skills** ([T148](../tasks/T148-study-skills.md)), built in `src/giu_cms_mcp/skills.py`: `outline` takes an optional `task`: `explain`, `summary`, `question`, `revision`, `practice` or `grades`. Its reply, for a course or a file, then starts with that skill, and the rest is the same as without it (for a course, `grades` is different, see below):
 
   ```markdown
   **Rules for this task (question)**
@@ -616,9 +616,35 @@ Planned in M10 ([P10](../prd/P10-file-reading-quality.md), [D14](../tdr/D14-comp
   ## Outline of CSEN 401 – Example Programming Lab (`courseId: 2617`) …
   ```
 
-  - `SHARED` holds what every skill needs (page numbers, drawings, unread parts). Its line on drawings depends on what the app shows ([what each app gets](#what-each-app-gets), [T151](../tasks/T151-skills-and-search.md)): look at the attached images; or open the named pages with one `view_page` call (ChatGPT); or tell the student which pages to open (Gemini). Each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
+  - `SHARED` holds what every skill for reading files needs (page numbers, drawings, unread parts). A skill that isn't about reading (`reading=False`: `grades`) goes without it. Its line on drawings depends on what the app shows ([what each app gets](#what-each-app-gets), [T151](../tasks/T151-skills-and-search.md)): look at the attached images; or open the named pages with one `view_page` call (ChatGPT); or tell the student which pages to open (Gemini). Each entry of `SKILLS` holds one skill of at most 300 tokens. To add one, add an entry: the `task` choices and the description come from it.
   - An unknown `task` is ignored. An error or a video's reply has no rules.
   - The [study skills switch](operations.md#study-skills-switch) turns them off.
+- **Grade weights** ([T170](../tasks/T170-grade-context.md), [D19](../tdr/D19-course-context-from-file-text.md)), built in `tools/grade_weights.py`: `outline(course, task="grades")` gives the pages with the course's grade weights instead of the file list:
+
+  ```markdown
+  **Rules for this task (grades)**
+
+  - Take the weights only from the pages below, and the grades from the grade tools. …
+
+  ## Grade weights of CSEN 401 – Example Programming Lab (`courseId: 2617`) in Winter 2026 (`seasonId: 70`, current)
+
+  This page of the course's files looks like its grade weights:
+
+  ### 11. Introduction (`contentId: 7001`), page 3
+
+  `11_intro_20261005093000.pdf`, uploaded 2026-10-05
+
+  Quizzes (best 2 of 3): 20%
+  …
+
+  Next: the student's grades with `get_midterm_results()` and `get_course_grades(course="CSEN 401")`, and changes to the weights with `get_announcements(course=2617, season=70)`.
+  ```
+
+  - The page text is shown as it is, up to 2,000 characters around its percentages, then `_Part of a longer page: …_` with the `read_file` call. At most 5 pages are shown, newest upload first; older ones are `read_file` calls.
+  - With several pages, the reply says that none is confirmed if they differ. It doesn't say "newest first": a model then used the first page and didn't mention the other.
+  - `**No grade weights found.**` only when every file was read, or can't be read (named with the reason). While a file is unread it says `**Not known yet.**` and names the files.
+  - With the study skills off, `task="grades"` gives the normal file list. For a file, it gives the rules and the normal file outline.
+  - `get_midterm_results` and `get_course_grades` end with the `outline` call.
 - **A file that left the course page** ([T163](../tasks/T163-load-course-on-open.md)): `read_file` still opens it by its `url` or `contentId`, and the reply starts with `This file is no longer on the course page. The instructor removed or replaced it, so it may be out of date: …`. When the page shows no items at all, the note only says that this isn't clear.
 - **Incomplete search** ([T086](../tasks/T086-outline-tool.md), [T163](../tasks/T163-load-course-on-open.md)), built: with a `course`, `search` names its files that are not read yet. See [Search hits](#search-hits).
 - **Prompts** ([T087](../tasks/T087-mcp-prompts.md)), built in `src/giu_cms_mcp/prompts.py`: server-written study prompts for any course material, each with an optional `language` (`ar`: Arabic with technical terms and formulas in English; `en`; none: the student's language).
