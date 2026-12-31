@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import pytest
 import requests
-from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, HOME_PATH, FakeCms, Page
+from fake_cms import FAKE_PASSWORD, FAKE_USERNAME, FakeCms, Page
 from fake_portal import (
     ATTENDANCE_DETAIL_PATH,
     PORTAL_DEFAULT_PATH,
@@ -58,6 +58,7 @@ from giu_cms_mcp.cms.session_pool import (
 )
 from giu_cms_mcp.config import load_settings
 from giu_cms_mcp.dev import DEV_USER_ID, create_dev_server
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.parsers.attendance_detail import COURSE_DROPDOWN
 from giu_cms_mcp.portal.client import PortalClient, PortalUnavailableError
 from giu_cms_mcp.portal.kill_switch import PortalKillSwitch
@@ -408,7 +409,7 @@ def test_several_cms_pages_at_once_all_arrive() -> None:
 
 
 def test_several_cms_tool_calls_at_once_all_answer(fake_cms: FakeCms) -> None:
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"))
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=fixture("normal", page="all_courses"))
     limiter = WaitingClock().limiter()
     use_up(limiter, DEV_USER_ID)
 
@@ -417,7 +418,7 @@ def test_several_cms_tool_calls_at_once_all_answer(fake_cms: FakeCms) -> None:
     )
 
     assert not any(result.is_error for result in results)
-    assert page_requests(fake_cms) == [f"{CMS}{HOME_PATH}"] * 4
+    assert page_requests(fake_cms) == [f"{CMS}{ALL_COURSES_PATH}"] * 4
 
 
 def test_a_student_who_leaves_while_a_cms_request_waits_sends_nothing() -> None:

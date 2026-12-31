@@ -63,7 +63,7 @@ All student pages are under `/apps/student/`.
 
 ### Course list (sidebar and `HomePageStn.aspx`)
 
-Checked live on 2026-12-19 ([T012](../tasks/T012-list-courses-current.md)). The `home` parser reads the home page table; the sidebar is only a structure check.
+Checked live on 2026-12-19 ([T012](../tasks/T012-list-courses-current.md)). The `home` parser reads the home page table; the sidebar is only a structure check. `list_courses` reads this table only when the [all-courses page](#all-courses-viewallcoursestnaspx) marks no season as current ([T159](../tasks/T159-one-course-list-page.md)).
 
 - **Sidebar** (every page): `ul.vertical-nav-menu`, with one link per current course at `li > ul > li > a`, each holding an `<i>` icon. Link: `CourseViewStn.aspx?id={courseId}&sid={seasonId}`. The label is `(|CODE|)` followed by a short title, with no space after `|)` and no course ID, so it isn't used for names.
 - **Home page table**: `table` whose ID ends with `GridViewcourses` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_GridViewcourses`). Header row of `th`: an unlabelled column with a "View" submit button (never used), **Name, Active, Season, ID, SeasonId**. One row per current course; the parser finds columns by header text.
@@ -96,7 +96,7 @@ Checked live on 2026-12-20 ([T047](../tasks/T047-unseen-content-parser.md)). `pa
 
 ### All courses (`ViewAllCourseStn.aspx`)
 
-Checked live on 2026-12-20 ([T016](../tasks/T016-all-courses-previous-seasons.md)). The `all_courses` parser reads every season; `list_courses(season="all" | <seasonId>)` uses it, while `season="current"` stays on the home page.
+Checked live on 2026-12-20 ([T016](../tasks/T016-all-courses-previous-seasons.md)). The `all_courses` parser reads every season; `list_courses` uses it for every `season`, and for `season="current"` lists the season marked **Current Season** ([T159](../tasks/T159-one-course-list-page.md)).
 
 - One table per season, IDs ending `GridView1_{n}` (in full `ContentPlaceHolderright_ContentPlaceHoldercontent_r1_GridView1_{n}`), with columns: an unlabelled button column, **Name, Active, ID, SeasonId**. The seasons are not in date order (checked 2026-12-19). Name has the same `(|CODE|) Name (courseId)` format as the home page.
 - Each table sits in its own `div.card`. The card header `div.dropdown-menu-header` holds `div.menu-header-title` with text `Season : {seasonId} , Title: {Winter|Spring} {YYYY}`, and a right-aligned `div.menu-header-title.text-right` that is empty except on the current season's card, where it reads **Current Season** (it matched the home page's SeasonId). Every row's SeasonId equals its card's season.

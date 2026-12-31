@@ -35,7 +35,10 @@ pytestmark = pytest.mark.filterwarnings(
 
 
 def test_lists_the_current_courses(fake_cms: FakeCms) -> None:
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
+    """The season marked current on the all-courses page, with one request."""
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
 
     result = call(dev_server(fake_cms))
 
@@ -46,17 +49,39 @@ def test_lists_the_current_courses(fake_cms: FakeCms) -> None:
         "| Code | Name | courseId | seasonId | Active |\n"
         "|---|---|---|---|---|\n"
         "| CSEN 401 | Example Programming Lab | 2617 | 70 | yes |\n"
-        "| MATH 000 | Example Mathematics | 2618 | 70 | yes |\n"
-        "| ENGL 000 | Example Writing | 2619 | 70 | yes |"
+        "| MATH 000 | Example Mathematics | 2618 | 70 | yes |"
     )
-    pages = [r.url for r in fake_cms.requests if r.ntlm_message_type is None]
-    assert pages == [f"https://cms.giu-uni.de{HOME_PATH}"]
+    assert page_requests(fake_cms) == [f"{CMS}{ALL_COURSES_PATH}"]
 
 
-def test_season_current_is_the_default_and_reads_the_home_page(
-    fake_cms: FakeCms,
-) -> None:
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
+def test_both_pages_give_the_same_current_courses(fake_cms: FakeCms) -> None:
+    """The reply doesn't show which page it came from (T159)."""
+    page = fixture("normal", page="all_courses")
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=page, headers=HTML)
+    # The home page fixture without its third course, which the other page lacks.
+    home = re.sub(
+        r"<tr>(?:(?!</tr>).)*2619.*?</tr>", "", fixture("normal"), flags=re.DOTALL
+    )
+    fake_cms.pages[HOME_PATH] = Page(body=home, headers=HTML)
+
+    marked = call(dev_server(fake_cms))
+    unmarked = page.replace("Current Season", "")
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=unmarked, headers=HTML)
+    from_home = call(dev_server(fake_cms))
+
+    assert not marked.is_error
+    assert text(marked) == text(from_home)
+    assert page_requests(fake_cms) == [
+        f"{CMS}{ALL_COURSES_PATH}",
+        f"{CMS}{ALL_COURSES_PATH}",
+        f"{CMS}{HOME_PATH}",
+    ]
+
+
+def test_season_current_is_the_default(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("normal", page="all_courses"), headers=HTML
+    )
     server = dev_server(fake_cms)
 
     default = call(server)
@@ -64,8 +89,6 @@ def test_season_current_is_the_default_and_reads_the_home_page(
 
     assert not current.is_error
     assert text(current) == text(default)
-    pages = {r.url for r in fake_cms.requests if r.ntlm_message_type is None}
-    assert pages == {f"https://cms.giu-uni.de{HOME_PATH}"}
 
 
 def test_season_all_lists_every_season_newest_first(fake_cms: FakeCms) -> None:
@@ -173,6 +196,9 @@ def test_invalid_season_is_not_found_without_a_request(
 
 
 def test_no_courses(fake_cms: FakeCms) -> None:
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("empty", page="all_courses"), headers=HTML
+    )
     fake_cms.pages[HOME_PATH] = Page(body=fixture("empty"), headers=HTML)
 
     result = call(dev_server(fake_cms))
@@ -204,9 +230,13 @@ def test_dropped_course_and_pipes_in_names() -> None:
         (Page(status=503, body="Service Unavailable"), "cms_unavailable"),
     ],
 )
-def test_cms_failures_are_tool_errors_with_a_code(
+def test_home_page_failures_are_tool_errors_with_a_code(
     fake_cms: FakeCms, page: Page, code: str
 ) -> None:
+    # No season is marked current, so the home page is read.
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=fixture("edge", page="all_courses"), headers=HTML
+    )
     fake_cms.pages[HOME_PATH] = page
 
     result = call(dev_server(fake_cms))
@@ -227,18 +257,21 @@ def test_cms_failures_are_tool_errors_with_a_code(
             Page(body=fixture("does_not_exist", page="error_page"), headers=HTML),
             "**Error `not_found`:** The CMS page with all your courses was not found.",
         ),
+        (Page(status=503, body="Service Unavailable"), "**Error `cms_unavailable`:**"),
     ],
 )
+@pytest.mark.parametrize("season", [70, "current"])
 def test_all_courses_failures_are_tool_errors(
-    fake_cms: FakeCms, page: Page, message: str
+    fake_cms: FakeCms, page: Page, message: str, season: Any
 ) -> None:
     fake_cms.pages[ALL_COURSES_PATH] = page
 
-    result = call(dev_server(fake_cms), season=70)
+    result = call(dev_server(fake_cms), season=season)
 
     assert result.is_error
     assert message in text(result)
     assert "<" not in text(result)
+    assert page_requests(fake_cms) == [f"{CMS}{ALL_COURSES_PATH}"]
 
 
 def test_wrong_password_is_one_401_and_a_clear_message(fake_cms: FakeCms) -> None:
@@ -289,8 +322,10 @@ class TwoAccounts:
 def test_each_user_sees_only_their_own_courses(fake_cms: FakeCms) -> None:
     other_hash = nt_hash_from_password(Secret("Other-Passw0rd!")).get_secret_value()
     other_cms = FakeCms(bytes.fromhex(other_hash), username="other.student")
-    fake_cms.pages[HOME_PATH] = Page(body=fixture("normal"), headers=HTML)
-    other_cms.pages[HOME_PATH] = Page(body=fixture("edge"), headers=HTML)
+    page = fixture("normal", page="all_courses")
+    fake_cms.pages[ALL_COURSES_PATH] = Page(body=page, headers=HTML)
+    other_page = page.replace("2617", "3001")
+    other_cms.pages[ALL_COURSES_PATH] = Page(body=other_page, headers=HTML)
     transports = {FAKE_USERNAME: fake_cms, "other.student": other_cms}
     caller: list[str] = []
 

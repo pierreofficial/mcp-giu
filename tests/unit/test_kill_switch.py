@@ -19,6 +19,7 @@ from giu_cms_mcp.cms.kill_switch import (
 from giu_cms_mcp.cms.session_pool import CmsCredentials, CredentialSource, SessionPool
 from giu_cms_mcp.config import Secret, load_settings
 from giu_cms_mcp.dev import create_dev_server
+from giu_cms_mcp.parsers.all_courses import ALL_COURSES_PATH
 from giu_cms_mcp.server import GiuServer
 
 # The fake transport has no TLS socket, so requests-ntlm can't add channel bindings.
@@ -28,7 +29,9 @@ pytestmark = pytest.mark.filterwarnings(
 
 LOGGER = "giu_cms_mcp.cms.kill_switch"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
-HOME_FIXTURE = Path(__file__).parents[1] / "fixtures" / "cms" / "home" / "normal.html"
+COURSES_FIXTURE = (
+    Path(__file__).parents[1] / "fixtures" / "cms" / "all_courses" / "normal.html"
+)
 
 
 class Flag:
@@ -295,8 +298,8 @@ def text(result: CallToolResult) -> str:
 
 
 def test_tool_returns_cms_paused_then_works_once_resumed(fake_cms: FakeCms) -> None:
-    fake_cms.pages[HOME_PATH] = Page(
-        body=HOME_FIXTURE.read_text(encoding="utf-8"), headers=HTML
+    fake_cms.pages[ALL_COURSES_PATH] = Page(
+        body=COURSES_FIXTURE.read_text(encoding="utf-8"), headers=HTML
     )
     flag = Flag(value=True)
     configure_kill_switch(KillSwitch(flag, max_age=0))
